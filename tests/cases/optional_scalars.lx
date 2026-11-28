@@ -8,20 +8,23 @@ print(f)  # expect: 1.5
 print(b)  # expect: nil
 
 i = 7
-print(i)                  # expect: 7
-if i != nil print(i + 2)  # expect: 9
-print(i == nil)           # expect: false
-print(i != nil)           # expect: true
-print(i == 7)             # expect: true
-print(i ?? 9)             # expect: 7
-print((nil ?? 9))         # expect: 9
-print((b ?? true))        # expect: true
+print(i) # expect: 7
+if i != nil
+  print(i + 2) # expect: 9
+print(i == nil)     # expect: false
+print(i != nil)     # expect: true
+print(i == 7)       # expect: true
+print(i ?? 9)       # expect: 7
+print((nil ?? 9))   # expect: 9
+print((b ?? true))  # expect: true
 
 b = false
-if b print("truthy")
+if b
+  print("truthy")
 else print("falsy") # expect: falsy
 b = true
-if b print("truthy")
+if b
+  print("truthy")
 else print("falsy") # expect: truthy
 
 var s: Int? = nil

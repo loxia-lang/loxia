@@ -86,6 +86,40 @@ def test_fmt_keeps_comments_inside_dropped_condition_group() -> None:
     assert result.text == "if a { # dentro\n}\n"
 
 
+def test_fmt_hardlines_a_non_block_body(tmp_path: Path) -> None:
+    source = "fn f(x: Int) -> Nil { print(x) }\nval ok = f\nif ok\n  (1);\nprint(2)\n"
+
+    result = format_source(source)
+    assert result is not None
+    assert "if ok\n  (1)" in result.text
+
+    path = tmp_path / "caso.lx"
+    path.write_text(source, encoding="utf-8")
+    before = run_cli("--interpret", str(path))
+    path.write_text(result.text, encoding="utf-8")
+    after = run_cli("--interpret", str(path))
+
+    assert before.returncode == after.returncode == 0
+    assert before.stdout == after.stdout == "2\n"
+
+
+def test_fmt_keeps_parens_when_condition_has_comment() -> None:
+    result = format_source("if (a  # c\n    and b) {}\n")
+
+    assert result is not None
+    assert "# c" in result.text
+    second = format_source(result.text)
+    assert second is not None
+    assert second.text == result.text
+
+
+def test_fmt_lambda_inside_condition_keeps_grouping() -> None:
+    result = format_source("if (fn() => print((1)))() {}\n")
+
+    assert result is not None
+    assert "print((1))" in result.text
+
+
 def test_fmt_preserves_doc_comment_and_multiline_string() -> None:
     source = '''/// Doc da classe.
 class C {

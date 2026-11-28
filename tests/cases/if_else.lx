@@ -1,4 +1,5 @@
-if true print("entao")
+if true
+  print("entao")
 else print("senao") # expect: entao
 
 var x = 2

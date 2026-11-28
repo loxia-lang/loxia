@@ -1,7 +1,8 @@
 fn procura(n: Int) -> Int {
   var i = 0
   while i < n {
-    if i == 3 return i
+    if i == 3
+      return i
     i = i + 1
   }
   return -1

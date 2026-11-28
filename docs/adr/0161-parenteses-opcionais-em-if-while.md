@@ -4,7 +4,10 @@
 
 > **Emenda de implementação (2026-11-28):** o parser desembrulha **um** `Grouping` externo
 > (`if (a)` mantém a AST antiga e `if ((a))` mantém `(group a)`), e o formatter também canoniza
-> o scrutinee do `match` (`match (x)` → `match x`). Nenhum nó novo no THIR; ver #291.
+> o scrutinee do `match` (`match (x)` → `match x`). Nenhum nó novo no THIR; ver #291. O formatter
+> põe corpo sem bloco na linha seguinte (nunca achata, para não transformar `(1)` em chamada) e
+> mantém o grupo externo quando a condição consome comentário; corpo same-line começando por um
+> token que continua a expressão é ambíguo (ver Consequências).
 - **Data:** 2026-11-28
 - **Decisores:** Cássio Dalla (dono do projeto; aprovou no gate sintático) e agente (DSH)
 - **Relacionados:** [ADR-0066](0066-orcamento-e-gate-sintatico.md) (gate),
@@ -54,10 +57,15 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
    continua válido como agrupamento.
 2. **Parser:** `_if_statement`/`_while_statement` passam a parsear a expressão diretamente,
    sem consumir `(`/`)` sintáticos; a mensagem `Expect '(' after ...` desaparece; condição
-   vazia vira `Expect expression.` (via o parser de expressão); `elif` usa o mesmo caminho.
+   vazia vira `Expect expression.` (via o parser de expressão); `elif` usa o mesmo caminho. O
+   corpo na mesma linha que começa por `(` e não tem corpo depois (o caso antigo `if (a) (b);`,
+   que vira a chamada `(a)(b)`) recebe diagnóstico dirigido: "use a block or put the body on
+   the next line". `if {}` é um mapa literal, não condição vazia; a condição vazia é `if ()`.
 3. **Formatter:** o cabeçalho vira `if ` + condição sem o grupo externo; remove grupos em
    torno de primárias; preserva os demais; idempotente. O mesmo vale para o scrutinee do
-   `match` (`match (x)` → `match x`, sem tocar no parser dele). O `print((1))` não muda.
+   `match` (`match (x)` → `match x`, sem tocar no parser dele). Corpo sem bloco vai sempre
+   para a linha seguinte (hardline); a condição que consome comentário mantém o grupo externo
+   (dentro de `()` o operador pode iniciar a linha, fora não). O `print((1))` não muda.
 4. **AST/THIR:** o parser desembrulha **um** `Grouping` externo da condição: `if (a)` continua
    com a AST `a` e `if ((a))` com `(group a)`, então o AST JSON de código existente não muda de
    forma; só as formas novas carregam o grupo interno (`if (a) and b`). O THIR **descarta**
@@ -79,7 +87,8 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
 ### Positivas
 
 - `if cond {}` fica consistente com `match`, `for-in` e `return`.
-- Uma forma canônica, imposta pelo formatter; a antiga não vira erro.
+- Uma forma canônica, imposta pelo formatter; a grafia antiga `if (expr)` continua válida
+  (a exceção é o corpo same-line ambíguo, abaixo).
 - Nenhum nó novo no AST/THIR; checker/backend não ganham regra.
 
 ### Negativas / custos
@@ -89,6 +98,12 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
   como está para não transformar a mudança numa reescrita global de parênteses.
 - A AST de `if (a)` **não** muda (o parser desembrulha o grupo externo); só as formas novas
   com grupo interno (`if (a) and b`) aparecem no oracle/JSON.
+- **Exceção de compatibilidade:** um corpo na mesma linha começando por um token que continua
+  a expressão (`(`, `[`, `-`, `+`, ...) é lido como parte da condição; `if (a) (b);` vira a
+  chamada `(a)(b)` e recebe diagnóstico dirigido. A migração é bloco ou quebra de linha. É a
+  única forma antiga que deixa de ser aceita; o CHANGELOG registra.
+- O formatter põe corpo sem bloco na linha seguinte e mantém o grupo quando a condição tem
+  comentário; são duas exceções de estilo documentadas, não semânticas.
 
 ### Neutras
 
@@ -112,7 +127,11 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
   `Expect expression.`, `if (a) and b` e `if (a or b) and c` com o AST esperado; `if (a)`
   mantém a AST `a` e `if ((a))` mantém `(group a)`.
 - Formatter: `if (a) {}` → `if a {}`; `if (a) and b {}` → `if a and b {}`; `if (a or b) and c {}`
-  preserva o grupo; idempotência; `print((1))` inalterado; `test_formatter_repo`.
+  preserva o grupo; corpo sem bloco em linha própria; comentário na condição mantém o grupo
+  (e reparseia); lambda dentro da condição mantém o agrupamento do corpo; idempotência;
+  `print((1))` inalterado; `test_formatter_repo`.
+- Corpo same-line ambíguo: `if (true) (1)` → diagnóstico "parsed as a call"; `if {}` é mapa
+  (E3009), não condição vazia.
 - Corpus: os 109 arquivos reescritos; `.ll`/THIR/oracle regenerados; `make grammar`;
   `docs/spec/sintaxe.md` e `docs/spec/erros.md` (as mensagens `Expect '(' after ...` somem).
 - `make check` verde; I1/I3 preservados; o THIR não ganha nó.

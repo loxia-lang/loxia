@@ -394,6 +394,7 @@ Messages in the `Expect … .` pattern; the most common ones:
 | `Expect ')' after arguments.` | call without `)` |
 | `Expect ')' after expression.` | grouping without `)` |
 | `Expect '(' after ...` | `fn`, method or function-type declaration |
+| `A body starting with '(' on the same line is parsed as a call; use a block or put the body on the next line.` | `if (a) (b)` / `while (a) (b)` (same-line body) |
 | `C-style 'for' was removed; use \`for x in range(n)\` or a \`while\` loop.` | `for (init; cond; incr)` |
 | `Float patterns are not supported; use Int, String, Bool or nil.` | `match x { 1.5 => ... }` |
 | `Expect '{' before function body.` / `method body.` | function without `{` |

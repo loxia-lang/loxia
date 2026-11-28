@@ -299,7 +299,11 @@ breaking before `.` is allowed (property chaining).
 `elif` is sugar for `else if`. The conditions of `if`, `elif` and `while` are ordinary
 expressions: parentheses are **not** required, and `()` is just grouping. The canonical form
 omits the outer group and redundant groups around primaries (`if (a) and b` canonicalizes to
-`if a and b`); groups around operators stay (`if (a or b) and c`).
+`if a and b`); groups around operators stay (`if (a or b) and c`). The formatter puts a
+non-block body on its own line. A same-line body starting with a token that continues the
+expression (`(`, `[`, `-`, `+`, ...) is parsed as part of the condition: `if (a) (b)` is the
+call `(a)(b)`, so use a block or a new line. `if {}` is a map literal, not an empty condition;
+an empty condition is `if ()`, which reports `Expect expression.`.
 
 ```lox
 if n < 0 print("negative")

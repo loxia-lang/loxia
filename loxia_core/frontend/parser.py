@@ -672,9 +672,23 @@ class Parser:
 
         O `(` inicial, quando existe, é agrupamento comum; a AST descarta **um** grupo
         externo para que `if (a)` continue com a mesma árvore de antes (`a`) e `if ((a))`
-        continue com `(a)`. Grupos internos ficam: `if (a) && b` é `(group a) && b`.
+        continue com `(a)`. Grupos internos ficam: `if (a) and b` é `(group a) and b`.
         """
         cond = self._expression()
+        if (
+            isinstance(cond, Call)
+            and isinstance(cond.callee, Grouping)
+            and (
+                self._check(TokenType.SEMICOLON)
+                or self._check(TokenType.RIGHT_BRACE)
+                or self._is_at_end()
+            )
+        ):
+            raise self._error(
+                self._peek(),
+                "A body starting with '(' on the same line is parsed as a call; "
+                "use a block or put the body on the next line.",
+            )
         if isinstance(cond, Grouping):
             return cond.expression
         return cond

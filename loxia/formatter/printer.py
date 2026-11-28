@@ -1033,31 +1033,38 @@ class Printer:
         return concat(*parts)
 
     def _lambda(self, expr: Lambda) -> Doc:
-        params_doc = self._delimited(
-            concat(self._token(expr.keyword), text("(")),
-            [(self._start(param), self._deferred(param, self._param)) for param in expr.params],
-            None,
-            ")",
-            trailing_comma=True,
-            spaced=False,
-        )
-        return_doc = text("")
-        if expr.return_type is not None:
-            return_doc = concat(
-                text(" ->"), self._type_after(expr.return_type, expr.return_type_span)
+        # Um lambda dentro de uma condição não é a condição: o agrupamento do corpo
+        # (e dos defaults) segue a regra normal, sem o strip de primárias.
+        previous = self._in_condition
+        self._in_condition = False
+        try:
+            params_doc = self._delimited(
+                concat(self._token(expr.keyword), text("(")),
+                [(self._start(param), self._deferred(param, self._param)) for param in expr.params],
+                None,
+                ")",
+                trailing_comma=True,
+                spaced=False,
             )
-        if (
-            len(expr.body) == 1
-            and isinstance(expr.body[0], Return)
-            and _is_arrow_return(expr.body[0])
-        ):
-            synthetic = expr.body[0]
-            assert synthetic.value is not None
-            arrow = self._token(synthetic.keyword)
-            value = self._value_after(self._start(synthetic.value), self._expr(synthetic.value))
-            return group(concat(params_doc, return_doc, text(" "), arrow, value))
-        body = self._block_config(expr.body, expr.end, _stmt_policy)
-        return concat(params_doc, return_doc, self._braced(body, expr.end))
+            return_doc = text("")
+            if expr.return_type is not None:
+                return_doc = concat(
+                    text(" ->"), self._type_after(expr.return_type, expr.return_type_span)
+                )
+            if (
+                len(expr.body) == 1
+                and isinstance(expr.body[0], Return)
+                and _is_arrow_return(expr.body[0])
+            ):
+                synthetic = expr.body[0]
+                assert synthetic.value is not None
+                arrow = self._token(synthetic.keyword)
+                value = self._value_after(self._start(synthetic.value), self._expr(synthetic.value))
+                return group(concat(params_doc, return_doc, text(" "), arrow, value))
+            body = self._block_config(expr.body, expr.end, _stmt_policy)
+            return concat(params_doc, return_doc, self._braced(body, expr.end))
+        finally:
+            self._in_condition = previous
 
     # --- statements ------------------------------------------------------
 
@@ -1380,15 +1387,27 @@ class Printer:
         O `Grouping` externo é da grafia antiga (`if (a)`) e não aparece na forma
         canônica; grupos em torno de primárias também são redundantes. Grupos em torno
         de operadores ficam (`if (a or b) and c`). Fora de condição nada muda.
+
+        Se a condição consome algum comentário, o grupo externo é **mantido**: dentro
+        de `()` um operador pode iniciar a linha, fora não, e o comentário pode forçar
+        essa quebra. É a exceção documentada da forma canônica.
         """
         while isinstance(expr, Grouping):
             expr = expr.expression
         previous = self._in_condition
         self._in_condition = True
+        before = self.trivia_index
         try:
-            return self._expr(expr)
+            cond = self._expr(expr)
         finally:
             self._in_condition = previous
+        consumed = self.trivia[before : self.trivia_index]
+        if any(
+            item.kind in (TriviaKind.LINE_COMMENT, TriviaKind.BLOCK_COMMENT, TriviaKind.DOC_COMMENT)
+            for item in consumed
+        ):
+            return concat(text("("), cond, text(")"))
+        return cond
 
     def _if_stmt(self, stmt: If, *, as_elif: bool = False) -> Doc:
         if as_elif:
@@ -1402,7 +1421,7 @@ class Printer:
             body = self._block(stmt.then_branch)
             head = concat(header, self._braced(body, stmt.then_branch.end))
             return concat(head, self._else_part(stmt.else_branch, after_block=True))
-        head = group(concat(header, indent(concat(line(), self._stmt(stmt.then_branch)))))
+        head = concat(header, indent(concat(hardline(), self._stmt(stmt.then_branch))))
         return concat(head, self._else_part(stmt.else_branch, after_block=False))
 
     def _else_part(self, branch: Stmt | None, *, after_block: bool) -> Doc:
@@ -1425,7 +1444,7 @@ class Printer:
         header = concat(keyword, text(" "), self._condition(stmt.condition))
         if isinstance(stmt.body, Block):
             return concat(header, self._braced(self._block(stmt.body), stmt.body.end))
-        return group(concat(header, indent(concat(line(), self._stmt(stmt.body)))))
+        return concat(header, indent(concat(hardline(), self._stmt(stmt.body))))
 
     def _for_in(self, stmt: ForIn) -> Doc:
         keyword = self._token(stmt.keyword) if stmt.keyword is not None else text("for")

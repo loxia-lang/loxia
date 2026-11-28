@@ -37,10 +37,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 - **Parênteses opcionais em `if`/`elif`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291),
   [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)): a forma canônica passa a ser
   `if expr` / `while expr` (e `elif expr`); `if (expr)` continua válido como expressão
-  agrupada, então programas existentes não são recusados. O formatter remove o grupo externo e
-  os grupos em torno de primárias (`if (a) and b` → `if a and b`), preserva grupos de
-  operadores (`if (a or b) and c`) e também canoniza o scrutinee do `match` (`match (x)` →
-  `match x`); fora de condições nada muda (`print((1))` fica). O parser desembrulha o grupo
+  agrupada. Uma exceção: corpo na mesma linha começando por um token que continua a expressão
+  (`(`, `[`, `-`, `+`, ...) é lido como parte da condição — `if (a) (b);` vira a chamada
+  `(a)(b)` e recebe diagnóstico dirigido; use um bloco ou quebre a linha. O formatter remove o
+  grupo externo e os grupos em torno de primárias (`if (a) and b` → `if a and b`), preserva
+  grupos de operadores (`if (a or b) and c`), canoniza o scrutinee do `match` (`match (x)` →
+  `match x`), põe corpo sem bloco na linha seguinte e mantém o grupo quando a condição tem
+  comentário; fora de condições nada muda (`print((1))` fica). O parser desembrulha o grupo
   externo, então a AST de `if (a)` continua a mesma e o THIR não ganha nó; o corpus inteiro e
   os snapshots `.ll`/THIR/oracle foram regenerados.
 - **`std.json` sem cap de aninhamento** ([ADR-0158](docs/adr/0158-json-sem-cap-de-aninhamento.md)):
