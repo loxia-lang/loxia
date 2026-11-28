@@ -1640,4 +1640,13 @@ Intervalo: `c85a874` (hardline do corpo, grupo mantido com comentário, erro dir
 
 <!-- triaged: c85a874 -->
 
+## 2026-11-28 — re-check do converge da #291
+
+Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
+
+- `docs/decisoes.md` — **no-change**: a linha executiva já registra o corpo same-line
+  ambíguo e o diagnóstico dirigido; o commit só amplia o shape coberto.
+
+<!-- triaged: f7d8b2d -->
+
 
