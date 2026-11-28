@@ -511,7 +511,7 @@ class RangeLowering(LoweringBase):
                     class_name=desc.class_name,
                     interface_name=desc.interface_name,
                 )
-            self._scopes[-1][name] = binding
+            self._scopes[-1][stmt.decl] = binding
             self._stmt(stmt.body)
         finally:
             self._scopes.pop()

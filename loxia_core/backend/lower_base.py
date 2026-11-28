@@ -83,6 +83,17 @@ class LoopContext:
     cleanup_depth: int
 
 
+@dataclass(frozen=True)
+class SyntheticKey:
+    """Chave de binding sem `Decl` de origem (classe sintética ou instanciação genérica)."""
+
+    kind: str
+    name: str
+
+
+type BindingKey = DeclId | SyntheticKey
+
+
 class LoweringBase:
     """Atributos e escape hatch para chamadas entre os mixins do lowering."""
 
@@ -103,9 +114,52 @@ class LoweringBase:
     _poison_count: int
     _string_count: int
     _function_counter: int
-    _scopes: list[dict[str, Binding]]
-    _captures: dict[str, Binding]
-    _globals: dict[str, Binding]
+    _scopes: list[dict[DeclId, Binding]]
+    _captures: dict[DeclId, Binding]
+    _globals: dict[BindingKey, Binding]
+    _class_keys: dict[str, BindingKey]
+    _class_decls: dict[str, list[tuple[int, DeclId]]]
+    _classes_by_decl: dict[DeclId, ClassLayout]
+    _interface_decls: dict[str, DeclId]
+    _this_decl: DeclId | None
+
+    def _class_key(self, layout: ClassLayout) -> BindingKey:
+        """Chave do valor de classe: decl da fonte, sintética ou decl local."""
+        if layout.local and layout.decl is not None:
+            return layout.decl
+        key = self._class_keys.get(layout.name)
+        if key is not None:
+            return key
+        if layout.synthetic_exception:
+            return SyntheticKey("exception", layout.name)
+        if layout.generic:
+            return SyntheticKey("generic", layout.name)
+        if layout.decl is not None:
+            return layout.decl
+        return SyntheticKey("class", layout.name)
+
+    def _local_class_decl(self, name: str) -> DeclId | None:
+        """Decl da classe local mais interna com esse nome (por id de escopo)."""
+        entries = self._class_decls.get(name)
+        if not entries:
+            return None
+        for scope in reversed(self._scopes):
+            scope_id = id(scope)
+            for entry_id, decl in reversed(entries):
+                if entry_id == scope_id:
+                    return decl
+        return None
+
+    def _class_binding(self, name: str) -> Binding | None:
+        decl = self._local_class_decl(name)
+        if decl is not None:
+            local: Binding | None = self._lookup_decl(decl)
+            return local
+        key = self._class_keys.get(name)
+        if key is None:
+            return None
+        return self._globals.get(key)
+
     _top_level: dict[FnId, FunctionInfo]
     _class_names: set[str]
     _classes: dict[str, ClassLayout]

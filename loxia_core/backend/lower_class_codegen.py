@@ -94,12 +94,10 @@ from loxia_core.thir import (
 
 class ClassCodegenLowering(LoweringBase):
     def _class_layout_for_type(self, name: str) -> ClassLayout | None:
-        """Layout do nome no escopo atual; classe local usa `layout_key`."""
-        binding = self._find_binding(name)
-        if binding is not None and binding.layout_key is not None:
-            layout = self._classes.get(binding.layout_key)
-            if layout is not None:
-                return layout
+        """Layout do nome no escopo atual: decl local ou layout por nome."""
+        decl = self._local_class_decl(name)
+        if decl is not None:
+            return self._classes_by_decl.get(decl)
         return self._classes.get(name)
 
     def _prepare_interface_ids(self, statements: tuple[TStmt, ...]) -> None:
@@ -111,6 +109,7 @@ class ClassCodegenLowering(LoweringBase):
             if name in self._interface_ids:
                 continue
             self._interface_ids[name] = len(self._interface_ids) + 1
+            self._interface_decls[name] = interface.decl
             self._interface_nodes[name] = interface
             self._interface_method_names[name] = tuple(
                 method.name or "" for method in interface.methods
@@ -149,7 +148,7 @@ class ClassCodegenLowering(LoweringBase):
                 self.builder.store(closure.llvm, slot)
                 globals_[method_name] = slot
             self._interface_default_closures[name] = closures
-            self._interface_default_globals[name] = globals_
+            self._interface_default_globals[interface.decl] = globals_
 
     def _interface_has_method(self, interface: str, name: str) -> bool:
         return name in self._interface_method_infos.get(interface, {})
@@ -251,7 +250,7 @@ class ClassCodegenLowering(LoweringBase):
             init_closure,
         )
 
-        self.builder.store(raw, self._globals[layout.name].storage)
+        self.builder.store(raw, self._globals[self._class_key(layout)].storage)
         self.builder.call(self._function("lox_register_class", _VOID, [_I8_PTR]), [raw])
         self._emit_class_methods(layout)
         self._emit_ctor(layout)
@@ -274,7 +273,9 @@ class ClassCodegenLowering(LoweringBase):
     def _class_super_pointer(self, layout: ClassLayout) -> Any:
         if layout.super_name is None:
             return llvm_ir.null_pointer()
-        return self.builder.load(self._globals[layout.super_name].storage)
+        if layout.super_layout is None:
+            return llvm_ir.null_pointer()
+        return self.builder.load(self._globals[self._class_key(layout.super_layout)].storage)
 
     def _class_vtable(self, layout: ClassLayout, super_ptr: Any) -> Any:
         if not layout.vtable_size:
@@ -440,7 +441,12 @@ class ClassCodegenLowering(LoweringBase):
             slot = self.builder.gep(vtable, [llvm_ir.constant(_I32, method.index)])
             return self.builder.load(slot)
 
-        slot = self._interface_default_globals.get(interface, {}).get(method_name)
+        interface_decl = self._interface_decls.get(interface)
+        slot = (
+            None
+            if interface_decl is None
+            else self._interface_default_globals.get(interface_decl, {}).get(method_name)
+        )
         if slot is None:
             raise BackendError(
                 f"Interface method '{interface}.{method_name}' has no implementation.",
@@ -501,6 +507,7 @@ class ClassCodegenLowering(LoweringBase):
             vtable_size=new_methods,
             instance_type=instance_type,
             decl_token=self._decl_span(klass.decl),
+            decl=klass.decl,
             interfaces=klass.interfaces,
         )
         effective = init
@@ -516,6 +523,8 @@ class ClassCodegenLowering(LoweringBase):
             [_I8_PTR, *ctor_params],
         )
         self._classes[key] = layout
+        self._classes_by_decl[klass.decl] = layout
+        self._class_decls.setdefault(name, []).append((id(self._scopes[-1]), klass.decl))
         if name not in self._classes:
             self._classes[name] = layout
 
@@ -523,7 +532,7 @@ class ClassCodegenLowering(LoweringBase):
         if self._decl(klass.decl).cell:
             cell = self._alloc_cell()
             self.builder.store(raw, self._cell_pointer(cell, TypeDesc(ValueType.CLASS)))
-            self._scopes[-1][name] = Binding(
+            self._scopes[-1][klass.decl] = Binding(
                 cell,
                 ValueType.CLASS,
                 cell=True,
@@ -533,7 +542,7 @@ class ClassCodegenLowering(LoweringBase):
         else:
             slot = self.builder.alloca(_I8_PTR, name=name)
             self.builder.store(raw, slot)
-            self._scopes[-1][name] = Binding(
+            self._scopes[-1][klass.decl] = Binding(
                 slot,
                 ValueType.CLASS,
                 class_name=name,
@@ -638,7 +647,7 @@ class ClassCodegenLowering(LoweringBase):
         instance = Value(ValueType.INSTANCE, raw, class_name=layout.name)
         struct_ = self.builder.bitcast(raw, layout.instance_type.as_pointer())
         if descriptor is None:
-            descriptor = self.builder.load(self._globals[layout.name].storage)
+            descriptor = self.builder.load(self._globals[self._class_key(layout)].storage)
         self.builder.store(
             descriptor,
             self.builder.gep(
@@ -693,7 +702,7 @@ class ClassCodegenLowering(LoweringBase):
         return target.class_name
 
     def _class_pointer(self, name: str, line: int, column: int = 0) -> Any:
-        binding = self._globals.get(name)
+        binding = self._class_binding(name)
         if binding is None:
             raise _unsupported(f"Class '{name}'", line)
         return self._guard_closure(self._load_binding(binding), name, line, column)
@@ -1146,9 +1155,7 @@ class ClassCodegenLowering(LoweringBase):
         )
 
     def _this(self, expr: This) -> Value:
-        binding = self._find_binding("this")
-        if binding is None:
-            raise BackendError("'this' outside a method.", self._line(expr.span))
+        binding = self._lookup(expr.ref, self._line(expr.span))
         return self._load_binding(binding)
 
     def _make_raw_closure(
@@ -1346,7 +1353,9 @@ class ClassCodegenLowering(LoweringBase):
         return self._bind_method_closure(instance, layout, method, method_closure)
 
     def _this_value(self, line: int) -> Value:
-        binding = self._find_binding("this")
+        if self._this_decl is None:
+            raise BackendError("'this' outside a method.", line)
+        binding = self._lookup_decl(self._this_decl)
         if binding is None:
             raise BackendError("'this' outside a method.", line)
         return self._load_binding(binding)
@@ -1360,9 +1369,9 @@ class ClassCodegenLowering(LoweringBase):
         if base is None:
             raise BackendError("'super' without a superclass.", line)
 
-        instance = self._this_value(line)
+        instance = self._load_binding(self._lookup(expr.receiver, line))
         name = expr.method
-        descriptor = self.builder.load(self._globals[base.name].storage)
+        descriptor = self.builder.load(self._globals[self._class_key(base)].storage)
         desc_struct = self.builder.bitcast(descriptor, _CLASS_DESC.as_pointer())
 
         if name == "init":

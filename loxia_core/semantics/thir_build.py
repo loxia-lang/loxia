@@ -562,14 +562,24 @@ class _Builder:
 
         if isinstance(stmt, Var):
             initializer = self._expr(stmt.initializer) if stmt.initializer is not None else None
-            decl = self._new_decl(
-                stmt.name.lexeme,
-                stmt.type_annotation,
-                stmt.mutable,
-                DeclKind.VAR,
-                self._tok(stmt.name),
-            )
-            self._declare(stmt.name.lexeme, decl)
+            # `val x = 1; var x = 2` no topo é uma redeclaração global (o interpretador
+            # mantém um único binding e o `val` vira R1009); reutilizar o `Decl` mantém
+            # o mesmo slot e o `.ll` idêntico.
+            existing = self._scopes[-1].get(stmt.name.lexeme)
+            if existing is not None and existing.unit is None and len(self._scopes) == 1:
+                decl = existing.decl
+                # O site do R1009 é a *última* declaração, não a primeira; o `Decl`
+                # é único, mas o span acompanha a redeclaração corrente.
+                self._drafts[decl - 1].span = self._tok(stmt.name)
+            else:
+                decl = self._new_decl(
+                    stmt.name.lexeme,
+                    stmt.type_annotation,
+                    stmt.mutable,
+                    DeclKind.VAR,
+                    self._tok(stmt.name),
+                )
+                self._declare(stmt.name.lexeme, decl)
             return TVarStmt(span=span, decl=decl, initializer=initializer)
 
         if isinstance(stmt, Destructure):

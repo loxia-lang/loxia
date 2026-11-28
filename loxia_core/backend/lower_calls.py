@@ -254,8 +254,10 @@ class CallLowering(LoweringBase):
         )
 
     def _is_bound_ref(self, ref: Ref) -> bool:
-        """O nome tem binding no lowering (local/captura ou global já declarada)."""
-        return ref.storage in (Storage.LOCAL, Storage.CAPTURE) or ref.name in self._globals
+        """O nome tem binding no lowering (decl ou classe builtin sem decl)."""
+        return ref.decl is not None or (
+            ref.storage in (Storage.GLOBAL, Storage.BUILTIN) and ref.name in self._class_keys
+        )
 
     def _prepare_call_arguments(
         self,

@@ -195,6 +195,7 @@ class ClassLayoutLowering(LoweringBase):
             vtable_size=base_methods + new_methods,
             instance_type=instance_type,
             decl_token=self._decl_span(klass.decl),
+            decl=klass.decl,
             display_name=klass.display_name,
             interfaces=klass.interfaces,
         )
@@ -210,9 +211,11 @@ class ClassLayoutLowering(LoweringBase):
             ctor_params,
         )
         self._classes[name] = layout
+        self._class_keys[name] = klass.decl
+        self._classes_by_decl[klass.decl] = layout
 
         slot = llvm_ir.global_variable(self.module, f"g.{name}", _I8_PTR)
-        self._globals[name] = Binding(
+        self._globals[klass.decl] = Binding(
             slot,
             ValueType.CLASS,
             class_name=name,

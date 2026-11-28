@@ -170,3 +170,43 @@ def test_build_thir_is_the_only_checker_reader() -> None:
         "tabela do checker lida fora de build_thir na rota de compilação; o THIR "
         "é o único contrato com os motores:\n" + "\n".join(offenders)
     )
+
+
+def _function(tree: ast.AST, name: str) -> ast.FunctionDef:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return node
+    raise AssertionError(f"função {name} não encontrada")
+
+
+def test_binding_frames_are_keyed_by_declid() -> None:
+    """Os frames de binding não podem voltar a ser `dict[str, Binding]`."""
+    tree = ast.parse((BACKEND / "lower_base.py").read_text(encoding="utf-8"))
+    annotations = {
+        node.target.id: node.annotation
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id in {"_scopes", "_captures", "_globals"}
+    }
+    assert set(annotations) == {"_scopes", "_captures", "_globals"}
+    for name, annotation in annotations.items():
+        text = ast.unparse(annotation)
+        assert "DeclId" in text or "BindingKey" in text, f"{name} não usa DeclId/BindingKey: {text}"
+
+
+def test_lookup_and_replace_do_not_index_by_name() -> None:
+    """`_lookup`/`_replace_binding` resolvem por `Ref.decl`, nunca pelo nome."""
+    source = (BACKEND / "lower_variables.py").read_text(encoding="utf-8")
+    assert "_find_binding" not in source, "o lowering voltou a buscar binding por nome"
+    tree = ast.parse(source)
+    for name in ("_lookup", "_replace_binding"):
+        function = _function(tree, name)
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Subscript):
+                continue
+            index = ast.unparse(node.slice)
+            assert ".name" not in index, f"{name} indexa por nome: {index}"
+            assert "'this'" not in index and '"this"' not in index, (
+                f"{name} indexa o receptor por string: {index}"
+            )

@@ -17,6 +17,7 @@ from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.ty import FnTy, Ty
 from loxia_core.thir import (
+    DeclId,
     TExpr,
     TFunction,
 )
@@ -255,8 +256,9 @@ def merge_callable_metadata(left: Value, right: Value) -> tuple[Any, Any, Any]:
 
 @dataclass(frozen=True)
 class CaptureBinding:
-    """Uma captura já resolvida: nome e binding (célula) do escopo externo."""
+    """Uma captura já resolvida: decl, nome e binding (célula) do escopo externo."""
 
+    decl: DeclId
     name: str
     binding: Binding
 
@@ -313,6 +315,8 @@ class ClassLayout:
     instance_type: Any = None
     # Declaração da classe: nome exibível nos frames e posição do R1015 no ctor.
     decl_token: Span | None = None
+    # `DeclId` da classe-fonte; `None` em classes sintéticas (`Exception`/`RuntimeError`).
+    decl: DeclId | None = None
     # `Exception`/`RuntimeError`: ctor sintético de 1 argumento (`message`),
     # sem `init` no AST. Ver `_ctor_body`/`_call_class`.
     synthetic_exception: bool = False

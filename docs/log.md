@@ -1685,4 +1685,22 @@ Re-check do PR #301 (commit `795e906`):
 
 <!-- triaged: 795e906 -->
 
+## 2026-11-28 — frames por `DeclId` no lowering (#290)
+
+Intervalo: o commit do refactor (backend: `_scopes`/`_captures`/`_globals` por `DeclId`;
+`_lookup`/`_replace_binding` por `Ref.decl`; classes/genéricos/interface/exceções).
+
+- `docs/spec/garantias.md` — **no-change**: o `.ll` do corpus é byte-idêntico; I1/I4 e o
+  corpus não mudaram.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não mudou; os frames são
+  internos ao lowering.
+- `docs/tech/mcp.md` — **no-change**: CLI/MCP sem mudança.
+- `docs/tech/test-report.md` — **no-change**: a página não fixa a contagem; a suíte passou a
+  3629.
+- `docs/tech/thir.md` — **updated**: a seção de bindings explica os frames por
+  `DeclId`/`SyntheticKey` e o `Ref.decl`; o `tests/test_thir_boundary.py` policia.
+
+<!-- triaged: pending -->
+
+
 
