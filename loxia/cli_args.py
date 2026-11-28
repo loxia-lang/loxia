@@ -773,9 +773,9 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
         groups.execution.add_argument(
             "--max-iterations",
             type=int,
-            default=10,
+            default=64,
             metavar="N",
-            help="rodadas de fix (default: 10)",
+            help="rodadas de fix (default: 64; 0 = não aplica)",
         )
         groups.general.add_argument("--json", action="store_true", help="resumo em JSON")
     elif command == "test":

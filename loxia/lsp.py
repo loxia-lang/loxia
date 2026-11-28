@@ -1744,13 +1744,17 @@ class Server:
             ordered = sorted(entries, key=lambda item: _range_key(item["range"]))
             kept: list[dict[str, object]] = []
             last_end: tuple[int, int] | None = None
+            last_zero_width = False
             for entry in ordered:
                 start, end = _range_key(entry["range"])
-                if last_end is not None and start < last_end:
+                if last_end is not None and (
+                    start < last_end or (start == last_end and last_zero_width)
+                ):
                     overlaps = True
                     break
                 kept.append(entry)
                 last_end = end
+                last_zero_width = start == end
             if overlaps:
                 break
             merged[uri] = kept

@@ -14,6 +14,15 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **E3016 com reparo de wiring** ([#281](https://github.com/loxia-lang/loxia/issues/281),
+  [ADR-0162](docs/adr/0162-reparos-de-e3016-wiring-e-geracao.md)): o diagnóstico de campo não
+  inicializado agora oferece um fix `safe` que liga um parâmetro existente de `init`
+  (`this.<campo> = <param>`) e um fix `unsafe` que gera o parâmetro e a ligação (ou o `init`
+  inteiro quando ele não existe). O `loxia fix` aplica só o `safe`; o editor mostra os dois; o
+  `= <default>` continua `unsafe` e só aparece quando o tipo tem default. O caso com `return`
+  que deixa o campo faltando não ganha wiring (o append no fim não cobre esse caminho).
+
+
 - **`run` compila com cache e `--interpret` mantém o tree-walk**
   ([#244](https://github.com/loxia-lang/loxia/issues/244),
   [ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),

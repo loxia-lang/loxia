@@ -202,9 +202,12 @@ half-open; `column` is 1-based in code points and `offset` is 0-based in UTF-8 b
 
 `fixes` is an additive list (it may stay empty): each item has `applicability`
 (`safe`/`unsafe`), `message` and `edits[]` with `span` + `new_text`. W1001/W1002 and local
-E3004 emit `safe`; E3003, E2001, E2002, E2009, E3002, E3015, E3016, E3018 and E3004 in a
-public API emit `unsafe`; `safe` is only applied automatically when there is proof of
-behavior preservation
+E3004 emit `safe`; E3016 emits a `safe` wiring fix when an existing `init` parameter can be
+assigned to the field without changing the signature (the field is never assigned, the
+parameter is not reassigned or shadowed, the type is assignable, and no `return` leaves the
+field missing); E3003, E2001, E2002, E2009, E3002, E3015, E3018, E3016's default/generated
+repairs and E3004 in a public API emit `unsafe`; `safe` is only applied automatically when
+there is proof of behavior preservation
 ([ADR-0093](../adr/0093-cli-agent-friendly-e-reparo.md), analysis in
 [`tech/fixes.md`](../tech/fixes.md)).
 
