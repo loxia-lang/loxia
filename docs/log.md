@@ -1631,4 +1631,13 @@ Intervalo: `6e3e395` (parser, formatter, corpus, snapshots e spec da #291).
 
 <!-- triaged: 6e3e395 -->
 
+## 2026-11-28 — correções do converge da #291
+
+Intervalo: `c85a874` (hardline do corpo, grupo mantido com comentário, erro dirigido e lambda).
+
+- `docs/tech/thir.md` — **no-change**: o THIR continua descartando `Grouping`; as correções
+  foram no parser/formatter, sem nó novo.
+
+<!-- triaged: c85a874 -->
+
 
