@@ -392,3 +392,128 @@ def test_e3016_add_parameter_before_optional(tmp_path: Path) -> None:
     assert "fn init(y: Int, a: Int = 1)" in fixed
     assert run_cli("check", str(path)).returncode == 0
     assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_same_line_init_body_stays_parseable(tmp_path: Path) -> None:
+    source = 'class C {\n  val x: Int\n\n  fn init(x: Int) { print("hi") }\n}\n'
+    path = tmp_path / "inline.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    fixed = path.read_text(encoding="utf-8")
+    assert "this.x = x" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_fix(path, "--apply", "--json").returncode == 0
+
+
+def test_e3016_trailing_comma_init_gets_a_valid_parameter(tmp_path: Path) -> None:
+    source = (
+        "class C {\n  val x: Int\n  val y: Int\n\n  fn init(x: Int,) {\n    this.x = x\n  }\n}\n"
+    )
+    path, diagnostic = _e3016_fixes(source, tmp_path, "trailing.lx")
+    fix = diagnostic["fixes"][0]
+
+    fixed = _apply_fix_edits(source, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(x: Int, y: Int,)" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+
+
+def test_e3016_generate_init_in_nested_class_is_canonical(tmp_path: Path) -> None:
+    source = "fn outer() -> Nil {\n  class Inner {\n    val x: Int\n  }\n}\n"
+    path, diagnostic = _e3016_fixes(source, tmp_path, "nested.lx")
+    fix = diagnostic["fixes"][0]
+
+    fixed = _apply_fix_edits(source, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(x: Int)" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_two_safe_wires_stay_in_declaration_order(tmp_path: Path) -> None:
+    source = "class C {\n  val a: Int\n  val b: String\n\n  fn init(a: Int, b: String) {}\n}\n"
+    path = tmp_path / "two.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    fixed = path.read_text(encoding="utf-8")
+    assert fixed.index("this.a = a") < fixed.index("this.b = b")
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_variadic_init_gets_no_add_parameter_fix(tmp_path: Path) -> None:
+    source = "class C {\n  val x: Int\n\n  fn init(a: Int, ...rest: Int) {\n  }\n}\n"
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "variadic.lx")
+
+    assert all("Add parameter" not in fix["message"] for fix in diagnostic["fixes"])
+
+
+def test_e3016_branch_assigned_field_gets_no_wiring_fix(tmp_path: Path) -> None:
+    source = (
+        "class C {\n"
+        "  val x: Int\n"
+        "\n"
+        "  fn init(x: Int) {\n"
+        "    if (true) {\n"
+        "      this.x = x\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "branch.lx")
+
+    assert all(fix["applicability"] != "safe" for fix in diagnostic["fixes"])
+
+
+def test_e3016_return_missing_field_gets_no_wiring_fix(tmp_path: Path) -> None:
+    source = (
+        "class C {\n  val x: Int\n\n  fn init() {\n    if (true) {\n      return\n    }\n  }\n}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "return.lx")
+
+    assert all(
+        "Wire parameter" not in fix["message"]
+        and "Add parameter" not in fix["message"]
+        and "Generate" not in fix["message"]
+        for fix in diagnostic["fixes"]
+    )
+
+
+def test_e3016_fixes_are_deterministic(tmp_path: Path) -> None:
+    path = tmp_path / "deterministic.lx"
+    path.write_text(USER_ADD, encoding="utf-8")
+
+    first = json.loads(run_cli("check", "--json", str(path)).stdout)
+    second = json.loads(run_cli("check", "--json", str(path)).stdout)
+    first_fixes = next(item["fixes"] for item in first["diagnostics"] if item["code"] == "E3016")
+    second_fixes = next(item["fixes"] for item in second["diagnostics"] if item["code"] == "E3016")
+
+    assert first_fixes == second_fixes
+
+
+def test_e3016_generate_init_fields_sequentially(tmp_path: Path) -> None:
+    source = "class C {\n  val a: Int\n  val b: String\n}\n"
+    path = tmp_path / "sequential.lx"
+    path.write_text(source, encoding="utf-8")
+
+    _path, first = _e3016_fixes(source, tmp_path, "sequential.lx")
+    first_fix = first["fixes"][0]
+    first_source = _apply_fix_edits(source, first_fix)
+    path.write_text(first_source, encoding="utf-8")
+
+    _path, second = _e3016_fixes(first_source, tmp_path, "sequential.lx")
+    second_fix = second["fixes"][0]
+    second_source = _apply_fix_edits(first_source, second_fix)
+    path.write_text(second_source, encoding="utf-8")
+
+    assert "fn init(a: Int, b: String)" in second_source
+    assert "this.a = a" in second_source
+    assert "this.b = b" in second_source
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0

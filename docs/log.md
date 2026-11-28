@@ -1653,8 +1653,10 @@ Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
 
 Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
 
-- `docs/spec/erros.md` — **no-change**: a mensagem e a semântica de E3016 não mudaram; só o
-  conjunto de `fixes`.
+- `docs/spec/erros.md` — **updated** (converge): o parágrafo de `fixes` agora lista o wiring
+  `safe` do E3016; a triagem original dizia no-change por engano.
+- `docs/tech/fixes.md` — **updated** (converge): o status e a tabela de `safe` listam o wiring
+  do E3016.
 - `docs/spec/garantias.md` — **no-change**: as promessas e o corpus não mudaram; o gerador não
   foi tocado.
 - `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os

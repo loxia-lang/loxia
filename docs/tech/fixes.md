@@ -1,7 +1,8 @@
 # Reliable fixes: who produces them, what is safe, and what is left for later
 
-**Status:** `W1001`/`W1002` (`safe`); `E2001`/`E2002`/`E2009`/`E3002`/`E3003`/
-`E3015`/`E3016`/`E3018` (`unsafe`); `E3004` (`safe` in a local function/lambda, `unsafe` in
+**Status:** `W1001`/`W1002` (`safe`); `E3016` (safe wiring of an existing `init` parameter;
+`unsafe` generation of the parameter/`init` and default); `E2001`/`E2002`/`E2009`/`E3002`/
+`E3003`/`E3015`/`E3018` (`unsafe`); `E3004` (`safe` in a local function/lambda, `unsafe` in
 the public API); `loxia fix` (safe-only) and `codeAction` implemented (2026-11-16).
 **Decision:** [ADR-0093](../adr/0093-cli-agent-friendly-e-reparo.md) (repair schema and
 protocol), [ADR-0075](../adr/0075-diagnosticos-estruturados.md) (diagnostics),
@@ -55,6 +56,7 @@ bytes. The schema is additive (v1): `fixes: []` when there is no candidate.
 | **W1002** unused import | Resolver/Loader | modules only have declarations (the loader rejects an executable statement) and imports are **not re-exported**; with no use as a value/type, removing the line is safe | removing an import used as a type/value or re-exported |
 | **W1001** unread local | Resolver | renames the declaration to a unique `_unused_N` (does not remove it); the initializer keeps running | the new name colliding or changing shadowing (mitigated by the name set) |
 | **E3004** missing annotation | Checker | **exact** type of a literal default or of equal literal `return`s, in a local function/lambda (does not change the public API); no `<error>`/type var | annotating `Any`/a wrong inferred type changes the check |
+| **E3016** uninitialized field | Checker (wiring) | an `init` exists and a parameter has the field's name; the field is never assigned in `init` (including nested lambdas/functions); the parameter is not reassigned and there is no top-level binding with its name; the parameter type is assignable to the field; the field is missing on the normal path and no `return` leaves it missing. The fix appends `this.<field> = <param>` without changing the signature | a field assigned on a branch/lambda, a reassigned parameter, a `return` that leaves the field missing, or an incompatible type: those get no wiring fix (the `unsafe` default/generate remains) |
 
 Implemented: **W1001** (rename), **W1002** (remove import; structural purity: the loader
 only accepts declarations in a module and imports are not re-exported), **E3003**
@@ -94,8 +96,9 @@ scan (value + type annotation).
 2. ✅ **E3003 `unsafe`**: replaces the token with the candidate from `help`; `isPreferred: false`.
 3. ✅ **W1002 `safe`**: removes the unused import line; structural purity of the loader.
 4. ✅ **E2002/E2009 `unsafe`**: changes `val`→`var` in the local/field; never auto-applied.
-5. ✅ **E2001/E3016/E3018/E3002/E3015**: rename with uses, primitive default, default
-   return, removal of extra arguments and method rename.
+5. ✅ **E2001/E3016/E3018/E3002/E3015**: rename with uses, safe wiring of an existing
+   `init` parameter, `unsafe` generation of the parameter/`init` and primitive default,
+   default return, removal of extra arguments and method rename.
 6. ✅ **E3004**: marks `safe` in a local function/lambda and `unsafe` in the public API; only
    with a literal default or equal literal `return`s. Without an exact type, it emits no fix.
 

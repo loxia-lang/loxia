@@ -40,7 +40,9 @@ consumidores.
    (não há como adivinhar os argumentos de `super.init`; nesse caso o fix não é oferecido).
    Gera `fn init(<campo>: <Tipo>) { this.<campo> = <campo> }` no corpo da classe, com a
    indentação canônica. Um fix por campo; aplicar em ordem de declaração produz a ordem de
-   declaração.
+   declaração. Os edits `unsafe` são por campo e **não** são aplicáveis em lote: aplicar dois
+   de um mesmo snapshot (todos os `--json` de uma vez) produz dois `init`; o consumidor deve
+   aplicar um, reanalisar e aplicar o próximo (é o que `loxia fix` faz para os `safe`).
 4. **Default continua `unsafe`.** `= <default>` só quando a anotação tem default
    (`_default_value`); nunca `= nil` para não-opcional.
 5. **Multi-return não ganha wiring.** Se o campo falta num caminho com `return`, o append no fim
@@ -49,7 +51,10 @@ consumidores.
 6. **Determinismo e forma.** Ordem de declaração, sem reordenação/timestamps; o bloco gerado é
    exatamente o que `loxia fmt` produz (duas espaços por nível, uma atribuição por linha); o
    teste aplica, roda `--check` e `fmt --check`. O checker é o único produtor; motores não são
-   tocados.
+   tocados. O `loxia fix` aplica **um diagnóstico `safe` por rodada** e reanalisa, para que
+   dois campos no fim do mesmo `init` fiquem na ordem de declaração e sem linha só de
+   indentação; o `source.fixAll` do LSP não é oferecido quando dois edits `safe` compartilham
+   a mesma posição zero-width (o quickfix por campo continua).
 
 ## Consequências
 
@@ -90,8 +95,11 @@ consumidores.
 ## Como verificar
 
 - `tests/test_fix.py`: o fix SAFE fecha com `loxia fix`; o UNSAFE fica sujo e aparece no
-  `--json`; aplicar o edit UNSAFE deixa `--check` limpo e `fmt --check` no-op; determinismo.
-- `tests/test_lsp.py`: a code action oferece o `init` gerado; o SAFE é `isPreferred`.
+  `--json`; aplicar o edit UNSAFE deixa `--check` limpo e `fmt --check` no-op; determinismo;
+  corpo de `init` na mesma linha, vírgula final, classe aninhada, dois `safe` no mesmo `init`,
+  variádico e os negativos (return/campo atribuído num ramo).
+- `tests/test_lsp.py`: a code action oferece o `init` gerado; o SAFE é `isPreferred`; o
+  `source.fixAll` fica ausente quando os dois `safe` compartilham a posição.
 - Casos negativos: multi-return, parâmetro reatribuído, binding de topo, tipo incompatível,
   superclasse com `init` — nenhum recebe wiring.
 - `docs/tech/fixes.md` atualizado; `make check` verde.

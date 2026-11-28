@@ -15,6 +15,7 @@ from loxia_core.diagnostics.diagnostic import (
     Applicability,
     Edit,
     Fix,
+    Position,
     Span,
 )
 from loxia_core.diagnostics.error_reporter import ErrorReporter
@@ -2238,6 +2239,48 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         span = span_of_token(token, self._reporter.file)
         return Span(span.file, span.start, span.start)
 
+    def _last_token(self, value: object) -> Token | None:
+        best: Token | None = None
+
+        def walk(item: object) -> None:
+            nonlocal best
+            if isinstance(item, Token):
+                if best is None or (item.offset or 0) > (best.offset or 0):
+                    best = item
+                return
+            if is_dataclass(item) and not isinstance(item, type):
+                for entry in fields(item):
+                    walk(getattr(item, entry.name))
+            elif isinstance(item, (list, tuple)):
+                for entry in item:
+                    walk(entry)
+
+        walk(value)
+        return best
+
+    def _param_end_span(self, param: Param) -> Span:
+        file = self._reporter.file
+        name_span = span_of_token(param.name, file)
+        end = Position(
+            name_span.start.line,
+            (name_span.start.column or 1) + len(param.name.lexeme),
+            (name_span.start.offset or 0) + len(param.name.lexeme),
+        )
+        if param.type_span is not None and (param.type_span.end.offset or 0) > (end.offset or 0):
+            end = param.type_span.end
+        if param.default is not None:
+            last = self._last_token(param.default)
+            if last is not None:
+                span = span_of_token(last, file)
+                candidate = Position(
+                    span.start.line,
+                    (span.start.column or 1) + len(last.lexeme),
+                    (span.start.offset or 0) + len(last.lexeme),
+                )
+                if (candidate.offset or 0) > (end.offset or 0):
+                    end = candidate
+        return Span(file, end, end)
+
     def _default_initialization_fix(self, field: Field, default: str) -> Fix:
         assert field.end is not None
         span = span_of_token(field.end, self._reporter.file)
@@ -2254,16 +2297,19 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return None
         at = self._insertion_span(initializer.end)
         base = self._class_indent(stmt)
-        if initializer.body:
-            text = " " * 2 + f"this.{name} = {name}" + "\n" + " " * (base + 2)
+        closing = base + 2
+        if (initializer.end.column or 0) == closing + 1:
+            # The brace starts its own line: the insertion point already sits after
+            # the closing indent, so only the body line and the brace indent are new.
+            text = " " * 2 + f"this.{name} = {name}" + "\n" + " " * closing
         else:
-            text = "\n" + " " * (base + 4) + f"this.{name} = {name}" + "\n" + " " * (base + 2)
+            # Empty `{}` or a statement sharing the brace line: start on a new line.
+            text = "\n" + " " * (base + 4) + f"this.{name} = {name}" + "\n" + " " * closing
         return Fix(Applicability.SAFE, f"Wire parameter '{name}'.", (Edit(at, text),))
 
     def _generate_init_fix(self, stmt: Class, name: str, field_ty: Ty) -> Fix | None:
         if stmt.end is None:
             return None
-        at = self._insertion_span(stmt.end)
         base = self._class_indent(stmt)
         text = (
             "\n"
@@ -2275,6 +2321,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             + "}\n"
             + " " * base
         )
+        if (stmt.end.column or 0) == base + 1:
+            span = span_of_token(stmt.end, self._reporter.file)
+            start = Position(span.start.line, 1, (span.start.offset or 0) - base)
+            at = Span(span.file, start, span.start)
+        else:
+            at = self._insertion_span(stmt.end)
         return Fix(Applicability.UNSAFE, f"Generate 'init' with '{name}'.", (Edit(at, text),))
 
     def _add_parameter_fix(
@@ -2283,21 +2335,24 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if initializer.params_end is None:
             return None
         params = initializer.params
+        if any(param.variadic for param in params):
+            # A variadic init is already refused (E3012); inserting before `...`
+            # would move the ellipsis and turn one error into two.
+            return None
         first_optional = next(
-            (
-                index
-                for index, param in enumerate(params)
-                if param.default is not None or param.variadic
-            ),
+            (index for index, param in enumerate(params) if param.default is not None),
             len(params),
         )
         rendered = display(field_ty)
         if first_optional < len(params):
             at = self._insertion_span(params[first_optional].name)
             text = f"{name}: {rendered}, "
+        elif params:
+            at = self._param_end_span(params[-1])
+            text = f", {name}: {rendered}"
         else:
             at = self._insertion_span(initializer.params_end)
-            text = (", " if params else "") + f"{name}: {rendered}"
+            text = f"{name}: {rendered}"
         wire = self._wire_parameter_fix(stmt, initializer, name)
         if wire is None:
             return None

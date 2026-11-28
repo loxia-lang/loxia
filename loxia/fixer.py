@@ -51,8 +51,15 @@ def _check(path: Path, source: str) -> list[Diagnostic]:
 
 
 def _safe_edits(diagnostics: list[Diagnostic], file: str) -> list[tuple[int, int, str, Diagnostic]]:
-    edits: list[tuple[int, int, str, Diagnostic]] = []
+    """Edições seguras do primeiro diagnóstico que tem alguma.
+
+    Aplicar um diagnóstico por rodada mantém a ordem de declaração e evita
+    que duas edições no mesmo offset (dois campos no fim do mesmo `init`)
+    se anulem ou deixem uma linha só com indentação. O laço de `run_fix`
+    reanalisa o arquivo entre as rodadas.
+    """
     for diagnostic in diagnostics:
+        edits: list[tuple[int, int, str, Diagnostic]] = []
         for fix in diagnostic.fixes:
             if fix.applicability is not Applicability.SAFE:
                 continue
@@ -64,7 +71,9 @@ def _safe_edits(diagnostics: list[Diagnostic], file: str) -> list[tuple[int, int
                 if start is None or end is None:
                     continue
                 edits.append((start, end, edit.new_text, diagnostic))
-    return edits
+        if edits:
+            return edits
+    return []
 
 
 def _apply(source: str, edits: list[tuple[int, int, str, Diagnostic]]) -> str:

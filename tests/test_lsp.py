@@ -1693,3 +1693,114 @@ def test_lsp_code_action_expoes_fix_de_e3016(tmp_path: Path) -> None:
     finally:
         process.terminate()
         process.wait(timeout=5)
+
+
+def test_lsp_code_action_de_e3016_marca_o_wiring_safe_como_preferido(tmp_path: Path) -> None:
+    uri = (tmp_path / "safe_wire.lx").as_uri()
+    source = "class C {\n  val x: Int\n\n  fn init(x: Int) {}\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+        assert any(item["code"] == "E3016" for item in diagnostics)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 5, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        actions = read(process)["result"]
+        wired = next(action for action in actions if "Wire parameter 'x'" in action["title"])
+        assert wired["isPreferred"] is True
+        edits = wired["edit"]["changes"][uri]
+        assert "this.x = x" in edits[0]["newText"]
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_fix_all_nao_oferece_dois_wires_no_mesmo_offset(tmp_path: Path) -> None:
+    uri = (tmp_path / "two_wires.lx").as_uri()
+    source = "class C {\n  val a: Int\n  val b: String\n\n  fn init(a: Int, b: String) {}\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 7, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        actions = read(process)["result"]
+        titles = [action["title"] for action in actions]
+        assert any("Wire parameter 'a'" in title for title in titles)
+        assert any("Wire parameter 'b'" in title for title in titles)
+        assert not any(title == "Fix all safe fixes" for title in titles)
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
