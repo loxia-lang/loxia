@@ -1629,3 +1629,67 @@ def test_lsp_request_after_change_sees_the_new_text(tmp_path: Path) -> None:
         if process.poll() is None:
             process.kill()
             process.wait(timeout=5)
+
+
+def test_lsp_code_action_expoes_fix_de_e3016(tmp_path: Path) -> None:
+    uri = (tmp_path / "dto.lx").as_uri()
+    source = "class C {\n  val x: Int\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+        assert any(item["code"] == "E3016" for item in diagnostics)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 3, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        response = read(process)
+        actions = response["result"]
+        titles = [action["title"] for action in actions]
+        assert any("Generate 'init' with 'x'" in title for title in titles)
+        assert all(action["kind"] == "quickfix" for action in actions)
+        assert not any(action["isPreferred"] for action in actions)
+
+        generated = next(
+            action for action in actions if "Generate 'init' with 'x'" in action["title"]
+        )
+        edits = generated["edit"]["changes"][uri]
+        assert "fn init(x: Int)" in edits[0]["newText"]
+        assert "this.x = x" in edits[0]["newText"]
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)

@@ -72,7 +72,7 @@ scan (value + type annotation).
 | **E2001** duplicate variable | rename the second one + all uses (implemented) | changes which binding each use resolves to |
 | **E2002** assignment to `val` | change `val`→`var` (implemented) | changes capture/mutability and behavior |
 | **E2009** immutable field | change `val`→`var` on the field (implemented) | changes the API and capture semantics |
-| **E3016** uninitialized field | add `= <default>` (implemented for primitives/optionals) | the default is a choice; no single default for classes |
+| **E3016** uninitialized field | wire an existing parameter (`safe`); generate the parameter/init (`unsafe`); add `= <default>` (`unsafe`) | the default silently changes the contract; wiring is preferred; generating changes arity |
 | **E3018** return path | add `return <default>` (implemented for primitives/optionals) | the value is the author's intent |
 | **E3002** arity | remove extra arguments (implemented; missing ones have no fix) | it is not known which argument is left over |
 | **E3015** invalid override | rename the method (implemented) | it may be an intentional override with the wrong signature |
