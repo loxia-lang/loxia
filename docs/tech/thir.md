@@ -82,6 +82,10 @@ e instanciação genérica, que não têm `Decl` de fonte. Nome `BUILTIN` de fun
 ganha slot de variável; classe `BUILTIN` entra em `_class_keys` só para achar o
 `SyntheticKey`. `tests/test_thir_boundary.py` policia os tipos dos frames e as duas funções.
 
+Redeclaração top-level de `val`/`var` reusa o `Decl` (um slot só, como no interpretador) e o
+`Decl.span` acompanha a **última** declaração; por isso o manifesto THIR muda para os dois
+casos de redeclaração, não só para o `val` que falha com R1009.
+
 A ordem de `captures` é **canônica: por nome**. Dois produtores independentes (o Python de
 hoje e o checker em Loxia da F6) chegam ao mesmo índice, e o snapshot não muda por causa de
 ordem de travessia. Nome repetido na mesma função é ambiguidade de `env`: o produtor falha em

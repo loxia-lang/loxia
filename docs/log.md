@@ -1702,5 +1702,18 @@ Intervalo: o commit do refactor (backend: `_scopes`/`_captures`/`_globals` por `
 
 <!-- triaged: 79f454a -->
 
+## 2026-11-28 — converge #302 (#290): frames por `DeclId` no lowering
+
+Intervalo: 79f454a..HEAD (fixes do converge).
+
+- `docs/spec/garantias.md` — **updated**: novo golden `local_class_shadow_block` (392 casos;
+  o nível sobe 391→392).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso novo.
+- `docs/tech/thir.md` — **updated**: a redeclaração top-level de `val`/`var` reusa o `Decl` e
+  o span acompanha o último sítio (o manifesto THIR muda nos dois casos).
+
+<!-- triaged: pending -->
+
+
 
 

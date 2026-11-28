@@ -304,7 +304,6 @@ class FunctionLowering(LoweringBase):
         saved_cleanup = self._cleanup_stack
         saved_loops = self._loop_stack
         saved_emitting_finally = self._emitting_finally
-        saved_this_decl = self._this_decl
 
         self._function_ir = info.ir
         self._type_subst = {**self._type_subst, **(info.type_subst or {})}
@@ -316,7 +315,6 @@ class FunctionLowering(LoweringBase):
         self._cleanup_stack = []
         self._loop_stack = []
         self._emitting_finally = set()
-        self._this_decl = fn.this_decl
         self.builder = llvm_ir.builder(self._control.new_block(info.ir, "entry"))
         self._stack_enter(info)
 
@@ -431,7 +429,6 @@ class FunctionLowering(LoweringBase):
         self._cleanup_stack = saved_cleanup
         self._loop_stack = saved_loops
         self._emitting_finally = saved_emitting_finally
-        self._this_decl = saved_this_decl
 
     def _seal_blocks(self, function: Any) -> None:
         """Todo bloco precisa de terminador; continuações de panic ficam `unreachable`."""

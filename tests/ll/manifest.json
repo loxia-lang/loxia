@@ -138,6 +138,7 @@
     "tests/cases/literals.lx": "bb63d3142ec5a88e953d8ac877759a3ddbe78aa4a1959b62f9338c2e3bbb7bc5",
     "tests/cases/local_class_capture.lx": "d722c6b7dedb519ce630c30c031d4b48f5bcfb9c37a13cc0151d970f11e2b412",
     "tests/cases/local_class_fields.lx": "b05139011bfb6257a510ad89419f196f8567480e2af3b8ede025fdc74bc2943b",
+    "tests/cases/local_class_shadow_block.lx": "d52da0381a070204a4a5f0ba250dc26ef1b28be0797d677616ebcf0c9fc4cf53",
     "tests/cases/local_function.lx": "047ef0b343462f767621b1c2f6d3b6a4bcabe713340399564b68d111e1370097",
     "tests/cases/logical.lx": "0b14c1e946790729cf80a800c369576f9f0623c8ac9d3b6c0b0cc24719660c9b",
     "tests/cases/map_cycle.lx": "5619c32c9812c35fd4e1391d9fc9d0e72c7fd484d5bf909992abed5476055e13",

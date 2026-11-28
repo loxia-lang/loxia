@@ -249,10 +249,7 @@ class Lowerer(
         self._captures: dict[DeclId, Binding] = {}
         self._globals: dict[BindingKey, Binding] = {}
         self._class_keys: dict[str, BindingKey] = {}
-        self._class_decls: dict[str, list[tuple[int, DeclId]]] = {}
-        self._classes_by_decl: dict[DeclId, ClassLayout] = {}
         self._interface_decls: dict[str, DeclId] = {}
-        self._this_decl: DeclId | None = None
         self._top_level: dict[FnId, FunctionInfo] = {}
         self._class_names: set[str] = set()
         self._classes: dict[str, ClassLayout] = {}

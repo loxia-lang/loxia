@@ -94,10 +94,18 @@ from loxia_core.thir import (
 
 class ClassCodegenLowering(LoweringBase):
     def _class_layout_for_type(self, name: str) -> ClassLayout | None:
-        """Layout do nome no escopo atual: decl local ou layout por nome."""
-        decl = self._local_class_decl(name)
-        if decl is not None:
-            return self._classes_by_decl.get(decl)
+        """Layout do nome no escopo atual: classe local/capturada ou por nome."""
+        for scope in reversed(self._scopes):
+            for binding in scope.values():
+                if binding.class_name == name and binding.layout_key is not None:
+                    layout = self._classes.get(binding.layout_key)
+                    if layout is not None:
+                        return layout
+        for binding in self._captures.values():
+            if binding.class_name == name and binding.layout_key is not None:
+                layout = self._classes.get(binding.layout_key)
+                if layout is not None:
+                    return layout
         return self._classes.get(name)
 
     def _prepare_interface_ids(self, statements: tuple[TStmt, ...]) -> None:
@@ -274,7 +282,11 @@ class ClassCodegenLowering(LoweringBase):
         if layout.super_name is None:
             return llvm_ir.null_pointer()
         if layout.super_layout is None:
-            return llvm_ir.null_pointer()
+            raise BackendError(
+                f"Class '{layout.name}' has a superclass without a layout.",
+                self._line(layout.decl_token),
+                code=Code.BACKEND_INTERNAL,
+            )
         return self.builder.load(self._globals[self._class_key(layout.super_layout)].storage)
 
     def _class_vtable(self, layout: ClassLayout, super_ptr: Any) -> Any:
@@ -523,8 +535,6 @@ class ClassCodegenLowering(LoweringBase):
             [_I8_PTR, *ctor_params],
         )
         self._classes[key] = layout
-        self._classes_by_decl[klass.decl] = layout
-        self._class_decls.setdefault(name, []).append((id(self._scopes[-1]), klass.decl))
         if name not in self._classes:
             self._classes[name] = layout
 
@@ -1351,14 +1361,6 @@ class ClassCodegenLowering(LoweringBase):
         method_slot = self.builder.gep(vtable, [llvm_ir.constant(_I32, method.index)])
         method_closure = self.builder.load(method_slot)
         return self._bind_method_closure(instance, layout, method, method_closure)
-
-    def _this_value(self, line: int) -> Value:
-        if self._this_decl is None:
-            raise BackendError("'this' outside a method.", line)
-        binding = self._lookup_decl(self._this_decl)
-        if binding is None:
-            raise BackendError("'this' outside a method.", line)
-        return self._load_binding(binding)
 
     def _super_method(self, expr: Super) -> Value:
         line = self._line(expr.span)

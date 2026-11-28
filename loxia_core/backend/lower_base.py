@@ -118,15 +118,10 @@ class LoweringBase:
     _captures: dict[DeclId, Binding]
     _globals: dict[BindingKey, Binding]
     _class_keys: dict[str, BindingKey]
-    _class_decls: dict[str, list[tuple[int, DeclId]]]
-    _classes_by_decl: dict[DeclId, ClassLayout]
     _interface_decls: dict[str, DeclId]
-    _this_decl: DeclId | None
 
     def _class_key(self, layout: ClassLayout) -> BindingKey:
         """Chave do valor de classe: decl da fonte, sintética ou decl local."""
-        if layout.local and layout.decl is not None:
-            return layout.decl
         key = self._class_keys.get(layout.name)
         if key is not None:
             return key
@@ -138,23 +133,17 @@ class LoweringBase:
             return layout.decl
         return SyntheticKey("class", layout.name)
 
-    def _local_class_decl(self, name: str) -> DeclId | None:
-        """Decl da classe local mais interna com esse nome (por id de escopo)."""
-        entries = self._class_decls.get(name)
-        if not entries:
-            return None
-        for scope in reversed(self._scopes):
-            scope_id = id(scope)
-            for entry_id, decl in reversed(entries):
-                if entry_id == scope_id:
-                    return decl
-        return None
-
     def _class_binding(self, name: str) -> Binding | None:
-        decl = self._local_class_decl(name)
-        if decl is not None:
-            local: Binding | None = self._lookup_decl(decl)
-            return local
+        """Valor da classe no escopo mais interno: binding de classe local ou
+        capturada (pelo `class_name`/`layout_key` do próprio binding), senão o
+        slot global/sintético de `_class_keys`."""
+        for scope in reversed(self._scopes):
+            for binding in scope.values():
+                if binding.class_name == name and binding.layout_key is not None:
+                    return binding
+        for binding in self._captures.values():
+            if binding.class_name == name and binding.layout_key is not None:
+                return binding
         key = self._class_keys.get(name)
         if key is None:
             return None
@@ -367,9 +356,6 @@ class LoweringBase:
         raise NotImplementedError
 
     def _plain_equality(self, left: Value, right: Value, operator: TokenType) -> Value:
-        raise NotImplementedError
-
-    def _find_binding(self, name: str) -> Binding | None:
         raise NotImplementedError
 
     def _class_layout_for_type(self, name: str) -> ClassLayout | None:

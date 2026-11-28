@@ -212,7 +212,6 @@ class ClassLayoutLowering(LoweringBase):
         )
         self._classes[name] = layout
         self._class_keys[name] = klass.decl
-        self._classes_by_decl[klass.decl] = layout
 
         slot = llvm_ir.global_variable(self.module, f"g.{name}", _I8_PTR)
         self._globals[klass.decl] = Binding(
