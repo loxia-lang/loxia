@@ -85,6 +85,9 @@ decidiu que o leitor do payload é o `std.json`, não um parser paralelo.
 
 - `tests/cases/std_json.lx`: 16 níveis continua parseando; 17 e 256 níveis agora parseiam e
   fazem round-trip com `stringify`; as mensagens de entrada malformada continuam iguais.
+- `tests/cases/std_json_pretty_depth.lx`: um valor de 12.000 níveis construído em laço faz
+  `pretty` falhar rápido com `Stack overflow.` (R1015), sem montar a indentação antes da
+  recursão (#297).
 - `make test-backend`/diferencial: o golden roda nos dois motores com os mesmos bytes.
 - `make stdlib-docs`/`make docs-sync`: `docs/stdlib/json.md` sem o cap.
 - Critério para revisitar: o gatilho da decisão 2 (escritores) ou um documento que estoure o

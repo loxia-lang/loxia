@@ -564,7 +564,10 @@ fn _pretty(value: Any, indent: Int, level: Int) -> String {
     }
     val parts: List[String] = []
     for item in items {
-      parts.push(_spaces(indent * (level + 1)) + _pretty(item, indent, level + 1))
+      # A recursão vem antes da indentação (ADR-0158/#297): um valor acima do contrato
+      # de chamadas falha com R1015 sem alocar `_spaces` em cada nível.
+      val child = _pretty(item, indent, level + 1)
+      parts.push(_spaces(indent * (level + 1)) + child)
     }
     return "[\n" + join(parts, ",\n") + "\n" + _spaces(indent * level) + "]"
   }
@@ -575,12 +578,8 @@ fn _pretty(value: Any, indent: Int, level: Int) -> String {
     }
     val parts: List[String] = []
     for key in entries {
-      parts.push(
-        _spaces(indent * (level + 1)) +
-          _quote(key) +
-          ": " +
-          _pretty(entries[key], indent, level + 1),
-      )
+      val child = _pretty(entries[key], indent, level + 1)
+      parts.push(_spaces(indent * (level + 1)) + _quote(key) + ": " + child)
     }
     return "{\n" + join(parts, ",\n") + "\n" + _spaces(indent * level) + "}"
   }

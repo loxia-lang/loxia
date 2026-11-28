@@ -44,6 +44,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`std.json.pretty` falha rápido em valores profundos** ([#297](https://github.com/loxia-lang/loxia/issues/297)):
+  a indentação de cada nível era montada antes da chamada recursiva, então um valor acima do
+  contrato de profundidade de chamadas gastava tempo (e memória) antes de chegar ao
+  `Stack overflow.`. A recursão agora vem primeiro e o erro `R1015` é imediato; a saída para
+  valores normais não muda.
 - **`run` não imprime warnings e o stderr bate com o interpretador**: o caminho AOT roda o
   resolver com `warn_unused=False` (antes o build check vazava `W1001` no stderr do `run`, e
   `--interpret` era silencioso — violação do I1). `build` continua reportando os avisos e
