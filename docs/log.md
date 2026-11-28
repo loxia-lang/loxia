@@ -1664,6 +1664,14 @@ Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
 - `docs/stdlib/*.md` (30 páginas) — **no-change**: `make stdlib-docs` rodou sem diff; a API da
   stdlib não mudou.
 
-<!-- triaged: f9ddae9 -->
+Converge do PR #301 (commit `074945f`):
+
+- `docs/decisoes.md` — **updated**: a linha do ADR-0162 registra que os edits unsafe são por
+  campo (não em lote) e que o `loxia fix` aplica um safe por rodada.
+- `docs/spec/garantias.md` — **no-change**: os reparos não mudam I1/I4 nem o corpus.
+- `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
+  reparos são de tooling.
+
+<!-- triaged: 074945f -->
 
 
