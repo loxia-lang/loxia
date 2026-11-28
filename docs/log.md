@@ -1600,17 +1600,19 @@ Intervalo: `0272547..HEAD` (antes da F3, o contrato que o `loxvm` vai consumir).
 
 ## 2026-11-28 — THIR eval: invocação, JSON sem cap e follow-up do pretty
 
-Intervalo: `0272547..0bc24e5` (ADR-0157/0158, leitor iterativo e correção do `pretty`).
+Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `pretty`).
 
-- `docs/decisoes.md` — **no-change**: as linhas executivas do THIR eval e do JSON sem cap
-  entraram em 7ec52f7; os commits seguintes só ajustaram a verificação do ADR-0158.
-- `docs/spec/semantica.md` — **no-change**: o texto normativo já descreve o leitor sem cap e
-  o limite do escritor (9e0222a); a reordenação interna do `_pretty` não muda a semântica.
-- `docs/stdlib/index.md` / `docs/stdlib/json.md` — **no-change**: geradas; o resumo e a
-  página já dizem “sem cap” e o limite de chamadas; a correção do `pretty` só antecipa o
-  erro em valores profundos e não altera a saída normal.
-- `docs/tech/thir.md` — **no-change**: os snapshots do THIR mudaram com o caso novo, mas a
-  descrição do contrato e o nome “THIR eval” continuam verdadeiros.
+- `docs/decisoes.md` — **updated** em 7ec52f7: linhas executivas do THIR eval (#288) e do JSON
+  sem cap (ADR-0158). O follow-up só corrigiu a contagem de corpus no ADR-0158 (269→270) e
+  não muda a linha executiva.
+- `docs/spec/semantica.md` — **updated** em 9e0222a: o texto normativo passou a dizer que o
+  leitor não tem cap (pilha explícita, limitado pela memória) e que o escritor é limitado pela
+  profundidade de chamadas. O caso de `pretty` profundo não muda a semântica.
+- `docs/stdlib/index.md` / `docs/stdlib/json.md` — **updated** em 7ec52f7/9e0222a: geradas; o
+  resumo e a página deixaram de anunciar o cap de 16 e documentam o limite do escritor. O
+  follow-up não altera a saída para valores normais.
+- `docs/tech/thir.md` — **updated** em 9e0222a: o motor passou a ser chamado “THIR eval”. Os
+  snapshots do caso novo mudaram depois, mas a descrição do contrato continua verdadeira.
 
-<!-- triaged: 0bc24e5 -->
+<!-- triaged: 25dc002 -->
 
