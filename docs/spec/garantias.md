@@ -66,12 +66,12 @@ missing, not a secret.
 | `l6` | 135 |
 | `k0` | 2 |
 | `t1` | 6 |
-| `t2` | 22 |
+| `t2` | 23 |
 | `t3` | 7 |
 | `t4` | 3 |
 | `t7` | 3 |
 
-**269 cases** across 14 levels compile and agree; **1 in `PENDING`** (`bytes_method_value` (l6)); **7 negative** on purpose.
+**270 cases** across 14 levels compile and agree; **1 in `PENDING`** (`bytes_method_value` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**

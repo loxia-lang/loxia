@@ -258,6 +258,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/std_hash_sha256.lx",
         "tests/cases/std_iter.lx",
         "tests/cases/std_json.lx",
+        "tests/cases/std_json_pretty_depth.lx",
         "tests/cases/std_paths.lx",
         "tests/cases/std_property.lx",
         "tests/cases/std_contracts.lx",
