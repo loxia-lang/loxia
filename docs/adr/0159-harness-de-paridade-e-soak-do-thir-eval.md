@@ -1,0 +1,156 @@
+# ADR-0159 — Harness de paridade e soak do THIR eval (decisão da #289)
+
+- **Status:** accepted
+- **Data:** 2026-11-28
+- **Decisores:** Cássio Dalla (dono do projeto) e agente (DSH)
+- **Relacionados:** [ADR-0149](0149-motores-primarios-thir-e-congelamento.md) (motores e
+  congelamento), [ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md) (invocação do
+  avaliador), [ADR-0158](0158-json-sem-cap-de-aninhamento.md) (leitor do payload),
+  [ADR-0031](0031-backend-nativo.md) (diferencial de três canais),
+  [ADR-0064](0064-orcamento-do-corpus.md) (`LEVELS` como promessa do I1),
+  [ADR-0133](0133-suite-rapida-in-process-e-xdist.md) (oráculo in-process)
+- **Implementação (F3):** `tests/thir_eval_parity.py` (harness + relatório),
+  `tests/test_thir_eval_parity.py` (wrapper pytest), `tests/thir_eval/soak.json` (ledger),
+  `tests/thir_eval_fuzz.py` (mutador), `tests/test_thir_eval_payload.py` (robustez de THIR),
+  alvos do `Makefile` e job de CI.
+
+## Contexto
+
+O [ADR-0149](0149-motores-primarios-thir-e-congelamento.md) coloca o THIR eval em Loxia como
+substituto do interpretador na F3, com G1 (paridade 100%) e G2 (soak 4 semanas + fuzz 24 h). O
+harness atual (`tests/corpus_manifest.py`, `tests/inprocess.py`) é Python-in-process e não tem
+caminho para executar o avaliador Loxia. A #289 abriu as decisões que faltavam.
+
+Três coisas já estavam decididas e **não** são reabertas aqui: o payload chega ao avaliador por
+arquivo temporário em `canonical` com o caminho no argv ([ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md) §3);
+o leitor não tem cap ([ADR-0158](0158-json-sem-cap-de-aninhamento.md)); e o padrão é **processo
+por caso** via `run --engine=thir`, com lote deixado explicitamente para esta decisão
+(ADR-0157 §8).
+
+O corpus classificado hoje tem **381 casos**: 270 `LEVELS` + 1 `PENDING` (`LEVELS` é a promessa
+do I1 e `PENDING` é lacuna do backend, não do interpretador), 7 `NEGATIVE` e 103
+`COMPILE_ERRORS`. Os 110 últimos nunca geram THIR: exercitam o front end Python e o fato de o
+CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o módulo" para um
+**avaliador**, sem transformar recusa de compilação em paridade do loxvm.
+
+## Decisão
+
+1. **G1 tem dois blocos explícitos.** O corpus é o declarado inteiro (381 casos), mas o
+   relatório separa:
+   - **avaliador**: `LEVELS` + `PENDING` (hoje 271 casos) — todo positivo que o interpretador
+     consegue executar; é o bloco que congela o interpretador e o número do scorecard;
+   - **recusas**: `NEGATIVE` + `COMPILE_ERRORS` (hoje 110 casos) — rodam por
+     `run --engine=thir` só para provar que o CLI recusa antes do avaliador, com o mesmo exit
+     65 e os mesmos diagnósticos; não avaliam o loxvm.
+   O portão exige **271/271 e 110/110**; nenhum dos dois pode faltar. Os números são um retrato
+   do corpus, não a regra: a regra é a classificação do manifesto.
+2. **Corpus inteiro desde o primeiro relatório.** Nada de fechar G1 por nível: a primeira
+   execução já publica a tabela por nível. L0–L3 (49 casos) é alvo de **smoke**, não de portão;
+   o G1 só fecha com os dois blocos em 100%, porque as partes difíceis (closures `l4`, classes
+   `l5`, `l6`) são justamente as que um corte adiaria.
+3. **Processo por caso, sem lote na F3.** Cada caso é um `run --engine=thir` (o loxvm é o
+   subprocesso; o oráculo e o build do payload ficam in-process). Isolamento total, crash
+   contido, rust/ctypes sem herança de handle. Lote só com medição e ADR próprio: o gatilho é
+   a vazão do fuzz de 24 h não caber; ele exigiria reset de estado por programa e framing de
+   saída (um ABI novo), e não evita o parse do payload, só o spawn.
+4. **Um harness, duas superfícies.** `tests/thir_eval_parity.py` é um módulo Python com CLI
+   (`--level`, `--filter`, `--json`, `--report`) e exit não-zero em divergência/lacuna/interno;
+   `tests/test_thir_eval_parity.py` é um wrapper pytest parametrizado por caso (marcado
+   `slow`/`thir-eval`) para xdist. O oráculo é `run_cli("--interpret")` in-process; casos
+   `# requires: rust` usam o oráculo em subprocesso (#239); o avaliador é
+   `run_cli("run", "--engine=thir", ...)`; `--keep-thir` serve para depurar. Nenhuma
+   expectativa é escrita à mão — a comparação é sempre oráculo × avaliador nos três canais.
+5. **Relatório com taxonomia fixa.** Cada caso recebe `pass`, `divergence` (stdout, stderr ou
+   exit diferente), `gap` (nó não implementado / `not supported by the backend yet` / recusa
+   declarada do avaliador), `internal` (crash, payload inválido, timeout) ou `skip` (rust
+   ausente). O relatório mostra por caso o canal e o esperado × obtido (diff truncado) e uma
+   tabela por nível/bloco; G1 exige zero `divergence` e zero `gap`, e `internal` é sempre bug.
+   O primeiro relatório (mesmo vermelho) é anexado à #284/#289 na F3.
+6. **Oráculo vivo na F3; golden de máquina no portão G4.** A comparação é contra o tree-walk
+   atual; o relatório grava `commit`, hash do corpus e versão do oráculo. O golden normativo
+   continua sendo entrega do **portão G4** (o fechamento da F3), gerado pelo Python congelado —
+   nunca pelo motor sob teste.
+7. **G2 em ledger versionado.** `tests/thir_eval/soak.json` é append-only e versionado, com uma
+   entrada por corrida: `run_id`, `date`, `commit`, `corpus_hash`, `engine_hash`, contagens por
+   nível/bloco/categoria e a lista de divergências. Uma corrida completa por dia, **N = 28**;
+   `soak_days` é a sequência de dias limpos e o portão exige zero divergências abertas por 28
+   dias. O runner do soak atualiza o ledger; um teste valida o schema.
+8. **Fuzz de 24 h por mutação de fonte, separado da robustez de THIR.** O mutador parte do
+   corpus, aplica mutações determinísticas (seed logado; troca de literal/operador, inserção/
+   remoção de statement, aninhamento limitado), mantém só programas que passam no `--check` e
+   compara os três canais pelo mesmo harness. Falha é minimizada e vira caso golden no commit
+   da correção; a campanha grava uma entrada `kind: "fuzz"` no ledger com seed, duração e
+   contagem. Uma suíte **separada** de robustez de payload (k desconhecido, JSON truncado,
+   schema errado, tipos errados) exige diagnóstico estável, nunca crash — e não entra no
+   contador do I1.
+9. **CI: smoke por PR, corpus completo agendado e no portão.** Um caso por nível no PR (como o
+   smoke do backend), corpus completo em job agendado e na abertura/fechamento do portão;
+   `LOX_REQUIRE_LLVM=1` transforma ausência de toolchain em falha; rust continua `slow`/gate.
+   O harness exige o loxvm e o `--engine=thir` (F3) e não roda antes disso.
+10. **Limites declarados.** O G1 do loxvm **não** valida o resolver/checker/front end: eles são
+    compartilhados (Python) entre oráculo e avaliador; a paridade deles é F5/F6. O modo de
+    aceitação do `run --engine=thir` (check estrito do `build` × gradual do `run`) tem que
+    coincidir com o do `--interpret` ou a diferença tem que estar declarada (ADR-0152/F0). Casos
+    ambient/native-only ficam fora do I1 por definição; o corpus é determinístico.
+
+## Consequências
+
+### Positivas
+
+- Um número honesto para o avaliador (271) e outro para a wiring do CLI (110), sem inflar o
+  primeiro com recusas de compilação.
+- O relatório por nível desde a primeira corrida mostra o buraco real e evita "verde de mentira"
+  em L0–L2.
+- Sem ABI de lote: isolamento total e menos risco de estado global no bootstrap.
+- O soak fica auditável num ledger versionado, e o fuzz reusa o mesmo harness e vira regressão.
+- O golden de máquina não é gerado pelo motor sob teste: a regra do portão G4 é preservada.
+
+### Negativas / custos
+
+- O relatório tem 381 linhas, e 110 delas não exercitam o loxvm — o custo é a transparência.
+- Processo por caso paga spawn + parse do payload por caso; o lote fica como dívida medida.
+- O primeiro relatório fica vermelho por um tempo (lacunas de nós), e o custo de manter os dois
+  blocos verdes cresce com o corpus.
+- O ledger diário adiciona commits e disciplina de atualização.
+- O fuzz por mutação de fonte é mais raso que geração gramatical; a robustez de THIR cobre outro
+  eixo, não a semântica.
+
+### Neutras
+
+- `# expect` continua a camada humana; o golden de máquina é G4.
+- O harness usa o cache do `run` para o avaliador; nada novo de distribuição.
+- A contagem 271/110 é um retrato: o teste do harness usa a classificação, não o número.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+| --- | --- |
+| Só `LEVELS` (270) | Deixa de fora o `PENDING`, que o interpretador executa, e a wiring das recusas; subestima o avaliador. |
+| 381 como um número só | Mistura 110 recusas de compilação (front end) com 271 casos avaliados; um "381/381" pode esconder que o loxvm não rodou. |
+| Fechar G1 por nível (L0–L2/L3) | Adia closures, classes e `l6`, que são o risco real do avaliador. |
+| Lote desde o início | Exige reset/framing (ABI nova) e não evita o parse do payload; sem medição, é complexidade paga adiantada. |
+| Ledger só em artefato de CI | Não é auditável e some; o portão de 28 dias precisa de registro versionado. |
+| Fuzz de THIR no mesmo contador do I1 | Robustez de payload não é paridade semântica; misturar esconde as duas coisas. |
+| Golden de máquina já na F3 | Gerar golden do motor sob teste é proibido; o G4 define o golden pelo Python congelado. |
+
+## Como verificar
+
+- Harness: corpus completo com **271/271 no bloco avaliador e 110/110 no bloco de recusas**,
+  exit não-zero em qualquer divergência/lacuna/interno; primeiro relatório anexado.
+- `tests/thir_eval/soak.json`: schema validado, uma entrada por corrida, `soak_days` ≥ 28 e zero
+  divergências abertas no portão.
+- Fuzz: entrada `kind: "fuzz"` com seed/duração/contagem; toda falha minimizada tem caso golden.
+- Robustez de THIR: suíte separada com k desconhecido, JSON truncado/schema errado, sem crash.
+- CI: smoke por nível no PR, corpus completo no job agendado e no portão.
+- Critérios para revisitar: vazão do fuzz (lote), crescimento do corpus (blocos), e a primeira
+  medição de startup/parse por caso (se dominar, volta ao ADR).
+
+## Referências
+
+- #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)
+- [ADR-0149](0149-motores-primarios-thir-e-congelamento.md),
+  [ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md),
+  [ADR-0158](0158-json-sem-cap-de-aninhamento.md),
+  [ADR-0031](0031-backend-nativo.md), [ADR-0064](0064-orcamento-do-corpus.md),
+  [ADR-0133](0133-suite-rapida-in-process-e-xdist.md)
+- [`docs/plano-de-motores.md`](../plano-de-motores.md), `tests/corpus_manifest.py`
