@@ -1700,7 +1700,7 @@ Intervalo: o commit do refactor (backend: `_scopes`/`_captures`/`_globals` por `
 - `docs/tech/thir.md` — **updated**: a seção de bindings explica os frames por
   `DeclId`/`SyntheticKey` e o `Ref.decl`; o `tests/test_thir_boundary.py` policia.
 
-<!-- triaged: pending -->
+<!-- triaged: 79f454a -->
 
 
 
