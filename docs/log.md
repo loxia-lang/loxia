@@ -1675,6 +1675,14 @@ Converge do PR #301 (commits `074945f`, `97c9da1` e o triage final):
 - `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
   reparos são de tooling.
 
-<!-- triaged: 074945f -->
+Re-check do PR #301 (commit `795e906`):
+
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md` — **no-change**: o
+  re-check só mudou o cap/contagem do fixer e removeu um ramo morto; a semântica e as promessas
+  são as mesmas.
+- `docs/tech/mcp.md`, `docs/tech/test-report.md`, `docs/tech/thir.md` — **no-change**: as opções
+  de CLI/MCP e o contrato THIR não mudaram; o índice de docs foi regenerado.
+
+<!-- triaged: 795e906 -->
 
 
