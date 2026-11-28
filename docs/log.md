@@ -1649,4 +1649,19 @@ Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
 
 <!-- triaged: f7d8b2d -->
 
+## 2026-11-28 — reparos de E3016 (#281)
+
+Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
+
+- `docs/spec/erros.md` — **no-change**: a mensagem e a semântica de E3016 não mudaram; só o
+  conjunto de `fixes`.
+- `docs/spec/garantias.md` — **no-change**: as promessas e o corpus não mudaram; o gerador não
+  foi tocado.
+- `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
+  reparos são de tooling.
+- `docs/stdlib/*.md` (30 páginas) — **no-change**: `make stdlib-docs` rodou sem diff; a API da
+  stdlib não mudou.
+
+<!-- triaged: f9ddae9 -->
+
 
