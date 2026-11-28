@@ -60,7 +60,7 @@ missing, not a secret.
 | `l1` | 7 |
 | `l2` | 20 |
 | `l2.5` | 4 |
-| `l3` | 14 |
+| `l3` | 15 |
 | `l4` | 12 |
 | `l5` | 30 |
 | `l6` | 135 |
@@ -71,7 +71,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 3 |
 
-**270 cases** across 14 levels compile and agree; **1 in `PENDING`** (`bytes_method_value` (l6)); **7 negative** on purpose.
+**271 cases** across 14 levels compile and agree; **1 in `PENDING`** (`bytes_method_value` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**

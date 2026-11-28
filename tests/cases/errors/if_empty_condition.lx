@@ -1,0 +1,5 @@
+# `if ()` has no condition; the parser reports a directed expression error (ADR-0161).
+if () {
+  print("never")
+}
+# expect error: Expect expression.

@@ -72,8 +72,8 @@ issue.
    [`loxia-vscode`](https://github.com/loxia-lang/loxia-vscode). É o último item do
    ecossistema que não depende de código novo.
 5. **Parênteses opcionais em `if`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291)):
-   **aceito** ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)); implementar antes do
-   congelamento G1/G2 e entregar na **1.4** — parser, formatter, corpus/snapshots e spec.
+   **entregue** (implementado em 2026-11-28, [ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md));
+   entra na **1.4** — parser, formatter, corpus/snapshots e spec.
 
 ## Próximo (Next)
 

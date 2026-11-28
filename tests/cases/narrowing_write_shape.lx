@@ -16,14 +16,14 @@ val h = H()
 h.x = C()
 
 # Escrever o sub-campo `n` mantém `h.x` como `C` (a classe do objeto não muda).
-if (h.x is C) {
+if h.x is C {
   h.x.n = 5
   print(h.x.n)    # expect: 5
   print(h.x.m())  # expect: 7
 }
 
 # Escrever outro caminho da mesma raiz mantém `h.x`.
-if (h.x is C) {
+if h.x is C {
   h.y = 1
   print(h.x.n) # expect: 5
 }
@@ -39,7 +39,7 @@ class P {
 }
 
 val p = P(C())
-if (p.alvo != nil) {
+if p.alvo != nil {
   p.outro = 2
   print(p.alvo.n) # expect: 1
 }
@@ -53,7 +53,7 @@ class Conta {
   }
 
   fn ler() -> Int {
-    if (this.alvo != nil) {
+    if this.alvo != nil {
       return this.alvo.n
     }
     return -1

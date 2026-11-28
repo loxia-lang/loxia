@@ -94,7 +94,7 @@ fn keepNonNegative(xs: List[Int]) -> List[Int] {
     fn() -> List[Int] {
       val out: List[Int] = []
       for x in xs {
-        if (x >= 0) {
+        if x >= 0 {
           out.push(x)
         }
       }
@@ -115,7 +115,7 @@ try {
 
 fn absSafe(value: Int) -> Int {
   ensure(value != -9223372036854775807 - 1, "absSafe: INT_MIN")
-  if (value < 0) {
+  if value < 0 {
     return -value
   }
   return value

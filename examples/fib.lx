@@ -1,6 +1,6 @@
 # Recursive Fibonacci — functions, if/return and for-in.
 fn fib(n: Int) -> Int {
-  if (n < 2) {
+  if n < 2 {
     return n
   }
 

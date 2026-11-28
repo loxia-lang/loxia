@@ -9,13 +9,13 @@
 fn byteLen(text: String) -> Int {
   var total = 0
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val code = charCodeAt(text, index)
-    if (code < 0x80) {
+    if code < 0x80 {
       total = total + 1
-    } elif (code < 0x800) {
+    } elif code < 0x800 {
       total = total + 2
-    } elif (code < 0x10000) {
+    } elif code < 0x10000 {
       total = total + 3
     } else {
       total = total + 4
@@ -29,7 +29,7 @@ fn byteLen(text: String) -> Int {
 fn utf16Len(text: String) -> Int {
   var total = 0
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     total = total + (2 if charCodeAt(text, index) > 0xFFFF else 1)
     index = index + 1
   }
@@ -41,15 +41,15 @@ fn utf16Len(text: String) -> Int {
 /// `index` is clamped to 0..len(text), so negative and out-of-range values do not raise.
 fn utf16Column(text: String, index: Int) -> Int {
   var end = index
-  if (end < 0) {
+  if end < 0 {
     end = 0
   }
-  if (end > len(text)) {
+  if end > len(text) {
     end = len(text)
   }
   var total = 0
   var current = 0
-  while (current < end) {
+  while current < end {
     total = total + (2 if charCodeAt(text, current) > 0xFFFF else 1)
     current = current + 1
   }

@@ -6,7 +6,7 @@ val chunk = Bytes.fromText(
 )
 val builder = bytes.ChunkBuilder()
 var index = 0
-while (index < 1024) {
+while index < 1024 {
   builder.push(chunk)
   index = index + 1
 }

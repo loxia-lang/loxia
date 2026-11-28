@@ -1616,3 +1616,37 @@ Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `
 
 <!-- triaged: bedd44a -->
 
+## 2026-11-28 — parênteses opcionais em `if`/`elif`/`while` (#291)
+
+Intervalo: `6e3e395` (parser, formatter, corpus, snapshots e spec da #291).
+
+- `docs/spec/semantica.md` — **no-change**: a semântica de `if`/`elif`/`while` não mudou; a
+  grafia canônica e o agrupamento estão em `docs/spec/sintaxe.md`.
+- `docs/stdlib/*.md` (31 páginas) — **no-change**: `make stdlib-docs` foi rodado e não produziu
+  diff; o que mudou foi só a reformatação dos fontes em `std/`, sem API/doc comment novo.
+- `docs/tech/test-report.md` — **no-change**: o formato do relatório de testes não mudou; a
+  fonte foi apenas reformatada.
+- `docs/tech/thir.md` — **no-change**: `Grouping` continua descartado no THIR; a mudança de
+  sintaxe não adiciona nó.
+
+<!-- triaged: 6e3e395 -->
+
+## 2026-11-28 — correções do converge da #291
+
+Intervalo: `c85a874` (hardline do corpo, grupo mantido com comentário, erro dirigido e lambda).
+
+- `docs/tech/thir.md` — **no-change**: o THIR continua descartando `Grouping`; as correções
+  foram no parser/formatter, sem nó novo.
+
+<!-- triaged: c85a874 -->
+
+## 2026-11-28 — re-check do converge da #291
+
+Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
+
+- `docs/decisoes.md` — **no-change**: a linha executiva já registra o corpo same-line
+  ambíguo e o diagnóstico dirigido; o commit só amplia o shape coberto.
+
+<!-- triaged: f7d8b2d -->
+
+

@@ -84,13 +84,13 @@ terminator     → ";"? ;   (* see "Optional semicolon" *)
 
 exprStmt       → expression terminator ;
 forStmt        → "for" IDENTIFIER "in" expression statement ;
-ifStmt         → "if" "(" expression ")" statement
-                 ( "elif" "(" expression ")" statement )*
+ifStmt         → "if" expression statement
+                 ( "elif" expression statement )*
                  ( "else" statement )? ;
 returnStmt     → "return" expression? terminator ;
 breakStmt      → "break" terminator ;
 continueStmt   → "continue" terminator ;
-whileStmt      → "while" "(" expression ")" statement ;
+whileStmt      → "while" expression statement ;
 tryStmt        → "try" block ( "except" IDENTIFIER "as" IDENTIFIER block )*
                  ( "finally" block )? ;
 raiseStmt      → "raise" expression? terminator ;
@@ -264,7 +264,7 @@ print(a + b)
 
 val c = 1; val d = 2
 
-if (ok) { print("um") }     # `}` closes the statement: `;` is optional before the brace
+if ok { print("um") }       # `}` closes the statement: `;` is optional before the brace
 ```
 
 To continue an expression on the next line, leave the **operator at the end** of the line:
@@ -296,12 +296,22 @@ A bare `return` at the end of the line returns `nil`; to return a value, keep it
 same line as the `return` (before `;`, `}`, or another line, no `;` is needed). A call with `(` must start on the same line as the callee;
 breaking before `.` is allowed (property chaining).
 
-`elif` is sugar for `else if`, with the same requirement of parentheses around the condition:
+`elif` is sugar for `else if`. The conditions of `if`, `elif` and `while` are ordinary
+expressions: parentheses are **not** required, and `()` is just grouping. The canonical form
+omits the outer group and redundant groups around primaries (`if (a) and b` canonicalizes to
+`if a and b`); groups around operators stay (`if (a or b) and c`). The formatter puts a
+non-block body on its own line. A same-line body starting with a token that continues the
+expression (`(`, `[`, `-`, `+`, ...) is parsed as part of the condition; the old
+`(expr) (arg)` shape — a call on a grouped expression with one argument — is rejected with a
+directed error, so drop the grouping, use a block or a new line. `if {}` is a map literal, not an empty condition;
+an empty condition is `if ()`, which reports `Expect expression.`.
 
 ```lox
-if (n < 0) print("negative")
-elif (n == 0) print("zero")
+if n < 0 print("negative")
+elif n == 0 print("zero")
 else print("positive")
+
+if (n < 0) or n > 10 print("out of range")  # grouping, not a required pair
 ```
 
 ## Precedence and associativity

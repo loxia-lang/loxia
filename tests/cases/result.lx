@@ -1,6 +1,6 @@
 # Result embutido: generic enum + match.
 fn parse(n: Int) -> Result[Int, String] {
-  if (n > 0) {
+  if n > 0 {
     return Result.Ok(n)
   }
   return Result.Err("negativo")

@@ -1,6 +1,6 @@
 # Construtor de exceção embutida não conta como chamada Lox (é nativo).
 fn f(n: Int) -> Int {
-  if (n <= 0) {
+  if n <= 0 {
     return 0
   }
   try {

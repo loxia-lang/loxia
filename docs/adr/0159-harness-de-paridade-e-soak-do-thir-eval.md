@@ -27,22 +27,22 @@ o leitor não tem cap ([ADR-0158](0158-json-sem-cap-de-aninhamento.md)); e o pad
 por caso** via `run --engine=thir`, com lote deixado explicitamente para esta decisão
 (ADR-0157 §8).
 
-O corpus classificado hoje tem **381 casos**: 270 `LEVELS` + 1 `PENDING` (`LEVELS` é a promessa
-do I1 e `PENDING` é lacuna do backend, não do interpretador), 7 `NEGATIVE` e 103
-`COMPILE_ERRORS`. Os 110 últimos nunca geram THIR: exercitam o front end Python e o fato de o
+O corpus classificado hoje tem **383 casos**: 271 `LEVELS` + 1 `PENDING` (`LEVELS` é a promessa
+do I1 e `PENDING` é lacuna do backend, não do interpretador), 7 `NEGATIVE` e 104
+`COMPILE_ERRORS`. Os 111 últimos nunca geram THIR: exercitam o front end Python e o fato de o
 CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o módulo" para um
 **avaliador**, sem transformar recusa de compilação em paridade do loxvm.
 
 ## Decisão
 
-1. **G1 tem dois blocos explícitos.** O corpus é o declarado inteiro (381 casos), mas o
+1. **G1 tem dois blocos explícitos.** O corpus é o declarado inteiro (383 casos), mas o
    relatório separa:
-   - **avaliador**: `LEVELS` + `PENDING` (hoje 271 casos) — todo positivo que o interpretador
+   - **avaliador**: `LEVELS` + `PENDING` (hoje 272 casos) — todo positivo que o interpretador
      consegue executar; é o bloco que congela o interpretador e o número do scorecard;
-   - **recusas**: `NEGATIVE` + `COMPILE_ERRORS` (hoje 110 casos) — rodam por
+   - **recusas**: `NEGATIVE` + `COMPILE_ERRORS` (hoje 111 casos) — rodam por
      `run --engine=thir` só para provar que o CLI recusa antes do avaliador, com o mesmo exit
      65 e os mesmos diagnósticos; não avaliam o loxvm.
-   O portão exige **271/271 e 110/110**; nenhum dos dois pode faltar. Os números são um retrato
+   O portão exige **272/272 e 111/111**; nenhum dos dois pode faltar. Os números são um retrato
    do corpus, não a regra: a regra é a classificação do manifesto.
 2. **Corpus inteiro desde o primeiro relatório.** Nada de fechar G1 por nível: a primeira
    execução já publica a tabela por nível. L0–L3 (49 casos) é alvo de **smoke**, não de portão;
@@ -97,7 +97,7 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 
 ### Positivas
 
-- Um número honesto para o avaliador (271) e outro para a wiring do CLI (110), sem inflar o
+- Um número honesto para o avaliador (272) e outro para a wiring do CLI (111), sem inflar o
   primeiro com recusas de compilação.
 - O relatório por nível desde a primeira corrida mostra o buraco real e evita "verde de mentira"
   em L0–L2.
@@ -107,7 +107,7 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 
 ### Negativas / custos
 
-- O relatório tem 381 linhas, e 110 delas não exercitam o loxvm — o custo é a transparência.
+- O relatório tem 383 linhas, e 111 delas não exercitam o loxvm — o custo é a transparência.
 - Processo por caso paga spawn + parse do payload por caso; o lote fica como dívida medida.
 - O primeiro relatório fica vermelho por um tempo (lacunas de nós), e o custo de manter os dois
   blocos verdes cresce com o corpus.
@@ -119,14 +119,14 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 
 - `# expect` continua a camada humana; o golden de máquina é G4.
 - O harness usa o cache do `run` para o avaliador; nada novo de distribuição.
-- A contagem 271/110 é um retrato: o teste do harness usa a classificação, não o número.
+- A contagem 272/111 é um retrato: o teste do harness usa a classificação, não o número.
 
 ## Alternativas consideradas
 
 | Alternativa | Por que não |
 | --- | --- |
 | Só `LEVELS` (270) | Deixa de fora o `PENDING`, que o interpretador executa, e a wiring das recusas; subestima o avaliador. |
-| 381 como um número só | Mistura 110 recusas de compilação (front end) com 271 casos avaliados; um "381/381" pode esconder que o loxvm não rodou. |
+| 383 como um número só | Mistura 111 recusas de compilação (front end) com 272 casos avaliados; um "383/383" pode esconder que o loxvm não rodou. |
 | Fechar G1 por nível (L0–L2/L3) | Adia closures, classes e `l6`, que são o risco real do avaliador. |
 | Lote desde o início | Exige reset/framing (ABI nova) e não evita o parse do payload; sem medição, é complexidade paga adiantada. |
 | Ledger só em artefato de CI | Não é auditável e some; o portão de 28 dias precisa de registro versionado. |
@@ -135,7 +135,7 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 
 ## Como verificar
 
-- Harness: corpus completo com **271/271 no bloco avaliador e 110/110 no bloco de recusas**,
+- Harness: corpus completo com **272/272 no bloco avaliador e 111/111 no bloco de recusas**,
   exit não-zero em qualquer divergência/lacuna/interno; primeiro relatório anexado.
 - `tests/thir_eval/soak.json`: schema validado, uma entrada por corrida, `soak_days` ≥ 28 e zero
   divergências abertas no portão.

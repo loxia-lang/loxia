@@ -54,16 +54,16 @@ var outOfRange = "no"
 try {
   timex.iso(timex.daysFromCivil(10000, 1, 1) * 86400000)
 } except RuntimeError as error {
-  if (error.message != "") {
+  if error.message != "" {
     outOfRange = "raised"
   }
 }
 print(outOfRange)
 var civilRoundTrip = true
 var day = -1000
-while (day <= 1000) {
+while day <= 1000 {
   val (year, month, dateDay) = timex.civilFromDays(day)
-  if (timex.daysFromCivil(year, month, dateDay) != day) {
+  if timex.daysFromCivil(year, month, dateDay) != day {
     civilRoundTrip = false
   }
   day = day + 1
@@ -71,8 +71,8 @@ while (day <= 1000) {
 print(civilRoundTrip)
 var isoRoundTrip = true
 var instant = -2000000000000
-while (instant <= 2000000000000) {
-  if (timex.parseIso(timex.isoMillis(instant)) != instant) {
+while instant <= 2000000000000 {
+  if timex.parseIso(timex.isoMillis(instant)) != instant {
     isoRoundTrip = false
   }
   instant = instant + 86400000 * 997

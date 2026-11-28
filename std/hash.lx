@@ -60,14 +60,14 @@ fn sha256Bytes(data: Bytes) -> Bytes {
 fn _utf8Bytes(text: String) -> List[Int] {
   val bytes: List[Int] = []
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val code = charCodeAt(text, index)
-    if (code < 128) {
+    if code < 128 {
       bytes.push(code)
-    } elif (code < 2048) {
+    } elif code < 2048 {
       bytes.push(192 | (code >> 6))
       bytes.push(128 | (code & 63))
-    } elif (code < 65536) {
+    } elif code < 65536 {
       bytes.push(224 | (code >> 12))
       bytes.push(128 | ((code >> 6) & 63))
       bytes.push(128 | (code & 63))

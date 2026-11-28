@@ -1,11 +1,11 @@
 # Primes with functions, for-in and early return.
 fn isPrime(n: Int) -> Bool {
-  if (n < 2) {
+  if n < 2 {
     return false
   }
 
   for divisor in 2..n {
-    if (n % divisor == 0) {
+    if n % divisor == 0 {
       return false
     }
   }
@@ -14,7 +14,7 @@ fn isPrime(n: Int) -> Bool {
 }
 
 for n in 0..50 {
-  if (isPrime(n)) {
+  if isPrime(n) {
     print(n)
   }
 }

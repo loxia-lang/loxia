@@ -5,8 +5,8 @@ from std.property import forAll, intRange, listOf
 
 fn isSorted(xs: List[Int]) -> Bool {
   var i = 1
-  while (i < len(xs)) {
-    if (xs[i - 1] > xs[i]) {
+  while i < len(xs) {
+    if xs[i - 1] > xs[i] {
       return false
     }
     i = i + 1

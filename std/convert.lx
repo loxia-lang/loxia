@@ -51,10 +51,10 @@ fn toFloat(text: String) -> Float? {
 ///
 /// The match is exact: `True` and `FALSE` return `nil`, as does any other text.
 fn toBool(text: String) -> Bool? {
-  if (text == "true") {
+  if text == "true" {
     return true
   }
-  if (text == "false") {
+  if text == "false" {
     return false
   }
   return nil
@@ -64,12 +64,12 @@ fn _utf8Bytes(text: String) -> List[Int] {
   val bytes: List[Int] = []
   for character in text {
     val code = charCodeAt(character, 0)
-    if (code < 128) {
+    if code < 128 {
       bytes.push(code)
-    } elif (code < 2048) {
+    } elif code < 2048 {
       bytes.push(192 + code // 64)
       bytes.push(128 + code % 64)
-    } elif (code < 65536) {
+    } elif code < 65536 {
       bytes.push(224 + code // 4096)
       bytes.push(128 + (code // 64) % 64)
       bytes.push(128 + code % 64)
@@ -84,7 +84,7 @@ fn _utf8Bytes(text: String) -> List[Int] {
 }
 
 fn _byteAt(bytes: List[Int], index: Int) -> Int {
-  if (index >= len(bytes) or bytes[index] < 128 or bytes[index] > 191) {
+  if index >= len(bytes) or bytes[index] < 128 or bytes[index] > 191 {
     return -1
   }
   return bytes[index] - 128
@@ -93,39 +93,39 @@ fn _byteAt(bytes: List[Int], index: Int) -> Int {
 fn _utf8Text(bytes: List[Int]) -> String? {
   val parts: List[String] = []
   var index = 0
-  while (index < len(bytes)) {
+  while index < len(bytes) {
     val first = bytes[index]
-    if (first < 128) {
+    if first < 128 {
       parts.push(fromCodePoint(first))
       index = index + 1
-    } elif (first >= 194 and first <= 223) {
+    } elif first >= 194 and first <= 223 {
       val second = _byteAt(bytes, index + 1)
-      if (second < 0) {
+      if second < 0 {
         return nil
       }
       parts.push(fromCodePoint((first - 192) * 64 + second))
       index = index + 2
-    } elif (first >= 224 and first <= 239) {
+    } elif first >= 224 and first <= 239 {
       val second = _byteAt(bytes, index + 1)
       val third = _byteAt(bytes, index + 2)
-      if (second < 0 or third < 0) {
+      if second < 0 or third < 0 {
         return nil
       }
       val code = (first - 224) * 4096 + second * 64 + third
-      if (code < 2048 or (code >= 55296 and code <= 57343)) {
+      if code < 2048 or (code >= 55296 and code <= 57343) {
         return nil
       }
       parts.push(fromCodePoint(code))
       index = index + 3
-    } elif (first >= 240 and first <= 244) {
+    } elif first >= 240 and first <= 244 {
       val second = _byteAt(bytes, index + 1)
       val third = _byteAt(bytes, index + 2)
       val fourth = _byteAt(bytes, index + 3)
-      if (second < 0 or third < 0 or fourth < 0) {
+      if second < 0 or third < 0 or fourth < 0 {
         return nil
       }
       val code = (first - 240) * 262144 + second * 4096 + third * 64 + fourth
-      if (code < 65536 or code > 1114111) {
+      if code < 65536 or code > 1114111 {
         return nil
       }
       parts.push(fromCodePoint(code))
@@ -150,17 +150,17 @@ fn base64Encode(text: String) -> String {
   val alphabet = chars(_base64Alphabet())
   val parts: List[String] = []
   var index = 0
-  while (index < len(bytes)) {
+  while index < len(bytes) {
     val remaining = len(bytes) - index
     val first = bytes[index]
     val second = 0 if remaining < 2 else bytes[index + 1]
     val third = 0 if remaining < 3 else bytes[index + 2]
     parts.push(alphabet[first // 4])
     parts.push(alphabet[(first % 4) * 16 + second // 16])
-    if (remaining < 2) {
+    if remaining < 2 {
       parts.push("=")
       parts.push("=")
-    } elif (remaining < 3) {
+    } elif remaining < 3 {
       parts.push(alphabet[(second % 16) * 4])
       parts.push("=")
     } else {
@@ -175,19 +175,19 @@ fn base64Encode(text: String) -> String {
 }
 
 fn _base64Value(code: Int) -> Int {
-  if (code >= 65 and code <= 90) {
+  if code >= 65 and code <= 90 {
     return code - 65
   }
-  if (code >= 97 and code <= 122) {
+  if code >= 97 and code <= 122 {
     return code - 97 + 26
   }
-  if (code >= 48 and code <= 57) {
+  if code >= 48 and code <= 57 {
     return code - 48 + 52
   }
-  if (code == 43) {
+  if code == 43 {
     return 62
   }
-  if (code == 47) {
+  if code == 47 {
     return 63
   }
   return -1
@@ -200,49 +200,49 @@ fn _base64Value(code: Int) -> Int {
 /// is not a multiple of 4 uses `index == len(text)`; bytes that are not valid UTF-8 are
 /// `invalidUtf8` with `index` `-1`. The empty string decodes to `""`.
 fn base64DecodeResult(text: String) -> Result[String, DecodeError] {
-  if (len(text) % 4 != 0) {
+  if len(text) % 4 != 0 {
     return Result.Err(DecodeError("invalidBase64", len(text), "length is not a multiple of 4"))
   }
   val bytes: List[Int] = []
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val a = _base64Value(charCodeAt(text, index))
     val b = _base64Value(charCodeAt(text, index + 1))
-    if (a < 0) {
+    if a < 0 {
       return Result.Err(DecodeError("invalidBase64", index, "invalid character"))
     }
-    if (b < 0) {
+    if b < 0 {
       return Result.Err(DecodeError("invalidBase64", index + 1, "invalid character"))
     }
     val thirdCode = charCodeAt(text, index + 2)
     val fourthCode = charCodeAt(text, index + 3)
     val last = index + 4 == len(text)
-    if (thirdCode == 61) {
-      if (not last or fourthCode != 61) {
+    if thirdCode == 61 {
+      if not last or fourthCode != 61 {
         return Result.Err(DecodeError("invalidBase64", index + 2, "misplaced padding"))
       }
       bytes.push(a * 4 + b // 16)
     } else {
       val c = _base64Value(thirdCode)
-      if (c < 0) {
+      if c < 0 {
         return Result.Err(DecodeError("invalidBase64", index + 2, "invalid character"))
       }
       bytes.push(a * 4 + b // 16)
       bytes.push((b % 16) * 16 + c // 4)
-      if (fourthCode != 61) {
+      if fourthCode != 61 {
         val d = _base64Value(fourthCode)
-        if (d < 0) {
+        if d < 0 {
           return Result.Err(DecodeError("invalidBase64", index + 3, "invalid character"))
         }
         bytes.push((c % 4) * 64 + d)
-      } elif (not last) {
+      } elif not last {
         return Result.Err(DecodeError("invalidBase64", index + 3, "misplaced padding"))
       }
     }
     index = index + 4
   }
   val decoded = _utf8Text(bytes)
-  if (decoded is String) {
+  if decoded is String {
     return Result.Ok(decoded)
   }
   return Result.Err(DecodeError("invalidUtf8", -1, "bytes are not valid UTF-8"))
@@ -262,13 +262,13 @@ fn _hexDigits() -> String {
 }
 
 fn _hexValue(code: Int) -> Int {
-  if (code >= 48 and code <= 57) {
+  if code >= 48 and code <= 57 {
     return code - 48
   }
-  if (code >= 65 and code <= 70) {
+  if code >= 65 and code <= 70 {
     return code - 65 + 10
   }
-  if (code >= 97 and code <= 102) {
+  if code >= 97 and code <= 102 {
     return code - 97 + 10
   }
   return -1
@@ -294,25 +294,25 @@ fn hexEncode(text: String) -> String {
 /// carries a `DecodeError` with the position of the invalid digit; an odd length uses
 /// `index == len(text)`; bytes that are not valid UTF-8 are `invalidUtf8` with `index` `-1`.
 fn hexDecodeResult(text: String) -> Result[String, DecodeError] {
-  if (len(text) % 2 != 0) {
+  if len(text) % 2 != 0 {
     return Result.Err(DecodeError("invalidHex", len(text), "length is not even"))
   }
   val bytes: List[Int] = []
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val high = _hexValue(charCodeAt(text, index))
     val low = _hexValue(charCodeAt(text, index + 1))
-    if (high < 0) {
+    if high < 0 {
       return Result.Err(DecodeError("invalidHex", index, "invalid digit"))
     }
-    if (low < 0) {
+    if low < 0 {
       return Result.Err(DecodeError("invalidHex", index + 1, "invalid digit"))
     }
     bytes.push(high * 16 + low)
     index = index + 2
   }
   val decoded = _utf8Text(bytes)
-  if (decoded is String) {
+  if decoded is String {
     return Result.Ok(decoded)
   }
   return Result.Err(DecodeError("invalidUtf8", -1, "bytes are not valid UTF-8"))

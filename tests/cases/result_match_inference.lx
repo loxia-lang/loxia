@@ -68,7 +68,7 @@ print(
 )
 val ok6: Result[Int, String] = Result.Ok(6)
 val m = maybe(ok6)
-if (m == nil) {
+if m == nil {
   print(-1)
 } else {
   val c: Result[Int, String] = m

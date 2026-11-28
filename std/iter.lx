@@ -21,7 +21,7 @@ enum Step[T] {
 fn enumerate[T](items: List[T]) -> List[(Int, T)] {
   val result: List[(Int, T)] = []
   var index = 0
-  while (index < len(items)) {
+  while index < len(items) {
     result.push((index, items[index]))
     index = index + 1
   }
@@ -34,7 +34,7 @@ fn enumerate[T](items: List[T]) -> List[(Int, T)] {
 fn zip[A, B](left: List[A], right: List[B]) -> List[(A, B)] {
   val result: List[(A, B)] = []
   var index = 0
-  while (index < len(left) and index < len(right)) {
+  while index < len(left) and index < len(right) {
     result.push((left[index], right[index]))
     index = index + 1
   }
@@ -64,7 +64,7 @@ fn sumFloat(items: List[Float]) -> Float {
 /// Uses `==`, so lists, maps and tuples compare structurally.
 fn contains[T](items: List[T], item: T) -> Bool {
   for current in items {
-    if (current == item) {
+    if current == item {
       return true
     }
   }
@@ -76,7 +76,7 @@ fn contains[T](items: List[T], item: T) -> Bool {
 /// Stops at the first match. An empty list returns `false`.
 fn any[T](items: List[T], predicate: fn(T) -> Bool) -> Bool {
   for item in items {
-    if (predicate(item)) {
+    if predicate(item) {
       return true
     }
   }
@@ -88,7 +88,7 @@ fn any[T](items: List[T], predicate: fn(T) -> Bool) -> Bool {
 /// Stops at the first mismatch. An empty list satisfies it vacuously.
 fn all[T](items: List[T], predicate: fn(T) -> Bool) -> Bool {
   for item in items {
-    if (not predicate(item)) {
+    if not predicate(item) {
       return false
     }
   }
@@ -98,7 +98,7 @@ fn all[T](items: List[T], predicate: fn(T) -> Bool) -> Bool {
 /// Returns the first element that satisfies `predicate`, or `nil` when none matches.
 fn find[T](items: List[T], predicate: fn(T) -> Bool) -> T? {
   for item in items {
-    if (predicate(item)) {
+    if predicate(item) {
       return item
     }
   }

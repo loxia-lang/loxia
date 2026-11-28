@@ -27,7 +27,7 @@ class Set[T] {
 
   /// Removes `value`, returning whether it was present.
   fn remove(value: T) -> Bool {
-    if (not this.items.has(value)) {
+    if not this.items.has(value) {
       return false
     }
     this.items.remove(value)
@@ -68,7 +68,7 @@ class Set[T] {
   fn intersect(other: Set[T]) -> Set[T] {
     val result: Set[T] = Set()
     for value in this.toList() {
-      if (other.has(value)) {
+      if other.has(value) {
         result.add(value)
       }
     }
@@ -81,7 +81,7 @@ class Set[T] {
   fn difference(other: Set[T]) -> Set[T] {
     val result: Set[T] = Set()
     for value in this.toList() {
-      if (not other.has(value)) {
+      if not other.has(value) {
         result.add(value)
       }
     }

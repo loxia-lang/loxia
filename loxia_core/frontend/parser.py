@@ -635,9 +635,7 @@ class Parser:
         return ForIn(name, iterable, body, keyword=keyword)
 
     def _while_statement(self, keyword: Token) -> Stmt:
-        self._consume(TokenType.LEFT_PAREN, "Expect '(' after 'while'.")
-        cond = self._expression()
-        self._consume(TokenType.RIGHT_PAREN, "Expect ')' after condition.")
+        cond = self._condition_expression()
         body = self._statement()
 
         return While(cond, body, keyword=keyword)
@@ -657,9 +655,7 @@ class Parser:
         return Return(keyword, value)
 
     def _if_statement(self, keyword: Token) -> Stmt:
-        self._consume(TokenType.LEFT_PAREN, f"Expect '(' after '{keyword.lexeme}'.")
-        cond = self._expression()
-        self._consume(TokenType.RIGHT_PAREN, f"Expect ')' after '{keyword.lexeme}' condition.")
+        cond = self._condition_expression()
 
         then_branch = self._statement()
         else_branch = None
@@ -670,6 +666,30 @@ class Parser:
             else_branch = self._if_statement(self._previous())
 
         return If(cond, then_branch, else_branch, keyword=keyword)
+
+    def _condition_expression(self) -> Expr:
+        """Condição de `if`/`elif`/`while` (ADR-0161): sem parênteses obrigatórios.
+
+        O `(` inicial, quando existe, é agrupamento comum; a AST descarta **um** grupo
+        externo para que `if (a)` continue com a mesma árvore de antes (`a`) e `if ((a))`
+        continue com `(a)`. Grupos internos ficam: `if (a) and b` é `(group a) and b`.
+        """
+        cond = self._expression()
+        if (
+            isinstance(cond, Call)
+            and isinstance(cond.callee, Grouping)
+            and len(cond.arguments) == 1
+            and not cond.spread
+        ):
+            raise self._error(
+                cond.paren,
+                "A body starting with '(' on the same line is parsed as a call; "
+                "use a block, put the body on the next line, or drop the grouping "
+                "around the callee.",
+            )
+        if isinstance(cond, Grouping):
+            return cond.expression
+        return cond
 
     def _expression_statement(self) -> Stmt:
         start = self._peek()

@@ -13,7 +13,7 @@ class Script {
   }
 
   fn read(count: Int) -> String? {
-    if (this.index >= len(this.chunks)) {
+    if this.index >= len(this.chunks) {
       return nil
     }
     val chunk = this.chunks[this.index]

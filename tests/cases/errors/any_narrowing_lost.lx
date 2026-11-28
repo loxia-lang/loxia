@@ -12,7 +12,7 @@ fn limpar(p: P) -> Nil {
 }
 
 val p = P("a")
-if (p.nome != nil) {
+if p.nome != nil {
   limpar(p)
   print(len(p.nome))
 }
