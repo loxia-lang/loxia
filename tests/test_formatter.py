@@ -45,6 +45,47 @@ def test_fmt_is_idempotent() -> None:
     assert second.changed is False
 
 
+def test_fmt_drops_condition_parens_and_primary_groups() -> None:
+    cases = {
+        "if (a) {}\n": "if a {}\n",
+        "if (a) and b {}\n": "if a and b {}\n",
+        "if (a or b) and c {}\n": "if (a or b) and c {}\n",
+        "while (a) {}\n": "while a {}\n",
+    }
+
+    for source, expected in cases.items():
+        result = format_source(source)
+        assert result is not None
+        assert result.text == expected
+        second = format_source(result.text)
+        assert second is not None
+        assert second.text == expected
+
+
+def test_fmt_canonicalizes_match_scrutinee() -> None:
+    result = format_source("match (x) { 1 => print(1) }\n")
+
+    assert result is not None
+    assert result.text == "match x {\n  1 => print(1)\n}\n"
+    second = format_source(result.text)
+    assert second is not None
+    assert second.changed is False
+
+
+def test_fmt_keeps_grouping_outside_conditions() -> None:
+    result = format_source("print((1))\n")
+
+    assert result is not None
+    assert result.text == "print((1))\n"
+
+
+def test_fmt_keeps_comments_inside_dropped_condition_group() -> None:
+    result = format_source("if (a # dentro\n) {}\n")
+
+    assert result is not None
+    assert result.text == "if a { # dentro\n}\n"
+
+
 def test_fmt_preserves_doc_comment_and_multiline_string() -> None:
     source = '''/// Doc da classe.
 class C {

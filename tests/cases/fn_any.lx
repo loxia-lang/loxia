@@ -33,7 +33,7 @@ print(a is fn(Int) -> Int)       # expect: true
 print(a is fn(String) -> Int)    # expect: false
 print(a is fn(Int, Int) -> Int)  # expect: false
 
-if (a is fn(Int) -> Int) {
+if a is fn(Int) -> Int {
   print(a(4)) # expect: 8
 }
 

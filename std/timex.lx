@@ -29,7 +29,7 @@ class TimeError {
 fn daysFromCivil(year: Int, month: Int, day: Int) -> Int {
   var adjusted = month + 9
   var y = year
-  if (month > 2) {
+  if month > 2 {
     adjusted = month - 3
   } else {
     y = y - 1
@@ -54,10 +54,10 @@ fn civilFromDays(days: Int) -> (Int, Int, Int) {
   val mp = (5 * doy + 2) // 153
   val day = doy - (153 * mp + 2) // 5 + 1
   var month = mp + 3
-  if (mp >= 10) {
+  if mp >= 10 {
     month = mp - 9
   }
-  if (month <= 2) {
+  if month <= 2 {
     year = year + 1
   }
   return (year, month, day)
@@ -72,13 +72,13 @@ fn isLeapYear(year: Int) -> Bool {
 ///
 /// `month` is expected to be 1..12; the result is undefined outside that range.
 fn daysInMonth(year: Int, month: Int) -> Int {
-  if (month == 2) {
-    if (isLeapYear(year)) {
+  if month == 2 {
+    if isLeapYear(year) {
       return 29
     }
     return 28
   }
-  if (month == 4 or month == 6 or month == 9 or month == 11) {
+  if month == 4 or month == 6 or month == 9 or month == 11 {
     return 30
   }
   return 31
@@ -89,13 +89,13 @@ fn daysInMonth(year: Int, month: Int) -> Int {
 /// `year` must be 0..9999 (the formatting range), `month` 1..12 and `day` within the
 /// month. Invalid input is `Result.Err(TimeError("invalidDate", ...))`.
 fn date(year: Int, month: Int, day: Int) -> Result[(Int, Int, Int), TimeError] {
-  if (year < 0 or year > 9999) {
+  if year < 0 or year > 9999 {
     return Result.Err(TimeError("invalidDate", "year out of 0..9999."))
   }
-  if (month < 1 or month > 12) {
+  if month < 1 or month > 12 {
     return Result.Err(TimeError("invalidDate", "month out of 1..12."))
   }
-  if (day < 1 or day > daysInMonth(year, month)) {
+  if day < 1 or day > daysInMonth(year, month) {
     return Result.Err(TimeError("invalidDate", "day out of range for the month."))
   }
   return Result.Ok((year, month, day))
@@ -191,7 +191,7 @@ fn addMonths(ms: Int, months: Int) -> Int {
   val newMonth = _floorMod(total, 12) + 1
   var newDay = day
   val last = daysInMonth(newYear, newMonth)
-  if (newDay > last) {
+  if newDay > last {
     newDay = last
   }
   return daysFromCivil(newYear, newMonth, newDay) * _msPerDay() + rest
@@ -223,78 +223,78 @@ fn parseIso(text: String) -> Int? {
 /// fraction is 1..3 digits (`.5` is 500 ms) and more than three is rejected. Leap
 /// seconds are not accepted: `second` must be 0..59. The returned instant is UTC.
 fn parseIsoResult(text: String) -> Result[Int, TimeError] {
-  if (len(text) < 10) {
+  if len(text) < 10 {
     return _badIso()
   }
-  if (_charCode(text, 4) != 45 or _charCode(text, 7) != 45) {
+  if _charCode(text, 4) != 45 or _charCode(text, 7) != 45 {
     return _badIso()
   }
   val year = _digits(text, 0, 4)
   val month = _digits(text, 5, 2)
   val day = _digits(text, 8, 2)
-  if (year == nil or month == nil or day == nil) {
+  if year == nil or month == nil or day == nil {
     return _badIso()
   }
-  if (results.isErr(date(year, month, day))) {
+  if results.isErr(date(year, month, day)) {
     return _badIso()
   }
   val days = daysFromCivil(year, month, day)
-  if (len(text) == 10) {
+  if len(text) == 10 {
     return Result.Ok(days * _msPerDay())
   }
-  if (len(text) < 19) {
+  if len(text) < 19 {
     return _badIso()
   }
-  if (_charCode(text, 10) != 84 and _charCode(text, 10) != 116) {
+  if _charCode(text, 10) != 84 and _charCode(text, 10) != 116 {
     return _badIso()
   }
-  if (_charCode(text, 13) != 58 or _charCode(text, 16) != 58) {
+  if _charCode(text, 13) != 58 or _charCode(text, 16) != 58 {
     return _badIso()
   }
   val hour = _digits(text, 11, 2)
   val minute = _digits(text, 14, 2)
   val second = _digits(text, 17, 2)
-  if (hour == nil or minute == nil or second == nil) {
+  if hour == nil or minute == nil or second == nil {
     return _badIso()
   }
-  if (hour > 23 or minute > 59 or second > 59) {
+  if hour > 23 or minute > 59 or second > 59 {
     return _badIso()
   }
   var index = 19
   var millis = 0
-  if (index < len(text) and _charCode(text, index) == 46) {
+  if index < len(text) and _charCode(text, index) == 46 {
     index = index + 1
     var digits = 0
     var value = 0
-    while (index < len(text) and digits < 3 and _isDigit(_charCode(text, index))) {
+    while index < len(text) and digits < 3 and _isDigit(_charCode(text, index)) {
       value = value * 10 + (_charCode(text, index) - 48)
       index = index + 1
       digits = digits + 1
     }
-    if (digits == 0) {
+    if digits == 0 {
       return _badIso()
     }
-    if (index < len(text) and _isDigit(_charCode(text, index))) {
+    if index < len(text) and _isDigit(_charCode(text, index)) {
       return _badIso()
     }
-    while (digits < 3) {
+    while digits < 3 {
       value = value * 10
       digits = digits + 1
     }
     millis = value
   }
-  if (index >= len(text)) {
+  if index >= len(text) {
     return _badIso()
   }
   val marker = _charCode(text, index)
   var offset = 0
-  if (marker == 90 or marker == 122) {
-    if (index + 1 != len(text)) {
+  if marker == 90 or marker == 122 {
+    if index + 1 != len(text) {
       return _badIso()
     }
-  } elif (marker == 43 or marker == 45) {
+  } elif marker == 43 or marker == 45 {
     val parsed = _parseOffset(text, index)
-    if (parsed == nil) {
+    if parsed == nil {
       return _badIso()
     }
     offset = parsed
@@ -311,25 +311,25 @@ fn parseIsoResult(text: String) -> Result[Int, TimeError] {
 }
 
 fn _parseOffset(text: String, start: Int) -> Int? {
-  if (start + 6 != len(text)) {
+  if start + 6 != len(text) {
     return nil
   }
-  if (_charCode(text, start + 3) != 58) {
+  if _charCode(text, start + 3) != 58 {
     return nil
   }
   val hours = _digits(text, start + 1, 2)
   val minutes = _digits(text, start + 4, 2)
-  if (hours == nil or minutes == nil) {
+  if hours == nil or minutes == nil {
     return nil
   }
-  if (hours > 14 or minutes > 59) {
+  if hours > 14 or minutes > 59 {
     return nil
   }
   var total = hours * 60 + minutes
-  if (_charCode(text, start) == 45) {
+  if _charCode(text, start) == 45 {
     total = -total
   }
-  if (total < -720 or total > 840) {
+  if total < -720 or total > 840 {
     return nil
   }
   return total
@@ -351,19 +351,19 @@ fn _formatIso(ms: Int, offsetMinutes: Int, withMillis: Bool) -> String {
     _pad(minute, 2) +
     ":" +
     _pad(second, 2)
-  if (withMillis) {
+  if withMillis {
     text = text + "." + _pad(_millisOf(ms), 3)
   }
   return text + _offsetSuffix(offsetMinutes)
 }
 
 fn _offsetSuffix(offsetMinutes: Int) -> String {
-  if (offsetMinutes == 0) {
+  if offsetMinutes == 0 {
     return "Z"
   }
   var sign = "+"
   var magnitude = offsetMinutes
-  if (magnitude < 0) {
+  if magnitude < 0 {
     sign = "-"
     magnitude = -magnitude
   }
@@ -375,13 +375,13 @@ fn _millisOf(ms: Int) -> Int {
 }
 
 fn _checkFormatYear(year: Int) -> Nil {
-  if (year < 0 or year > 9999) {
+  if year < 0 or year > 9999 {
     raise RuntimeError("timex.iso() year out of range.")
   }
 }
 
 fn _checkOffset(offsetMinutes: Int) -> Nil {
-  if (offsetMinutes < -720 or offsetMinutes > 840) {
+  if offsetMinutes < -720 or offsetMinutes > 840 {
     raise RuntimeError("timex offset out of range.")
   }
 }
@@ -394,7 +394,7 @@ fn _badIso() -> Result[Int, TimeError] {
 
 fn _floorDiv(left: Int, right: Int) -> Int {
   var quotient = left // right
-  if (left % right != 0 and ((left < 0) != (right < 0))) {
+  if left % right != 0 and ((left < 0) != (right < 0)) {
     quotient = quotient - 1
   }
   return quotient
@@ -430,14 +430,14 @@ fn _isDigit(code: Int) -> Bool {
 
 fn _digits(text: String, start: Int, count: Int) -> Int? {
   # Campos ISO têm largura fixa e só dígitos ASCII; `Int.parse` aceitaria sinais.
-  if (start < 0 or count < 0 or start + count > len(text)) {
+  if start < 0 or count < 0 or start + count > len(text) {
     return nil
   }
   var value = 0
   var index = start
-  while (index < start + count) {
+  while index < start + count {
     val code = _charCode(text, index)
-    if (not _isDigit(code)) {
+    if not _isDigit(code) {
       return nil
     }
     value = value * 10 + (code - 48)
@@ -448,7 +448,7 @@ fn _digits(text: String, start: Int, count: Int) -> Int? {
 
 fn _pad(value: Int, width: Int) -> String {
   var text = str(value)
-  while (len(text) < width) {
+  while len(text) < width {
     text = "0" + text
   }
   return text

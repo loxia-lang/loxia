@@ -1,10 +1,10 @@
-if (true) print("entao")
+if true print("entao")
 else print("senao") # expect: entao
 
 var x = 2
-if (x == 1) {
+if x == 1 {
   print("um")
-} elif (x == 2) {
+} elif x == 2 {
   print("dois")
 } else {
   print("outro")

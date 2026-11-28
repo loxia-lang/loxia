@@ -22,7 +22,7 @@ class ContractError(Exception) {
 /// Use it at the top of a function or method. The default message is
 /// `precondition failed`; prefer a message that names the function and the condition.
 fn require(condition: Bool, message: String = "precondition failed") -> Nil {
-  if (not condition) {
+  if not condition {
     raise ContractError(message)
   }
 }
@@ -32,7 +32,7 @@ fn require(condition: Bool, message: String = "precondition failed") -> Nil {
 /// Use it after the body computed `result`, before returning. For single-exit functions
 /// prefer `check`, which evaluates the postcondition automatically.
 fn ensure(condition: Bool, message: String = "postcondition failed") -> Nil {
-  if (not condition) {
+  if not condition {
     raise ContractError(message)
   }
 }
@@ -42,7 +42,7 @@ fn ensure(condition: Bool, message: String = "postcondition failed") -> Nil {
 /// Invariants are cooperative: fields are public, so this checks only the points where
 /// the code calls it (typically the end of `init` and the boundary of public methods).
 fn checkInvariant(condition: Bool, message: String = "invariant violated") -> Nil {
-  if (not condition) {
+  if not condition {
     raise ContractError(message)
   }
 }

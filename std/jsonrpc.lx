@@ -40,48 +40,48 @@ class RpcFailure {
 /// Batches (a top-level array) and malformed JSON are reported as failures.
 fn decode(text: String) -> Result[Map[String, Any], RpcFailure] {
   val parsed = json.parseResult(text)
-  if (not json.isOk(parsed)) {
+  if not json.isOk(parsed) {
     return Result.Err(RpcFailure(-32700, "Parse error"))
   }
   val value = json.value(parsed)
-  if (not (value is Map[String, Any])) {
+  if not (value is Map[String, Any]) {
     return _invalid()
   }
   val message = value as Map[String, Any]
-  if (not _hasProtocol(message)) {
+  if not _hasProtocol(message) {
     return _invalid()
   }
   val hasMethod = message.has("method")
   val hasResult = message.has("result")
   val hasError = message.has("error")
-  if (hasMethod) {
-    if (hasResult or hasError) {
+  if hasMethod {
+    if hasResult or hasError {
       return _invalid()
     }
-    if (not _validMethod(message["method"])) {
+    if not _validMethod(message["method"]) {
       return _invalid()
     }
-    if (message.has("params") and not _validParams(message["params"])) {
+    if message.has("params") and not _validParams(message["params"]) {
       return _invalid()
     }
-    if (message.has("id") and not _validRequestId(message["id"])) {
+    if message.has("id") and not _validRequestId(message["id"]) {
       return _invalid()
     }
     return Result.Ok(message)
   }
-  if (hasResult and hasError) {
+  if hasResult and hasError {
     return _invalid()
   }
-  if (not (hasResult or hasError)) {
+  if not (hasResult or hasError) {
     return _invalid()
   }
-  if (not message.has("id")) {
+  if not message.has("id") {
     return _invalid()
   }
-  if (not _validResponseId(message["id"])) {
+  if not _validResponseId(message["id"]) {
     return _invalid()
   }
-  if (hasError and not _validError(message["error"])) {
+  if hasError and not _validError(message["error"]) {
     return _invalid()
   }
   return Result.Ok(message)
@@ -97,7 +97,7 @@ fn encode(message: Map[String, Any]) -> String {
 /// `id` should be an `Int` or a `String`; builders do not validate, `decode` does.
 fn request(id: Any, method: String, params: Any = nil) -> Map[String, Any] {
   val message: Map[String, Any] = { "jsonrpc": "2.0", "id": id, "method": method }
-  if (params != nil) {
+  if params != nil {
     message["params"] = params
   }
   return message
@@ -106,7 +106,7 @@ fn request(id: Any, method: String, params: Any = nil) -> Map[String, Any] {
 /// Builds a notification: `method` with no `id`.
 fn notification(method: String, params: Any = nil) -> Map[String, Any] {
   val message: Map[String, Any] = { "jsonrpc": "2.0", "method": method }
-  if (params != nil) {
+  if params != nil {
     message["params"] = params
   }
   return message
@@ -125,7 +125,7 @@ fn success(id: Any, result: Any = nil) -> Map[String, Any] {
 /// `List` or `Map`); `encode` raises `RuntimeError` otherwise.
 fn failure(id: Any, code: Int, message: String, data: Any = nil) -> Map[String, Any] {
   val error: Map[String, Any] = { "code": code, "message": message }
-  if (data != nil) {
+  if data != nil {
     error["data"] = data
   }
   val envelope: Map[String, Any] = { "jsonrpc": "2.0", "id": id, "error": error }
@@ -154,7 +154,7 @@ fn hasId(message: Map[String, Any]) -> Bool {
 
 /// Returns the `id` member, or `nil` when it is absent.
 fn idOf(message: Map[String, Any]) -> Any {
-  if (not message.has("id")) {
+  if not message.has("id") {
     return nil
   }
   return message["id"]
@@ -162,11 +162,11 @@ fn idOf(message: Map[String, Any]) -> Any {
 
 /// Returns the `method` member, or `nil` when it is absent or not a string.
 fn methodOf(message: Map[String, Any]) -> String? {
-  if (not message.has("method")) {
+  if not message.has("method") {
     return nil
   }
   val value = message["method"]
-  if (not (value is String)) {
+  if not (value is String) {
     return nil
   }
   return value as String
@@ -176,7 +176,7 @@ fn methodOf(message: Map[String, Any]) -> String? {
 ///
 /// `data` is preserved as `Any`; narrowing it is the caller's job (ADR-0144).
 fn errorOf(message: Map[String, Any]) -> RpcFailure? {
-  if (not message.has("error")) {
+  if not message.has("error") {
     return nil
   }
   return _typedError(message["error"])
@@ -187,18 +187,18 @@ fn _invalid() -> Result[Map[String, Any], RpcFailure] {
 }
 
 fn _hasProtocol(message: Map[String, Any]) -> Bool {
-  if (not message.has("jsonrpc")) {
+  if not message.has("jsonrpc") {
     return false
   }
   val version = message["jsonrpc"]
-  if (not (version is String)) {
+  if not (version is String) {
     return false
   }
   return (version as String) == "2.0"
 }
 
 fn _validMethod(value: Any) -> Bool {
-  if (not (value is String)) {
+  if not (value is String) {
     return false
   }
   return (value as String) != ""
@@ -222,26 +222,26 @@ fn _validError(value: Any) -> Bool {
 
 /// Validates the `error` member and turns it into its typed form.
 fn _typedError(value: Any) -> RpcFailure? {
-  if (not (value is Map[String, Any])) {
+  if not (value is Map[String, Any]) {
     return nil
   }
   val error = value as Map[String, Any]
-  if (not error.has("code")) {
+  if not error.has("code") {
     return nil
   }
   val code = error["code"]
-  if (not (code is Int)) {
+  if not (code is Int) {
     return nil
   }
-  if (not error.has("message")) {
+  if not error.has("message") {
     return nil
   }
   val text = error["message"]
-  if (not (text is String)) {
+  if not (text is String) {
     return nil
   }
   var data: Any = nil
-  if (error.has("data")) {
+  if error.has("data") {
     data = error["data"]
   }
   return RpcFailure(code as Int, text as String, data)

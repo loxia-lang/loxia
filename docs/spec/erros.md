@@ -391,11 +391,9 @@ Messages in the `Expect … .` pattern; the most common ones:
 | `Expect ';' after return value.` | `return` followed by another statement on the same line (before `}` or a new line, the `;` is optional) |
 | `Expect ';' after 'break'.` | `break` followed by another statement on the same line |
 | `Expect ';' after 'continue'.` | `continue` followed by another statement on the same line |
-| `Expect ')' after if condition.` | `if`/`elif` without `)` |
-| `Expect ')' after condition.` | `while` without `)` |
 | `Expect ')' after arguments.` | call without `)` |
 | `Expect ')' after expression.` | grouping without `)` |
-| `Expect '(' after ...` | `if`, `while`, function/method declaration |
+| `Expect '(' after ...` | `fn`, method or function-type declaration |
 | `C-style 'for' was removed; use \`for x in range(n)\` or a \`while\` loop.` | `for (init; cond; incr)` |
 | `Float patterns are not supported; use Int, String, Bool or nil.` | `match x { 1.5 => ... }` |
 | `Expect '{' before function body.` / `method body.` | function without `{` |

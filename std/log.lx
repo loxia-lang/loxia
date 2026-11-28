@@ -38,7 +38,7 @@ class Logger {
   ///
   /// Filtering never raises and does not affect stdout or the exit code.
   fn log(level: Level, message: String) -> Nil {
-    if (_rank(level) < _rank(this.minimum)) {
+    if _rank(level) < _rank(this.minimum) {
       return
     }
     io.writeErr("[${_name(level)}] ${message}\n")

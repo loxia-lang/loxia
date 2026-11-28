@@ -120,7 +120,7 @@ fn open(path: String, mode: String) -> Result[File, FileError] {
 fn withOpen[T](path: String, mode: String, body: fn(File) -> T) -> Result[T, FileError] {
   val opened = open(path, mode)
   val file = results.toOptional(opened)
-  if (file == nil) {
+  if file == nil {
     return Result.Err(results.errorOf(opened) ?? FileError("io", "can't open the file."))
   }
   try {
@@ -138,7 +138,7 @@ fn readText(path: String) -> Result[String, FileError] {
     try {
       var text = ""
       var chunk = fs.read(file.id, 65536)
-      while (chunk != nil) {
+      while chunk != nil {
         text = text + chunk
         chunk = fs.read(file.id, 65536)
       }
@@ -156,11 +156,11 @@ fn readText(path: String) -> Result[String, FileError] {
 fn readLines(path: String) -> Result[List[String], FileError] {
   val text = readText(path)
   val content = results.toOptional(text)
-  if (content == nil) {
+  if content == nil {
     return Result.Err(results.errorOf(text) ?? FileError("io", "can't read the file."))
   }
   val lines = strings.splitLines(results.unwrapOr(text, ""))
-  if (len(lines) > 0 and lines[len(lines) - 1] == "") {
+  if len(lines) > 0 and lines[len(lines) - 1] == "" {
     lines.pop()
   }
   return Result.Ok(lines)
@@ -186,7 +186,7 @@ fn listDir(path: String) -> Result[List[String], FileError] {
   var out: Result[List[String], FileError]
   try {
     val names = fs.listDir(path)
-    if (names == nil) {
+    if names == nil {
       out = Result.Err(FileError("io", "can't list the directory."))
     } else {
       out = Result.Ok(names)
@@ -249,29 +249,29 @@ fn mkdir(path: String) -> Result[Nil, FileError] {
 ///
 /// Idempotent for an existing directory. Lexical POSIX paths; no symlink resolution.
 fn mkdirAll(path: String) -> Result[Nil, FileError] {
-  if (path == "" or path == "." or path == "/") {
+  if path == "" or path == "." or path == "/" {
     return Result.Ok(nil)
   }
   val parent = paths.dirname(path)
-  if (parent != "." and parent != path and parent != "/") {
+  if parent != "." and parent != path and parent != "/" {
     val created = mkdirAll(parent)
-    if (results.isErr(created)) {
+    if results.isErr(created) {
       return created
     }
   }
   val made = mkdir(path)
   val failure = results.errorOf(made)
-  if (failure == nil) {
+  if failure == nil {
     return Result.Ok(nil)
   }
-  if (failure.kind != "alreadyExists") {
+  if failure.kind != "alreadyExists" {
     return made
   }
   val info = results.toOptional(stat(path))
-  if (info == nil) {
+  if info == nil {
     return made
   }
-  if (info.isDir) {
+  if info.isDir {
     return Result.Ok(nil)
   }
   return made
@@ -285,19 +285,19 @@ fn mkdirAll(path: String) -> Result[Nil, FileError] {
 fn writeAtomic(path: String, text: String, suffix: String = ".tmp") -> Result[Nil, FileError] {
   var candidate = path + suffix
   var attempt = 1
-  while (exists(candidate) and attempt <= 100) {
+  while exists(candidate) and attempt <= 100 {
     candidate = path + suffix + str(attempt)
     attempt = attempt + 1
   }
-  if (exists(candidate)) {
+  if exists(candidate) {
     return Result.Err(FileError("alreadyExists", "can't create a temporary file."))
   }
   val written = writeText(candidate, text)
-  if (results.isErr(written)) {
+  if results.isErr(written) {
     return written
   }
   val moved = rename(candidate, path)
-  if (results.isErr(moved)) {
+  if results.isErr(moved) {
     remove(candidate)
     return moved
   }
@@ -322,8 +322,8 @@ fn _write(path: String, mode: String, text: String) -> Result[Nil, FileError] {
 
 fn _failure(message: String) -> FileError {
   var index = 0
-  while (index + 1 < len(message)) {
-    if (charCodeAt(message, index) == 58 and charCodeAt(message, index + 1) == 32) {
+  while index + 1 < len(message) {
+    if charCodeAt(message, index) == 58 and charCodeAt(message, index + 1) == 32 {
       return FileError(substr(message, 0, index), substr(message, index + 2, len(message)))
     }
     index = index + 1

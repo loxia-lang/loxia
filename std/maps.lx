@@ -55,7 +55,7 @@ fn merge[V](left: Map[String, V], right: Map[String, V]) -> Map[String, V] {
 fn pick[V](m: Map[String, V], keys: List[String]) -> Map[String, V] {
   val result: Map[String, V] = {}
   for key in keys {
-    if (m.has(key)) {
+    if m.has(key) {
       result[key] = m[key]
     }
   }
@@ -64,7 +64,7 @@ fn pick[V](m: Map[String, V], keys: List[String]) -> Map[String, V] {
 
 fn _contains(keys: List[String], needle: String) -> Bool {
   for key in keys {
-    if (key == needle) {
+    if key == needle {
       return true
     }
   }
@@ -75,7 +75,7 @@ fn _contains(keys: List[String], needle: String) -> Bool {
 fn omit[V](m: Map[String, V], keys: List[String]) -> Map[String, V] {
   val result: Map[String, V] = {}
   for key in m {
-    if (not _contains(keys, key)) {
+    if not _contains(keys, key) {
       result[key] = m[key]
     }
   }
@@ -95,7 +95,7 @@ fn mapValues[V, U](m: Map[String, V], f: fn(V) -> U) -> Map[String, U] {
 fn filterKeys[V](m: Map[String, V], predicate: fn(String) -> Bool) -> Map[String, V] {
   val result: Map[String, V] = {}
   for key in m {
-    if (predicate(key)) {
+    if predicate(key) {
       result[key] = m[key]
     }
   }
@@ -106,7 +106,7 @@ fn filterKeys[V](m: Map[String, V], predicate: fn(String) -> Bool) -> Map[String
 fn filterValues[V](m: Map[String, V], predicate: fn(V) -> Bool) -> Map[String, V] {
   val result: Map[String, V] = {}
   for key in m {
-    if (predicate(m[key])) {
+    if predicate(m[key]) {
       result[key] = m[key]
     }
   }
@@ -128,7 +128,7 @@ fn invert(m: Map[String, String]) -> Map[String, String] {
 /// Returns whether any value equals `value`, using structural equality.
 fn hasValue[V](m: Map[String, V], value: V) -> Bool {
   for key in m {
-    if (m[key] == value) {
+    if m[key] == value {
       return true
     }
   }
@@ -137,7 +137,7 @@ fn hasValue[V](m: Map[String, V], value: V) -> Bool {
 
 /// Returns the value for `key`, or `fallback` when absent.
 fn getOr[V](m: Map[String, V], key: String, fallback: V) -> V {
-  if (m.has(key)) {
+  if m.has(key) {
     return m[key]
   }
   return fallback

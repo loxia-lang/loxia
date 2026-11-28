@@ -112,6 +112,26 @@ class ItemKind(StrEnum):
     STMT = "stmt"
 
 
+_PRIMARY_EXPRS = (
+    Variable,
+    Literal,
+    Call,
+    Get,
+    Index,
+    This,
+    Super,
+    ListLiteral,
+    MapLiteral,
+    TupleLiteral,
+    InterpolatedString,
+)
+
+
+def _is_primary(expr: Expr) -> bool:
+    """Expressão que nunca precisa de parênteses como operando (ADR-0161)."""
+    return isinstance(expr, _PRIMARY_EXPRS)
+
+
 type Policy = Callable[[int, ItemKind, ItemKind | None, int, int | None, int | None], int]
 
 
@@ -227,6 +247,7 @@ class Printer:
         self.last_token_line = 0
         self.last_token_end = 0
         self._starts: dict[object, int] = {}
+        self._in_condition = False
 
     # --- entrada ---------------------------------------------------------
 
@@ -721,6 +742,8 @@ class Printer:
         if isinstance(expr, Range):
             return concat(self._expr(expr.start), self._token(expr.operator), self._expr(expr.end))
         if isinstance(expr, Grouping):
+            if self._in_condition and _is_primary(expr.expression):
+                return self._expr(expr.expression)
             start = self._token(expr.start) if expr.start is not None else text("(")
             inner = self._expr(expr.expression)
             end = self._token(expr.end) if expr.end is not None else text(")")
@@ -971,7 +994,7 @@ class Printer:
         return concat(
             self._token(expr.keyword),
             text(" "),
-            self._expr(expr.scrutinee),
+            self._condition(expr.scrutinee),
             self._braced(body, expr.end),
         )
 
@@ -1351,6 +1374,22 @@ class Printer:
         parts.append(text("]"))
         return concat(*parts)
 
+    def _condition(self, expr: Expr) -> Doc:
+        """Condição de `if`/`elif`/`while`/`match` (ADR-0161), sem o grupo externo.
+
+        O `Grouping` externo é da grafia antiga (`if (a)`) e não aparece na forma
+        canônica; grupos em torno de primárias também são redundantes. Grupos em torno
+        de operadores ficam (`if (a or b) and c`). Fora de condição nada muda.
+        """
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        previous = self._in_condition
+        self._in_condition = True
+        try:
+            return self._expr(expr)
+        finally:
+            self._in_condition = previous
+
     def _if_stmt(self, stmt: If, *, as_elif: bool = False) -> Doc:
         if as_elif:
             keyword: Doc = text("elif")
@@ -1358,7 +1397,7 @@ class Printer:
             keyword = self._token(stmt.keyword)
         else:
             keyword = text("if")
-        header = concat(keyword, text(" ("), self._expr(stmt.condition), text(")"))
+        header = concat(keyword, text(" "), self._condition(stmt.condition))
         if isinstance(stmt.then_branch, Block):
             body = self._block(stmt.then_branch)
             head = concat(header, self._braced(body, stmt.then_branch.end))
@@ -1383,7 +1422,7 @@ class Printer:
 
     def _while(self, stmt: While) -> Doc:
         keyword = self._token(stmt.keyword) if stmt.keyword is not None else text("while")
-        header = concat(keyword, text(" ("), self._expr(stmt.condition), text(")"))
+        header = concat(keyword, text(" "), self._condition(stmt.condition))
         if isinstance(stmt.body, Block):
             return concat(header, self._braced(self._block(stmt.body), stmt.body.end))
         return group(concat(header, indent(concat(line(), self._stmt(stmt.body)))))

@@ -34,7 +34,7 @@ class MaybeRows {
   }
 
   fn next() -> Step[Int?]? {
-    if (this.index >= len(this.rows)) {
+    if this.index >= len(this.rows) {
       return nil
     }
     val value = this.rows[this.index]

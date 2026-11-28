@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Bytes is truthy like String/List (only nil/false are falsy), including and/or.
 val empty = Bytes.empty()
-if (empty) {
+if empty {
   print("truthy")
 }
-if (not empty) {
+if not empty {
   print("unreachable")
 }
 print((empty and Bytes.empty()).toHex())

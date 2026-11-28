@@ -10,7 +10,7 @@ class ContadorIter {
   }
 
   fn next() -> Int? {
-    if (this.atual >= this.limite) {
+    if this.atual >= this.limite {
       return nil
     }
     val valor = this.atual
@@ -45,7 +45,7 @@ class NomesIter {
   }
 
   fn next() -> String? {
-    if (this.i >= len(this.xs)) {
+    if this.i >= len(this.xs) {
       return nil
     }
     val valor = this.xs[this.i]
@@ -91,7 +91,7 @@ class RangeIter implements IntIter {
   }
 
   fn next() -> Int? {
-    if (this.i >= this.n) {
+    if this.i >= this.n {
       return nil
     }
     val valor = this.i
@@ -126,7 +126,7 @@ class BoxIter[T] {
   }
 
   fn next() -> T? {
-    if (this.i >= len(this.xs)) {
+    if this.i >= len(this.xs) {
       return nil
     }
     val valor = this.xs[this.i]

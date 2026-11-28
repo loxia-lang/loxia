@@ -1,0 +1,30 @@
+# `if`/`elif`/`while` conditions without the mandatory parentheses (ADR-0161).
+val xs = [1, 2, 3]
+
+if len(xs) > 0 {
+  print("nonempty")
+}
+if len(xs) == 0 {
+  print("empty")
+}
+if len(xs) == 1 {
+  print("one")
+} elif (len(xs) > 1) and len(xs) < 4 {
+  print("few")
+} else {
+  print("many")
+}
+
+var i = 0
+while i < 3 {
+  i = i + 1
+}
+print(i)
+
+if (len(xs) > 0) and len(xs) < 4 {
+  print("short")
+}
+# expect: nonempty
+# expect: few
+# expect: 3
+# expect: short

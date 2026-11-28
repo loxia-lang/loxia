@@ -56,14 +56,14 @@ class _Parser {
   }
 
   fn _peek() -> Int? {
-    if (this.index >= len(this.text)) {
+    if this.index >= len(this.text) {
       return nil
     }
     return charCodeAt(this.text, this.index)
   }
 
   fn _peekAt(offset: Int) -> Int? {
-    if (this.index + offset >= len(this.text)) {
+    if this.index + offset >= len(this.text) {
       return nil
     }
     return charCodeAt(this.text, this.index + offset)
@@ -72,10 +72,10 @@ class _Parser {
   fn _advance() -> Int {
     val code = charCodeAt(this.text, this.index)
     this.index = this.index + 1
-    if (code == 10) {
+    if code == 10 {
       this.line = this.line + 1
       this.column = 1
-    } elif (code != 13) {
+    } elif code != 13 {
       this.column = this.column + 1
     }
     return code
@@ -86,12 +86,12 @@ class _Parser {
   }
 
   fn _starts(literal: String) -> Bool {
-    if (this.index + len(literal) > len(this.text)) {
+    if this.index + len(literal) > len(this.text) {
       return false
     }
     var offset = 0
-    while (offset < len(literal)) {
-      if (charCodeAt(this.text, this.index + offset) != charCodeAt(literal, offset)) {
+    while offset < len(literal) {
+      if charCodeAt(this.text, this.index + offset) != charCodeAt(literal, offset) {
         return false
       }
       offset = offset + 1
@@ -100,11 +100,11 @@ class _Parser {
   }
 
   fn _consume(literal: String) -> Nil {
-    if (not this._starts(literal)) {
+    if not this._starts(literal) {
       this._fail("expected '${literal}'")
     }
     var offset = 0
-    while (offset < len(literal)) {
+    while offset < len(literal) {
       this._advance()
       offset = offset + 1
     }
@@ -112,17 +112,17 @@ class _Parser {
 
   fn _skipSpace() -> Nil {
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == nil) {
+      if code == nil {
         go = false
-      } elif (code == 32 or code == 9 or code == 10 or code == 13) {
+      } elif code == 32 or code == 9 or code == 10 or code == 13 {
         this._advance()
-      } elif (code == 35) {
+      } elif code == 35 {
         var comment = true
-        while (comment) {
+        while comment {
           val inner = this._peek()
-          if (inner == nil or inner == 10) {
+          if inner == nil or inner == 10 {
             comment = false
           } else {
             this._advance()
@@ -136,9 +136,9 @@ class _Parser {
 
   fn _skipInlineSpace() -> Nil {
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == 32 or code == 9) {
+      if code == 32 or code == 9 {
         this._advance()
       } else {
         go = false
@@ -149,14 +149,14 @@ class _Parser {
   fn _endOfLine() -> Nil {
     this._skipInlineSpace()
     val code = this._peek()
-    if (code == nil) {
+    if code == nil {
       return
     }
-    if (code == 35) {
+    if code == 35 {
       var comment = true
-      while (comment) {
+      while comment {
         val inner = this._peek()
-        if (inner == nil or inner == 10) {
+        if inner == nil or inner == 10 {
           comment = false
         } else {
           this._advance()
@@ -164,13 +164,13 @@ class _Parser {
       }
       return
     }
-    if (code == 10) {
+    if code == 10 {
       this._advance()
       return
     }
-    if (code == 13) {
+    if code == 13 {
       this._advance()
-      if (this._peek() == 10) {
+      if this._peek() == 10 {
         this._advance()
       }
       return
@@ -183,10 +183,10 @@ class _Parser {
     var current = root
     val explicit: Map[String, Bool] = {}
     this._skipSpace()
-    while (this._peek() != nil) {
-      if (this._starts("[[")) {
+    while this._peek() != nil {
+      if this._starts("[[") {
         current = this._parseArrayTable(root, explicit)
-      } elif (this._starts("[")) {
+      } elif this._starts("[") {
         current = this._parseTable(root, explicit)
       } else {
         this._parseAssignment(current)
@@ -204,19 +204,19 @@ class _Parser {
     this._consume("]")
     this._endOfLine()
     val name = join(path, ".")
-    if (explicit.has(name)) {
+    if explicit.has(name) {
       this._fail("table '${name}' is already defined")
     }
     explicit[name] = true
     val node = this._walk(root, path, len(path) - 1)
     val leaf = path[len(path) - 1]
     val existing = node.get(leaf)
-    if (existing == nil) {
+    if existing == nil {
       val child: Map[String, Any] = {}
       node[leaf] = child
       return child
     }
-    if (not (existing is Map[String, Any])) {
+    if not (existing is Map[String, Any]) {
       this._fail("key '${leaf}' is not a table")
     }
     return existing as Map[String, Any]
@@ -230,17 +230,17 @@ class _Parser {
     this._consume("]]")
     this._endOfLine()
     val name = join(path, ".")
-    if (explicit.has(name)) {
+    if explicit.has(name) {
       this._fail("table '${name}' is already defined as a table")
     }
     val node = this._walk(root, path, len(path) - 1)
     val leaf = path[len(path) - 1]
     val existing = node.get(leaf)
     var items: List[Any] = []
-    if (existing == nil) {
+    if existing == nil {
       node[leaf] = items
     } else {
-      if (not (existing is List[Any])) {
+      if not (existing is List[Any]) {
         this._fail("key '${leaf}' is not an array of tables")
       }
       items = existing as List[Any]
@@ -253,14 +253,14 @@ class _Parser {
   fn _walk(root: Map[String, Any], path: List[String], count: Int) -> Map[String, Any] {
     var node = root
     var index = 0
-    while (index < count) {
+    while index < count {
       val key = path[index]
       val existing = node.get(key)
-      if (existing == nil) {
+      if existing == nil {
         val child: Map[String, Any] = {}
         node[key] = child
         node = child
-      } elif (existing is Map[String, Any]) {
+      } elif existing is Map[String, Any] {
         node = existing as Map[String, Any]
       } else {
         this._fail("key '${key}' is not a table")
@@ -283,7 +283,7 @@ class _Parser {
   fn _assign(table: Map[String, Any], path: List[String], value: Any) -> Nil {
     val node = this._walk(table, path, len(path) - 1)
     val leaf = path[len(path) - 1]
-    if (node.has(leaf)) {
+    if node.has(leaf) {
       this._fail("key '${leaf}' is already defined")
     }
     node[leaf] = value
@@ -294,8 +294,8 @@ class _Parser {
     keys.push(this._parseKey())
     this._skipInlineSpace()
     var go = true
-    while (go) {
-      if (this._peek() == 46) {
+    while go {
+      if this._peek() == 46 {
         this._advance()
         this._skipInlineSpace()
         keys.push(this._parseKey())
@@ -309,25 +309,25 @@ class _Parser {
 
   fn _parseKey() -> String {
     val code = this._peek()
-    if (code == 34) {
+    if code == 34 {
       return this._parseBasicString()
     }
-    if (code == 39) {
+    if code == 39 {
       return this._parseLiteralString()
     }
     var raw = ""
     var go = true
-    while (go) {
+    while go {
       val current = this._peek()
-      if (current == nil) {
+      if current == nil {
         go = false
-      } elif (_isKeyCode(current)) {
+      } elif _isKeyCode(current) {
         raw = raw + fromCodePoint(this._advance())
       } else {
         go = false
       }
     }
-    if (raw == "") {
+    if raw == "" {
       this._fail("expected a key")
     }
     return raw
@@ -335,45 +335,45 @@ class _Parser {
 
   fn _parseValue() -> Any {
     val code = this._peek()
-    if (code == nil) {
+    if code == nil {
       this._fail("expected a value")
     }
     # `_fail` sempre levanta; o checker não faz essa conta entre funções, então o
     # estreitamento depois do guard é explícito.
     val current = code as Int
-    if (current == 34) {
-      if (this._starts("\"\"\"")) {
+    if current == 34 {
+      if this._starts("\"\"\"") {
         return this._parseMultilineBasic()
       }
       return this._parseBasicString()
     }
-    if (current == 39) {
-      if (this._starts("'''")) {
+    if current == 39 {
+      if this._starts("'''") {
         return this._parseMultilineLiteral()
       }
       return this._parseLiteralString()
     }
-    if (current == 91) {
+    if current == 91 {
       return this._parseArray()
     }
-    if (current == 123) {
+    if current == 123 {
       return this._parseInlineTable()
     }
-    if (this._starts("true")) {
+    if this._starts("true") {
       this._consume("true")
       return true
     }
-    if (this._starts("false")) {
+    if this._starts("false") {
       this._consume("false")
       return false
     }
-    if (this._starts("inf") or this._starts("nan")) {
+    if this._starts("inf") or this._starts("nan") {
       this._fail("inf/nan are outside the supported TOML subset")
     }
-    if (this._looksLikeDate()) {
+    if this._looksLikeDate() {
       this._fail("date/time is outside the supported TOML subset")
     }
-    if (current == 43 or current == 45 or (current >= 48 and current <= 57)) {
+    if current == 43 or current == 45 or (current >= 48 and current <= 57) {
       return this._parseNumber()
     }
     this._fail("expected a value")
@@ -382,9 +382,9 @@ class _Parser {
 
   fn _looksLikeDate() -> Bool {
     var index = 0
-    while (index < 4) {
+    while index < 4 {
       val digit = this._peekAt(index)
-      if (digit == nil or digit < 48 or digit > 57) {
+      if digit == nil or digit < 48 or digit > 57 {
         return false
       }
       index = index + 1
@@ -397,21 +397,21 @@ class _Parser {
     val start = this.index
     var hasSign = false
     val first = this._peek()
-    if (first == 43 or first == 45) {
+    if first == 43 or first == 45 {
       hasSign = true
       this._advance()
     }
     val code = this._peek()
     val next = this._peekAt(1)
-    if (code == 48 and (next == 120 or next == 111 or next == 98)) {
-      if (hasSign) {
+    if code == 48 and (next == 120 or next == 111 or next == 98) {
+      if hasSign {
         this._fail("hex/octal/binary integers cannot have a sign")
       }
       this._advance()
       var base = 10
-      if (next == 120) {
+      if next == 120 {
         base = 16
-      } elif (next == 111) {
+      } elif next == 111 {
         base = 8
       } else {
         base = 2
@@ -422,37 +422,37 @@ class _Parser {
     }
     var raw = this._readIntegerDigits(10)
     var isFloat = false
-    if (this._peek() == 46) {
+    if this._peek() == 46 {
       isFloat = true
       this._advance()
       val fraction = this._readIntegerDigits(10)
       raw = raw + "." + fraction
     }
     val exponent = this._peek()
-    if (exponent == 101 or exponent == 69) {
+    if exponent == 101 or exponent == 69 {
       isFloat = true
       this._advance()
       var sign = ""
       val mark = this._peek()
-      if (mark == 43 or mark == 45) {
+      if mark == 43 or mark == 45 {
         sign = fromCodePoint(this._advance())
       }
       raw = raw + "e" + sign + this._readIntegerDigits(10)
     }
-    if (not isFloat and len(raw) > 1 and charCodeAt(raw, 0) == 48) {
+    if not isFloat and len(raw) > 1 and charCodeAt(raw, 0) == 48 {
       this._fail("leading zeros are not allowed")
     }
     val sign = "" if not hasSign else fromCodePoint(charCodeAt(this.text, start))
     val text = sign + raw
-    if (isFloat) {
+    if isFloat {
       val value = Float.parse(text)
-      if (value == nil) {
+      if value == nil {
         this._fail("invalid float")
       }
       return value
     }
     val value = Int.parse(text)
-    if (value == nil) {
+    if value == nil {
       this._fail("integer out of range")
     }
     return value
@@ -462,25 +462,25 @@ class _Parser {
     var raw = ""
     var lastUnderscore = false
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == 95) {
-        if (raw == "" or lastUnderscore) {
+      if code == 95 {
+        if raw == "" or lastUnderscore {
           this._fail("misplaced '_' in number")
         }
         lastUnderscore = true
         this._advance()
-      } elif (code != nil and _digitValue(code) >= 0 and _digitValue(code) < base) {
+      } elif code != nil and _digitValue(code) >= 0 and _digitValue(code) < base {
         raw = raw + fromCodePoint(this._advance())
         lastUnderscore = false
       } else {
         go = false
       }
     }
-    if (raw == "") {
+    if raw == "" {
       this._fail("expected a digit")
     }
-    if (lastUnderscore) {
+    if lastUnderscore {
       this._fail("misplaced '_' in number")
     }
     return raw
@@ -490,21 +490,21 @@ class _Parser {
     this._consume("[")
     val items: List[Any] = []
     var go = true
-    while (go) {
+    while go {
       this._skipSpace()
       val code = this._peek()
-      if (code == 93) {
+      if code == 93 {
         this._advance()
         go = false
-      } elif (code == nil) {
+      } elif code == nil {
         this._fail("unterminated array")
       } else {
         items.push(this._parseValue())
         this._skipSpace()
         val after = this._peek()
-        if (after == 44) {
+        if after == 44 {
           this._advance()
-        } elif (after == 93) {
+        } elif after == 93 {
           this._advance()
           go = false
         } else {
@@ -519,15 +519,15 @@ class _Parser {
     this._consume("{")
     val table: Map[String, Any] = {}
     this._skipInlineSpace()
-    if (this._peek() == 125) {
+    if this._peek() == 125 {
       this._advance()
       return table
     }
     var go = true
-    while (go) {
+    while go {
       this._skipInlineSpace()
       val code = this._peek()
-      if (code == nil or code == 10 or code == 13) {
+      if code == nil or code == 10 or code == 13 {
         this._fail("newline inside an inline table")
       }
       val path = this._parseKeyPath()
@@ -537,9 +537,9 @@ class _Parser {
       this._assign(table, path, value)
       this._skipInlineSpace()
       val after = this._peek()
-      if (after == 44) {
+      if after == 44 {
         this._advance()
-      } elif (after == 125) {
+      } elif after == 125 {
         this._advance()
         go = false
       } else {
@@ -553,15 +553,15 @@ class _Parser {
     this._consume("\"")
     var out = ""
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == nil or code == 10) {
+      if code == nil or code == 10 {
         this._fail("unterminated string")
       }
-      if (code == 34) {
+      if code == 34 {
         this._advance()
         go = false
-      } elif (code == 92) {
+      } elif code == 92 {
         this._advance()
         out = out + this._parseEscape()
       } else {
@@ -575,12 +575,12 @@ class _Parser {
     this._consume("'")
     var out = ""
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == nil or code == 10) {
+      if code == nil or code == 10 {
         this._fail("unterminated string")
       }
-      if (code == 39) {
+      if code == 39 {
         this._advance()
         go = false
       } else {
@@ -595,25 +595,25 @@ class _Parser {
     this._trimFirstNewline()
     var out = ""
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == nil) {
+      if code == nil {
         this._fail("unterminated multi-line string")
       }
-      if (code == 34 and this._starts("\"\"\"")) {
+      if code == 34 and this._starts("\"\"\"") {
         this._consume("\"\"\"")
         go = false
-      } elif (code == 92) {
+      } elif code == 92 {
         this._advance()
         val next = this._peek()
-        if (next == 32 or next == 9 or next == 10 or next == 13) {
+        if next == 32 or next == 9 or next == 10 or next == 13 {
           this._skipContinuation()
         } else {
           out = out + this._parseEscape()
         }
-      } elif (code == 13) {
+      } elif code == 13 {
         this._advance()
-        if (this._peek() == 10) {
+        if this._peek() == 10 {
           this._advance()
         }
         out = out + "\n"
@@ -626,9 +626,9 @@ class _Parser {
 
   fn _skipContinuation() -> Nil {
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == 32 or code == 9 or code == 10 or code == 13) {
+      if code == 32 or code == 9 or code == 10 or code == 13 {
         this._advance()
       } else {
         go = false
@@ -641,17 +641,17 @@ class _Parser {
     this._trimFirstNewline()
     var out = ""
     var go = true
-    while (go) {
+    while go {
       val code = this._peek()
-      if (code == nil) {
+      if code == nil {
         this._fail("unterminated multi-line string")
       }
-      if (code == 39 and this._starts("'''")) {
+      if code == 39 and this._starts("'''") {
         this._consume("'''")
         go = false
-      } elif (code == 13) {
+      } elif code == 13 {
         this._advance()
-        if (this._peek() == 10) {
+        if this._peek() == 10 {
           this._advance()
         }
         out = out + "\n"
@@ -663,47 +663,47 @@ class _Parser {
   }
 
   fn _trimFirstNewline() -> Nil {
-    if (this._peek() == 13) {
+    if this._peek() == 13 {
       this._advance()
-      if (this._peek() == 10) {
+      if this._peek() == 10 {
         this._advance()
       }
-    } elif (this._peek() == 10) {
+    } elif this._peek() == 10 {
       this._advance()
     }
   }
 
   fn _parseEscape() -> String {
     val code = this._peek()
-    if (code == nil) {
+    if code == nil {
       this._fail("unterminated escape")
     }
     this._advance()
-    if (code == 98) {
+    if code == 98 {
       return fromCodePoint(8)
     }
-    if (code == 116) {
+    if code == 116 {
       return fromCodePoint(9)
     }
-    if (code == 110) {
+    if code == 110 {
       return fromCodePoint(10)
     }
-    if (code == 102) {
+    if code == 102 {
       return fromCodePoint(12)
     }
-    if (code == 114) {
+    if code == 114 {
       return fromCodePoint(13)
     }
-    if (code == 34) {
+    if code == 34 {
       return "\""
     }
-    if (code == 92) {
+    if code == 92 {
       return "\\"
     }
-    if (code == 117) {
+    if code == 117 {
       return this._unicodeEscape(4)
     }
-    if (code == 85) {
+    if code == 85 {
       return this._unicodeEscape(8)
     }
     this._fail("invalid escape")
@@ -713,20 +713,20 @@ class _Parser {
   fn _unicodeEscape(size: Int) -> String {
     var value = 0
     var count = 0
-    while (count < size) {
+    while count < size {
       val code = this._peek()
-      if (code == nil) {
+      if code == nil {
         this._fail("unterminated unicode escape")
       }
       val digit = _digitValue(code as Int)
-      if (digit < 0 or digit > 15) {
+      if digit < 0 or digit > 15 {
         this._fail("invalid unicode escape")
       }
       value = value * 16 + digit
       this._advance()
       count = count + 1
     }
-    if (value > 1114111 or (value >= 55296 and value <= 57343)) {
+    if value > 1114111 or (value >= 55296 and value <= 57343) {
       this._fail("invalid unicode scalar")
     }
     return fromCodePoint(value)
@@ -742,13 +742,13 @@ fn _isKeyCode(code: Int) -> Bool {
 }
 
 fn _digitValue(code: Int) -> Int {
-  if (code >= 48 and code <= 57) {
+  if code >= 48 and code <= 57 {
     return code - 48
   }
-  if (code >= 97 and code <= 102) {
+  if code >= 97 and code <= 102 {
     return code - 87
   }
-  if (code >= 65 and code <= 70) {
+  if code >= 65 and code <= 70 {
     return code - 55
   }
   return -1
@@ -757,7 +757,7 @@ fn _digitValue(code: Int) -> Int {
 fn _intFromDigits(digits: String, base: Int) -> Int {
   var value = 0
   var index = 0
-  while (index < len(digits)) {
+  while index < len(digits) {
     value = value * base + _digitValue(charCodeAt(digits, index))
     index = index + 1
   }
@@ -777,9 +777,9 @@ fn _renderTable(table: Map[String, Any], prefix: String) -> String {
 }
 
 fn _renderEntry(name: String, value: Any) -> String {
-  if (value is Map[String, Any]) {
+  if value is Map[String, Any] {
     val table = value as Map[String, Any]
-    if (len(table) == 0) {
+    if len(table) == 0 {
       return "${name} = {}\n"
     }
     return _renderTable(table, name)
@@ -788,19 +788,19 @@ fn _renderEntry(name: String, value: Any) -> String {
 }
 
 fn _renderValue(value: Any) -> String {
-  if (value is String) {
+  if value is String {
     return _quote(value as String)
   }
-  if (value is Bool) {
+  if value is Bool {
     return str(value)
   }
-  if (value is Int) {
+  if value is Int {
     return str(value)
   }
-  if (value is Float) {
+  if value is Float {
     return str(value)
   }
-  if (value is List[Any]) {
+  if value is List[Any] {
     val items = value as List[Any]
     var parts: List[String] = []
     for item in items {
@@ -808,7 +808,7 @@ fn _renderValue(value: Any) -> String {
     }
     return "[" + join(parts, ", ") + "]"
   }
-  if (value is Map[String, Any]) {
+  if value is Map[String, Any] {
     return _renderInline(value as Map[String, Any])
   }
   return str(value)
@@ -824,12 +824,12 @@ fn _renderInline(table: Map[String, Any]) -> String {
 }
 
 fn _renderKey(key: String) -> String {
-  if (len(key) == 0) {
+  if len(key) == 0 {
     return _quote(key)
   }
   var index = 0
-  while (index < len(key)) {
-    if (not _isKeyCode(charCodeAt(key, index))) {
+  while index < len(key) {
+    if not _isKeyCode(charCodeAt(key, index)) {
       return _quote(key)
     }
     index = index + 1
@@ -840,23 +840,23 @@ fn _renderKey(key: String) -> String {
 fn _quote(text: String) -> String {
   var out = "\""
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val code = charCodeAt(text, index)
-    if (code == 34) {
+    if code == 34 {
       out = out + "\\\""
-    } elif (code == 92) {
+    } elif code == 92 {
       out = out + "\\\\"
-    } elif (code == 10) {
+    } elif code == 10 {
       out = out + "\\n"
-    } elif (code == 13) {
+    } elif code == 13 {
       out = out + "\\r"
-    } elif (code == 9) {
+    } elif code == 9 {
       out = out + "\\t"
-    } elif (code == 8) {
+    } elif code == 8 {
       out = out + "\\b"
-    } elif (code == 12) {
+    } elif code == 12 {
       out = out + "\\f"
-    } elif (code < 32 or code == 127) {
+    } elif code < 32 or code == 127 {
       out = out + "\\u" + _hex4(code)
     } else {
       out = out + fromCodePoint(code)
@@ -878,7 +878,7 @@ fn _hex4(value: Int) -> String {
 }
 
 fn _hexDigit(value: Int) -> Int {
-  if (value < 10) {
+  if value < 10 {
     return 48 + value
   }
   return 55 + value

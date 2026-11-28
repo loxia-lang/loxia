@@ -50,14 +50,14 @@ fn rowOf(user: User) -> UserRow {
 
 # A driver hands out cells, not a typed row: the cast is the boundary.
 fn userFromCells(cells: List[Any]) -> Result[User, String] {
-  if (len(cells) != 4) {
+  if len(cells) != 4 {
     return Result.Err("expected 4 columns, found " + str(len(cells)))
   }
   val id = cells[0]
   val name = cells[1]
   val email = cells[2]
   val active = cells[3]
-  if (not (id is Int) or not (name is String) or not (email is String) or not (active is Bool)) {
+  if not (id is Int) or not (name is String) or not (email is String) or not (active is Bool) {
     return Result.Err("column type mismatch")
   }
   return Result.Ok(User(id as Int, name as String, email as String, active as Bool))

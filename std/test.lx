@@ -68,22 +68,22 @@ class Suite {
     this.protocol = false
     this.token = ""
     for argument in args() {
-      if (argument == "--list") {
+      if argument == "--list" {
         this.listMode = true
       }
     }
     for argument in args() {
-      if (strings.startsWith(argument, "--filter=")) {
+      if strings.startsWith(argument, "--filter=") {
         this.filter = strings.slice(argument, 9, len(argument))
-      } elif (strings.startsWith(argument, "--only=")) {
+      } elif strings.startsWith(argument, "--only=") {
         this.only = strings.slice(argument, 7, len(argument))
-      } elif (argument == "--protocol=json") {
+      } elif argument == "--protocol=json" {
         this.protocol = true
-      } elif (strings.startsWith(argument, "--token=")) {
+      } elif strings.startsWith(argument, "--token=") {
         this.token = strings.slice(argument, 8, len(argument))
       }
     }
-    if (this.protocol and this.token == "") {
+    if this.protocol and this.token == "" {
       this.token = "##lox-test##"
     }
   }
@@ -121,11 +121,11 @@ class Suite {
   /// failure.
   fn it(name: String, body: fn() -> Nil) -> Nil {
     val full = this._fullName(name)
-    if (not this._selected(full)) {
+    if not this._selected(full) {
       return
     }
-    if (this.listMode) {
-      if (this.protocol) {
+    if this.listMode {
+      if this.protocol {
         this._emit(this._eventDiscover(full))
       } else {
         print("# test ${full}")
@@ -133,7 +133,7 @@ class Suite {
       return
     }
     this.total = this.total + 1
-    if (this.protocol) {
+    if this.protocol {
       this._emit(this._eventStart(full))
     }
     var message = ""
@@ -153,7 +153,7 @@ class Suite {
       failureKind = "hook"
       beforeFailed = true
     }
-    if (not beforeFailed and not skipped) {
+    if not beforeFailed and not skipped {
       try {
         body()
       } except Skip as e {
@@ -162,7 +162,7 @@ class Suite {
       } except Exception as e {
         message = e.message
         site = e.site
-        if (e is TestFailure) {
+        if e is TestFailure {
           failureKind = "assertion"
         } else {
           failureKind = "exception"
@@ -172,12 +172,12 @@ class Suite {
     try {
       this._runAfter()
     } except Skip as e {
-      if (not skipped) {
+      if not skipped {
         skipped = true
         skipReason = e.message
       }
     } except Exception as e {
-      if (message == "") {
+      if message == "" {
         message = "afterEach: " + e.message
         site = e.site
         failureKind = "hook"
@@ -185,23 +185,23 @@ class Suite {
         message = message + "\nafterEach: " + e.message
       }
     }
-    if (skipped) {
+    if skipped {
       this.skipped = this.skipped + 1
-      if (this.protocol) {
+      if this.protocol {
         this._emit(this._eventResult(full, "skip", "skip", skipReason, ""))
       } else {
         print("ok ${this.total} - ${full} # SKIP ${skipReason}")
       }
-    } elif (message == "") {
+    } elif message == "" {
       this.passed = this.passed + 1
-      if (this.protocol) {
+      if this.protocol {
         this._emit(this._eventResult(full, "pass", "pass", "", ""))
       } else {
         print("ok ${this.total} - ${full}")
       }
     } else {
       this.failed = this.failed + 1
-      if (this.protocol) {
+      if this.protocol {
         this._emit(
           this._eventResult(
             full,
@@ -228,9 +228,9 @@ class Suite {
   ///
   /// In protocol mode it emits the `end` event and stays silent instead.
   fn report() -> Int {
-    if (this.protocol) {
+    if this.protocol {
       this._emit(this._eventEnd())
-      if (this.failed > 0) {
+      if this.failed > 0 {
         return 1
       }
       return 0
@@ -240,7 +240,7 @@ class Suite {
     print("# pass ${this.passed}")
     print("# fail ${this.failed}")
     print("# skip ${this.skipped}")
-    if (this.failed > 0) {
+    if this.failed > 0 {
       return 1
     }
     return 0
@@ -250,8 +250,8 @@ class Suite {
   ///
   /// In `--list` mode it exits 0 immediately.
   fn done() -> Nil {
-    if (this.listMode) {
-      if (this.protocol) {
+    if this.listMode {
+      if this.protocol {
         this._emit(this._eventEnd())
       }
       os.exit(0)
@@ -267,24 +267,24 @@ class Suite {
 
   fn _runAfter() -> Nil {
     var index = len(this.afterHooks) - 1
-    while (index >= 0) {
+    while index >= 0 {
       this.afterHooks[index]()
       index = index - 1
     }
   }
 
   fn _fullName(name: String) -> String {
-    if (len(this.prefixes) == 0) {
+    if len(this.prefixes) == 0 {
       return name
     }
     return join(this.prefixes, " / ") + " / " + name
   }
 
   fn _selected(full: String) -> Bool {
-    if (this.only != "" and full != this.only) {
+    if this.only != "" and full != this.only {
       return false
     }
-    if (this.filter != "" and not strings.contains(full, this.filter)) {
+    if this.filter != "" and not strings.contains(full, this.filter) {
       return false
     }
     return true
@@ -292,7 +292,7 @@ class Suite {
 
   fn _reportFailure(number: Int, name: String, message: String, site: String) -> Nil {
     print("not ok ${number} - ${name}")
-    if (site != "") {
+    if site != "" {
       print("  # at ${site}")
     }
     for line in strings.splitLines(message) {
@@ -345,17 +345,17 @@ fn _quote(text: String) -> String {
   var out = "\""
   for ch in chars(text) {
     val code = charCodeAt(ch, 0)
-    if (ch == "\"") {
+    if ch == "\"" {
       out = out + "\\" + "\""
-    } elif (ch == "\\") {
+    } elif ch == "\\" {
       out = out + "\\" + "\\"
-    } elif (ch == "\n") {
+    } elif ch == "\n" {
       out = out + "\\" + "n"
-    } elif (ch == "\r") {
+    } elif ch == "\r" {
       out = out + "\\" + "r"
-    } elif (ch == "\t") {
+    } elif ch == "\t" {
       out = out + "\\" + "t"
-    } elif (code < 32) {
+    } elif code < 32 {
       out = out + "\\" + "u" + _hex4(code)
     } else {
       out = out + ch
@@ -368,7 +368,7 @@ fn _hex4(code: Int) -> String {
   var value = code
   var out = ""
   var index = 0
-  while (index < 4) {
+  while index < 4 {
     out = _hexDigit(value % 16) + out
     value = value // 16
     index = index + 1
@@ -377,14 +377,14 @@ fn _hex4(code: Int) -> String {
 }
 
 fn _hexDigit(value: Int) -> String {
-  if (value < 10) {
+  if value < 10 {
     return fromCodePoint(48 + value)
   }
   return fromCodePoint(87 + value)
 }
 
 fn _truncate[T](items: List[T], size: Int) -> Nil {
-  while (len(items) > size) {
+  while len(items) > size {
     items.pop()
   }
 }
@@ -404,14 +404,14 @@ class Expectation {
 
   /// Fails when `value != other`.
   fn toBe(other: Any) -> Nil {
-    if (this.value != other) {
+    if this.value != other {
       raise TestFailure("expected ${repr(other)}, got ${repr(this.value)}")
     }
   }
 
   /// Fails when `value == other`.
   fn notToBe(other: Any) -> Nil {
-    if (this.value == other) {
+    if this.value == other {
       raise TestFailure("expected not ${repr(other)}")
     }
   }
@@ -430,7 +430,7 @@ class ListExpectation[T] {
   /// Fails when `item` is not in the list (structural equality).
   fn toContain(item: T) -> Nil {
     for current in this.items {
-      if (current == item) {
+      if current == item {
         return
       }
     }
@@ -450,7 +450,7 @@ class StringExpectation {
 
   /// Fails when `text` does not contain `needle`.
   fn contains(needle: String) -> Nil {
-    if (not strings.contains(this.text, needle)) {
+    if not strings.contains(this.text, needle) {
       raise TestFailure("expected ${repr(this.text)} to contain ${repr(needle)}")
     }
   }
@@ -475,7 +475,7 @@ class Recorder {
   fn count(name: String) -> Int {
     var total = 0
     for call in this.calls {
-      if (call == name) {
+      if call == name {
         total = total + 1
       }
     }
@@ -493,7 +493,7 @@ class Recorder {
 
   /// Empties the record.
   fn clear() -> Nil {
-    while (len(this.calls) > 0) {
+    while len(this.calls) > 0 {
       this.calls.pop()
     }
   }
@@ -511,28 +511,28 @@ fn expect(value: Any) -> Expectation {
 
 /// Fails when `actual <= expected` (natural order of `T: Ord`).
 fn expectGt[T: Ord](actual: T, expected: T) -> Nil {
-  if (actual <= expected) {
+  if actual <= expected {
     raise TestFailure("expected > ${repr(expected)}, got ${repr(actual)}")
   }
 }
 
 /// Fails when `actual < expected`.
 fn expectGe[T: Ord](actual: T, expected: T) -> Nil {
-  if (actual < expected) {
+  if actual < expected {
     raise TestFailure("expected >= ${repr(expected)}, got ${repr(actual)}")
   }
 }
 
 /// Fails when `actual >= expected`.
 fn expectLt[T: Ord](actual: T, expected: T) -> Nil {
-  if (actual >= expected) {
+  if actual >= expected {
     raise TestFailure("expected < ${repr(expected)}, got ${repr(actual)}")
   }
 }
 
 /// Fails when `actual > expected`.
 fn expectLe[T: Ord](actual: T, expected: T) -> Nil {
-  if (actual > expected) {
+  if actual > expected {
     raise TestFailure("expected <= ${repr(expected)}, got ${repr(actual)}")
   }
 }
@@ -542,14 +542,14 @@ fn expectLe[T: Ord](actual: T, expected: T) -> Nil {
 /// Pass a typed optional (`val x: Int? = nil`): `expectNil(nil)` is a nested optional and
 /// the backend rejects it.
 fn expectNil[T](value: T?) -> Nil {
-  if (value != nil) {
+  if value != nil {
     raise TestFailure("expected nil, got ${repr(value)}")
   }
 }
 
 /// Fails when `value` is `nil`; returns the narrowed value.
 fn expectNotNil[T](value: T?) -> T {
-  if (value == nil) {
+  if value == nil {
     raise TestFailure("expected a non-nil value")
   }
   return value

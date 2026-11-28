@@ -7,7 +7,7 @@ import std.json as json
 
 var lista: Any = nil
 var i = 0
-while (i < 12000) {
+while i < 12000 {
   lista = [lista]
   i = i + 1
 }
@@ -20,7 +20,7 @@ try {
 
 var mapa: Any = nil
 var j = 0
-while (j < 12000) {
+while j < 12000 {
   mapa = { "k": mapa }
   j = j + 1
 }

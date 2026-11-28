@@ -29,7 +29,7 @@ print(s is Named)           # expect: true
 print(s is String)          # expect: false
 print((s as Shape).area())  # expect: 4
 print((s as Named).name())  # expect: square
-if (s is Shape) {
+if s is Shape {
   print(s.area()) # expect: 4
 }
 

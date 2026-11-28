@@ -5,16 +5,16 @@ import regex
 
 var text = ""
 var index = 0
-while (index < 40) {
+while index < 40 {
   text = text + "the quick brown fox jumps over the lazy dog. "
   index = index + 1
 }
 
 val re = regex.tryCompile("[a-z]+")
-if (re != nil) {
+if re != nil {
   var total = 0
   var round = 0
-  while (round < 20) {
+  while round < 20 {
     total = total + len(re.findAll(text))
     round = round + 1
   }

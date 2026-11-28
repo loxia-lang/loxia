@@ -3,10 +3,10 @@
 var count = 0
 var i = 0
 
-while (i < 3) {
+while i < 3 {
   i = i + 1
   try {
-    if (i == 2) {
+    if i == 2 {
       continue
     }
     count = count + 1

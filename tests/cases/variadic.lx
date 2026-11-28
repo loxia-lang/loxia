@@ -21,7 +21,7 @@ class Junta {
     var out = ""
     var first = true
     for x in xs {
-      if (first) {
+      if first {
         out = x
         first = false
       } else {

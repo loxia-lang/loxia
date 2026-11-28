@@ -13,7 +13,7 @@ print(choose(2, 3))      # expect: 2
 print(choose("x", "y"))  # expect: x
 
 fn keep[T](x: T, n: Int) -> T {
-  if (n == 0) {
+  if n == 0 {
     return x
   }
   return keep(x, n - 1)
