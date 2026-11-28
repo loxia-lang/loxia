@@ -336,6 +336,10 @@ class FunctionLowering(LoweringBase):
                     cell=True,
                     function=capture.binding.function,
                     class_name=capture.binding.class_name,
+                    layout_key=capture.binding.layout_key,
+                    generic=capture.binding.generic,
+                    generic_node=capture.binding.generic_node,
+                    interface_name=capture.binding.interface_name,
                 )
 
         offset = 1

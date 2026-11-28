@@ -137,6 +137,7 @@
     "tests/cases/list_typed_storage.lx": "14ef14475abd6b5fb4eafd06add1b50a29c3b3c63345dca1d79d2cd25ea2932b",
     "tests/cases/literals.lx": "48335d2aef8894cab45a6c564dd02902985b3ecd3bf562582d14110787cb0ccc",
     "tests/cases/local_class_capture.lx": "275495d2ed1b157901225b1915cd9d7c6a6476285695791b078d69ceeefc47f0",
+    "tests/cases/local_class_captured.lx": "497686a08c241a44b7b3cc6225f2c75888635af50593ad7773b7bf73e1c91f6a",
     "tests/cases/local_class_fields.lx": "92387c6a0e1e9a221d73d84f4d1447fcea72c9736010f693014ef594cbb8db61",
     "tests/cases/local_class_shadow_block.lx": "0449b3bbee648349b0bcc5f7cc08e4e4581f878054dced91e86fb6ec534d4181",
     "tests/cases/local_function.lx": "99327ad5efe6c969758443b9b6684eab9c59ba5c86ebf0094428dbaa2b088bb3",

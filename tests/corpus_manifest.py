@@ -196,6 +196,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/class_fields.lx",
         "tests/cases/class_identity.lx",
         "tests/cases/local_class_shadow_block.lx",
+        "tests/cases/local_class_captured.lx",
         "tests/cases/class_identity_as.lx",
         "tests/cases/class_initializer.lx",
         "tests/cases/class_self_return.lx",

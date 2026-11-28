@@ -1711,8 +1711,12 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 - `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso novo.
 - `docs/tech/thir.md` — **updated**: a redeclaração top-level de `val`/`var` reusa o `Decl` e
   o span acompanha o último sítio (o manifesto THIR muda nos dois casos).
+- `docs/tech/control-ir.md` — **no-change**: o fix é no lowering/THIR; o control-IR e o `.ll`
+  do corpus não mudam (só o caso novo entra no manifesto).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o segundo caso novo
+  (393 AST/fmt).
 
-<!-- triaged: pending -->
+<!-- triaged: 4b6b897 -->
 
 
 

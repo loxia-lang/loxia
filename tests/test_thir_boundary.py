@@ -197,8 +197,12 @@ def test_binding_frames_are_keyed_by_declid() -> None:
 
 def test_lookup_and_replace_do_not_index_by_name() -> None:
     """`_lookup`/`_replace_binding` resolvem por `Ref.decl`, nunca pelo nome."""
+    for path in _backend_modules():
+        source = path.read_text(encoding="utf-8")
+        assert "_find_binding" not in source, (
+            f"{path.relative_to(ROOT)} voltou a buscar binding por nome"
+        )
     source = (BACKEND / "lower_variables.py").read_text(encoding="utf-8")
-    assert "_find_binding" not in source, "o lowering voltou a buscar binding por nome"
     tree = ast.parse(source)
     for name in ("_lookup", "_replace_binding"):
         function = _function(tree, name)

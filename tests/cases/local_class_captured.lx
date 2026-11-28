@@ -1,0 +1,11 @@
+fn make() -> fn() -> String {
+  class C {
+    fn hi() -> String {
+      return "local"
+    }
+  }
+  return fn() -> String { return C().hi() }
+}
+
+print(make()())
+# expect: local
