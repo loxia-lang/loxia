@@ -1603,8 +1603,8 @@ Intervalo: `0272547..HEAD` (antes da F3, o contrato que o `loxvm` vai consumir).
 Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `pretty`).
 
 - `docs/decisoes.md` — **updated** em 7ec52f7: linhas executivas do THIR eval (#288) e do JSON
-  sem cap (ADR-0158). O commit do follow-up não muda a linha executiva (só ajusta a
-  verificação/contagem do ADR-0158).
+  sem cap (ADR-0158). Os commits seguintes ajustam verificação, contagem de corpus e números
+  históricos nos ADRs, sem mudar a linha executiva.
 - `docs/spec/semantica.md` — **updated** em 9e0222a: o texto normativo passou a dizer que o
   leitor não tem cap (pilha explícita, limitado pela memória) e que o escritor é limitado pela
   profundidade de chamadas. O caso de `pretty` profundo não muda a semântica.
@@ -1614,5 +1614,5 @@ Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `
 - `docs/tech/thir.md` — **updated** em 9e0222a: o motor passou a ser chamado “THIR eval”. Os
   snapshots do caso novo mudaram depois, mas a descrição do contrato continua verdadeira.
 
-<!-- triaged: 25dc002 -->
+<!-- triaged: bedd44a -->
 
