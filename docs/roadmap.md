@@ -63,7 +63,7 @@ issue.
 3. **F2 — THIR + serialização** ([#270](https://github.com/loxia-lang/loxia/issues/270)):
    **entregue em 2026-11-28**. O THIR é o contrato tipado entre checker e motores — modelo,
    produtor, serialização v1 com snapshot determinístico, e o lowering consome o THIR
-   (side tables por identidade de nó e `analyze_captures` removidos; `.ll` dos 269 casos
+   (side tables por identidade de nó e `analyze_captures` removidos; `.ll` do corpus
    byte a byte no gate). O desugaring de controle foi decidido fora do THIR
    ([ADR-0156](adr/0156-sem-desugaring-no-thir.md)); “v2” é só evolução de schema.
 4. **Publicar o cliente VS Code 1.1.0**: criar o publisher `loxia-lang` no Marketplace e o

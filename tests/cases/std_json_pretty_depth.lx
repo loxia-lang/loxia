@@ -1,6 +1,6 @@
 # ADR-0158/#297: `pretty` num valor acima do contrato de chamadas falha com R1015
 # sem montar a indentação de cada nível antes de recorrer. Os dois ramos (lista e
-# mapa) são exercitados, e o `pretty` raso no fim prova que o contador de
+# mapa) são exercitados, e o `stringify` raso no fim prova que o contador de
 # profundidade voltou depois dos catches. Os valores vêm de laço, não de recursão
 # do programa.
 import std.json as json

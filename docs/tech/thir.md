@@ -179,7 +179,7 @@ Escopo e captura seguem a mesma regra do antigo `captures` do backend (ADR-0046)
 lugar só: declaração no escopo de topo é `GLOBAL`, declaração interna é `LOCAL` da unidade
 dona, uso de fora é `CAPTURE`, e binding capturado vira `cell`. Com o lowering já consumindo o
 THIR, não há segunda implementação a comparar: a equivalência é policiada pelo gate `.ll`
-(269 casos byte a byte) e por `tests/test_captures.py`, que fixa captura/célula no produtor.
+byte a byte e por `tests/test_captures.py`, que fixa captura/célula no produtor.
 
 ## Determinismo (I3)
 
@@ -249,7 +249,7 @@ programa, mesmo `.ll` byte a byte, congelado em `tests/ll/manifest.json`
 A árvore é uma só. No instante em que `Lowerer` recebe `TModule`, todo handler recebe nós
 THIR; não existe nó híbrido e um dispatch duplo (AST **ou** THIR) reintroduziria as duas
 rotas que o [ADR-0154](../adr/0154-fronteira-do-thir.md) elimina. Por isso o port é **um
-commit** (mais um de triagem de docs): o gate `.ll` de 269 casos cobre a árvore inteira.
+commit** (mais um de triagem de docs): o gate `.ll` byte a byte cobre a árvore inteira.
 
 ### Métrica de complexidade (A9), com a receita
 

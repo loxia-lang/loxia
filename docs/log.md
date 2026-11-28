@@ -1603,12 +1603,12 @@ Intervalo: `0272547..HEAD` (antes da F3, o contrato que o `loxvm` vai consumir).
 Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `pretty`).
 
 - `docs/decisoes.md` — **updated** em 7ec52f7: linhas executivas do THIR eval (#288) e do JSON
-  sem cap (ADR-0158). O follow-up só corrigiu a contagem de corpus no ADR-0158 (269→270) e
-  não muda a linha executiva.
+  sem cap (ADR-0158). O commit do follow-up não muda a linha executiva (só ajusta a
+  verificação/contagem do ADR-0158).
 - `docs/spec/semantica.md` — **updated** em 9e0222a: o texto normativo passou a dizer que o
   leitor não tem cap (pilha explícita, limitado pela memória) e que o escritor é limitado pela
   profundidade de chamadas. O caso de `pretty` profundo não muda a semântica.
-- `docs/stdlib/index.md` / `docs/stdlib/json.md` — **updated** em 7ec52f7/9e0222a: geradas; o
+- `docs/stdlib/index.md` / `docs/stdlib/json.md` — **updated** em 0b78018/9e0222a: geradas; o
   resumo e a página deixaram de anunciar o cap de 16 e documentam o limite do escritor. O
   follow-up não altera a saída para valores normais.
 - `docs/tech/thir.md` — **updated** em 9e0222a: o motor passou a ser chamado “THIR eval”. Os

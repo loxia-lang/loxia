@@ -72,7 +72,7 @@ Ou seja: o desugaring não remove a semântica; move-a para builtins escondidos,
 ### Positivas
 
 - A F3 desbloqueia sem uma fatia de desugaring antes do primeiro caso de paridade.
-- O snapshot do THIR e o gate `.ll` (269 casos) ficam como estão; nenhuma revisão em massa.
+- O snapshot do THIR e o gate `.ll` ficam como estão; nenhuma revisão em massa.
 - Diagnósticos continuam no token original (`for`, `match`, `?.`), sem span sintético.
 - O backend mantém o loop especializado por tipo (Range/String/List/Map/tupla/Bytes/instância).
 - O oráculo (tree-walk sobre a AST) e os motores veem a mesma forma de alto nível; um bug de

@@ -87,8 +87,8 @@ decidiu que o leitor do payload é o `std.json`, não um parser paralelo.
   fazem round-trip com `stringify`; as mensagens de entrada malformada continuam iguais.
 - `tests/cases/std_json_pretty_depth.lx`: valores de 12.000 níveis construídos em laço — uma
   lista e um mapa — fazem `pretty` falhar rápido com `Stack overflow.` (R1015), sem montar a
-  indentação antes da recursão; depois dos catches, um `pretty` raso prova que a profundidade
-  voltou (#297).
+  indentação antes da recursão; depois dos catches, um `stringify` raso prova que a
+  profundidade voltou (#297).
 - `tests/test_json_pretty_depth.py`: o mesmo caso roda em subprocesso com bound explícito de
   15 s; a ordem antiga (indentação antes da recursão) leva minutos e falha ali, não no timeout
   de 180 s da suíte.

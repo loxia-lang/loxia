@@ -30,7 +30,7 @@ e **o que “default” significa no G3** — e que dois fatos restringem a solu
 - o tree-walk não é só um motor: ele hospeda `--json`, `--json-lines`, `--error-format≠human`,
   `--sandbox`, `--stdin` e `--color=always`, que hoje **implicam** o caminho interpretado
   ([`cli_args.py`](../../loxia/cli_args.py));
-- o payload do THIR não é JSON que o `std.json` atual consome: 56 de 269 casos do corpus
+- o payload do THIR não é JSON que o `std.json` atual consome: 56 de 270 casos do corpus
   passam de 16 níveis de aninhamento (máximo 32), e o leitor tem um cap explícito de 16
   (resolvido no [ADR-0158](0158-json-sem-cap-de-aninhamento.md)).
 
