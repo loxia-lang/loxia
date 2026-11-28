@@ -1,0 +1,117 @@
+# ADR-0161 — Parênteses opcionais em `if`/`while` (decisão da #291)
+
+- **Status:** accepted (implementação pendente na #291)
+- **Data:** 2026-11-28
+- **Decisores:** Cássio Dalla (dono do projeto; aprovou no gate sintático) e agente (DSH)
+- **Relacionados:** [ADR-0066](0066-orcamento-e-gate-sintatico.md) (gate),
+  [ADR-0011](0011-fn-elif-ponto-e-virgula.md) (sintaxe sem C),
+  [ADR-0138](0138-remocao-for-c-style.md) (precedente de remoção),
+  [ADR-0136](0136-formatter-2-doc-ir.md) (formatter 2.0),
+  [ADR-0160](0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md) (janela/1.4), #291
+- **Implementação:** `loxia_core/frontend/parser.py`, `loxia/formatter/printer.py`,
+  corpus/snapshots, [`../spec/sintaxe.md`](../spec/sintaxe.md), `editors/grammar`, #291
+
+## Contexto
+
+Hoje o parser **exige** `(` depois de `if`/`elif`/`while` e fecha com `)` antes do corpo
+(`if (cond) {}`); `if cond {}` falha com `Expect '(' after 'if'.`. O `match` já aceita as duas
+formas, e `for-in`, `return` e atribuição não usam parênteses. A proposta da #291 é remover a
+exigência, mantendo `()` apenas para agrupamento.
+
+O dono aprovou a mudança no gate sintático (a dor é legibilidade: menos C-like), e o
+[ADR-0160](0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md) fixou a janela: entra na **1.4**,
+antes do congelamento do corpus/goldens do G1/G2, e não na 2.0 (adiada para o LTS).
+
+## As quatro perguntas do gate
+
+1. **Substituição.** A forma canônica passa a ser `if expr` / `while expr`; `if (expr)`
+   continua válido como **expressão agrupada**, não como uma segunda sintaxe de statement. O
+   formatter garante a forma única (sem parênteses externos). Passa com essa ressalva: o
+   parser nunca vai *recusar* `if (a)` (seria recusar agrupamento), então o que se substitui é
+   a **grafia canônica**, não a validade da grafia antiga.
+2. **Decidibilidade local.** Sim: a condição é a expressão existente e termina no statement
+   ou bloco (`{`); não há lookahead arbitrário nem dependência de newline. Casos negativos:
+   `if (a) { }` é a condição `(a)`; `if (a || b) && c { }` mantém o grupo interno;
+   `if (a) && b { }` é a condição `(a) && b`; `if { }` é `Expect expression.`.
+3. **Precedência.** Nenhum nível novo; a condição usa a expressão de precedência já existente.
+4. **Forma canônica.** Uma só: **sem** parênteses externos. O formatter remove o grupo
+   externo da condição e os grupos em torno de **primárias** (variável, literal, chamada,
+   acesso a propriedade, `this`/`super`, literal de lista/mapa), que são sempre redundantes;
+   grupos em torno de operadores são preservados (`if (a || b) && c` fica). `if (a) && b` vira
+   `if a && b`. O formatter é idempotente e não altera agrupamento fora de condições
+   (`print((1))` continua `print((1))`).
+
+Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que policia** (golden
++ parser + formatter + corpus) e **impacto no LLVM** (nenhum nó novo; só colunas/spans).
+
+## Decisão
+
+1. **Aceitar** `if expr` / `while expr` (e `elif expr`) como forma canônica; `if (expr)`
+   continua válido como agrupamento.
+2. **Parser:** `_if_statement`/`_while_statement` passam a parsear a expressão diretamente,
+   sem consumir `(`/`)` sintáticos; a mensagem `Expect '(' after ...` desaparece; condição
+   vazia vira `Expect expression.` (via o parser de expressão); `elif` usa o mesmo caminho.
+3. **Formatter:** o cabeçalho vira `if ` + condição sem o grupo externo; remove grupos em
+   torno de primárias; preserva os demais; idempotente. O `print((1))` não muda.
+4. **AST/THIR:** a condição parentizada passa a carregar `Grouping` no AST (nó existente;
+   nenhum nó novo). O THIR **descarta** `Grouping` por contrato (ver `thir/model.py`), então a
+   árvore THIR não ganha nó; só colunas/offsets deslocam.
+5. **Migração:** reescrever os `.lx` rastreados com `if (`/`while (` (~115 arquivos: 28 `std/`,
+   55 `tests/cases`, 9 `tests/official`, 17 `bench/`, 6 `examples/`), regenerar os snapshots
+   `.ll`/THIR/oracle, rodar `make grammar` e atualizar a spec; entrada em "Mudado (quebra)" da
+   1.4. Não há período de aviso: a forma antiga continua válida como agrupamento; a quebra é a
+   saída do formatter.
+6. **Janela:** antes do congelamento G1/G2 (ADR-0160); a implementação é a #291; não muda a
+   semântica do interpretador (o front end/F5 herda a forma).
+7. **Limites:** sem palavra-chave nova, sem nível de precedência, sem forma de statement; o
+   orçamento do ADR-0066 não cresce.
+
+## Consequências
+
+### Positivas
+
+- `if cond {}` fica consistente com `match`, `for-in` e `return`.
+- Uma forma canônica, imposta pelo formatter; a antiga não vira erro.
+- Nenhum nó novo no AST/THIR; checker/backend não ganham regra.
+
+### Negativas / custos
+
+- Diff mecânico grande: ~115 arquivos e todos os snapshots com `if`/`while` (colunas/offsets).
+- A regra de agrupamento do formatter ganha um caso especial (condição); o `print((1))` fica
+  como está para não transformar a mudança numa reescrita global de parênteses.
+- A AST de `if (a)` muda (passa a ter `Grouping`); o oracle/JSON muda de forma mesmo em
+  programas que não mudam de comportamento.
+
+### Neutras
+
+- `if (a)` continua aceito; não há depreciação.
+- O THIR não muda de forma (Grouping morre no build).
+- A especificação/grammar do editor mudam junto; nenhum token novo.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+| --- | --- |
+| Recusar a proposta | Mantém a exigência C-like e a inconsistência com `match`; o dono aprovou a dor. |
+| Aceitar a entrada sem mudar o formatter | Não entrega a forma canônica; o código formatado continua com parênteses (só a entrada fica mais livre). |
+| Recusar `if (a)` no parser | Impossível sem proibir agrupamento; `(a)` é expressão válida. |
+| Esperar a 2.0 | A 2.0 foi adiada para o LTS (ADR-0160); a janela barata é antes do G1/G2. |
+| Remover **todo** grupo redundante | Vai além da #291 (mudaria `print((1))` e o formatter inteiro); fica para uma decisão própria se doer. |
+
+## Como verificar
+
+- Golden/parser: `if cond`, `elif cond`, `while cond`, `if (cond)` (agrupamento), `if {}` com
+  `Expect expression.`, `if (a) && b` e `if (a || b) && c` com o AST esperado.
+- Formatter: `if (a) {}` → `if a {}`; `if (a) && b {}` → `if a && b {}`; `if (a || b) && c {}`
+  preserva o grupo; idempotência; `print((1))` inalterado; `test_formatter_repo`.
+- Corpus: os ~115 arquivos reescritos; `.ll`/THIR/oracle regenerados; `make grammar`;
+  `docs/spec/sintaxe.md` e `docs/spec/erros.md` (as mensagens `Expect '(' after ...` somem).
+- `make check` verde; I1/I3 preservados; o THIR não ganha nó.
+
+## Referências
+
+- #291 (a issue), #292 (escopo/janela), #284 (F3)
+- [ADR-0066](0066-orcamento-e-gate-sintatico.md), [ADR-0136](0136-formatter-2-doc-ir.md),
+  [ADR-0160](0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)
+- [`../spec/sintaxe.md`](../spec/sintaxe.md), `loxia_core/frontend/parser.py`,
+  `loxia/formatter/printer.py`

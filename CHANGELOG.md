@@ -5,6 +5,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ## [Unreleased]
 
+> **Política de versão:** a 2.0 fica adiada para o LTS
+> ([ADR-0160](docs/adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)); a próxima 1.x (1.4)
+> leva os parênteses opcionais de `if`/`while`
+> ([#291](https://github.com/loxia-lang/loxia/issues/291),
+> [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)). As quebras da 1.3.0 continuam
+> documentadas na seção dela.
+
 ### Adicionado
 
 - **`run` compila com cache e `--interpret` mantém o tree-walk**
