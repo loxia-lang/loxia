@@ -1616,3 +1616,19 @@ Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `
 
 <!-- triaged: bedd44a -->
 
+## 2026-11-28 — parênteses opcionais em `if`/`elif`/`while` (#291)
+
+Intervalo: `6e3e395` (parser, formatter, corpus, snapshots e spec da #291).
+
+- `docs/spec/semantica.md` — **no-change**: a semântica de `if`/`elif`/`while` não mudou; a
+  grafia canônica e o agrupamento estão em `docs/spec/sintaxe.md`.
+- `docs/stdlib/*.md` (31 páginas) — **no-change**: `make stdlib-docs` foi rodado e não produziu
+  diff; o que mudou foi só a reformatação dos fontes em `std/`, sem API/doc comment novo.
+- `docs/tech/test-report.md` — **no-change**: o formato do relatório de testes não mudou; a
+  fonte foi apenas reformatada.
+- `docs/tech/thir.md` — **no-change**: `Grouping` continua descartado no THIR; a mudança de
+  sintaxe não adiciona nó.
+
+<!-- triaged: 6e3e395 -->
+
+
