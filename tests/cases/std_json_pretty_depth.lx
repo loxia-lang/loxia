@@ -1,18 +1,37 @@
 # ADR-0158/#297: `pretty` num valor acima do contrato de chamadas falha com R1015
-# sem montar a indentação de cada nível antes de recorrer (o valor é construído em
-# laço, então a profundidade vem dos dados, não de recursão do programa).
+# sem montar a indentação de cada nível antes de recorrer. Os dois ramos (lista e
+# mapa) são exercitados, e o `pretty` raso no fim prova que o contador de
+# profundidade voltou depois dos catches. Os valores vêm de laço, não de recursão
+# do programa.
 import std.json as json
 
-var valor: Any = nil
+var lista: Any = nil
 var i = 0
 while (i < 12000) {
-  valor = [valor]
+  lista = [lista]
   i = i + 1
 }
 
 try {
-  print(json.pretty(valor))
+  print(json.pretty(lista))
 } except RuntimeError as erro {
   print(erro.message)
 }
+
+var mapa: Any = nil
+var j = 0
+while (j < 12000) {
+  mapa = { "k": mapa }
+  j = j + 1
+}
+
+try {
+  print(json.pretty(mapa))
+} except RuntimeError as erro {
+  print(erro.message)
+}
+
+print(json.stringify([1]))
 # expect: Stack overflow.
+# expect: Stack overflow.
+# expect: [1]

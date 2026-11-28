@@ -217,7 +217,7 @@
     "tests/cases/std_hash_sha256.lx": "cd149b1c00ffa14cbfd399b70e5fd8a98d81f4010d08ff3823fee5c89667a581",
     "tests/cases/std_iter.lx": "83116c10dfaac50d985e90eb219b0cbd8fc5ec41699b2200bcd0e087e74b4970",
     "tests/cases/std_json.lx": "7fc0855f03537916f6f6cce40b2a9cdc680b064268cbd3006ea6c092caaf5fe0",
-    "tests/cases/std_json_pretty_depth.lx": "4936a86dd1909a7751eedd79e3c10c254c7f47d63b58330ed6a16ed16c398eab",
+    "tests/cases/std_json_pretty_depth.lx": "38c6f134facd01ed4e10cec3f800605e3bc30b7523d765b8cb810621c7004b01",
     "tests/cases/std_jsonrpc.lx": "64e8487d24f811a39bfa9cf8d391b1d186e576d068af003fa47a1ef73a2e5919",
     "tests/cases/std_jsonrpc_data.lx": "ecd20f653f2d062537d27e3ead41793702136332aec9e29645b6426e6d33c41b",
     "tests/cases/std_lists.lx": "162a9b1a535506982fa92ef48e829f045e26098001612c2de7b43ccec344107a",

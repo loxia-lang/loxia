@@ -21,7 +21,7 @@ do [ADR-0077](0077-limite-de-pilha.md) — e transforma JSON válido em entrada 
 número mágico.
 
 A F3 tornou o problema concreto: o payload do THIR que o avaliador precisa ler chega a **32
-níveis** em 56 dos 269 casos do corpus (medido em `canonical`), e o [ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md)
+níveis** em 56 dos 270 casos do corpus (medido em `canonical`), e o [ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md)
 decidiu que o leitor do payload é o `std.json`, não um parser paralelo.
 
 ## Decisão
@@ -76,7 +76,7 @@ decidiu que o leitor do payload é o `std.json`, não um parser paralelo.
 | Alternativa | Por que não |
 | --- | --- |
 | Subir o cap para 64/128 | Continua arbitrário; o próximo payload/nível volta a bater e a decisão reabre. |
-| Manter o cap e achatar o payload (THIR v2) | Mudança de serialização/artefato de revisão (269 snapshots) para resolver um limite que não deveria existir. |
+| Manter o cap e achatar o payload (THIR v2) | Mudança de serialização/artefato de revisão (270 snapshots) para resolver um limite que não deveria existir. |
 | Leitor dedicado do THIR no avaliador | Dois parsers de JSON para manter e divergir; o `std.json` é a capacidade da linguagem. |
 | Tornar `stringify`/`pretty` iterativos agora | Mais código (ciclo, ordem) sem dor demonstrada; fica como gatilho declarado. |
 | Recusar JSON profundo e documentar | É o comportamento atual; foi exatamente o que a F3 mostrou que não serve. |
@@ -85,9 +85,13 @@ decidiu que o leitor do payload é o `std.json`, não um parser paralelo.
 
 - `tests/cases/std_json.lx`: 16 níveis continua parseando; 17 e 256 níveis agora parseiam e
   fazem round-trip com `stringify`; as mensagens de entrada malformada continuam iguais.
-- `tests/cases/std_json_pretty_depth.lx`: um valor de 12.000 níveis construído em laço faz
-  `pretty` falhar rápido com `Stack overflow.` (R1015), sem montar a indentação antes da
-  recursão (#297).
+- `tests/cases/std_json_pretty_depth.lx`: valores de 12.000 níveis construídos em laço — uma
+  lista e um mapa — fazem `pretty` falhar rápido com `Stack overflow.` (R1015), sem montar a
+  indentação antes da recursão; depois dos catches, um `pretty` raso prova que a profundidade
+  voltou (#297).
+- `tests/test_json_pretty_depth.py`: o mesmo caso roda em subprocesso com bound explícito de
+  15 s; a ordem antiga (indentação antes da recursão) leva minutos e falha ali, não no timeout
+  de 180 s da suíte.
 - `make test-backend`/diferencial: o golden roda nos dois motores com os mesmos bytes.
 - `make stdlib-docs`/`make docs-sync`: `docs/stdlib/json.md` sem o cap.
 - Critério para revisitar: o gatilho da decisão 2 (escritores) ou um documento que estoure o
