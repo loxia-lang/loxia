@@ -38,8 +38,9 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)): a forma canônica passa a ser
   `if expr` / `while expr` (e `elif expr`); `if (expr)` continua válido como expressão
   agrupada. Uma exceção: corpo na mesma linha começando por um token que continua a expressão
-  (`(`, `[`, `-`, `+`, ...) é lido como parte da condição — `if (a) (b);` vira a chamada
-  `(a)(b)` e recebe diagnóstico dirigido; use um bloco ou quebre a linha. O formatter remove o
+  (`(`, `[`, `-`, `+`, ...) é lido como parte da condição; o shape antigo de chamada agrupada
+  com um argumento (`if (a) (b)`) recebe diagnóstico dirigido — use um bloco, quebre a linha ou
+  remova o agrupamento do callee. O formatter remove o
   grupo externo e os grupos em torno de primárias (`if (a) and b` → `if a and b`), preserva
   grupos de operadores (`if (a or b) and c`), canoniza o scrutinee do `match` (`match (x)` →
   `match x`), põe corpo sem bloco na linha seguinte e mantém o grupo quando a condição tem

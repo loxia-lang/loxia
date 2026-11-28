@@ -135,6 +135,14 @@ def test_if_body_starting_with_paren_gets_directed_error() -> None:
     assert any("parsed as a call" in item.message for item in parser.reporter.batch().diagnostics)
 
 
+def test_if_body_with_paren_followed_by_statement_gets_directed_error() -> None:
+    parser = parser_for("if (f) (1)\nprint(2)")
+    parser.parse()
+
+    assert parser.reporter.had_error
+    assert any("parsed as a call" in item.message for item in parser.reporter.batch().diagnostics)
+
+
 def test_parses_for_in_statement() -> None:
     statements = parse("for i in 0..3 print(i);")
 

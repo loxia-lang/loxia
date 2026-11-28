@@ -58,9 +58,9 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
 2. **Parser:** `_if_statement`/`_while_statement` passam a parsear a expressão diretamente,
    sem consumir `(`/`)` sintáticos; a mensagem `Expect '(' after ...` desaparece; condição
    vazia vira `Expect expression.` (via o parser de expressão); `elif` usa o mesmo caminho. O
-   corpo na mesma linha que começa por `(` e não tem corpo depois (o caso antigo `if (a) (b);`,
-   que vira a chamada `(a)(b)`) recebe diagnóstico dirigido: "use a block or put the body on
-   the next line". `if {}` é um mapa literal, não condição vazia; a condição vazia é `if ()`.
+   shape antigo de chamada agrupada com um argumento (`if (a) (b)`, que vira `(a)(b)`) recebe
+   diagnóstico dirigido: use um bloco, quebre a linha ou remova o agrupamento do callee.
+   `if {}` é um mapa literal, não condição vazia; a condição vazia é `if ()`.
 3. **Formatter:** o cabeçalho vira `if ` + condição sem o grupo externo; remove grupos em
    torno de primárias; preserva os demais; idempotente. O mesmo vale para o scrutinee do
    `match` (`match (x)` → `match x`, sem tocar no parser dele). Corpo sem bloco vai sempre
@@ -99,9 +99,10 @@ Some-se: **dor real** (legibilidade, aprovada pelo dono no gate), **teste que po
 - A AST de `if (a)` **não** muda (o parser desembrulha o grupo externo); só as formas novas
   com grupo interno (`if (a) and b`) aparecem no oracle/JSON.
 - **Exceção de compatibilidade:** um corpo na mesma linha começando por um token que continua
-  a expressão (`(`, `[`, `-`, `+`, ...) é lido como parte da condição; `if (a) (b);` vira a
-  chamada `(a)(b)` e recebe diagnóstico dirigido. A migração é bloco ou quebra de linha. É a
-  única forma antiga que deixa de ser aceita; o CHANGELOG registra.
+  a expressão (`(`, `[`, `-`, `+`, ...) é lido como parte da condição; o shape antigo de chamada
+  agrupada com um argumento (`if (a) (b)`) vira `(a)(b)` e recebe diagnóstico dirigido. A
+  migração é bloco, quebra de linha ou remover o agrupamento do callee. É a única forma antiga
+  que deixa de ser aceita; o CHANGELOG registra.
 - O formatter põe corpo sem bloco na linha seguinte e mantém o grupo quando a condição tem
   comentário; são duas exceções de estilo documentadas, não semânticas.
 

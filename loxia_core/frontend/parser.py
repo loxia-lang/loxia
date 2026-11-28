@@ -678,16 +678,14 @@ class Parser:
         if (
             isinstance(cond, Call)
             and isinstance(cond.callee, Grouping)
-            and (
-                self._check(TokenType.SEMICOLON)
-                or self._check(TokenType.RIGHT_BRACE)
-                or self._is_at_end()
-            )
+            and len(cond.arguments) == 1
+            and not cond.spread
         ):
             raise self._error(
-                self._peek(),
+                cond.paren,
                 "A body starting with '(' on the same line is parsed as a call; "
-                "use a block or put the body on the next line.",
+                "use a block, put the body on the next line, or drop the grouping "
+                "around the callee.",
             )
         if isinstance(cond, Grouping):
             return cond.expression
