@@ -21,7 +21,7 @@ from loxia_core.diagnostics.source import display_path
 if TYPE_CHECKING:
     import argparse
 
-MAX_ITERATIONS_DEFAULT = 10
+MAX_ITERATIONS_DEFAULT = 64
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,8 @@ def run_fix(path: Path, *, apply: bool, max_iterations: int) -> FixResult:
     file = display_path(str(path))
     changes: list[Change] = []
     diagnostics: list[Diagnostic] = []
-    for _ in range(max(1, max_iterations)):
+    applied = False
+    for _ in range(max(0, max_iterations)):
         diagnostics = _check(path, source)
         edits = _safe_edits(diagnostics, file)
         if not edits:
@@ -118,6 +119,12 @@ def run_fix(path: Path, *, apply: bool, max_iterations: int) -> FixResult:
                     )
                 )
         source = _apply(source, edits)
+        applied = True
+    if applied or max_iterations <= 0:
+        # The diagnostics above are the snapshot *before* the last apply; re-check
+        # so `remaining_errors` is the real remainder, not the pre-apply one. With
+        # zero rounds there is no snapshot at all; the check still reports reality.
+        diagnostics = _check(path, source)
     if apply:
         _write_atomic(path, source)
     return FixResult(source, changes, diagnostics)

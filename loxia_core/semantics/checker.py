@@ -2239,26 +2239,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         span = span_of_token(token, self._reporter.file)
         return Span(span.file, span.start, span.start)
 
-    def _last_token(self, value: object) -> Token | None:
-        best: Token | None = None
-
-        def walk(item: object) -> None:
-            nonlocal best
-            if isinstance(item, Token):
-                if best is None or (item.offset or 0) > (best.offset or 0):
-                    best = item
-                return
-            if is_dataclass(item) and not isinstance(item, type):
-                for entry in fields(item):
-                    walk(getattr(item, entry.name))
-            elif isinstance(item, (list, tuple)):
-                for entry in item:
-                    walk(entry)
-
-        walk(value)
-        return best
-
     def _param_end_span(self, param: Param) -> Span:
+        # Called only for the last parameter of a signature without optional
+        # parameters, so the default branch is unreachable here.
         file = self._reporter.file
         name_span = span_of_token(param.name, file)
         end = Position(
@@ -2268,17 +2251,6 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         )
         if param.type_span is not None and (param.type_span.end.offset or 0) > (end.offset or 0):
             end = param.type_span.end
-        if param.default is not None:
-            last = self._last_token(param.default)
-            if last is not None:
-                span = span_of_token(last, file)
-                candidate = Position(
-                    span.start.line,
-                    (span.start.column or 1) + len(last.lexeme),
-                    (span.start.offset or 0) + len(last.lexeme),
-                )
-                if (candidate.offset or 0) > (end.offset or 0):
-                    end = candidate
         return Span(file, end, end)
 
     def _default_initialization_fix(self, field: Field, default: str) -> Fix:

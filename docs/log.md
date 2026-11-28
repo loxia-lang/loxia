@@ -1653,10 +1653,7 @@ Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
 
 Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
 
-- `docs/spec/erros.md` — **updated** (converge): o parágrafo de `fixes` agora lista o wiring
-  `safe` do E3016; a triagem original dizia no-change por engano.
-- `docs/tech/fixes.md` — **updated** (converge): o status e a tabela de `safe` listam o wiring
-  do E3016.
+- `docs/spec/erros.md` — **no-change** na triagem original (ver a correção do converge abaixo).
 - `docs/spec/garantias.md` — **no-change**: as promessas e o corpus não mudaram; o gerador não
   foi tocado.
 - `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
@@ -1664,10 +1661,16 @@ Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
 - `docs/stdlib/*.md` (30 páginas) — **no-change**: `make stdlib-docs` rodou sem diff; a API da
   stdlib não mudou.
 
-Converge do PR #301 (commit `074945f`):
+Converge do PR #301 (commits `074945f`, `97c9da1` e o triage final):
 
-- `docs/decisoes.md` — **updated**: a linha do ADR-0162 registra que os edits unsafe são por
-  campo (não em lote) e que o `loxia fix` aplica um safe por rodada.
+- `docs/spec/erros.md` — **updated** (`074945f`): o parágrafo de `fixes` agora lista o wiring
+  `safe` do E3016 e os reparos gerados/default como `unsafe`; a triagem original acima estava
+  errada.
+- `docs/tech/fixes.md` — **updated** (`074945f`): o status e a tabela de `safe` listam o wiring
+  do E3016.
+- `docs/decisoes.md` — **updated** (`97c9da1`): a linha do ADR-0162 registra que os edits unsafe
+  são por campo (não em lote), que o `loxia fix` aplica um safe por rodada e que o variádico
+  não ganha o parâmetro.
 - `docs/spec/garantias.md` — **no-change**: os reparos não mudam I1/I4 nem o corpus.
 - `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
   reparos são de tooling.

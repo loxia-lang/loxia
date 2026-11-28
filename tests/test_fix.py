@@ -517,3 +517,49 @@ def test_e3016_generate_init_fields_sequentially(tmp_path: Path) -> None:
     assert "this.b = b" in second_source
     assert run_cli("check", str(path)).returncode == 0
     assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def _three_wire_classes() -> str:
+    return "".join(
+        f"class C{index} {{\n  val x: Int\n\n  fn init(x: Int) {{}}\n}}\n" for index in range(3)
+    )
+
+
+def test_fix_rechecks_after_the_last_round(tmp_path: Path) -> None:
+    path = tmp_path / "remaining.lx"
+    path.write_text(_three_wire_classes(), encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--max-iterations", "1", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 1
+    assert payload["remaining_errors"] == 2
+    assert run_cli("check", str(path)).returncode != 0
+
+
+def test_fix_max_iterations_zero_reports_the_real_remainder(tmp_path: Path) -> None:
+    source = _three_wire_classes()
+    path = tmp_path / "zero.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--max-iterations", "0", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 0
+    assert payload["remaining_errors"] == 3
+    assert path.read_text(encoding="utf-8") == source
+
+
+def test_fix_default_handles_more_than_ten_safe_diagnostics(tmp_path: Path) -> None:
+    source = "\n".join(
+        f"class C{index} {{\n  val x: Int\n\n  fn init(x: Int) {{}}\n}}\n" for index in range(12)
+    )
+    path = tmp_path / "twelve.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 12
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0

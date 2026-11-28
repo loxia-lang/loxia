@@ -7,8 +7,9 @@
   [ADR-0009](0009-defaults-e-campos.md) (campos e defaults),
   [ADR-0075](0075-diagnosticos-estruturados.md) (diagnósticos), #281, #46
 - **Implementação:** `loxia_core/semantics/checker.py`
-  (`_initialization_fixes`/`_check_field_initialization`), `loxia/fixer.py` (sem mudança),
-  `loxia/lsp.py` (sem mudança), `tests/test_fix.py`, `tests/test_lsp.py`,
+  (`_initialization_fixes`/`_check_field_initialization`), `loxia/fixer.py` (um diagnóstico
+  `safe` por rodada, `--max-iterations` 64, rechecagem final), `loxia/lsp.py` (guarda de
+  edições zero-width no `source.fixAll`), `tests/test_fix.py`, `tests/test_lsp.py`,
   [`../tech/fixes.md`](../tech/fixes.md)
 
 ## Contexto
@@ -33,7 +34,8 @@ consumidores.
    mudar a assinatura. `loxia fix` aplica; o LSP marca como preferido (`isPreferred`).
 2. **UNSAFE — gerar o parâmetro.** Quando não há parâmetro com o nome (e as mesmas condições
    de caminho/nunca atribuído/tipo): inserir `<param>: <Tipo>` na assinatura (antes do primeiro
-   parâmetro opcional/variádico, para não criar “required após optional”) e fazer o wiring.
+   parâmetro opcional, para não criar “required após optional”) e fazer o wiring. Com variádico
+   o fix é omitido: a assinatura já é recusada por E3012 e mover o `...` criaria outro erro.
    Muda a aridade; `loxia fix` não aplica; o LSP oferece o quickfix.
 3. **UNSAFE — gerar o `init`.** Quando não há `init`, o campo falta no caminho normal e nenhum
    `return` o deixa faltando, e a classe **não** herda de uma classe com `init` explícito
@@ -54,7 +56,9 @@ consumidores.
    tocados. O `loxia fix` aplica **um diagnóstico `safe` por rodada** e reanalisa, para que
    dois campos no fim do mesmo `init` fiquem na ordem de declaração e sem linha só de
    indentação; o `source.fixAll` do LSP não é oferecido quando dois edits `safe` compartilham
-   a mesma posição zero-width (o quickfix por campo continua).
+   a mesma posição zero-width (o quickfix por campo continua). O default de rodadas é 64
+   (arquivos com mais de 10 diagnósticos seguros convergem numa execução; `0` = não aplica) e
+   a contagem de restantes é refeita depois da última rodada.
 
 ## Consequências
 

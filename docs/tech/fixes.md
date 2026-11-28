@@ -3,7 +3,8 @@
 **Status:** `W1001`/`W1002` (`safe`); `E3016` (safe wiring of an existing `init` parameter;
 `unsafe` generation of the parameter/`init` and default); `E2001`/`E2002`/`E2009`/`E3002`/
 `E3003`/`E3015`/`E3018` (`unsafe`); `E3004` (`safe` in a local function/lambda, `unsafe` in
-the public API); `loxia fix` (safe-only) and `codeAction` implemented (2026-11-16).
+the public API); `loxia fix` (safe-only; one safe diagnostic per round, `--max-iterations`
+default 64, final re-check) and `codeAction` implemented (2026-11-16).
 **Decision:** [ADR-0093](../adr/0093-cli-agent-friendly-e-reparo.md) (repair schema and
 protocol), [ADR-0075](../adr/0075-diagnosticos-estruturados.md) (diagnostics),
 [ADR-0090](../adr/0090-lsp-escopo-e-hospedagem.md) (consumer LSP).
