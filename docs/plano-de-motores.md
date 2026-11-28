@@ -66,6 +66,10 @@ Dependências que não podem ser ignoradas:
   G1 em dois blocos (avaliador 271 + recusas 110), corpus inteiro desde o primeiro relatório,
   processo por caso via `run --engine=thir`, relatório com `pass`/`divergence`/`gap`/`internal`/
   `skip`, ledger de soak e fuzz por mutação de fonte.
+- **#291 entra antes do G1/G2**: parênteses opcionais em `if`/`while`
+  ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)) mudam corpus e snapshots; a janela
+  é antes do congelamento e a versão congelada no G4 é **1.4**, não 2.0 — a 2.0 fica para o LTS
+  ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)).
 - **F5 precisa da ponte AST JSON.** Sem ela, o checker Python não tem o que consumir e o
   front fica pinado; a fase não congela.
 - **F4 e F3 podem andar em paralelo** (ambas consomem THIR), mas F4 depende de F3 ser um

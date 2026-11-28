@@ -16,7 +16,8 @@ narrativa, não status: a fonte de status é a issue (aberta/fechada e milestone
   em runtime ([ADR-0147](adr/0147-valores-de-funcao-assinatura-runtime.md)),
   `break`/`continue`, `match` de literais, `Bytes`/`regex`, o objeto de classe fora do tipo
   função ([ADR-0150](adr/0150-objeto-de-classe-nao-e-valor-de-funcao.md)) e o formatter 2.0.
-  Foi também a leva mais pesada de entradas de quebra; a próxima major é a **2.0**.
+  Foi também a leva mais pesada de entradas de quebra; a **2.0 fica adiada para o LTS**
+  ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)) e a linha 1.x continua.
 - **Motores**: o [ADR-0149](adr/0149-motores-primarios-thir-e-congelamento.md) mudou o eixo
   do projeto — o nativo vira o produto e o `run` compila com cache. A **F0** foi entregue
   ([#244](https://github.com/loxia-lang/loxia/issues/244),
@@ -70,6 +71,9 @@ issue.
    namespace no Open VSX, configurar `VSCE_PAT`/`OVSX_PAT` e taguear no repo
    [`loxia-vscode`](https://github.com/loxia-lang/loxia-vscode). É o último item do
    ecossistema que não depende de código novo.
+5. **Parênteses opcionais em `if`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291)):
+   **aceito** ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)); implementar antes do
+   congelamento G1/G2 e entregar na **1.4** — parser, formatter, corpus/snapshots e spec.
 
 ## Próximo (Next)
 
@@ -88,16 +92,15 @@ issue.
 - **Primeiro programa real + tutorial/cookbook**
   ([#12](https://github.com/loxia-lang/loxia/issues/12)): um programa que roda no wheel, um
   tutorial de 30 minutos e uma página "por que Loxia" ancorada nele.
-- **Corte da 2.0**: decidir escopo e janela da próxima major — ela já herda as quebras da
-  1.3.0 (formatter 2.0, AST JSON v2, remoção do `for` C-style, objeto de classe fora do tipo
-  função) e a **mudança do `run` padrão** (a F0 já a implementou; `--interpret` é a migração;
-  a entrada está em "Mudado (quebra)" no CHANGELOG).
 
 ## Depois (Later)
 
 - **F3–F6**: THIR eval em Loxia, compilador Loxia, front Loxia com ponte AST JSON e checker
   Loxia, cada uma com os seus portões. O self-host do `loxia fmt`
   ([ADR-0124](adr/0124-fmt-self-host-e-pacotes-por-repo.md)) anda junto do front.
+- **2.0 no LTS** ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)): a 2.0 fica
+  adiada para o modo LTS; as quebras da 1.3.0 já saíram e a 1.4 leva a #291. O escopo da 2.0
+  será decidido quando a linguagem e o toolchain estiverem prontos.
 - Corpus de conformidade como artefato `lox-core`
   ([#10](https://github.com/loxia-lang/loxia/issues/10)): adiado até existir spec `lox-core`
   publicada e implementação externa pedindo
