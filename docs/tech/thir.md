@@ -91,6 +91,10 @@ hoje e o checker em Loxia da F6) chegam ao mesmo índice, e o snapshot não muda
 ordem de travessia. Nome repetido na mesma função é ambiguidade de `env`: o produtor falha em
 vez de escolher.
 
+Função genérica **não é valor** em runtime (o checker recusa usá-la como valor): o nome dela
+não entra em `captures`; a chamada é monomorfizada pelo `Decl` (inclusive quando a função é
+local e a chamada está dentro de uma closure).
+
 `Ref` não carrega `depth`. O `depth` do resolver existia para o motor caminhar o encadeamento
 de escopos; com captura explícita por função, o encadeamento já está resolvido na lista.
 

@@ -1727,6 +1727,18 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 <!-- triaged: 6660d61 -->
 
+## 2026-11-28 — #290: pré-existentes do lowering (branch empilhada)
+
+- `docs/tech/thir.md` — **updated**: função genérica não é valor e não vira captura; a
+  chamada (mesmo local, dentro de closure) é monomorfizada pelo `Decl`.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não muda; a classe
+  genérica local continua gap só do backend (PENDING), não do interpretador.
+- `docs/tech/control-ir.md` — **no-change**: o control-IR e os `.ll` do corpus não mudam
+  (só o caso novo entra no manifesto).
+
+<!-- triaged: c2b1d48 -->
+
+
 
 
 
