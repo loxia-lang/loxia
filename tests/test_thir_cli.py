@@ -83,6 +83,15 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
         "tests/cases/stack_depth_ok.lx",
         "tests/cases/for_in_capture.lx",
         "tests/cases/generic_local_shadow.lx",
+        "tests/cases/list_literal.lx",
+        "tests/cases/list_index.lx",
+        "tests/cases/list_equality.lx",
+        "tests/cases/list_iteration.lx",
+        "tests/cases/list_stringify.lx",
+        "tests/cases/list_cycle.lx",
+        "tests/cases/map_equality.lx",
+        "tests/cases/map_stringify.lx",
+        "tests/cases/map_cycle.lx",
         "tests/cases/stack_trace.lx",
         "tests/cases/stack_trace_cap.lx",
         "tests/cases/stack_overflow.lx",
@@ -288,6 +297,56 @@ def test_engine_thir_resolve_generica_local_pelo_decl(tmp_path: Path) -> None:
     oracle = _cli("--interpret", str(source))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (0, "1\n2\n3\n105\n", "")
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+
+
+@requires_toolchain
+def test_engine_thir_containers_batem_com_o_oraculo(tmp_path: Path) -> None:
+    """Ciclos, métodos, tuplas, spread/variádicas e a guarda de mutação na iteração."""
+    source = tmp_path / "containers.lx"
+    source.write_text(
+        "val xs: List[Any] = []\n"
+        "xs.push(xs)\n"
+        "print(xs)\n"
+        "print(xs == xs)\n"
+        'val m: Map[String, Any] = {"a": 1}\n'
+        'print(m.get("z"))\n'
+        'print(m.has("a"))\n'
+        'print(m.remove("a"))\n'
+        "print(m)\n"
+        'val pair = (1, "a")\n'
+        "print(pair[1])\n"
+        "for item in (1, 2) {\n"
+        "  print(item)\n"
+        "}\n"
+        "fn sum(...xs: Int) -> Int {\n"
+        "  var total = 0\n"
+        "  for x in xs {\n"
+        "    total = total + x\n"
+        "  }\n"
+        "  return total\n"
+        "}\n"
+        "print(sum(...[1, 2, 3]))\n"
+        'args().push("z")\n'
+        "print(args())\n"
+        "val ys = [1, 2]\n"
+        "for y in ys {\n"
+        "  ys.push(3)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(source), "--", "a")
+    oracle = _cli("--interpret", str(source), "--", "a")
+
+    expected = '[[...]]\ntrue\nnil\ntrue\n1\n{}\na\n1\n2\n6\n["a"]\n'
+    assert thir.returncode == 70
+    assert thir.stdout == expected
+    assert "Can't modify a list while iterating over it." in thir.stderr
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
         oracle.stdout,

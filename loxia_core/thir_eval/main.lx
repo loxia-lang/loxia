@@ -8,11 +8,12 @@
 # Coverage grows slice by slice; anything not implemented is an explicit `E4001` gap,
 # never a silent skip (ADR-0156), and the gap list below is the inventory (not an
 # estimate): scalars and operators, globals, blocks, if/while/break/continue, for-in over
-# ranges/strings, functions/closures/cells/defaults/variadic, `return` and the runtime
-# trace are evaluated. Gaps today: classes/interfaces/enums/`this`/`super`, lists/maps/
-# tuples/indexing/destructuring, `match`, `is`/`as` runtime tests, `try`/`raise`/
-# `finally`, lambdas (`TLambda`), the builtins beyond `print` (including `range`, `len`,
-# `str`, `args`, `Int`/`Float`/`math`), and a `main` entry point (`TModule/entry`).
+# ranges/strings/lists/maps/tuples, functions/closures/cells/defaults/variadic/spread,
+# list/map/tuple literals with indexing and methods, `return` and the runtime trace are
+# evaluated. Gaps today: classes/interfaces/enums/`this`/`super`, destructuring, `match`,
+# `is`/`as` runtime tests, `try`/`raise`/`finally`, lambdas (`TLambda`), the builtins
+# beyond `print`/`args` (including `range`, `len`, `str`, `Int`/`Float`/`math`), and a
+# `main` entry point (`TModule/entry`).
 import std.fs as fs
 import std.json as json
 
@@ -147,12 +148,65 @@ class Global {
 class RangeValue {
   val start: Int
   val end: Int
+  val step: Int
   val inclusive: Bool
 
-  fn init(start: Int, end: Int, inclusive: Bool) {
+  fn init(start: Int, end: Int, step: Int, inclusive: Bool) {
     this.start = start
     this.end = end
+    this.step = step
     this.inclusive = inclusive
+  }
+}
+
+# Listas, mapas e tuplas são valores de referência da linguagem. O avaliador os embrulha
+# em classes para ter identidade (ciclos em stringify/igualdade) e um contador de versão
+# (mutação durante a iteração), como o oráculo. `serial` é interno e nunca aparece na saída.
+class ListValue {
+  var items: List[Any]
+  var version: Int
+  val serial: Int
+
+  fn init(items: List[Any], serial: Int) {
+    this.items = items
+    this.version = 0
+    this.serial = serial
+  }
+}
+
+class MapValue {
+  var entries: Map[Any, Any]
+  var version: Int
+  val serial: Int
+
+  fn init(serial: Int) {
+    this.entries = {}
+    this.version = 0
+    this.serial = serial
+  }
+}
+
+class TupleValue {
+  val items: List[Any]
+  val serial: Int
+
+  fn init(items: List[Any], serial: Int) {
+    this.items = items
+    this.serial = serial
+  }
+}
+
+# `xs.push`/`m.get` sem chamada: o oráculo devolve um método ligado; aqui o valor carrega o
+# receptor e o nome, e a chamada valida aridade e despacha (S6 cobre Bytes/strings).
+class BoundMethod {
+  val receiver: Any
+  val name: String
+  val nameSpan: Any
+
+  fn init(receiver: Any, name: String, nameSpan: Any) {
+    this.receiver = receiver
+    this.name = name
+    this.nameSpan = nameSpan
   }
 }
 
@@ -290,6 +344,17 @@ fn isTruthy(value: Any) -> Bool {
   return true
 }
 
+# Chaves de mapa: String, Int ou Bool; `Bool` não colide com 0/1 (ADR-0017).
+fn isValidKey(key: Any) -> Bool {
+  if key is String {
+    return true
+  }
+  if key is Bool {
+    return true
+  }
+  return key is Int
+}
+
 # `json` não tem inf/NaN: o serializador emite `{"non_finite_float": ...}` e o avaliador
 # reconstrói o Float por aritmética IEEE (1e308*10 = inf; inf - inf = NaN), como o oráculo.
 fn constant(value: Any) -> Any {
@@ -311,6 +376,12 @@ fn constant(value: Any) -> Any {
 }
 
 fn isEqual(left: Any, right: Any) -> Bool {
+  return isEqualSeen(left, right, {})
+}
+
+# `seen` guarda os pares de containers já comparados (por `serial`, já que a linguagem não
+# expõe `id`): ciclos fecham em `true`, como o `(id(a), id(b))` do oráculo.
+fn isEqualSeen(left: Any, right: Any, seen: Map[String, Bool]) -> Bool {
   # Int x Int é exato: passar por Float perde precisão a partir de 2^53.
   if left is Int and right is Int {
     return (left as Int) == (right as Int)
@@ -332,23 +403,130 @@ fn isEqual(left: Any, right: Any) -> Bool {
     val second = right as RangeValue
     return first.start == second.start and
       first.end == second.end and
+      first.step == second.step and
       first.inclusive == second.inclusive
   }
-  # Funções e builtins são objetos: igualdade é identidade. Builtins são internados por
-  # nome para que `print == print` veja o mesmo objeto.
+  if left is ListValue or right is ListValue {
+    if not (left is ListValue) or not (right is ListValue) {
+      return false
+    }
+    return listEqual(left as ListValue, right as ListValue, seen)
+  }
+  if left is MapValue or right is MapValue {
+    if not (left is MapValue) or not (right is MapValue) {
+      return false
+    }
+    return mapEqual(left as MapValue, right as MapValue, seen)
+  }
+  if left is TupleValue or right is TupleValue {
+    if not (left is TupleValue) or not (right is TupleValue) {
+      return false
+    }
+    return tupleEqual(left as TupleValue, right as TupleValue, seen)
+  }
+  # Funções, builtins e métodos ligados são objetos: igualdade é identidade. Builtins são
+  # internados por nome para que `print == print` veja o mesmo objeto.
   if (left is Func and right is Func) or (left is Builtin and right is Builtin) {
+    return left == right
+  }
+  if left is BoundMethod and right is BoundMethod {
     return left == right
   }
   return false
 }
 
+fn seenKey(first: Int, second: Int) -> String {
+  return "${first}:${second}"
+}
+
+fn listEqual(first: ListValue, second: ListValue, seen: Map[String, Bool]) -> Bool {
+  if first == second {
+    return true
+  }
+  val key = seenKey(first.serial, second.serial)
+  if seen.has(key) {
+    return true
+  }
+  seen[key] = true
+  if len(first.items) != len(second.items) {
+    return false
+  }
+  var index = 0
+  while index < len(first.items) {
+    if not isEqualSeen(first.items[index], second.items[index], seen) {
+      return false
+    }
+    index = index + 1
+  }
+  return true
+}
+
+fn tupleEqual(first: TupleValue, second: TupleValue, seen: Map[String, Bool]) -> Bool {
+  if first == second {
+    return true
+  }
+  val key = seenKey(first.serial, second.serial)
+  if seen.has(key) {
+    return true
+  }
+  seen[key] = true
+  if len(first.items) != len(second.items) {
+    return false
+  }
+  var index = 0
+  while index < len(first.items) {
+    if not isEqualSeen(first.items[index], second.items[index], seen) {
+      return false
+    }
+    index = index + 1
+  }
+  return true
+}
+
+# Mapas comparam sem ordem: para cada chave de `first`, o mesmo valor em `second`.
+fn mapEqual(first: MapValue, second: MapValue, seen: Map[String, Bool]) -> Bool {
+  if first == second {
+    return true
+  }
+  val key = seenKey(first.serial, second.serial)
+  if seen.has(key) {
+    return true
+  }
+  seen[key] = true
+  if len(first.entries) != len(second.entries) {
+    return false
+  }
+  for entryKey in first.entries.keys() {
+    if not second.entries.has(entryKey) {
+      return false
+    }
+    if not isEqualSeen(first.entries[entryKey], second.entries[entryKey], seen) {
+      return false
+    }
+  }
+  return true
+}
+
 # `str`/interpolation contract: strings are raw, everything else is the canonical form.
 fn render(value: Any) -> String {
+  return renderSeen(value, {})
+}
+
+fn renderSeen(value: Any, seen: Map[Int, Bool]) -> String {
   if value == nil {
     return "nil"
   }
   if value is String {
     return value as String
+  }
+  if value is ListValue {
+    return renderList(value as ListValue, seen)
+  }
+  if value is MapValue {
+    return renderMap(value as MapValue, seen)
+  }
+  if value is TupleValue {
+    return renderTuple(value as TupleValue, seen)
   }
   if value is Func {
     val name = textField(field((value as Func).function, "display_name"))
@@ -360,14 +538,105 @@ fn render(value: Any) -> String {
   if value is Builtin {
     return "<native fn>"
   }
+  if value is BoundMethod {
+    return "<native fn>"
+  }
   if value is RangeValue {
     val range = value as RangeValue
     if range.inclusive {
-      return "<range ${range.start}..=${range.end}>"
+      if range.step == 1 {
+        return "<range ${range.start}..=${range.end}>"
+      }
+      return "<range ${range.start}..=${range.end} step ${range.step}>"
     }
-    return "<range ${range.start}..${range.end}>"
+    if range.step == 1 {
+      return "<range ${range.start}..${range.end}>"
+    }
+    return "<range ${range.start}..${range.end} step ${range.step}>"
   }
   return str(value)
+}
+
+# Strings dentro de containers são citadas/escapadas, como o `_stringify_element` do oráculo.
+fn renderElement(value: Any, seen: Map[Int, Bool]) -> String {
+  if value is String {
+    return quote(value as String)
+  }
+  return renderSeen(value, seen)
+}
+
+fn quote(text: String) -> String {
+  var quoted = "\""
+  for character in chars(text) {
+    if character == "\\" {
+      quoted = quoted + "\\\\"
+    } elif character == "\"" {
+      quoted = quoted + "\\\""
+    } elif character == "\n" {
+      quoted = quoted + "\\n"
+    } elif character == "\r" {
+      quoted = quoted + "\\r"
+    } elif character == "\t" {
+      quoted = quoted + "\\t"
+    } elif character == "\0" {
+      quoted = quoted + "\\0"
+    } else {
+      quoted = quoted + character
+    }
+  }
+  return quoted + "\""
+}
+
+fn joinParts(parts: List[String]) -> String {
+  var text = ""
+  var index = 0
+  while index < len(parts) {
+    if index > 0 {
+      text = text + ", "
+    }
+    text = text + parts[index]
+    index = index + 1
+  }
+  return text
+}
+
+fn renderList(value: ListValue, seen: Map[Int, Bool]) -> String {
+  if seen.has(value.serial) {
+    return "[...]"
+  }
+  seen[value.serial] = true
+  var parts: List[String] = []
+  for item in value.items {
+    parts.push(renderElement(item, seen))
+  }
+  seen.remove(value.serial)
+  return "[" + joinParts(parts) + "]"
+}
+
+fn renderMap(value: MapValue, seen: Map[Int, Bool]) -> String {
+  if seen.has(value.serial) {
+    return "{...}"
+  }
+  seen[value.serial] = true
+  var parts: List[String] = []
+  for entryKey in value.entries.keys() {
+    parts.push(renderElement(entryKey, seen) + ": " + renderElement(value.entries[entryKey], seen))
+  }
+  seen.remove(value.serial)
+  return "{" + joinParts(parts) + "}"
+}
+
+fn renderTuple(value: TupleValue, seen: Map[Int, Bool]) -> String {
+  if seen.has(value.serial) {
+    return "(...)"
+  }
+  seen[value.serial] = true
+  var parts: List[String] = []
+  for item in value.items {
+    parts.push(renderElement(item, seen))
+  }
+  seen.remove(value.serial)
+  return "(" + joinParts(parts) + ")"
 }
 
 # --- evaluator ----------------------------------------------------------------
@@ -385,6 +654,8 @@ class Evaluator {
   var frames: List[Any]
   var builtins: Map[String, Builtin]
   var scriptArgs: List[Any]
+  # Identidade interna dos containers (ciclos em stringify/igualdade). Nunca vai à saída.
+  var nextSerial: Int
 
   fn init(module: Map[String, Any], scriptArgs: List[Any]) {
     this.module = module
@@ -400,9 +671,15 @@ class Evaluator {
     this.unitDepth = 0
     this.depth = 0
     this.frames = []
+    this.nextSerial = 0
     for decl in asList(field(module, "decls")) {
       this.decls[intField(field(decl, "id"))] = decl
     }
+  }
+
+  fn newSerial() -> Int {
+    this.nextSerial = this.nextSerial + 1
+    return this.nextSerial
   }
 
   fn run() -> Nil {
@@ -510,10 +787,25 @@ class Evaluator {
   }
 
   fn inRange(index: Int, range: RangeValue) -> Bool {
-    if range.inclusive {
-      return index <= range.end
+    if range.step > 0 {
+      if range.inclusive {
+        return index <= range.end
+      }
+      return index < range.end
     }
-    return index < range.end
+    if range.step < 0 {
+      if range.inclusive {
+        return index >= range.end
+      }
+      return index > range.end
+    }
+    # Passo 0 nunca itera (o `range()` valida antes de criar o valor).
+    return false
+  }
+
+  # Site dos erros de iteração: o nome da variável do laço (`Decl.span`), como o oráculo.
+  fn loopSpan(id: Int) -> Any {
+    return field(this.declOf(id), "span")
   }
 
   fn forIn(stmt: Any) -> Nil {
@@ -531,18 +823,78 @@ class Evaluator {
         } except ContinueSignal as _continued {
           # `continue` just falls through: the increment below is the loop's step.
         }
-        # `index + 1` wraps at INT_MAX; stop *before* incrementing on the last
+        # `index + step` wraps at the i64 edge; stop *before* incrementing on the last
         # inclusive value (the tree-walk iterates with Python ints, no wrap).
         if range.inclusive and index == range.end {
           return
         }
-        index = index + 1
+        index = index + range.step
       }
       return
     }
     if iterable is String {
       for character in chars(iterable as String) {
         this.bindLoop(id, character)
+        try {
+          this.exec(field(stmt, "body"))
+        } except BreakSignal as _broken {
+          return
+        } except ContinueSignal as _continued {
+          continue
+        }
+      }
+      return
+    }
+    if iterable is ListValue {
+      val list = iterable as ListValue
+      val version = list.version
+      var position = 0
+      while position < len(list.items) {
+        if list.version != version {
+          this.fail("R1012", "Can't modify a list while iterating over it.", this.loopSpan(id))
+        }
+        this.bindLoop(id, list.items[position])
+        try {
+          this.exec(field(stmt, "body"))
+        } except BreakSignal as _broken {
+          return
+        } except ContinueSignal as _continued {
+          # `continue` re-checks the version at the top of the next iteration.
+        }
+        position = position + 1
+      }
+      if list.version != version {
+        this.fail("R1012", "Can't modify a list while iterating over it.", this.loopSpan(id))
+      }
+      return
+    }
+    if iterable is MapValue {
+      val map = iterable as MapValue
+      val version = map.version
+      val keys = map.entries.keys()
+      var position = 0
+      while position < len(keys) {
+        if map.version != version {
+          this.fail("R1012", "Can't modify a map while iterating over it.", this.loopSpan(id))
+        }
+        this.bindLoop(id, keys[position])
+        try {
+          this.exec(field(stmt, "body"))
+        } except BreakSignal as _broken {
+          return
+        } except ContinueSignal as _continued {
+          # `continue` re-checks the version at the top of the next iteration.
+        }
+        position = position + 1
+      }
+      if map.version != version {
+        this.fail("R1012", "Can't modify a map while iterating over it.", this.loopSpan(id))
+      }
+      return
+    }
+    if iterable is TupleValue {
+      for item in (iterable as TupleValue).items {
+        this.bindLoop(id, item)
         try {
           this.exec(field(stmt, "body"))
         } except BreakSignal as _broken {
@@ -586,6 +938,24 @@ class Evaluator {
     }
     if kind == "TCall" {
       return this.call(node)
+    }
+    if kind == "TList" {
+      return this.makeList(node)
+    }
+    if kind == "TMap" {
+      return this.makeMap(node)
+    }
+    if kind == "TTuple" {
+      return this.makeTuple(node)
+    }
+    if kind == "TIndex" {
+      return this.index(node)
+    }
+    if kind == "TIndexSet" {
+      return this.indexSet(node)
+    }
+    if kind == "TGet" {
+      return this.get(node)
     }
     if kind == "TInterp" {
       return this.interpolate(node)
@@ -813,7 +1183,7 @@ class Evaluator {
     if not (start is Int) or not (end is Int) {
       this.fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
     }
-    return RangeValue(start as Int, end as Int, boolField(field(node, "inclusive")))
+    return RangeValue(start as Int, end as Int, 1, boolField(field(node, "inclusive")))
   }
 
   fn interpolate(node: Any) -> Any {
@@ -826,6 +1196,241 @@ class Evaluator {
       }
     }
     return text
+  }
+
+  # --- containers ---------------------------------------------------------------
+
+  fn makeList(node: Any) -> Any {
+    var items: List[Any] = []
+    for item in asList(field(node, "items")) {
+      items.push(this.eval(item))
+    }
+    return ListValue(items, this.newSerial())
+  }
+
+  fn makeTuple(node: Any) -> Any {
+    var items: List[Any] = []
+    for item in asList(field(node, "items")) {
+      items.push(this.eval(item))
+    }
+    return TupleValue(items, this.newSerial())
+  }
+
+  fn makeMap(node: Any) -> Any {
+    val result = MapValue(this.newSerial())
+    # O oráculo usa o token `{` no erro de chave repetida/inválida; o `span` do TMap começa nele.
+    val brace = field(node, "span")
+    for entry in asList(field(node, "entries")) {
+      val pair = entry as List[Any]
+      val entryKey = this.eval(pair[0])
+      if not isValidKey(entryKey) {
+        this.fail("R1014", "Map keys must be strings, integers or booleans.", brace)
+      }
+      if result.entries.has(entryKey) {
+        this.fail("R1014", "Duplicate key in map literal.", brace)
+      }
+      val entryValue = this.eval(pair[1])
+      result.entries[entryKey] = entryValue
+      result.version = result.version + 1
+    }
+    return result
+  }
+
+  fn index(node: Any) -> Any {
+    val receiver = this.eval(field(node, "receiver"))
+    val bracket = field(node, "bracket_span")
+    # A ordem é a do oráculo: o índice só é avaliado depois de o receptor decidir o tipo.
+    if receiver is ListValue {
+      return this.listGet(receiver as ListValue, this.eval(field(node, "index")), bracket)
+    }
+    if receiver is MapValue {
+      return this.mapGet(receiver as MapValue, this.eval(field(node, "index")), bracket)
+    }
+    if receiver is TupleValue {
+      return this.tupleGet(receiver as TupleValue, this.eval(field(node, "index")), bracket)
+    }
+    this.fail("R1006", "Only lists and maps can be indexed.", bracket)
+    return nil
+  }
+
+  fn indexSet(node: Any) -> Any {
+    val receiver = this.eval(field(node, "receiver"))
+    val bracket = field(node, "bracket_span")
+    if receiver is ListValue {
+      val position = this.eval(field(node, "index"))
+      val value = this.eval(field(node, "value"))
+      return this.listSet(receiver as ListValue, position, value, bracket)
+    }
+    if receiver is MapValue {
+      val entryKey = this.eval(field(node, "index"))
+      val value = this.eval(field(node, "value"))
+      return this.mapSet(receiver as MapValue, entryKey, value, bracket)
+    }
+    this.fail("R1006", "Only lists and maps can be indexed.", bracket)
+    return nil
+  }
+
+  fn listGet(list: ListValue, index: Any, span: Any) -> Any {
+    if index is Int {
+      val position = index as Int
+      val length = len(list.items)
+      if position >= 0 and position < length {
+        return list.items[position]
+      }
+      this.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+      return nil
+    }
+    this.fail("R1006", "List index must be an integer.", span)
+    return nil
+  }
+
+  fn listSet(list: ListValue, index: Any, value: Any, span: Any) -> Any {
+    if index is Int {
+      val position = index as Int
+      val length = len(list.items)
+      if position < 0 or position >= length {
+        this.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+      }
+      list.items[position] = value
+      list.version = list.version + 1
+      return value
+    }
+    this.fail("R1006", "List index must be an integer.", span)
+    return nil
+  }
+
+  fn mapGet(map: MapValue, key: Any, span: Any) -> Any {
+    if not isValidKey(key) {
+      this.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+    }
+    if not map.entries.has(key) {
+      this.fail("R1008", "Key not found in map.", span)
+    }
+    return map.entries[key]
+  }
+
+  fn mapSet(map: MapValue, key: Any, value: Any, span: Any) -> Any {
+    if not isValidKey(key) {
+      this.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+    }
+    map.entries[key] = value
+    map.version = map.version + 1
+    return value
+  }
+
+  fn tupleGet(tuple: TupleValue, index: Any, span: Any) -> Any {
+    if index is Int {
+      val position = index as Int
+      if position < 0 or position >= len(tuple.items) {
+        this.fail(
+          "R1007",
+          "Tuple index ${position} out of bounds for length ${len(tuple.items)}.",
+          span,
+        )
+      }
+      return tuple.items[position]
+    }
+    this.fail("R1006", "Tuple index must be an integer.", span)
+    return nil
+  }
+
+  # `TGet` de lista/mapa vira um método ligado (o oráculo também devolve um callable); campo
+  # de instância e namespace nativo entram com classes/S6.
+  fn get(node: Any) -> Any {
+    val receiver = this.eval(field(node, "receiver"))
+    if receiver == nil and boolField(field(node, "optional")) {
+      return nil
+    }
+    val name = textField(field(node, "name"))
+    val nameSpan = field(node, "name_span")
+    if receiver is ListValue or receiver is MapValue {
+      return BoundMethod(receiver, name, nameSpan)
+    }
+    # Campos/métodos de classe, namespaces nativos e enums entram na S4/S6; até lá é gap,
+    # não um erro de runtime (o `Only instances have properties.` só vale quando o valor
+    # realmente não tem propriedades, e o avaliador ainda não distingue os casos).
+    gap("TGet/${name}", nameSpan)
+    return nil
+  }
+
+  fn callMethod(method: BoundMethod, arguments: List[Any], span: Any) -> Any {
+    val receiver = method.receiver
+    if receiver is ListValue {
+      return this.callListMethod(receiver as ListValue, method, arguments, span)
+    }
+    if receiver is MapValue {
+      return this.callMapMethod(receiver as MapValue, method, arguments, span)
+    }
+    this.fail("R1014", "Only instances have properties.", method.nameSpan)
+    return nil
+  }
+
+  fn checkFixedArity(expected: Int, count: Int, span: Any) -> Nil {
+    if count != expected {
+      this.fail("R1005", "Expected ${expected} arguments but got ${count}.", span)
+    }
+  }
+
+  fn callListMethod(list: ListValue, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
+    if method.name == "push" {
+      this.checkFixedArity(1, len(arguments), span)
+      list.items.push(arguments[0])
+      list.version = list.version + 1
+      return nil
+    }
+    if method.name == "pop" {
+      this.checkFixedArity(0, len(arguments), span)
+      if len(list.items) == 0 {
+        this.fail("R1007", "Can't pop from an empty list.", method.nameSpan)
+      }
+      val value = list.items.pop()
+      list.version = list.version + 1
+      return value
+    }
+    this.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
+    return nil
+  }
+
+  fn callMapMethod(map: MapValue, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
+    if method.name == "get" {
+      this.checkFixedArity(1, len(arguments), span)
+      if not isValidKey(arguments[0]) {
+        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+      }
+      if not map.entries.has(arguments[0]) {
+        return nil
+      }
+      return map.entries[arguments[0]]
+    }
+    if method.name == "has" {
+      this.checkFixedArity(1, len(arguments), span)
+      if not isValidKey(arguments[0]) {
+        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+      }
+      return map.entries.has(arguments[0])
+    }
+    if method.name == "remove" {
+      this.checkFixedArity(1, len(arguments), span)
+      if not isValidKey(arguments[0]) {
+        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+      }
+      if not map.entries.has(arguments[0]) {
+        this.fail("R1008", "Key not found in map.", method.nameSpan)
+      }
+      val value = map.entries.remove(arguments[0])
+      map.version = map.version + 1
+      return value
+    }
+    if method.name == "keys" {
+      this.checkFixedArity(0, len(arguments), span)
+      return ListValue(map.entries.keys(), this.newSerial())
+    }
+    if method.name == "values" {
+      this.checkFixedArity(0, len(arguments), span)
+      return ListValue(map.entries.values(), this.newSerial())
+    }
+    this.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
+    return nil
   }
 
   # --- bindings ---------------------------------------------------------------
@@ -1044,7 +1649,12 @@ class Evaluator {
     val name = this.builtinName(calleeNode)
     val span = field(node, "paren_span")
     if name == "args" {
-      return this.scriptArgs
+      # `args()` devolve uma lista nova a cada chamada (mutar o retorno não persiste).
+      var copy: List[Any] = []
+      for argument in this.scriptArgs {
+        copy.push(argument)
+      }
+      return ListValue(copy, this.newSerial())
     }
     if name == "print" {
       var rendered = ""
@@ -1055,12 +1665,34 @@ class Evaluator {
       return nil
     }
     val callee = this.eval(calleeNode)
+    if boolField(field(node, "optional")) and callee == nil {
+      return nil
+    }
     var arguments: List[Any] = []
-    for argument in asList(field(node, "arguments")) {
-      arguments.push(this.eval(argument))
+    val argumentNodes = asList(field(node, "arguments"))
+    if boolField(field(node, "spread")) and len(argumentNodes) > 0 {
+      var index = 0
+      while index < len(argumentNodes) - 1 {
+        arguments.push(this.eval(argumentNodes[index]))
+        index = index + 1
+      }
+      val spread = this.eval(argumentNodes[len(argumentNodes) - 1])
+      if not (spread is ListValue) {
+        this.fail("R1006", "Spread argument must be a list.", span)
+      }
+      for item in (spread as ListValue).items {
+        arguments.push(item)
+      }
+    } else {
+      for argument in argumentNodes {
+        arguments.push(this.eval(argument))
+      }
     }
     if callee is Func {
       return this.callFunc(callee as Func, arguments, span)
+    }
+    if callee is BoundMethod {
+      return this.callMethod(callee as BoundMethod, arguments, span)
     }
     if callee is Builtin {
       gap("TBuiltin/${(callee as Builtin).name}", span)
@@ -1151,7 +1783,8 @@ class Evaluator {
           rest.push(arguments[offset])
           offset = offset + 1
         }
-        this.bindLocal(id, rest)
+        # O resto variádico é uma lista da linguagem (iterável/indexável), não a lista do host.
+        this.bindLocal(id, ListValue(rest, this.newSerial()))
         return
       }
       var value: Any = nil
