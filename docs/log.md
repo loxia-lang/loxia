@@ -1837,6 +1837,17 @@ e o THIR eval não mudam contrato de linguagem; o #305 só acrescentou a regra d
 
 <!-- triaged: bf868fc -->
 
+## 2026-11-29 — #308 rebaseado sobre o dev com o S2 (#307)
+
+Intervalo: `49cf011` (fix do C6 + snapshots + página gerada e contagem 399). Nenhum contrato
+novo; o fix só faz o backend cumprir o try/finally que a spec já descreve.
+
+- `docs/tech/thir.md` — **no-change**: modelo/serialização THIR intactos; o manifesto foi
+  regenerado para o corpus atual e o caso do #308.
+- `docs/spec/erros.md` — **no-change**: o `E2007` já inclui "or with a native class field"
+  (vindo do #305 no dev); o #308 não muda diagnóstico.
+
+<!-- triaged: 49cf011 -->
 ## 2026-11-29 — S5/trace, semântica de borda e ferramenta de paridade
 
 Intervalo: `df5e39d` (trace, correções de inf/NaN/Int/identidade/args e `make thir-parity`).

@@ -1413,6 +1413,19 @@ class Lowerer(
             return value.llvm
         return self.builder.sitofp(value.llvm, _FLOAT)
 
+    def _value_inside_cleanup(self, llvm_value: Any) -> bool:
+        """O valor foi definido num bloco protegido por cleanup (C6 na saída)?
+
+        Só blocos registrados no control IR têm profundidade confiável; blocos criados
+        fora dele também ficam fora do C6 do verificador, então não forçam spill.
+        """
+        parent = getattr(llvm_value, "parent", None)
+        if parent is None:
+            return False
+        function = self._control.function_for(parent.function)
+        block = function.block_map.get(parent)
+        return block is not None and block.cleanup_depth > 0
+
     def _return(self, stmt: Return) -> None:
         value: Value | None
         if stmt.value is None:
@@ -1437,13 +1450,23 @@ class Lowerer(
                 value = None
 
         # O valor é avaliado antes do finally (semântica do tree-walk); o `ret` só
-        # acontece depois de desempilhar os frames e rodar os cleanups ativos.
+        # acontece depois de desempilhar os frames e rodar os cleanups ativos. Quando
+        # há cleanup ativo, o valor pode ter sido definido dentro dele (ex.: leitura de
+        # campo no `except`, em profundidade 2); o `ret` roda em profundidade 0 e o C6
+        # rejeitaria o SSA. Spill/reload atravessa a fronteira por memória, não por SSA.
+        slot = None
+        if value is not None and self._value_inside_cleanup(value.llvm):
+            slot = self.builder.alloca(value.llvm.type, name="ret.spill")
+            self.builder.store(value.llvm, slot)
+
         if self._run_cleanups():
             return
 
         self._stack_leave()
         if value is None:
             self.builder.ret_void()
+        elif slot is not None:
+            self.builder.ret(self.builder.load(slot))
         else:
             self.builder.ret(value.llvm)
 
