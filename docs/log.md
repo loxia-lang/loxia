@@ -1725,7 +1725,7 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 - `docs/tech/control-ir.md` — **no-change**: só mudou docstring/THIR e o caso de teste;
   o control-IR não muda.
 
-<!-- triaged: pending -->
+<!-- triaged: 6660d61 -->
 
 
 
