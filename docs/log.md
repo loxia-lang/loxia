@@ -1776,3 +1776,24 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 
 
+
+## 2026-11-29 — S1 do THIR eval: `--engine` e a rota do payload
+
+Intervalo: `795e906`..`035a974` (S1 da F3, #284; o commit `f893203` do PR #301 entra no
+mesmo intervalo e já tinha veredito `no-change` na entrada do PR).
+
+- `docs/spec/erros.md` — **no-change**: o catálogo só lista famílias; a S1 reusa `E4001`
+  (gap do motor) e `E4002` (payload/THIR inválido), sem código novo nem mudança na saída de
+  um programa.
+- `docs/spec/garantias.md` — **no-change**: I1–I4, os níveis do corpus e o bloco gerado não
+  mudam; a rota `thir` é experimental, atrás de `--engine`.
+- `docs/spec/semantica.md` — **no-change**: a S1 não muda semântica de programa; muda a
+  superfície do `run` (motor selecionável) e o payload interno do avaliador.
+- `docs/tech/mcp.md` — **no-change**: o MCP continua chamando `run` sem `--engine`; a flag
+  nova não é exposta pela ferramenta.
+- `docs/tech/test-report.md` — **no-change**: o schema/relatório não muda; entram testes
+  novos no mesmo formato.
+- `docs/tech/thir.md` — **no-change**: o contrato v1 (campos/schema) não mudou e a página já
+  descreve o THIR eval como consumidor (F3); o avaliador S1 vive em `loxia_core/thir_eval/`.
+
+<!-- triaged: 12f61dd -->
