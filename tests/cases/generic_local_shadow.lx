@@ -1,0 +1,50 @@
+fn f[T](x: T) -> String {
+  return "global"
+}
+
+fn make() -> String {
+  fn f[T](x: T) -> String {
+    return "local"
+  }
+  return f(1)
+}
+
+print(f(1))
+print(make())
+
+fn a() -> Int {
+  fn g[T](x: T) -> Int {
+    return 1
+  }
+  return g(0)
+}
+
+fn b() -> Int {
+  fn g[T](x: T) -> Int {
+    return 2
+  }
+  return g(0)
+}
+
+print(a())
+print(b())
+
+fn pick[T](x: T) -> T {
+  return x
+}
+
+fn pick_local() -> Int {
+  fn pick[T](x: T, y: Int) -> Int {
+    return y
+  }
+  return pick(1, 7)
+}
+
+print(pick(2))
+print(pick_local())
+# expect: global
+# expect: local
+# expect: 1
+# expect: 2
+# expect: 2
+# expect: 7

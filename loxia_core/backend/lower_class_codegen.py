@@ -485,7 +485,7 @@ class ClassCodegenLowering(LoweringBase):
     def _local_class_declaration(self, klass: TClass) -> None:
         line = self._decl_line(klass.decl)
         if klass.type_params:
-            raise _unsupported("Generic local classes", line)
+            raise _unsupported("A generic local class", line)
         if klass.superclass is not None:
             raise _unsupported("Local class inheritance", line)
 

@@ -268,8 +268,9 @@ class Lowerer(
         self._list_expected_element: Ty | None = None
         self._map_expected_key: Ty | None = None
         self._map_expected_value: Ty | None = None
-        self._generic_fns: dict[str, TFunction] = {}
+        self._generic_fns: dict[DeclId, TFunction] = {}
         self._generic_fn_cache: dict[Any, FunctionInfo] = {}
+        self._generic_symbols: dict[str, DeclId] = {}
         self._generic_class_layouts: dict[str, ClassLayout] = {}
         self._generic_class_by_source: dict[str, list[ClassLayout]] = {}
         self._generic_class_nodes: dict[str, TClass] = {}
@@ -395,6 +396,7 @@ class Lowerer(
         elif isinstance(stmt, Function):
             fn = stmt.fn
             if fn.type_params:
+                self._generic_fns[fn.id] = fn
                 return
             info = self._top_level.get(fn.id)
             if info is not None:

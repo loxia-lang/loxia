@@ -108,6 +108,8 @@
     "tests/cases/generic_constraints.lx": "12bb0eac2bcb60aef25fac58aa95001b676a388157668f3ff8d7b488b6605cd9",
     "tests/cases/generic_functions.lx": "939519a6a19c32afb7e90cb22ce27e18c3d55ebfc54d26cc3423fa51903f9dba",
     "tests/cases/generic_lambda_value.lx": "f01c1410ede35c836462dfddac986cc50b6d0d6c2b352399205055507276bad4",
+    "tests/cases/generic_local_function_capture.lx": "00e40468c43ba6acae341e9fdf367edf87fb78883d1f9c809b4e4f64653cebb4",
+    "tests/cases/generic_local_shadow.lx": "3805da3606b863cc034fbe0a30e47c400394217416795b99c615d58f105dbdf2",
     "tests/cases/generics.lx": "e6b7f58e992fa8d28aee1139525f40ebf83432ff19d06c8b2e797d66b2896f87",
     "tests/cases/if_else.lx": "ca0e1eaf3d2a3d71380c3334c592767f56cedbeaa3202447a1b1ce994aae3562",
     "tests/cases/if_while_parens.lx": "86cda7284d13a9fcc619db1e18c456856f5a51d15c7d37bc1c4d0d7a7ca3129e",

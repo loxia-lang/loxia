@@ -166,8 +166,9 @@ class LoweringBase:
     _list_expected_element: Ty | None
     _map_expected_key: Ty | None
     _map_expected_value: Ty | None
-    _generic_fns: dict[str, Any]
+    _generic_fns: dict[DeclId, TFunction]
     _generic_fn_cache: dict[Any, FunctionInfo]
+    _generic_symbols: dict[str, DeclId]
     _generic_class_layouts: dict[str, ClassLayout]
     _generic_class_by_source: dict[str, list[ClassLayout]]
     _generic_class_nodes: dict[str, TClass]

@@ -1727,6 +1727,51 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 <!-- triaged: 6660d61 -->
 
+## 2026-11-28 — #290: pré-existentes do lowering (branch empilhada)
+
+- `docs/tech/thir.md` — **updated**: função genérica não é valor e não vira captura; a
+  chamada (mesmo local, dentro de closure) é monomorfizada pelo `Decl`.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não muda; a classe
+  genérica local continua gap só do backend (PENDING), não do interpretador.
+- `docs/tech/control-ir.md` — **no-change**: o control-IR e os `.ll` do corpus não mudam
+  (só o caso novo entra no manifesto).
+
+<!-- triaged: c2b1d48 -->
+
+## 2026-11-28 — #290: pré-existentes (genéricos) e gap de captura
+
+- `docs/tech/thir.md` — **updated**: função genérica que captura variável externa é
+  recusada com E4001 e vive em `PENDING`; a chamada sem captura é monomorfizada pelo `Decl`.
+- `docs/spec/garantias.md` — **updated**: 3 `PENDING` (bytes_method_value, local_generic_class,
+  generic_local_function_capture_outer).
+- `docs/spec/semantica.md` — **no-change**: a semântica do interpretador não muda; o gap é
+  só do backend.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
+
+## 2026-11-28 — converge #303: monomorfização por decl
+
+- `docs/spec/garantias.md` — **updated**: 275 LEVELS; t7 ganha o shadowing de
+  genéricas locais.
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso.
+- `docs/tech/thir.md` — **updated**: refs de função genérica (inclusive local) usam
+  `Storage.GLOBAL` como exceção deliberada (sem slot); gap de captura externa.
+- `docs/spec/semantica.md` — **no-change**: semântica do interpretador inalterada.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
+<!-- triaged: 593084e -->
+
+## 2026-11-28 — #303: gramática da recusa de classe local genérica
+
+- `docs/spec/garantias.md` — **no-change**: só a mensagem E4001 mudou; contagens iguais.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` idênticos.
+
+<!-- triaged: 6e191f7 -->
+
+
+
+
+
 
 
 
