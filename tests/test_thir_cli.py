@@ -104,6 +104,23 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
         "tests/cases/local_class_shadow_block.lx",
         "tests/cases/closure_reassign.lx",
         "tests/cases/tuple_destructure.lx",
+        "tests/cases/exceptions.lx",
+        "tests/cases/exception_site.lx",
+        "tests/cases/try_return_cleanup.lx",
+        "tests/cases/try_finally_scope.lx",
+        "tests/cases/try_handler_value_return.lx",
+        "tests/cases/try_continue_cleanup.lx",
+        "tests/cases/try_handler_finally_capture.lx",
+        "tests/cases/stack_exception.lx",
+        "tests/cases/stack_exception_user.lx",
+        "tests/cases/match_literals.lx",
+        "tests/cases/match_capture.lx",
+        "tests/cases/result_match_inference.lx",
+        "tests/cases/enums.lx",
+        "tests/cases/entry_main_ok.lx",
+        "tests/cases/entry_main_err.lx",
+        "tests/cases/entry_main_order.lx",
+        "tests/cases/entry_main_alias.lx",
         "tests/cases/stack_trace.lx",
         "tests/cases/stack_trace_cap.lx",
         "tests/cases/stack_overflow.lx",
@@ -172,9 +189,9 @@ def test_keep_thir_grava_o_payload_e_mantem_a_saida(tmp_path: Path) -> None:
             "unsupported THIR schema_version 2",
         ),
         (
-            '{"k":"TModule","schema_version":1,"statements":[],"entry":7}',
-            "E4001",
-            "TModule/entry",
+            '{"k":"TModule","schema_version":1,"statements":[],"decls":[],"entry":7}',
+            "E4002",
+            "entry does not name a function",
         ),
     ],
 )
@@ -436,3 +453,64 @@ def test_engine_thir_classes_e_excecoes_nativas(tmp_path: Path) -> None:
         "true\n"
         "true\n"
     )
+
+
+@requires_toolchain
+def test_engine_thir_try_raise_match_e_entry(tmp_path: Path) -> None:
+    """Rethrow, finally em return/erro, match com wildcard e a borda `main -> Result`."""
+    source = tmp_path / "controle.lx"
+    source.write_text(
+        "enum E { A, B }\n"
+        "fn rethrow() -> Nil {\n"
+        "  try {\n"
+        '    raise Exception("x")\n'
+        "  } except Exception as e {\n"
+        "    raise\n"
+        "  }\n"
+        "}\n"
+        "try {\n"
+        "  rethrow()\n"
+        "} except Exception as e {\n"
+        "  print(e.message)\n"
+        "} finally {\n"
+        '  print("finally")\n'
+        "}\n"
+        "fn com_return() -> Int {\n"
+        "  try {\n"
+        "    return 1\n"
+        "  } finally {\n"
+        '    print("cleanup")\n'
+        "  }\n"
+        "}\n"
+        "print(com_return())\n"
+        "print(match E.A {\n"
+        "  E.B => 1\n"
+        "  _ => 2\n"
+        "})\n"
+        "print(match 7 {\n"
+        '  1 => "um"\n'
+        '  7 => "sete"\n'
+        '  _ => "outro"\n'
+        "})\n"
+        "print(match nil {\n"
+        '  nil => "nil"\n'
+        '  _ => "outro"\n'
+        "})\n"
+        "fn main() -> Result[Int, String] {\n"
+        '  print("main")\n'
+        '  return Result.Err("entrada")\n'
+        "}\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(source))
+    oracle = _cli("--interpret", str(source))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert thir.returncode == 70
+    assert thir.stdout == "x\nfinally\ncleanup\n1\n2\nsete\nnil\nmain\n"
+    assert thir.stderr == "error[R1016]: entrada\n"
