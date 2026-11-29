@@ -117,7 +117,11 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         self._loop_depth = 0
         self._current_class: ClassType = ClassType.NONE
         self._current_fields: dict[str, bool] | None = None
-        self._class_fields: dict[str, dict[str, bool]] = {}
+        # Classes nativas (`Exception`, `RuntimeError`) entram no mapa com os seus
+        # campos: o E2007 vale para "a mesma classe ou a subclasse", e a subclasse
+        # pode herdar de uma classe nativa. Sem isto, `val message` numa subclasse de
+        # `Exception` passava pelo check e os motores divergiam (R1014 vs R1013).
+        self._class_fields: dict[str, dict[str, bool]] = interpreter.known_class_fields()
         self._function_starts: list[int] = []
         self.captured_mutables: set[Token] = set()
         # Uso -> token da declaração, para go-to-definition (LSP-1).

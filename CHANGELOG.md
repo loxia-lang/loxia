@@ -73,6 +73,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Campo herdado de classe nativa entra no E2007**: o resolver só conhecia as classes
+  declaradas no fonte, então `val message` numa subclasse de `Exception` passava no
+  `--check` e os motores divergiam — a árvore dava `R1014` na declaração, o binário dava
+  `R1013` na construção (e, dentro de um `try`, imprimia a mensagem no stdout com exit 0).
+  A tabela de campos nativos agora vem do prelúdio (`Interpreter.known_class_fields()`),
+  a herança é transitiva e o caso é `E2007` estático, como a spec já prometia para "a mesma
+  classe ou a subclasse".
 - **`std.json.pretty` falha rápido em valores profundos** ([#297](https://github.com/loxia-lang/loxia/issues/297)):
   a indentação de cada nível era montada antes da chamada recursiva, então um valor acima do
   contrato de profundidade de chamadas gastava tempo (e memória) antes de chegar ao
