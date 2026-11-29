@@ -514,3 +514,34 @@ def test_engine_thir_try_raise_match_e_entry(tmp_path: Path) -> None:
     assert thir.returncode == 70
     assert thir.stdout == "x\nfinally\ncleanup\n1\n2\nsete\nnil\nmain\n"
     assert thir.stderr == "error[R1016]: entrada\n"
+
+
+@requires_toolchain
+def test_engine_thir_sandbox_nega_as_mesmas_primitivas(tmp_path: Path) -> None:
+    program = tmp_path / "sandbox.lx"
+    program.write_text(
+        'print("antes")\n'
+        "try {\n"
+        '  print(fs.exists("/"))\n'
+        "} except RuntimeError as error {\n"
+        "  print(error.message)\n"
+        "}\n"
+        "try {\n"
+        '  print(io.readFile("/etc/hosts"))\n'
+        "} except RuntimeError as error {\n"
+        "  print(error.message)\n"
+        "}\n"
+        'io.write("fim\\n")\n',
+        encoding="utf-8",
+    )
+
+    oracle = _cli("run", "--interpret", "--sandbox", str(program))
+    thir = _cli("run", "--engine=thir", "--sandbox", str(program))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "fs.exists() is not available in sandbox mode." in thir.stdout
+    assert "io.readFile() is not available in sandbox mode." in thir.stdout

@@ -982,8 +982,11 @@ def _validate_engine(
         if getattr(args, "no_cache", False):
             parser.error("--no-cache requires --engine=native")
         return
-    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag.
+    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag. `--sandbox`
+    # é aplicado pelo próprio avaliador (via LOX_THIR_SANDBOX), não pelo CLI.
     for flag in _tree_only_flags(args):
+        if flag == "--sandbox":
+            continue
         parser.error(f"--engine=thir does not support {flag} yet; use --engine=tree")
     if getattr(args, "debug", False):
         parser.error("--engine=thir does not support --debug yet; use --engine=tree")
