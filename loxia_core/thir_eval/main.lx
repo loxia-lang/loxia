@@ -93,9 +93,15 @@ class Cell {
 # already gave every local its own `DeclId`.
 class Frame {
   var slots: Map[Int, Any]
+  # Lexical parent: the frame where the running function was declared. Generic functions
+  # are monomorphized by `Decl` in the THIR (their refs carry GLOBAL storage even when the
+  # declaration is local), so the call resolves the declaration through this chain instead
+  # of the (name-keyed) globals.
+  var parent: Frame?
 
   fn init() {
     this.slots = {}
+    this.parent = nil
   }
 }
 
@@ -105,11 +111,14 @@ class Func {
   val function: Map[String, Any]
   val captured: Map[Int, Any]
   val thisValue: Any
+  # Frame where the declaration ran: the root of the callee's lookup chain.
+  val home: Frame?
 
-  fn init(function: Map[String, Any], captured: Map[Int, Any], thisValue: Any) {
+  fn init(function: Map[String, Any], captured: Map[Int, Any], thisValue: Any, home: Frame?) {
     this.function = function
     this.captured = captured
     this.thisValue = thisValue
+    this.home = home
   }
 }
 
@@ -205,6 +214,29 @@ fn asList(value: Any) -> List[Any] {
     return value as List[Any]
   }
   return []
+}
+
+# Functions with type parameters are not runtime values (the checker refuses using one as a
+# value); their calls are monomorphized by `Decl`. The refs to them carry GLOBAL storage, so
+# the set is collected from the payload itself instead of depending on statement kinds.
+fn collectGenericFns(node: Any, into: Map[Int, Bool]) -> Nil {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    if textField(field(map, "k")) == "TFunction" {
+      if len(asList(field(map, "type_params"))) > 0 {
+        into[intField(field(map, "id"))] = true
+      }
+    }
+    for value in map.values() {
+      collectGenericFns(value, into)
+    }
+    return
+  }
+  if node is List[Any] {
+    for value in node as List[Any] {
+      collectGenericFns(value, into)
+    }
+  }
 }
 
 fn spanStart(span: Any) -> Any {
@@ -343,6 +375,7 @@ fn render(value: Any) -> String {
 class Evaluator {
   var module: Map[String, Any]
   var decls: Map[Int, Any]
+  var genericDecls: Map[Int, Bool]
   var globals: Map[String, Global]
   var frame: Frame
   var closure: Func?
@@ -358,6 +391,8 @@ class Evaluator {
     this.scriptArgs = scriptArgs
     this.builtins = {}
     this.decls = {}
+    this.genericDecls = {}
+    collectGenericFns(module, this.genericDecls)
     this.globals = {}
     this.frame = Frame()
     this.closure = nil
@@ -432,7 +467,14 @@ class Evaluator {
     }
     if kind == "TFnDecl" {
       val function = field(stmt, "fn")
-      this.declare(intField(field(function, "id")), this.makeFunc(function))
+      val id = intField(field(function, "id"))
+      val value = this.makeFunc(function)
+      this.declare(id, value)
+      if this.genericDecls.has(id) {
+        # A generic function is resolved by `Decl`, not by name: keep this activation's
+        # value addressable even when the declaration is a global.
+        this.frame.slots[id] = value
+      }
       return
     }
     if kind == "TReturn" {
@@ -886,6 +928,15 @@ class Evaluator {
       return this.readSlot((func as Func).captured, id)
     }
     if storage == "GLOBAL" {
+      # Generic functions (even locally declared) are monomorphized by `Decl`: the ref
+      # carries GLOBAL storage and the value lives in the declaration frame, not in the
+      # name-keyed globals map.
+      if this.genericDecls.has(id) {
+        val declared = this.findDeclValue(id)
+        if declared != nil {
+          return declared
+        }
+      }
       if not this.globals.has(name) {
         this.fail("R1003", "Undefined variable '${name}'.", span)
       }
@@ -895,6 +946,24 @@ class Evaluator {
       return this.builtin(name)
     }
     this.fail("R1003", "Undefined variable '${name}'.", span)
+  }
+
+  # Walk the lexical frame chain for a declaration resolved by `Decl`; generic functions are
+  # the only values stored this way on purpose.
+  fn findDeclValue(id: Int) -> Any {
+    var frame: Frame? = this.frame
+    while frame != nil {
+      val current = frame as Frame
+      if current.slots.has(id) {
+        val value = current.slots[id]
+        if value is Cell {
+          return (value as Cell).value
+        }
+        return value
+      }
+      frame = current.parent
+    }
+    return nil
   }
 
   fn assign(ref: Any, value: Any, node: Any) -> Nil {
@@ -956,7 +1025,7 @@ class Evaluator {
       val id = intField(field(capture, "decl"))
       captured[id] = this.readForCapture(id)
     }
-    return Func(function as Map[String, Any], captured, nil)
+    return Func(function as Map[String, Any], captured, nil, this.frame)
   }
 
   fn readForCapture(id: Int) -> Any {
@@ -1042,7 +1111,9 @@ class Evaluator {
     val previousFrame = this.frame
     val previousClosure = this.closure
     val previousInFunction = this.inFunction
-    this.frame = Frame()
+    val nextFrame = Frame()
+    nextFrame.parent = func.home
+    this.frame = nextFrame
     this.closure = func
     this.inFunction = true
     this.depth = this.depth + 1

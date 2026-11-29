@@ -100,7 +100,9 @@ Função genérica que **captura variável externa** ainda é gap declarado do b
 
 Refs a função genérica — inclusive local, para não virar captura — usam `Storage.GLOBAL`:
 é exceção deliberada, porque não existe slot global; o consumidor resolve a chamada pelo
-`Decl`.
+`Decl`. No THIR eval o valor da declaração fica no frame da ativação e o `Ref.decl` sobe a
+cadeia lexical de frames (o `Ref` não carrega `depth`); a função genérica local que captura
+variável externa continua sendo lacuna declarada do **backend**, mas o avaliador a executa.
 
 `Ref` não carrega `depth`. O `depth` do resolver existia para o motor caminhar o encadeamento
 de escopos; com captura explícita por função, o encadeamento já está resolvido na lista.

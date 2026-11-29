@@ -82,6 +82,7 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
         "tests/cases/errors/assign_val_global.lx",
         "tests/cases/stack_depth_ok.lx",
         "tests/cases/for_in_capture.lx",
+        "tests/cases/generic_local_shadow.lx",
         "tests/cases/stack_trace.lx",
         "tests/cases/stack_trace_cap.lx",
         "tests/cases/stack_overflow.lx",
@@ -231,6 +232,62 @@ def test_bordas_numericas_e_identidade_batem_com_o_oraculo(tmp_path: Path) -> No
     thir = _cli("run", "--engine=thir", str(source), "--", "a", "b")
     oracle = _cli("--interpret", str(source), "--", "a", "b")
 
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+
+
+@requires_toolchain
+def test_engine_thir_resolve_generica_local_pelo_decl(tmp_path: Path) -> None:
+    """Função genérica local é monomorfizada pelo `Decl`: o ref carrega GLOBAL e não há
+    captura. O avaliador tem que achar o valor no frame da ativação — inclusive quando a
+    chamada vem de uma closure aninhada, captura mutável ou recursão (regressão do #284)."""
+    source = tmp_path / "generica_local.lx"
+    source.write_text(
+        "fn apply(f: fn() -> Int) -> Int {\n"
+        "  return f()\n"
+        "}\n"
+        "fn outer(n: Int) -> Int {\n"
+        "  fn g[T]() -> Int {\n"
+        "    return n\n"
+        "  }\n"
+        "  fn h() -> Int {\n"
+        "    return g()\n"
+        "  }\n"
+        "  return apply(h)\n"
+        "}\n"
+        "fn counter() -> Int {\n"
+        "  var total = 0\n"
+        "  fn bump[T](x: Int, unused: T) -> Int {\n"
+        "    total = total + x\n"
+        "    return total\n"
+        "  }\n"
+        "  bump(1, nil)\n"
+        "  bump(2, nil)\n"
+        "  return total\n"
+        "}\n"
+        "fn rec() -> Int {\n"
+        "  fn loop[T](n: Int) -> Int {\n"
+        "    if n <= 0 {\n"
+        "      return 100\n"
+        "    }\n"
+        "    return loop(n - 1) + 1\n"
+        "  }\n"
+        "  return loop(5)\n"
+        "}\n"
+        "print(outer(1))\n"
+        "print(outer(2))\n"
+        "print(counter())\n"
+        "print(rec())\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(source))
+    oracle = _cli("--interpret", str(source))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (0, "1\n2\n3\n105\n", "")
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
         oracle.stdout,
