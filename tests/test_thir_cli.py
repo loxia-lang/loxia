@@ -63,8 +63,16 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
 
 
 @requires_toolchain
-def test_engine_thir_bate_com_o_oraculo_nos_tres_canais() -> None:
-    case = "tests/cases/int_division.lx"
+@pytest.mark.parametrize(
+    "case",
+    [
+        "tests/cases/int_division.lx",
+        "tests/cases/comparison.lx",
+        "tests/cases/bitwise.lx",
+        "tests/cases/bitwise_precedence.lx",
+    ],
+)
+def test_engine_thir_bate_com_o_oraculo_nos_tres_canais(case: str) -> None:
     thir = _cli("run", "--engine=thir", case)
     oracle = run_cli("--interpret", case)
 
