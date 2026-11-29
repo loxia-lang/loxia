@@ -6,9 +6,13 @@
 # the evaluated program's argv. Stdin/stdout/stderr belong to the program (ADR-0157).
 #
 # Coverage grows slice by slice; anything not implemented is an explicit `E4001` gap,
-# never a silent skip (ADR-0156). Current slice: scalars and operators, globals, blocks,
-# if/while/for-in over ranges and strings, functions/closures/cells, and `return`. Classes,
-# containers, `try`/`raise` and builtins beyond `print` are gaps.
+# never a silent skip (ADR-0156), and the gap list below is the inventory (not an
+# estimate): scalars and operators, globals, blocks, if/while/break/continue, for-in over
+# ranges/strings, functions/closures/cells/defaults/variadic, `return` and the runtime
+# trace are evaluated. Gaps today: classes/interfaces/enums/`this`/`super`, lists/maps/
+# tuples/indexing/destructuring, `match`, `is`/`as` runtime tests, `try`/`raise`/
+# `finally`, lambdas (`TLambda`), the builtins beyond `print` (including `range`, `len`,
+# `str`, `args`, `Int`/`Float`/`math`), and a `main` entry point (`TModule/entry`).
 import std.fs as fs
 import std.json as json
 

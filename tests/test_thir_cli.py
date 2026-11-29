@@ -80,6 +80,8 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
         "tests/cases/string_order.lx",
         "tests/cases/errors/val_redeclare_global.lx",
         "tests/cases/errors/assign_val_global.lx",
+        "tests/cases/stack_depth_ok.lx",
+        "tests/cases/for_in_capture.lx",
     ],
 )
 def test_engine_thir_bate_com_o_oraculo_nos_tres_canais(case: str) -> None:
