@@ -1836,3 +1836,13 @@ e o THIR eval não mudam contrato de linguagem; o #305 só acrescentou a regra d
 - `docs/tech/test-report.md` — **no-change**: `loxia test`/`--json` não mudam.
 
 <!-- triaged: bf868fc -->
+
+## 2026-11-29 — S5/trace, semântica de borda e ferramenta de paridade
+
+Intervalo: `df5e39d` (trace, correções de inf/NaN/Int/identidade/args e `make thir-parity`).
+Nenhuma página de contrato muda.
+
+- `docs/tech/python-coverage.md` — **no-change**: `make thir-parity` mede paridade de motores,
+  não cobertura Python; alvos e pisos do ratchet seguem iguais.
+
+<!-- triaged: df5e39d -->
