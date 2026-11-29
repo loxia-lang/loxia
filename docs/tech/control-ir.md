@@ -95,6 +95,12 @@ C6 is an approximation: the depth is captured at block creation, so a value
 defined and used inside a block that spans a cleanup exit is not distinguished; the check
 catches values defined in a block inside a region and used in a block outside it.
 
+When the value of a `return` is born inside the region (e.g. a field read in the `except`,
+depth 2) and the `ret` leaves at depth 0 after the `finally`, the lowering spills the value
+to an `alloca` before `_run_cleanups` and reloads it for the `ret`; the crossing is by memory,
+not by SSA (`_value_inside_cleanup`/`_return`). Values whose block is outside the region keep
+the plain `ret`.
+
 C8 (token/span of the error site) is policed by the existing diagnostics and differential
 tests, not by the structural verifier: the model deliberately does not carry language
 spans. The cleanup behaviour itself is covered by the differential corpus, including
@@ -140,8 +146,10 @@ fn f() -> Int {
 }
 ```
 
-The return value is materialized before the unwind (C6); the cleanup runs once; the `ret`
-happens after it. If the `finally` returns, its terminator wins and only outer regions run.
+The return value is materialized before the unwind (C6); if its block is inside the cleanup
+region it is spilled to an `alloca` and reloaded after the cleanups; the cleanup runs once;
+the `ret` happens after it. If the `finally` returns, its terminator wins and only outer
+regions run.
 
 `match` with a result phi:
 
