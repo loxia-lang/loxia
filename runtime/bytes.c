@@ -102,6 +102,9 @@ int64_t lox_bytes_at(const void *pointer, int64_t index, int32_t line,
 }
 
 int lox_bytes_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }

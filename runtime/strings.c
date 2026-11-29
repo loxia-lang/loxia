@@ -108,6 +108,10 @@ int32_t lox_str_compare(const void *left_pointer, const void *right_pointer) {
 
 /* Equality by content (`memcmp`), not by identity. */
 int32_t lox_str_equal(const void *left_pointer, const void *right_pointer) {
+    /* Payload nulo é nil (optional de tipo ponteiro); não desreferenciar. */
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     const LoxStr *left = left_pointer;
     const LoxStr *right = right_pointer;
     if (left->byte_len != right->byte_len) {

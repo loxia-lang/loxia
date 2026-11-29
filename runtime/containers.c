@@ -58,6 +58,9 @@ int32_t lox_range_inclusive(const void *pointer) {
 
 /* Equality by start/end/step/inclusive (ranges do not support `<`). */
 int32_t lox_range_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     const LoxRange *left = left_pointer;
     const LoxRange *right = right_pointer;
     return left->start == right->start && left->end == right->end &&
@@ -269,6 +272,9 @@ LoxValue lox_list_pop(void *pointer, int32_t line, int32_t column) {
 
 /* Structural list equality, element by element. */
 int lox_list_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }
@@ -292,6 +298,13 @@ int lox_list_equal(const void *left_pointer, const void *right_pointer) {
  * strings compare content; containers compare structure; other tags compare the
  * payload. */
 int lox_value_equal(LoxValue left, LoxValue right) {
+    /* Optional scalars de tipo ponteiro (String?, Bytes?, List?, ...) usam payload nulo
+     * para nil; comparar o payload antes de saber que ele existe desreferencia NULL. */
+    int left_nil = left.tag == 0 || (left.tag >= 4 && left.payload == 0);
+    int right_nil = right.tag == 0 || (right.tag >= 4 && right.payload == 0);
+    if (left_nil || right_nil) {
+        return left_nil && right_nil;
+    }
     if (left.tag == 7 && lox_function_is_nil((const void *)(intptr_t)left.payload)) {
         left.tag = 0;
         left.payload = 0;
@@ -603,6 +616,9 @@ void *lox_map_values(const void *pointer) {
 }
 
 int lox_map_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     /* Cycle guard: `depth` is shared across recursion; every path that
        increments it must decrement before returning. */
     static int depth = 0;
@@ -670,6 +686,9 @@ int64_t lox_tuple_len(const void *pointer) {
 
 /* Structural tuple equality (arity + elements). */
 int lox_tuple_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }
@@ -754,6 +773,9 @@ int64_t lox_enum_variant_index(const void *pointer, const char *name) {
 
 /* Structural equality: enum id + variant + payload. */
 int lox_enum_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }

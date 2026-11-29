@@ -47,6 +47,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/optional_functions.lx",
         "tests/cases/nil_value.lx",
         "tests/cases/optional_scalars.lx",
+        "tests/cases/optional_string_equality.lx",
         "tests/cases/variables.lx",
     ),
     "l6": (
