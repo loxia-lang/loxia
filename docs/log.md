@@ -1776,3 +1776,24 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 
 
+
+## 2026-11-29 — E2007 para campo herdado de classe nativa
+
+Intervalo: `795e906`..`df6789a` (fix de I1 encontrado no planejamento da F3: o `--check`
+passava e os motores divergiam, `R1014` na árvore × `R1013` no binário).
+
+- `docs/spec/erros.md` — **no-change**: a tabela do E2007 já diz "field repeated in the same
+  body or in the subclass"; o fix estende a regra aos campos nativos de `Exception`/
+  `RuntimeError`, sem texto novo.
+- `docs/spec/semantica.md` — **no-change**: o conflito de campo já é descrito como erro de
+  compilação; o que faltava era o resolver enxergar as classes nativas.
+- `docs/spec/garantias.md` — **no-change**: I1–I4 e os níveis do corpus não mudam; o caso novo
+  é `COMPILE_ERRORS` e fica fora da tabela gerada (`make docs-sync` sem diff).
+- `docs/tech/mcp.md` — **no-change**: a superfície do MCP (`run`/`--sandbox`) e os primitivos
+  não mudaram; o diff é do resolver/interpretador.
+- `docs/tech/test-coverage.md` — **no-change**: `make features` regenerou sem diff; o caso novo
+  não entra em `features.toml`.
+- `docs/tech/test-report.md`, `docs/tech/thir.md` — **no-change**: já triados na entrada do PR
+  #301 (`795e906`); a pendência ali é só o SHA do squash (`f893203`), que o marcador cobre.
+
+<!-- triaged: df6789a -->
