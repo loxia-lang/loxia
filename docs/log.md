@@ -1858,6 +1858,21 @@ Nenhuma página de contrato muda.
 
 <!-- triaged: df5e39d -->
 
+## 2026-11-29 — THIR eval: função genérica local resolvida pelo `Decl`
+
+Intervalo: `b172528`..`4312b5c` (fix de I1 encontrado no relatório de paridade da F3:
+`generic_local_shadow.lx` chamava o global em vez da genérica local e matava com R1003).
+
+- `docs/tech/thir.md` — **updated**: o parágrafo de `Ref` genérico agora registra que o THIR
+  eval guarda o valor no frame da ativação e resolve a chamada pelo `DeclId` subindo a cadeia
+  lexical; a captura em genérica local continua lacuna do backend, mas o avaliador a executa.
+- `docs/spec/erros.md` — **no-change**: o fix reusa `R1003`/`R1005` já catalogados; nenhum
+  código, mensagem ou fase de diagnóstico muda.
+- `docs/tech/python-coverage.md` — **no-change**: `Makefile`, `pyproject.toml`, CI e o ratchet
+  não mudam; o teste novo entra no formato existente.
+
+<!-- triaged: 4312b5c -->
+
 ## 2026-11-29 — Composição do THIR eval (ADR-0164)
 
 Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S6 e
