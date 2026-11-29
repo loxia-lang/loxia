@@ -54,7 +54,10 @@ fn gap(kind: String, span: Any) -> Nil {
 
 fn field(node: Any, name: String) -> Any {
   if node is Map[String, Any] {
-    return (node as Map[String, Any])[name]
+    val map = node as Map[String, Any]
+    if map.has(name) {
+      return map[name]
+    }
   }
   return nil
 }
@@ -370,13 +373,27 @@ fn start() -> Nil {
     return
   }
   val root = module as Map[String, Any]
+  # Chave ausente num payload corrompido/legado é erro de contrato (E4002), nunca o
+  # `R1008` do acesso a Map nem o guarda de pilha do host (ADR-0163 §2).
+  if not root.has("k") {
+    abort("E4002", "THIR payload has no 'k'.")
+    return
+  }
   if textField(root["k"]) != "TModule" {
     abort("E4002", "THIR payload does not describe a TModule.")
+    return
+  }
+  if not root.has("schema_version") {
+    abort("E4002", "THIR payload has no schema_version.")
     return
   }
   val version = root["schema_version"]
   if version != 1 {
     abort("E4002", "unsupported THIR schema_version ${version} (expected 1).")
+    return
+  }
+  if not root.has("statements") {
+    abort("E4002", "THIR payload has no statement list.")
     return
   }
   val statements = root["statements"]
@@ -386,8 +403,11 @@ fn start() -> Nil {
   }
   # O `main -> Result` (ADR-0148) ainda não é avaliado; pular o entry em silêncio daria
   # stdout/exit errados sem aparecer no relatório. Até S5, é gap declarado.
-  if root["entry"] != nil {
-    var origin = textField(root["source_path"])
+  if root.has("entry") and root["entry"] != nil {
+    var origin = "<payload>"
+    if root.has("source_path") {
+      origin = textField(root["source_path"])
+    }
     if origin == "" {
       origin = "<payload>"
     }

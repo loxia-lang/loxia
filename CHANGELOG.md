@@ -83,6 +83,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Payload do THIR eval: contrato e higiene** ([#284](https://github.com/loxia-lang/loxia/issues/284)):
+  um payload corrompido/legado sem `k`/`schema_version`/`statements` agora é `E4002` (exit 65),
+  nunca `R1008` com traceback do avaliador; a mensagem de falha de escrita é estável (sem o
+  caminho do temporário, I3) e um Ctrl-C no meio da escrita remove o arquivo. O `args()` do
+  programa avaliado continua vendo só os argumentos do programa (ADR-0157 §5).
 - **`std.json.pretty` falha rápido em valores profundos** ([#297](https://github.com/loxia-lang/loxia/issues/297)):
   a indentação de cada nível era montada antes da chamada recursiva, então um valor acima do
   contrato de profundidade de chamadas gastava tempo (e memória) antes de chegar ao

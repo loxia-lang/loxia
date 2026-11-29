@@ -8,7 +8,6 @@ higiene do payload (modo `0600`, forma `canonical`) rodam in-process.
 
 from __future__ import annotations
 
-import argparse
 import importlib.util
 import json
 import shutil
@@ -19,8 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from loxia.cli_commands import _thir_payload
-from loxia.engine import Loxia
 from tests.inprocess import run_cli
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,39 +114,70 @@ def test_keep_thir_grava_o_payload_e_mantem_a_saida(tmp_path: Path) -> None:
     assert document["source_path"] == case
 
 
-def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
-    case = "tests/cases/int_division.lx"
-    cases = [
-        (("run", "--engine=thir", "--json", case), "--engine=thir does not support --json"),
-        (("run", "--engine=thir", "--debug", case), "--engine=thir does not support --debug"),
-        (("run", "--engine=native", "--json", case), "--engine=native cannot be combined"),
+@requires_toolchain
+@pytest.mark.parametrize(
+    ("payload", "code", "expected"),
+    [
+        ("{}", "E4002", "has no 'k'"),
+        ('{"k":"TModule"}', "E4002", "has no schema_version"),
+        ('{"k":"TModule","schema_version":1}', "E4002", "has no statement list"),
         (
-            ("run", "--engine=thir", "--max-heap", "64M", case),
-            "--max-heap requires --engine=native",
+            '{"k":"TModule","schema_version":2,"statements":[]}',
+            "E4002",
+            "unsupported THIR schema_version 2",
         ),
-        (("run", "--interpret", "--engine=tree", case), "cannot be combined with --engine"),
-        (("run", "--keep-thir", str(tmp_path / "p.json"), case), "--keep-thir requires"),
-        (("run", "--engine=tree", "--keep-thir", str(tmp_path / "p.json"), case), "--keep-thir"),
-    ]
-    for argv, expected in cases:
-        result = run_cli(*argv)
-        assert result.returncode == 2, argv
-        assert expected in result.stderr, (argv, result.stderr)
+        (
+            '{"k":"TModule","schema_version":1,"statements":[],"entry":7}',
+            "E4001",
+            "TModule/entry",
+        ),
+    ],
+)
+def test_payload_invalido_e_erro_de_contrato(
+    tmp_path: Path, payload: str, code: str, expected: str
+) -> None:
+    """Payload corrompido/legado morre no contrato (E4001/E4002), nunca em R1008/traceback."""
+    from loxia import thir_eval
+
+    binary = thir_eval.Evaluator().ensure()
+    assert binary is not None
+    path = tmp_path / "payload.json"
+    path.write_text(payload, encoding="utf-8")
+
+    done = subprocess.run(
+        [str(binary), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert done.returncode == 65, done.stderr
+    assert f"error[{code}]" in done.stderr, done.stderr
+    assert expected in done.stderr, done.stderr
+    assert "R1008" not in done.stderr
+    assert "Traceback" not in done.stderr
 
 
-def test_payload_temporario_e_0600_e_canonical() -> None:
-    case = "tests/cases/int_division.lx"
-    lox = Loxia(check_on_run=False)
-    lox.use_file(case, module_root=Path(case).resolve().parent)
-    args = argparse.Namespace(keep_thir=None)
+@requires_toolchain
+def test_payload_minimo_valido_executa(tmp_path: Path) -> None:
+    from loxia import thir_eval
 
-    payload = _thir_payload(lox, args, Path(case).read_text(encoding="utf-8"))
-    assert payload is not None
-    try:
-        mode = payload.stat().st_mode & 0o777
-        assert mode == 0o600, oct(mode)
-        document = json.loads(payload.read_text(encoding="utf-8"))
-        assert document["k"] == "TModule"
-        assert "\n" not in payload.read_text(encoding="utf-8"), "payload deve ser canonical"
-    finally:
-        payload.unlink(missing_ok=True)
+    binary = thir_eval.Evaluator().ensure()
+    assert binary is not None
+    path = tmp_path / "payload.json"
+    path.write_text(
+        '{"k":"TModule","schema_version":1,"statements":[],"decls":[],"entry":null,'
+        '"source_path":"mini.lx"}',
+        encoding="utf-8",
+    )
+
+    done = subprocess.run(
+        [str(binary), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

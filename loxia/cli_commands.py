@@ -426,7 +426,7 @@ def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | N
         except OSError as error:
             lox.reporter.backend_error(
                 None,
-                f"internal error: cannot write the THIR payload: {error}",
+                f"internal error: cannot write the THIR payload ({_os_error(error)}).",
                 code=Code.BACKEND_INTERNAL,
             )
             lox.flush("run", exit_code=65, always=True)
@@ -446,15 +446,24 @@ def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | N
         Path(name).unlink(missing_ok=True)
         _payload_write_error(lox, error)
         return None
+    except BaseException:
+        # Ctrl-C/SIGTERM no meio da escrita não pode deixar o temporário para trás.
+        Path(name).unlink(missing_ok=True)
+        raise
     finally:
         os.close(handle)
     return Path(name)
 
 
+def _os_error(error: OSError) -> str:
+    """Mensagem estável do SO: nunca o caminho (I3: nada de path absoluto na saída)."""
+    return error.strerror or "I/O error"
+
+
 def _payload_write_error(lox: Loxia, error: OSError) -> None:
     lox.reporter.backend_error(
         None,
-        f"internal error: cannot write the THIR payload: {error}",
+        f"internal error: cannot write the THIR payload ({_os_error(error)}).",
         code=Code.BACKEND_INTERNAL,
     )
     lox.flush("run", exit_code=65, always=True)
