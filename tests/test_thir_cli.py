@@ -204,3 +204,35 @@ def test_payload_minimo_valido_executa(tmp_path: Path) -> None:
     )
 
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+@requires_toolchain
+def test_bordas_numericas_e_identidade_batem_com_o_oraculo(tmp_path: Path) -> None:
+    """inf/NaN, Int >= 2^53, identidade de função/builtin e `args()` (achados do converge)."""
+    source = tmp_path / "bordas.lx"
+    source.write_text(
+        "print(1.0e400)\n"
+        "print(-1.0e400)\n"
+        "print(1.0e400 - 1.0e400)\n"
+        "print(1.0e400 > 0.0)\n"
+        "print(9007199254740993 == 9007199254740992)\n"
+        "print(9007199254740993 > 9007199254740992)\n"
+        "print(9007199254740993 != 9007199254740992)\n"
+        "fn identidade() -> Nil {\n  return\n}\n"
+        "fn com_default(a: Float = 1.0e400) -> Float {\n  return a\n}\n"
+        "print(identidade == identidade)\n"
+        "print(identidade == print)\n"
+        "print(print == print)\n"
+        "print(com_default())\n"
+        "print(args())\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(source), "--", "a", "b")
+    oracle = _cli("--interpret", str(source), "--", "a", "b")
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )

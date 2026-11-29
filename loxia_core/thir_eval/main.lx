@@ -258,7 +258,31 @@ fn isTruthy(value: Any) -> Bool {
   return true
 }
 
+# `json` não tem inf/NaN: o serializador emite `{"non_finite_float": ...}` e o avaliador
+# reconstrói o Float por aritmética IEEE (1e308*10 = inf; inf - inf = NaN), como o oráculo.
+fn constant(value: Any) -> Any {
+  if value is Map[String, Any] {
+    val marker = value as Map[String, Any]
+    if marker.has("non_finite_float") {
+      val name = textField(marker["non_finite_float"])
+      val infinity = 1.0e308 * 10.0
+      if name == "inf" {
+        return infinity
+      }
+      if name == "-inf" {
+        return -infinity
+      }
+      return infinity - infinity
+    }
+  }
+  return value
+}
+
 fn isEqual(left: Any, right: Any) -> Bool {
+  # Int x Int é exato: passar por Float perde precisão a partir de 2^53.
+  if left is Int and right is Int {
+    return (left as Int) == (right as Int)
+  }
   if isNumber(left) and isNumber(right) {
     return toFloat(left) == toFloat(right)
   }
@@ -277,6 +301,11 @@ fn isEqual(left: Any, right: Any) -> Bool {
     return first.start == second.start and
       first.end == second.end and
       first.inclusive == second.inclusive
+  }
+  # Funções e builtins são objetos: igualdade é identidade. Builtins são internados por
+  # nome para que `print == print` veja o mesmo objeto.
+  if (left is Func and right is Func) or (left is Builtin and right is Builtin) {
+    return left == right
   }
   return false
 }
@@ -321,9 +350,13 @@ class Evaluator {
   var unitDepth: Int
   var depth: Int
   var frames: List[Any]
+  var builtins: Map[String, Builtin]
+  var scriptArgs: List[Any]
 
-  fn init(module: Map[String, Any]) {
+  fn init(module: Map[String, Any], scriptArgs: List[Any]) {
     this.module = module
+    this.scriptArgs = scriptArgs
+    this.builtins = {}
     this.decls = {}
     this.globals = {}
     this.frame = Frame()
@@ -484,7 +517,7 @@ class Evaluator {
   fn eval(node: Any) -> Any {
     val kind = kindOf(node)
     if kind == "TConst" {
-      return field(node, "value")
+      return constant(field(node, "value"))
     }
     if kind == "TUnary" {
       return this.unary(node)
@@ -669,6 +702,20 @@ class Evaluator {
         }
         return firstText >= secondText
       }
+      if left is Int and right is Int {
+        val firstInt = left as Int
+        val secondInt = right as Int
+        if op == "LESS" {
+          return firstInt < secondInt
+        }
+        if op == "LESS_EQUAL" {
+          return firstInt <= secondInt
+        }
+        if op == "GREATER" {
+          return firstInt > secondInt
+        }
+        return firstInt >= secondInt
+      }
       if not isNumber(left) or not isNumber(right) {
         this.fail("R1006", "Operands must be numbers.", span)
       }
@@ -760,6 +807,15 @@ class Evaluator {
   # globals and mirrored in the unit frame: the same `DeclId` is never used both as LOCAL
   # and GLOBAL, so the mirror is invisible and lets both storages resolve without a
   # per-decl classification pass.
+  fn builtin(name: String) -> Builtin {
+    if this.builtins.has(name) {
+      return this.builtins[name]
+    }
+    val value = Builtin(name)
+    this.builtins[name] = value
+    return value
+  }
+
   fn fail(code: String, message: String, span: Any) -> Nil {
     val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
     # Snapshot at the innermost point: the `finally`s pop the active frames while the
@@ -836,7 +892,7 @@ class Evaluator {
       return (this.globals[name] as Global).value
     }
     if storage == "BUILTIN" {
-      return Builtin(name)
+      return this.builtin(name)
     }
     this.fail("R1003", "Undefined variable '${name}'.", span)
   }
@@ -918,6 +974,9 @@ class Evaluator {
     val calleeNode = field(node, "callee")
     val name = this.builtinName(calleeNode)
     val span = field(node, "paren_span")
+    if name == "args" {
+      return this.scriptArgs
+    }
     if name == "print" {
       var rendered = ""
       for argument in asList(field(node, "arguments")) {
@@ -1152,8 +1211,14 @@ fn start() -> Nil {
     }
     gap("TModule/entry", { "file": origin, "start": { "line": 1, "column": 1 } })
   }
+  var scriptArgs: List[Any] = []
+  var argument = 1
+  while argument < len(argv) {
+    scriptArgs.push(argv[argument])
+    argument = argument + 1
+  }
   try {
-    Evaluator(root).run()
+    Evaluator(root, scriptArgs).run()
   } except ThirError as error {
     io.writeErr(
       "${error.file}:${error.line}:${error.column}: error[${error.code}]: ${error.message}\n",
