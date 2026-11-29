@@ -4,7 +4,9 @@ fn make() -> fn() -> Int {
   fn id[T](x: T) -> T {
     return x
   }
-  return fn() -> Int { return id(5) }
+  return fn() -> Int {
+    return id(5)
+  }
 }
 
 print(make()())
