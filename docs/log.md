@@ -1907,3 +1907,18 @@ Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 279/279 `same`, 0 `gap`, 0
   namespaces são despacho do avaliador, não shape do THIR.
 
 <!-- triaged: d32864c -->
+
+## 2026-11-29 — igualdade de optional nil no backend
+
+Intervalo: `9216c83`..`babc50f` (fix de I1 encontrado ao fechar o S6: `String? = nil`
+comparado com `==` desreferenciava o payload nulo e matava o binário; caso
+`optional_string_equality.lx` entrou no corpus).
+
+- `docs/spec/erros.md` — **no-change**: a correção restaura a semântica já especificada;
+  nenhum código, mensagem ou fase de diagnóstico muda.
+- `docs/decisoes.md` — **no-change**: bugfix de runtime, sem decisão nova.
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (400 AST/400 fmt; o caso
+  novo em `l2.5`).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+
+<!-- triaged: babc50f -->

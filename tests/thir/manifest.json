@@ -175,6 +175,7 @@
     "tests/cases/optional_refs.lx": "61564bd033dbe77007cd03eb6f0c81635a8eb02de6fee6a86b76a601f8772356",
     "tests/cases/optional_scalars.lx": "a8b97a4ade50a23588383d48d3463343098273a8b1e696324794c89e57338356",
     "tests/cases/optional_semicolons.lx": "9ec852caea3a1c329320f7a145b8aa3045c0c3167c82f6163bbbeaf5b227906e",
+    "tests/cases/optional_string_equality.lx": "224ec84874954c4cf669ba1e83cd7cbe003eebba8cba09d7239f9df31339efd0",
     "tests/cases/precedence.lx": "90dbfb68bdb39fb1736656bb0e88752c026918bd551a9dd9283e2cc042611cc5",
     "tests/cases/print_function.lx": "611e6d7fa343713cdb1aaf9dfb44aa0cf80ec1fc825c93817818bb4b055ed9ae",
     "tests/cases/range_inclusive.lx": "8fcf2ece828313b8f67000568ab79c9a5afbd656ce02df2e8ea83274b9092baf",

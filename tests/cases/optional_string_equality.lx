@@ -2,18 +2,18 @@
 val a: String? = nil
 val b: String? = "x"
 val c: String? = nil
-print(a == "x")   # expect: false
-print(a != "x")   # expect: true
-print(a == b)     # expect: false
-print(a == c)     # expect: true
-print(a == nil)   # expect: true
-print(b == "x")   # expect: true
-print(b == nil)   # expect: false
+print(a == "x")  # expect: false
+print(a != "x")  # expect: true
+print(a == b)    # expect: false
+print(a == c)    # expect: true
+print(a == nil)  # expect: true
+print(b == "x")  # expect: true
+print(b == nil)  # expect: false
 
 val d: Bytes? = nil
 print(d == Bytes.fromText("x"))  # expect: false
 print(d == nil)                  # expect: true
 
 val e: List[Int]? = nil
-print(e == [1])   # expect: false
-print(e == nil)   # expect: true
+print(e == [1])  # expect: false
+print(e == nil)  # expect: true
