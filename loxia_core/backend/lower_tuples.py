@@ -159,7 +159,7 @@ class TupleLowering(LoweringBase):
         if self._function_ir is self.main and len(self._scopes) == 1:
             slot = llvm_ir.global_variable(self.module, f"g.{name}", self._storage_llvm_type(desc))
             self.builder.store(value.llvm, slot)
-            self._globals[name] = Binding(
+            self._globals[decl] = Binding(
                 slot,
                 desc.ty,
                 desc.fn,
@@ -172,7 +172,7 @@ class TupleLowering(LoweringBase):
         if self._decl(decl).cell:
             cell = self._alloc_cell()
             self.builder.store(value.llvm, self._cell_pointer(cell, desc))
-            self._scopes[-1][name] = Binding(
+            self._scopes[-1][decl] = Binding(
                 cell,
                 desc.ty,
                 desc.fn,
@@ -185,7 +185,7 @@ class TupleLowering(LoweringBase):
 
         slot = self.builder.alloca(self._storage_llvm_type(desc), name=name)
         self.builder.store(value.llvm, slot)
-        self._scopes[-1][name] = Binding(
+        self._scopes[-1][decl] = Binding(
             slot,
             desc.ty,
             desc.fn,

@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from loxia_core.backend import llvm_ir
-from loxia_core.backend.lower_base import LoweringBase
+from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
     _I8_PTR,
     _INT,
@@ -237,6 +237,7 @@ class GenericLowering(LoweringBase):
             vtable_size=new_methods,
             instance_type=instance_type,
             decl_token=self._decl_span(stmt.decl),
+            decl=stmt.decl,
             interfaces=stmt.interfaces,
         )
         layout.ctor = llvm_ir.declare(
@@ -250,7 +251,8 @@ class GenericLowering(LoweringBase):
         )
         self._generic_class_layouts[key] = layout
         self._classes[key] = layout
-        self._globals[key] = Binding(
+        self._class_keys[key] = SyntheticKey("generic", key)
+        self._globals[self._class_key(layout)] = Binding(
             llvm_ir.global_variable(self.module, f"g.{key}", _I8_PTR),
             ValueType.CLASS,
             class_name=key,
@@ -348,7 +350,7 @@ class GenericLowering(LoweringBase):
         if layout is None:
             raise _unsupported("Generic class construction", self._line(expr.paren_span))
 
-        binding = self._globals[layout.name]
+        binding = self._globals[self._class_key(layout)]
         class_ptr = self._guard_closure(
             self._load_binding(binding),
             layout.display,

@@ -22,7 +22,7 @@ __all__ = ["BackendError", "Lowerer", "lower_program"]
 
 from loxia_core.backend import llvm_ir
 from loxia_core.backend.control_ir import ControlIR
-from loxia_core.backend.lower_base import CleanupContext, LoopContext
+from loxia_core.backend.lower_base import BindingKey, CleanupContext, LoopContext
 from loxia_core.backend.lower_bytes import BytesLowering
 from loxia_core.backend.lower_calls import CallLowering
 from loxia_core.backend.lower_class_codegen import ClassCodegenLowering
@@ -245,9 +245,11 @@ class Lowerer(
         self._poison_count = 0
         self._string_count = 0
         self._function_counter = 0
-        self._scopes: list[dict[str, Binding]] = [{}]
-        self._captures: dict[str, Binding] = {}
-        self._globals: dict[str, Binding] = {}
+        self._scopes: list[dict[DeclId, Binding]] = [{}]
+        self._captures: dict[DeclId, Binding] = {}
+        self._globals: dict[BindingKey, Binding] = {}
+        self._class_keys: dict[str, BindingKey] = {}
+        self._interface_decls: dict[str, DeclId] = {}
         self._top_level: dict[FnId, FunctionInfo] = {}
         self._class_names: set[str] = set()
         self._classes: dict[str, ClassLayout] = {}
@@ -277,7 +279,7 @@ class Lowerer(
         self._interface_method_names: dict[str, tuple[str, ...]] = {}
         self._interface_method_infos: dict[str, dict[str, FunctionInfo]] = {}
         self._interface_default_closures: dict[str, dict[str, Value]] = {}
-        self._interface_default_globals: dict[str, dict[str, Any]] = {}
+        self._interface_default_globals: dict[DeclId, dict[str, Any]] = {}
         self._interface_thunks: dict[tuple[str, str], Any] = {}
         self._emitted_generic_classes: set[str] = set()
         self._pending_generic_classes: list[ClassLayout] = []

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from loxia_core.backend import llvm_ir
-from loxia_core.backend.lower_base import LoweringBase
+from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
     _I8_PTR,
     _I32,
@@ -84,8 +84,10 @@ class ExceptionLowering(LoweringBase):
             self.module, "lox.ctor.RuntimeError", _I8_PTR, [_I8_PTR]
         )
         for layout in (exception, runtime_error):
+            key = SyntheticKey("exception", layout.name)
             self._classes[layout.name] = layout
-            self._globals[layout.name] = Binding(
+            self._class_keys[layout.name] = key
+            self._globals[key] = Binding(
                 llvm_ir.global_variable(self.module, f"g.{layout.name}", _I8_PTR),
                 ValueType.CLASS,
                 class_name=layout.name,
@@ -199,7 +201,9 @@ class ExceptionLowering(LoweringBase):
             layout = self._classes.get(clause.type_name)
             if layout is None:
                 layout = self._classes.get(clause.type_name.rsplit("$", 1)[-1])
-            global_binding = self._globals.get(layout.name) if layout is not None else None
+            global_binding = (
+                self._globals.get(self._class_key(layout)) if layout is not None else None
+            )
             expected = (
                 self.builder.load(global_binding.storage)
                 if global_binding is not None
@@ -247,7 +251,7 @@ class ExceptionLowering(LoweringBase):
                         ValueType.INSTANCE,
                         class_name=clause.type_name,
                     )
-                self._scopes[-1][handler_name] = handler_binding
+                self._scopes[-1][clause.decl] = handler_binding
                 popped = False
                 for statement in clause.body:
                     if self.builder.block.is_terminated:

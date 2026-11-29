@@ -75,6 +75,17 @@ declara no escopo global (`Checker.global_scope`), não há `Decl` no programa. 
 `BUILTIN` com `UNRESOLVED` seria transformar `print(1)` em panic site — foi assim que a
 revisão da fatia 1 pegou o bug.
 
+O lowering materializa o contrato: `_scopes`/`_captures` são `dict[DeclId, Binding]` e
+`_globals` é `dict[DeclId | SyntheticKey, Binding]`; `_lookup`/`_replace_binding` usam
+`Ref.decl`, nunca o nome. `SyntheticKey` cobre classe de prelude (`Exception`/`RuntimeError`)
+e instanciação genérica, que não têm `Decl` de fonte. Nome `BUILTIN` de função/native não
+ganha slot de variável; classe `BUILTIN` entra em `_class_keys` só para achar o
+`SyntheticKey`. `tests/test_thir_boundary.py` policia os tipos dos frames e as duas funções.
+
+Redeclaração top-level de `val`/`var` reusa o `Decl` (um slot só, como no interpretador) e o
+`Decl.span` acompanha a **última** declaração; por isso o manifesto THIR muda para os dois
+casos de redeclaração, não só para o `val` que falha com R1009.
+
 A ordem de `captures` é **canônica: por nome**. Dois produtores independentes (o Python de
 hoje e o checker em Loxia da F6) chegam ao mesmo índice, e o snapshot não muda por causa de
 ordem de travessia. Nome repetido na mesma função é ambiguidade de `env`: o produtor falha em

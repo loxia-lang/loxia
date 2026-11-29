@@ -53,7 +53,7 @@ class FunctionLowering(LoweringBase):
             self._top_level[fn.id] = info
 
             slot = llvm_ir.global_variable(self.module, f"g.{fn.name}", _I8_PTR)
-            self._globals[fn.name or ""] = Binding(
+            self._globals[fn.id] = Binding(
                 slot,
                 ValueType.FUNCTION,
                 info.fn_sig,
@@ -150,7 +150,7 @@ class FunctionLowering(LoweringBase):
 
     def _define_top_level_function(self, fn: TFunction, info: FunctionInfo) -> None:
         decl = self._decl(fn.id)
-        binding = self._globals.get(decl.name)
+        binding = self._globals.get(decl.id)
         if binding is None or binding.ty is not ValueType.FUNCTION:
             raise BackendError(
                 f"Global '{decl.name}' was redefined as a non-function.",
@@ -183,7 +183,7 @@ class FunctionLowering(LoweringBase):
                 function=info,
             )
 
-        self._scopes[-1][decl.name] = binding
+        self._scopes[-1][decl.id] = binding
 
         captures = self._make_captures(fn)
         closure = self._build_closure(info, captures, f"<fn {fn.display_name}>")
@@ -242,12 +242,12 @@ class FunctionLowering(LoweringBase):
     def _make_captures(self, node: TFunction) -> tuple[CaptureBinding, ...]:
         result: list[CaptureBinding] = []
         for capture in node.captures:
-            binding = self._find_binding(capture.name)
+            binding = self._lookup_decl(capture.decl)
             if binding is None:
                 raise BackendError(f"Internal capture error for '{capture.name}'.", None)
             if not binding.cell:
                 raise BackendError(f"Captured variable '{capture.name}' was not boxed.", None)
-            result.append(CaptureBinding(capture.name, binding))
+            result.append(CaptureBinding(capture.decl, capture.name, binding))
 
         return tuple(result)
 
@@ -328,7 +328,7 @@ class FunctionLowering(LoweringBase):
                     [llvm_ir.constant(_I32, 0), llvm_ir.constant(_I32, index)],
                 )
                 cell = self.builder.load(field)
-                self._captures[capture.name] = Binding(
+                self._captures[capture.decl] = Binding(
                     cell,
                     capture.binding.ty,
                     capture.binding.sig,
@@ -336,6 +336,10 @@ class FunctionLowering(LoweringBase):
                     cell=True,
                     function=capture.binding.function,
                     class_name=capture.binding.class_name,
+                    layout_key=capture.binding.layout_key,
+                    generic=capture.binding.generic,
+                    generic_node=capture.binding.generic_node,
+                    interface_name=capture.binding.interface_name,
                 )
 
         offset = 1
@@ -367,7 +371,8 @@ class FunctionLowering(LoweringBase):
                     class_name=info.this_class,
                     interface_name=info.this_interface,
                 )
-            self._scopes[-1]["this"] = this_binding
+            if this_decl is not None:
+                self._scopes[-1][this_decl] = this_binding
             offset = 2
 
         for index, param in enumerate(info.params):
@@ -398,7 +403,7 @@ class FunctionLowering(LoweringBase):
                     interface_name=desc.interface_name,
                 )
 
-            self._scopes[-1][param.name] = binding
+            self._scopes[-1][param.decl] = binding
 
         for inner in fn.body:
             if self.builder.block.is_terminated:

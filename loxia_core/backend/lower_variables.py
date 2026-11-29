@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from loxia_core.backend import llvm_ir
-from loxia_core.backend.lower_base import LoweringBase
+from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
     _INT,
     BackendError,
@@ -22,6 +22,7 @@ from loxia_core.diagnostics.errors import (
 from loxia_core.execution.prelude import BUILTIN_NAMES
 from loxia_core.frontend.ty import ListTy, MapTy
 from loxia_core.thir import (
+    DeclId,
     Ref,
     Storage,
 )
@@ -39,13 +40,13 @@ _NATIVE_VALUE_GAPS = BUILTIN_NAMES - {"Exception", "RuntimeError", "Result"}
 
 
 class VariableLowering(LoweringBase):
-    def _find_binding(self, name: str) -> Binding | None:
+    def _lookup_decl(self, decl: DeclId) -> Binding | None:
         for scope in reversed(self._scopes):
-            binding = scope.get(name)
+            binding = scope.get(decl)
             if binding is not None:
                 return binding
 
-        return self._captures.get(name)
+        return self._captures.get(decl)
 
     def _load_binding(self, binding: Binding) -> Value:
         if binding.ty is ValueType.NIL:
@@ -160,7 +161,7 @@ class VariableLowering(LoweringBase):
                 declared = value.desc
 
         if self._function_ir is self.main and len(self._scopes) == 1:
-            existing = self._globals.get(decl.name)
+            existing = self._globals.get(decl.id)
             if existing is not None:
                 # Redeclaração de global (`var x = 1; var x = 2)`): o interpretador
                 # mantém um único binding e sobrescreve o valor; reusar o slot é o
@@ -193,7 +194,7 @@ class VariableLowering(LoweringBase):
                     generic_node=value.generic_node,
                     mutable=decl.mutable,
                 )
-                self._globals[decl.name] = binding
+                self._globals[decl.id] = binding
                 self.builder.store(self._arg_llvm(value, declared), binding.storage)
                 return
 
@@ -211,7 +212,7 @@ class VariableLowering(LoweringBase):
                 generic_node=value.generic_node,
                 mutable=decl.mutable,
             )
-            self._globals[decl.name] = binding
+            self._globals[decl.id] = binding
             self.builder.store(self._arg_llvm(value, declared), global_)
             return
 
@@ -219,7 +220,7 @@ class VariableLowering(LoweringBase):
             cell = self._alloc_cell()
             cell_pointer = self._cell_pointer(cell, declared)
             self.builder.store(self._arg_llvm(value, declared), cell_pointer)
-            self._scopes[-1][decl.name] = Binding(
+            self._scopes[-1][decl.id] = Binding(
                 cell,
                 declared.ty,
                 declared.fn,
@@ -236,7 +237,7 @@ class VariableLowering(LoweringBase):
 
         slot = self.builder.alloca(self._storage_llvm_type(declared), name=decl.name)
         self.builder.store(self._arg_llvm(value, declared), slot)
-        self._scopes[-1][decl.name] = Binding(
+        self._scopes[-1][decl.id] = Binding(
             slot,
             declared.ty,
             declared.fn,
@@ -252,9 +253,8 @@ class VariableLowering(LoweringBase):
     def _variable(self, expr: Variable) -> Value:
         ref = expr.ref
         line = self._line(expr.span)
-        if (
-            ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED)
-            and ref.name not in self._globals
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED) and (
+            ref.decl is None or ref.name in self._enum_layouts
         ):
             if ref.name in self._enum_layouts:
                 raise _unsupported("Enum object as value", line)
@@ -286,9 +286,8 @@ class VariableLowering(LoweringBase):
         value = self._expr(expr.value)
         ref = expr.ref
         line = self._line(expr.name_span)
-        if (
-            ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED)
-            and ref.name not in self._globals
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED) and (
+            ref.decl is None or ref.name in self._enum_layouts
         ):
             self._poison(
                 expr.name_span,
@@ -326,18 +325,34 @@ class VariableLowering(LoweringBase):
 
     def _replace_binding(self, ref: Ref, binding: Binding) -> None:
         if ref.storage is Storage.CAPTURE:
-            self._captures[ref.name] = binding
+            if ref.decl is None:
+                return
+            self._captures[ref.decl] = binding
             return
         if ref.storage is Storage.LOCAL:
+            if ref.decl is None:
+                return
             for scope in reversed(self._scopes):
-                if ref.name in scope:
-                    scope[ref.name] = binding
+                if ref.decl in scope:
+                    scope[ref.decl] = binding
                     return
-        self._globals[ref.name] = binding
+            return
+        key = self._binding_key(ref)
+        if key is not None:
+            self._globals[key] = binding
+
+    def _binding_key(self, ref: Ref) -> DeclId | SyntheticKey | None:
+        if ref.decl is not None:
+            return ref.decl
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN):
+            return self._class_keys.get(ref.name)
+        return None
 
     def _lookup(self, ref: Ref, line: int) -> Binding:
         if ref.storage is Storage.CAPTURE:
-            binding = self._captures.get(ref.name)
+            if ref.decl is None:
+                raise BackendError(f"Undefined variable '{ref.name}'.", line)
+            binding = self._captures.get(ref.decl)
             if binding is None:
                 layout = self._classes.get(self._method_class or "")
                 if layout is not None and layout.local:
@@ -346,13 +361,17 @@ class VariableLowering(LoweringBase):
             return binding
 
         if ref.storage is Storage.LOCAL:
-            for scope in reversed(self._scopes):
-                binding = scope.get(ref.name)
-                if binding is not None:
-                    return binding
+            if ref.decl is None:
+                raise BackendError(f"Undefined variable '{ref.name}'.", line)
+            binding = self._lookup_decl(ref.decl)
+            if binding is not None:
+                return binding
             raise BackendError(f"Undefined variable '{ref.name}'.", line)
 
-        binding = self._globals.get(ref.name)
+        key = self._binding_key(ref)
+        if key is None:
+            raise BackendError(f"Undefined variable '{ref.name}'.", line)
+        binding = self._globals.get(key)
         if binding is None:
             raise BackendError(f"Undefined variable '{ref.name}'.", line)
         return binding

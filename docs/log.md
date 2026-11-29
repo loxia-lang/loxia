@@ -1685,4 +1685,49 @@ Re-check do PR #301 (commit `795e906`):
 
 <!-- triaged: 795e906 -->
 
+## 2026-11-28 — frames por `DeclId` no lowering (#290)
+
+Intervalo: o commit do refactor (backend: `_scopes`/`_captures`/`_globals` por `DeclId`;
+`_lookup`/`_replace_binding` por `Ref.decl`; classes/genéricos/interface/exceções).
+
+- `docs/spec/garantias.md` — **no-change**: o `.ll` do corpus é byte-idêntico; I1/I4 e o
+  corpus não mudaram.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não mudou; os frames são
+  internos ao lowering.
+- `docs/tech/mcp.md` — **no-change**: CLI/MCP sem mudança.
+- `docs/tech/test-report.md` — **no-change**: a página não fixa a contagem; a suíte passou a
+  3629.
+- `docs/tech/thir.md` — **updated**: a seção de bindings explica os frames por
+  `DeclId`/`SyntheticKey` e o `Ref.decl`; o `tests/test_thir_boundary.py` policia.
+
+<!-- triaged: 79f454a -->
+
+## 2026-11-28 — converge #302 (#290): frames por `DeclId` no lowering
+
+Intervalo: 79f454a..HEAD (fixes do converge).
+
+- `docs/spec/garantias.md` — **updated**: novo golden `local_class_shadow_block` (392 casos;
+  o nível sobe 391→392).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso novo.
+- `docs/tech/thir.md` — **updated**: a redeclaração top-level de `val`/`var` reusa o `Decl` e
+  o span acompanha o último sítio (o manifesto THIR muda nos dois casos).
+- `docs/tech/control-ir.md` — **no-change**: o fix é no lowering/THIR; o control-IR e o `.ll`
+  do corpus não mudam (só o caso novo entra no manifesto).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o segundo caso novo
+  (393 AST/fmt).
+
+<!-- triaged: 4b6b897 -->
+
+## 2026-11-28 — CI do #302: cobertura e snapshots
+
+- `docs/tech/thir.md` — **no-change**: a página já diz que o slot é resolvido pelo
+  `Decl`; o docstring de `Ref` no modelo alinhou com ela.
+- `docs/tech/control-ir.md` — **no-change**: só mudou docstring/THIR e o caso de teste;
+  o control-IR não muda.
+
+<!-- triaged: 6660d61 -->
+
+
+
+
 

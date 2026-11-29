@@ -290,7 +290,7 @@ class EnumLowering(LoweringBase):
                             # arm can name the binding, and load it as `Value(NIL)`.
                             if self._decl(binding_id).cell:
                                 cell = self._alloc_cell()
-                                self._scopes[-1][binding] = Binding(
+                                self._scopes[-1][binding_id] = Binding(
                                     cell,
                                     desc.ty,
                                     desc.fn,
@@ -302,7 +302,7 @@ class EnumLowering(LoweringBase):
                             else:
                                 slot = self.builder.alloca(_I32, name=binding)
                                 self.builder.store(llvm_ir.constant(_I32, 0), slot)
-                                self._scopes[-1][binding] = Binding(
+                                self._scopes[-1][binding_id] = Binding(
                                     slot,
                                     desc.ty,
                                     desc.fn,
@@ -329,7 +329,7 @@ class EnumLowering(LoweringBase):
                             cell = self._alloc_cell()
                             typed = self._cell_pointer(cell, desc)
                             self.builder.store(value.llvm, typed)
-                            self._scopes[-1][binding] = Binding(
+                            self._scopes[-1][binding_id] = Binding(
                                 cell,
                                 desc.ty,
                                 desc.fn,
@@ -341,7 +341,7 @@ class EnumLowering(LoweringBase):
                             continue
                         slot = self.builder.alloca(self._storage_llvm_type(desc), name=binding)
                         self.builder.store(value.llvm, slot)
-                        self._scopes[-1][binding] = Binding(
+                        self._scopes[-1][binding_id] = Binding(
                             slot,
                             desc.ty,
                             desc.fn,

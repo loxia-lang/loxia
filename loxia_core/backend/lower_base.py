@@ -83,6 +83,17 @@ class LoopContext:
     cleanup_depth: int
 
 
+@dataclass(frozen=True)
+class SyntheticKey:
+    """Chave de binding sem `Decl` de origem (classe sintética ou instanciação genérica)."""
+
+    kind: str
+    name: str
+
+
+type BindingKey = DeclId | SyntheticKey
+
+
 class LoweringBase:
     """Atributos e escape hatch para chamadas entre os mixins do lowering."""
 
@@ -103,9 +114,41 @@ class LoweringBase:
     _poison_count: int
     _string_count: int
     _function_counter: int
-    _scopes: list[dict[str, Binding]]
-    _captures: dict[str, Binding]
-    _globals: dict[str, Binding]
+    _scopes: list[dict[DeclId, Binding]]
+    _captures: dict[DeclId, Binding]
+    _globals: dict[BindingKey, Binding]
+    _class_keys: dict[str, BindingKey]
+    _interface_decls: dict[str, DeclId]
+
+    def _class_key(self, layout: ClassLayout) -> BindingKey:
+        """Chave do valor de classe: decl da fonte, sintética ou decl local."""
+        key = self._class_keys.get(layout.name)
+        if key is not None:
+            return key
+        if layout.synthetic_exception:
+            return SyntheticKey("exception", layout.name)
+        if layout.generic:
+            return SyntheticKey("generic", layout.name)
+        if layout.decl is not None:
+            return layout.decl
+        return SyntheticKey("class", layout.name)
+
+    def _class_binding(self, name: str) -> Binding | None:
+        """Valor da classe no escopo mais interno: binding de classe local ou
+        capturada (pelo `class_name`/`layout_key` do próprio binding), senão o
+        slot global/sintético de `_class_keys`."""
+        for scope in reversed(self._scopes):
+            for binding in scope.values():
+                if binding.class_name == name and binding.layout_key is not None:
+                    return binding
+        for binding in self._captures.values():
+            if binding.class_name == name and binding.layout_key is not None:
+                return binding
+        key = self._class_keys.get(name)
+        if key is None:
+            return None
+        return self._globals.get(key)
+
     _top_level: dict[FnId, FunctionInfo]
     _class_names: set[str]
     _classes: dict[str, ClassLayout]
@@ -313,9 +356,6 @@ class LoweringBase:
         raise NotImplementedError
 
     def _plain_equality(self, left: Value, right: Value, operator: TokenType) -> Value:
-        raise NotImplementedError
-
-    def _find_binding(self, name: str) -> Binding | None:
         raise NotImplementedError
 
     def _class_layout_for_type(self, name: str) -> ClassLayout | None:
