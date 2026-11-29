@@ -36,6 +36,9 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
         names = archive.namelist()
 
     assert any(name.endswith("loxia_core/std/json.lx") for name in names)
+    # O avaliador THIR é fonte Loxia dentro do pacote (ADR-0157): sem ela a rota
+    # `--engine=thir` quebra fora do clone.
+    assert any(name.endswith("loxia_core/thir_eval/main.lx") for name in names)
     assert any(name.endswith("loxia_core/runtime/lox_runtime.h") for name in names)
     assert any(name.endswith("loxia_core/runtime/kernel.c") for name in names)
     # Módulo embutido e fontes do crate (ADR-0126/0131): sem eles o `import regex`
@@ -104,6 +107,21 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
     assert blocked.returncode == 65
     assert "E4004" in blocked.stderr
     assert "--interpret" in blocked.stderr
+
+    # A rota THIR também recusa sem toolchain e aponta a saída explícita; nunca cai
+    # no tree-walk em silêncio (ADR-0157 §4).
+    thir_blocked = subprocess.run(
+        [str(venv / "bin" / "loxia"), "run", "--engine=thir", str(work / "programa.lx")],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert thir_blocked.returncode == 65
+    assert thir_blocked.stdout == ""
+    assert "E4004" in thir_blocked.stderr
+    assert "--engine=tree" in thir_blocked.stderr
 
     result = subprocess.run(
         [str(venv / "bin" / "loxia"), "run", "--interpret", str(work / "programa.lx")],

@@ -144,6 +144,14 @@ novo que a F5 tende a apagar, porque o front end em Loxia permite uma REPL intei
   build do avaliador dominarem, volta ao ADR); F4 decidir binário se a distribuição exigir;
   F5 reabrir a REPL; #289 decidir lote.
 
+## Emendas
+
+- **2026-11-29 — `--max-heap` é recusado, não natural.** A decisão 6 listava `--max-heap` entre
+  as flags naturais; o build do avaliador é único e tem o próprio orçamento de heap (512 MiB,
+  ADR-0074/0087), então aceitar a flag por programa a ignoraria em silêncio. O contrato passou
+  a ser recusa por flag (`--max-heap requires --engine=native`), na mesma matriz de
+  `--json`/`--debug`. `--stdin` e `--timeout` seguem naturais.
+
 ## Referências
 
 - #288 (a decisão), #284 (F3), #289 (harness), #244 (F0)

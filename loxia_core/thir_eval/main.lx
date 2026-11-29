@@ -1,0 +1,426 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR eval (F3): interprets a serialized THIR payload produced by the Python front end.
+#
+# This file is the evaluator's entry point. It has no parser: `args()[0]` is the payload
+# path (written by `loxia run --engine=thir` in `canonical`), and the rest of `args()` is
+# the evaluated program's argv. Stdin/stdout/stderr belong to the program (ADR-0157).
+#
+# S1 keeps the subset the CLI plumbing needs to prove the whole path end to end
+# (print/const/unary/binary + the arithmetic runtime errors). Any other node is an
+# explicit `gap` (`E4001`), never a silent skip (ADR-0156).
+import std.fs as fs
+import std.json as json
+
+# --- diagnose -----------------------------------------------------------------
+
+# Internal control-flow exception. `message`/`site` come from the native `Exception`
+# base; declaring them again would be E2007 (and the tree-walk's R1014).
+class ThirError(Exception) {
+  val code: String
+  val file: String
+  val line: Int
+  val column: Int
+
+  fn init(code: String, message: String, file: String, line: Int, column: Int) {
+    this.code = code
+    this.message = message
+    this.file = file
+    this.line = line
+    this.column = column
+  }
+}
+
+fn fail(code: String, message: String, span: Any) -> Nil {
+  raise ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
+}
+
+# Payload/diagnostic failures are the engine's own contract, not the program's: exit 65
+# and a stable code, like the CLI diagnostics they replace.
+fn abort(code: String, message: String) -> Nil {
+  io.writeErr("error[${code}]: ${message}\n")
+  os.exit(65)
+}
+
+# A node the evaluator does not implement yet is a declared gap, not a divergence.
+fn gap(kind: String, span: Any) -> Nil {
+  io.writeErr(
+    "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}: error[E4001]: " +
+      "THIR node '${kind}' is not supported by the evaluator yet.\n",
+  )
+  os.exit(65)
+}
+
+# --- payload access -----------------------------------------------------------
+
+fn field(node: Any, name: String) -> Any {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    if map.has(name) {
+      return map[name]
+    }
+  }
+  return nil
+}
+
+fn kindOf(node: Any) -> String {
+  val kind = field(node, "k")
+  if kind is String {
+    return kind as String
+  }
+  return ""
+}
+
+fn spanStart(span: Any) -> Any {
+  return field(span, "start")
+}
+
+fn spanFile(span: Any) -> String {
+  val file = field(span, "file")
+  if file is String {
+    return file as String
+  }
+  return "<unknown>"
+}
+
+fn spanLine(span: Any) -> Int {
+  val line = field(spanStart(span), "line")
+  if line is Int {
+    return line as Int
+  }
+  return 0
+}
+
+fn spanColumn(span: Any) -> Int {
+  val column = field(spanStart(span), "column")
+  if column is Int {
+    return column as Int
+  }
+  return 1
+}
+
+fn textField(value: Any) -> String {
+  if value is String {
+    return value as String
+  }
+  return ""
+}
+
+# --- values -------------------------------------------------------------------
+
+fn isNumber(value: Any) -> Bool {
+  if value is Int {
+    return true
+  }
+  return value is Float
+}
+
+fn toFloat(value: Any) -> Float {
+  if value is Int {
+    return (value as Int) as Float
+  }
+  if value is Float {
+    return value as Float
+  }
+  return 0.0
+}
+
+fn isTruthy(value: Any) -> Bool {
+  if value == nil {
+    return false
+  }
+  if value is Bool {
+    return value as Bool
+  }
+  return true
+}
+
+fn isEqual(left: Any, right: Any) -> Bool {
+  if isNumber(left) and isNumber(right) {
+    return toFloat(left) == toFloat(right)
+  }
+  if left == nil {
+    return right == nil
+  }
+  if left is String and right is String {
+    return (left as String) == (right as String)
+  }
+  if left is Bool and right is Bool {
+    return (left as Bool) == (right as Bool)
+  }
+  return false
+}
+
+# `str`/interpolation contract: strings are raw, everything else is the canonical form.
+fn render(value: Any) -> String {
+  if value == nil {
+    return "nil"
+  }
+  if value is String {
+    return value as String
+  }
+  return str(value)
+}
+
+# --- evaluator ----------------------------------------------------------------
+
+class Evaluator {
+  var module: Map[String, Any]
+  var globals: Map[String, Any]
+
+  fn init(module: Map[String, Any]) {
+    this.module = module
+    this.globals = {}
+  }
+
+  fn run() -> Nil {
+    val statements = field(this.module, "statements")
+    if statements is List[Any] {
+      for statement in (statements as List[Any]) {
+        this.exec(statement)
+      }
+    }
+  }
+
+  fn exec(stmt: Any) -> Nil {
+    val kind = kindOf(stmt)
+    if kind == "TExprStmt" {
+      this.eval(field(stmt, "expression"))
+      return
+    }
+    gap(kind, field(stmt, "span"))
+  }
+
+  fn eval(node: Any) -> Any {
+    val kind = kindOf(node)
+    if kind == "TConst" {
+      return field(node, "value")
+    }
+    if kind == "TUnary" {
+      return this.unary(node)
+    }
+    if kind == "TBinary" {
+      return this.binary(node)
+    }
+    if kind == "TCall" {
+      return this.call(node)
+    }
+    gap(kind, field(node, "span"))
+    return nil
+  }
+
+  fn unary(node: Any) -> Any {
+    val operand = this.eval(field(node, "operand"))
+    val op = textField(field(node, "op"))
+    if op == "NOT" {
+      return not isTruthy(operand)
+    }
+    if op == "MINUS" {
+      if operand is Int {
+        return -(operand as Int)
+      }
+      if operand is Float {
+        return -(operand as Float)
+      }
+      fail("R1006", "Operand must be a number.", field(node, "op_span"))
+    }
+    gap("TUnary/${op}", field(node, "op_span"))
+  }
+
+  fn binary(node: Any) -> Any {
+    val left = this.eval(field(node, "left"))
+    val right = this.eval(field(node, "right"))
+    val op = textField(field(node, "op"))
+    val span = field(node, "op_span")
+    if op == "PLUS" {
+      if left is Int and right is Int {
+        return (left as Int) + (right as Int)
+      }
+      if isNumber(left) and isNumber(right) {
+        return toFloat(left) + toFloat(right)
+      }
+      if left is String and right is String {
+        return (left as String) + (right as String)
+      }
+      fail("R1006", "Operands must be two numbers or two strings.", span)
+    }
+    if op == "MINUS" or op == "STAR" {
+      if left is Int and right is Int {
+        if op == "MINUS" {
+          return (left as Int) - (right as Int)
+        }
+        return (left as Int) * (right as Int)
+      }
+      if isNumber(left) and isNumber(right) {
+        if op == "MINUS" {
+          return toFloat(left) - toFloat(right)
+        }
+        return toFloat(left) * toFloat(right)
+      }
+      fail("R1006", "Operands must be numbers.", span)
+    }
+    if op == "SLASH" {
+      if not isNumber(left) or not isNumber(right) {
+        fail("R1006", "Operands must be numbers.", span)
+      }
+      if toFloat(right) == 0.0 {
+        fail("R1002", "Division by zero not allowed", span)
+      }
+      return toFloat(left) / toFloat(right)
+    }
+    if op == "SLASH_SLASH" {
+      if left is Int and right is Int {
+        if (right as Int) == 0 {
+          fail("R1002", "Division by zero not allowed", span)
+        }
+        return (left as Int) // (right as Int)
+      }
+      fail("R1006", "Operands must be integers.", span)
+    }
+    if op == "PERCENT" {
+      if left is Int and right is Int {
+        if (right as Int) == 0 {
+          fail("R1002", "Modulo by zero not allowed", span)
+        }
+        return (left as Int) % (right as Int)
+      }
+      if isNumber(left) and isNumber(right) {
+        if toFloat(right) == 0.0 {
+          fail("R1002", "Modulo by zero not allowed", span)
+        }
+        return toFloat(left) % toFloat(right)
+      }
+      fail("R1006", "Operands must be numbers.", span)
+    }
+    if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
+      if not isNumber(left) or not isNumber(right) {
+        fail("R1006", "Operands must be numbers.", span)
+      }
+      val first = toFloat(left)
+      val second = toFloat(right)
+      if op == "LESS" {
+        return first < second
+      }
+      if op == "LESS_EQUAL" {
+        return first <= second
+      }
+      if op == "GREATER" {
+        return first > second
+      }
+      return first >= second
+    }
+    if op == "EQUAL_EQUAL" {
+      return isEqual(left, right)
+    }
+    if op == "BANG_EQUAL" {
+      return not isEqual(left, right)
+    }
+    gap("TBinary/${op}", span)
+  }
+
+  fn call(node: Any) -> Any {
+    val callee = field(node, "callee")
+    if this.builtinName(callee) == "print" {
+      val arguments = field(node, "arguments")
+      var rendered = ""
+      if arguments is List[Any] {
+        for argument in (arguments as List[Any]) {
+          rendered = rendered + render(this.eval(argument))
+        }
+      }
+      print(rendered)
+      return nil
+    }
+    gap("TCall", field(node, "paren_span"))
+  }
+
+  fn builtinName(callee: Any) -> String {
+    if kindOf(callee) != "TVar" {
+      return ""
+    }
+    val ref = field(callee, "ref")
+    if textField(field(ref, "storage")) != "BUILTIN" {
+      return ""
+    }
+    return textField(field(ref, "name"))
+  }
+}
+
+# --- entry --------------------------------------------------------------------
+
+fn start() -> Nil {
+  val argv = args()
+  if len(argv) < 1 {
+    abort("E4002", "the THIR evaluator needs a payload path.")
+    return
+  }
+  val path = argv[0]
+  val text = match fs.readText(path) {
+    Result.Ok(value) => value
+    Result.Err(_error) => ""
+  }
+  if len(text) == 0 {
+    abort("E4002", "cannot read the THIR payload.")
+    return
+  }
+  val parsed = json.parseResult(text)
+  if not json.isOk(parsed) {
+    abort("E4002", "invalid THIR payload: ${json.error(parsed) ?? "?"}")
+    return
+  }
+  val module = json.value(parsed)
+  if not (module is Map[String, Any]) {
+    abort("E4002", "THIR payload must be a JSON object.")
+    return
+  }
+  val root = module as Map[String, Any]
+  # Chave ausente num payload corrompido/legado é erro de contrato (E4002), nunca o
+  # `R1008` do acesso a Map nem o guarda de pilha do host (ADR-0163 §2).
+  if not root.has("k") {
+    abort("E4002", "THIR payload has no 'k'.")
+    return
+  }
+  if textField(root["k"]) != "TModule" {
+    abort("E4002", "THIR payload does not describe a TModule.")
+    return
+  }
+  if not root.has("schema_version") {
+    abort("E4002", "THIR payload has no schema_version.")
+    return
+  }
+  val version = root["schema_version"]
+  if version != 1 {
+    abort("E4002", "unsupported THIR schema_version ${version} (expected 1).")
+    return
+  }
+  if not root.has("statements") {
+    abort("E4002", "THIR payload has no statement list.")
+    return
+  }
+  val statements = root["statements"]
+  if not (statements is List[Any]) {
+    abort("E4002", "THIR payload has no statement list.")
+    return
+  }
+  # O `main -> Result` (ADR-0148) ainda não é avaliado; pular o entry em silêncio daria
+  # stdout/exit errados sem aparecer no relatório. Até S5, é gap declarado.
+  if root.has("entry") and root["entry"] != nil {
+    var origin = "<payload>"
+    if root.has("source_path") {
+      origin = textField(root["source_path"])
+    }
+    if origin == "" {
+      origin = "<payload>"
+    }
+    gap("TModule/entry", { "file": origin, "start": { "line": 1, "column": 1 } })
+  }
+  try {
+    Evaluator(root).run()
+  } except ThirError as error {
+    io.writeErr(
+      "${error.file}:${error.line}:${error.column}: error[${error.code}]: ${error.message}\n",
+    )
+    os.exit(70)
+  }
+}
+
+start()

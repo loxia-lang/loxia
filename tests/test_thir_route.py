@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""`--engine` e a rota THIR sem toolchain: flags, payload e o encanamento do `_run_thir`.
+
+Esta suíte **não** é `backend`: ela cobre `loxia/cli_args.py` e `loxia/cli_commands.py` com
+um avaliador falso, para o ratchet de cobertura do job Unit (que exclui `-m backend`) ver o
+código novo. O smoke de três canais com o binário de verdade vive em `test_thir_cli.py`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import loxia.thir_eval as thir_eval_module
+from loxia.cli_commands import _thir_payload
+from loxia.engine import Loxia
+from tests.inprocess import run_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+CASE = "tests/cases/int_division.lx"
+
+
+class _FakeEvaluator:
+    """Avaliador de mentira: o teste controla o binário e a ausência de toolchain."""
+
+    def __init__(self, binary: Path | None, missing: bool = False) -> None:
+        self._binary = binary
+        self._missing = missing
+
+    def ensure(self) -> Path | None:
+        return self._binary
+
+    def toolchain_missing(self) -> bool:
+        return self._missing
+
+
+def _fake_binary(tmp_path: Path) -> Path:
+    """Executável que grava payload, modo e argv num prefixo de `THIR_STUB_OUT`."""
+    script = tmp_path / "fake-thir-eval"
+    script.write_text(
+        "#!"
+        + sys.executable
+        + "\n"
+        + "import os, pathlib, sys\n"
+        + "payload = pathlib.Path(sys.argv[1])\n"
+        + "out = pathlib.Path(os.environ['THIR_STUB_OUT'])\n"
+        + "out.with_suffix('.path').write_text(str(payload), encoding='utf-8')\n"
+        + "out.with_suffix('.mode').write_text(oct(payload.stat().st_mode & 0o777), encoding='utf-8')\n"
+        + "out.with_suffix('.payload').write_text(payload.read_text(encoding='utf-8'), encoding='utf-8')\n"
+        + "out.with_suffix('.args').write_text('\\n'.join(sys.argv[2:]), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
+def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
+    keep = str(tmp_path / "p.json")
+    cases = [
+        (("run", "--engine=thir", "--json", CASE), "--engine=thir does not support --json"),
+        (
+            ("run", "--engine=thir", "--json-lines", CASE),
+            "--engine=thir does not support --json-lines",
+        ),
+        (("run", "--engine=thir", "--debug", CASE), "--engine=thir does not support --debug"),
+        (
+            ("run", "--engine=thir", "--sandbox", CASE),
+            "--engine=thir does not support --sandbox",
+        ),
+        (("run", "--engine=thir", "--stdin", CASE), "--engine=thir does not support --stdin"),
+        (
+            ("run", "--engine=thir", "--error-format", "short", CASE),
+            "--engine=thir does not support --error-format",
+        ),
+        (
+            ("run", "--engine=thir", "--color=always", CASE),
+            "--engine=thir does not support --color=always",
+        ),
+        (
+            ("run", "--engine=native", "--json", CASE),
+            "--engine=native cannot be combined",
+        ),
+        (
+            ("run", "--engine=thir", "--max-heap", "64M", CASE),
+            "--max-heap requires --engine=native",
+        ),
+        (
+            ("run", "--engine=tree", "--no-cache", CASE),
+            "--no-cache requires --engine=native",
+        ),
+        (
+            ("run", "--interpret", "--engine=tree", CASE),
+            "cannot be combined with --engine",
+        ),
+        (("run", "--keep-thir", keep, CASE), "--keep-thir requires"),
+        (("run", "--engine=tree", "--keep-thir", keep, CASE), "--keep-thir"),
+        (("run", "--engine=bogus", CASE), "invalid choice"),
+        (("--engine=thir", "--check", CASE), "only supported by run"),
+    ]
+    for argv, expected in cases:
+        result = run_cli(*argv)
+        assert result.returncode == 2, (argv, result.stdout, result.stderr)
+        assert expected in result.stderr, (argv, result.stderr)
+
+
+def test_payload_temporario_e_0600_e_canonical() -> None:
+    lox = Loxia(check_on_run=False)
+    lox.use_file(CASE, module_root=Path(CASE).resolve().parent)
+    args = argparse.Namespace(keep_thir=None)
+
+    payload = _thir_payload(lox, args, Path(CASE).read_text(encoding="utf-8"))
+    assert payload is not None
+    try:
+        mode = payload.stat().st_mode & 0o777
+        assert mode == 0o600, oct(mode)
+        document = json.loads(payload.read_text(encoding="utf-8"))
+        assert document["k"] == "TModule"
+        assert "\n" not in payload.read_text(encoding="utf-8"), "payload deve ser canonical"
+    finally:
+        payload.unlink(missing_ok=True)
+
+
+def test_engine_thir_recusa_antes_da_toolchain() -> None:
+    """Um erro de check sai 65 com o diagnóstico, sem o avaliador entrar em cena."""
+    thir = run_cli("run", "--engine=thir", "tests/cases/errors/any_call.lx")
+
+    assert thir.returncode == 65
+    assert thir.stdout == ""
+    assert "Can't call a value of type `Any`" in thir.stderr
+
+
+def test_engine_tree_executa_o_tree_walk() -> None:
+    oracle = run_cli("--interpret", CASE)
+    subcommand = run_cli("run", "--engine=tree", CASE)
+    legacy = run_cli("--engine=tree", CASE)
+
+    for result in (subcommand, legacy):
+        assert (result.returncode, result.stdout, result.stderr) == (
+            oracle.returncode,
+            oracle.stdout,
+            oracle.stderr,
+        )
+
+
+def test_run_thir_com_avaliador_falso(tmp_path: Path, monkeypatch: Any) -> None:
+    out = tmp_path / "trace"
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setenv("THIR_STUB_OUT", str(out))
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", CASE)
+
+    assert result.returncode == 0, result.stderr
+    recorded = Path(out.with_suffix(".path").read_text(encoding="utf-8"))
+    assert not recorded.exists(), "o payload temporário deve ser apagado"
+    assert out.with_suffix(".mode").read_text(encoding="utf-8") == "0o600"
+    document = json.loads(out.with_suffix(".payload").read_text(encoding="utf-8"))
+    assert document["k"] == "TModule"
+    assert out.with_suffix(".args").read_text(encoding="utf-8") == ""
+
+
+def test_run_thir_com_keep_thir(tmp_path: Path, monkeypatch: Any) -> None:
+    out = tmp_path / "trace"
+    kept = tmp_path / "kept.json"
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setenv("THIR_STUB_OUT", str(out))
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", "--keep-thir", str(kept), CASE)
+
+    assert result.returncode == 0, result.stderr
+    assert kept.is_file()
+    assert json.loads(kept.read_text(encoding="utf-8"))["k"] == "TModule"
+    assert out.with_suffix(".path").read_text(encoding="utf-8") == str(kept)
+
+
+def test_run_thir_sem_toolchain_imprime_hint(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(None, missing=True))
+
+    result = run_cli("run", "--engine=thir", CASE)
+
+    assert result.returncode == 65
+    assert "--engine=tree" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_run_thir_com_falha_de_build_sem_hint(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(None, missing=False))
+
+    result = run_cli("run", "--engine=thir", CASE)
+
+    assert result.returncode == 65
+    assert "--engine=tree" not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_payload_write_error_nao_vaza_caminho(monkeypatch: Any) -> None:
+    """Falha de escrita vira mensagem estável: nada de `/tmp/lox-thir-*` no stderr (I3)."""
+
+    def broken_mkstemp(*args: Any, **kwargs: Any) -> Any:
+        raise OSError(13, "Permission denied", "/tmp/lox-thir-abcdef.json")
+
+    monkeypatch.setattr("tempfile.mkstemp", broken_mkstemp)
+    result = run_cli("run", "--engine=thir", CASE)
+
+    assert result.returncode == 65
+    assert "Permission denied" in result.stderr
+    assert "lox-thir-" not in result.stderr
+    assert "/tmp/" not in result.stderr
+
+
+def test_payload_interrompido_nao_deixa_temporario(tmp_path: Path, monkeypatch: Any) -> None:
+    """KeyboardInterrupt no meio da escrita remove o temporário e propaga."""
+    real_mkstemp = tempfile.mkstemp
+
+    def local_mkstemp(*args: Any, **kwargs: Any) -> Any:
+        kwargs["dir"] = tmp_path
+        return real_mkstemp(*args, **kwargs)
+
+    def interrupted_write(handle: int, data: bytes) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tempfile, "mkstemp", local_mkstemp)
+    monkeypatch.setattr(os, "write", interrupted_write)
+    lox = Loxia(check_on_run=False)
+    lox.use_file(CASE, module_root=Path(CASE).resolve().parent)
+
+    with pytest.raises(KeyboardInterrupt):
+        _thir_payload(lox, argparse.Namespace(keep_thir=None), Path(CASE).read_text())
+
+    assert list(tmp_path.glob("lox-thir-*")) == []

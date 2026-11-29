@@ -14,6 +14,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **`--engine=native|thir|tree` e `--keep-thir` no `run`** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)): a rota `thir`
+  serializa o THIR do checker Python na forma `canonical` num arquivo `0600` de vida curta e
+  o entrega ao avaliador em Loxia (`loxia_core/thir_eval/`), compilado na primeira execução e
+  cacheado por conteúdo (nunca por programa). `--keep-thir PATH` preserva o payload para
+  debug. O default continua `native`; `tree` é o `--interpret` de hoje. O avaliador ainda
+  cobre o subconjunto de S1 (print/const/unária/binária) e recusa o resto com `E4001` (gap
+  declarado); as flags que ele ainda não implementa (`--json`, `--json-lines`, `--sandbox`,
+  `--stdin`, `--debug`, `--error-format` não-human e `--color=always`) são recusadas por
+  nome, nunca redirecionadas para outro motor.
 - **E3016 com reparo de wiring** ([#281](https://github.com/loxia-lang/loxia/issues/281),
   [ADR-0162](docs/adr/0162-reparos-de-e3016-wiring-e-geracao.md)): o diagnóstico de campo não
   inicializado agora oferece um fix `safe` que liga um parâmetro existente de `init`
@@ -73,6 +83,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Payload do THIR eval: contrato e higiene** ([#284](https://github.com/loxia-lang/loxia/issues/284)):
+  um payload corrompido/legado sem `k`/`schema_version`/`statements` agora é `E4002` (exit 65),
+  nunca `R1008` com traceback do avaliador; a mensagem de falha de escrita é estável (sem o
+  caminho do temporário, I3) e um Ctrl-C no meio da escrita remove o arquivo. O `args()` do
+  programa avaliado continua vendo só os argumentos do programa (ADR-0157 §5).
 - **Campo herdado de classe nativa entra no E2007**: o resolver só conhecia as classes
   declaradas no fonte, então `val message` numa subclasse de `Exception` passava no
   `--check` e os motores divergiam — a árvore dava `R1014` na declaração, o binário dava

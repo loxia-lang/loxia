@@ -197,7 +197,10 @@ def run_source(
             command="check",
         )
         sys.exit(lox.exit_code())
-    if _native_requested(args):
+    engine = _engine_for(args)
+    if engine == "thir":
+        _run_thir(lox, args, source=source)
+    if engine == "native":
         _run_native(lox, args, source=source)
     _with_timeout(
         args.timeout,
@@ -215,6 +218,18 @@ _INTERPRET_HINT = (
 _TOOLCHAIN_HINT = (
     "hint: the native backend is unavailable; `--interpret` runs the tree-walk instead."
 )
+_THIR_TOOLCHAIN_HINT = (
+    "hint: the THIR evaluator needs the native toolchain; `--engine=tree` runs the "
+    "frozen tree-walk instead."
+)
+
+
+def _engine_for(args: argparse.Namespace) -> str:
+    """Motor explícito (`--engine`) ou o contrato compatível de hoje (ADR-0157 §1)."""
+    engine = getattr(args, "engine", None)
+    if engine is not None:
+        return str(engine)
+    return "native" if _native_requested(args) else "tree"
 
 
 def _native_requested(args: argparse.Namespace) -> bool:
@@ -265,13 +280,19 @@ def _execute_native(
     lox: Loxia,
     args: argparse.Namespace,
     binary: Path,
+    *,
+    extra_args: Sequence[str] = (),
 ) -> NoReturn:
-    """Executa o binário com o stdio herdado; exit code e timeout são os do CLI."""
+    """Executa o binário com o stdio herdado; exit code e timeout são os do CLI.
+
+    `extra_args` fica antes dos argumentos do programa: é o caminho do payload no THIR
+    eval (o programa avaliado nunca vê o arquivo; ADR-0157 §5).
+    """
     milliseconds = getattr(args, "timeout", None)
     script_args = list(getattr(args, "script_args", None) or ())
     try:
         process = subprocess.Popen(
-            [str(binary), *script_args],
+            [str(binary), *extra_args, *script_args],
             # Sessão própria: o `--timeout` mata o grupo do programa sem levar o
             # CLI junto (o Ctrl-C do terminal continua chegando no CLI, que
             # termina o filho no `KeyboardInterrupt`).
@@ -369,6 +390,109 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
             sys.exit(65)
         native_cache.enforce_limit(protect=[Path(built)])
         _execute_native(lox, args, Path(built))
+
+
+def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | None:
+    """Escreve o payload `canonical` do programa num arquivo `0600` de vida curta.
+
+    O arquivo existe só para o avaliador ler: stdin/stdout continuam do programa
+    (ADR-0157 §3). `--keep-thir PATH` grava no caminho pedido e o mantém para debug;
+    o caminho em si nunca entra na saída (I3).
+    """
+    from loxia_core.thir.serialize import ThirFormatError
+    from loxia_core.thir.serialize import canonical as dump_payload
+
+    statements = lox.prepare(source)
+    if statements is None:
+        lox.flush("run", exit_code=65, always=True)
+        return None
+    module = lox.prepare_thir(statements, command="run", warn_unused=False)
+    if module is None:
+        return None
+    try:
+        text = dump_payload(module)
+    except ThirFormatError as error:
+        lox.reporter.backend_error(
+            None, f"internal THIR serialization error: {error}", code=Code.BACKEND_INTERNAL
+        )
+        lox.flush("run", exit_code=65, always=True)
+        return None
+
+    keep = getattr(args, "keep_thir", None)
+    if keep:
+        path = Path(keep)
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            lox.reporter.backend_error(
+                None,
+                f"internal error: cannot write the THIR payload ({_os_error(error)}).",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush("run", exit_code=65, always=True)
+            return None
+        return path
+
+    try:
+        handle, name = tempfile.mkstemp(prefix="lox-thir-", suffix=".json")
+    except OSError as error:
+        _payload_write_error(lox, error)
+        return None
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(handle, 0o600)
+        os.write(handle, text.encode("utf-8"))
+    except OSError as error:
+        Path(name).unlink(missing_ok=True)
+        _payload_write_error(lox, error)
+        return None
+    except BaseException:
+        # Ctrl-C/SIGTERM no meio da escrita não pode deixar o temporário para trás.
+        Path(name).unlink(missing_ok=True)
+        raise
+    finally:
+        os.close(handle)
+    return Path(name)
+
+
+def _os_error(error: OSError) -> str:
+    """Mensagem estável do SO: nunca o caminho (I3: nada de path absoluto na saída)."""
+    return error.strerror or "I/O error"
+
+
+def _payload_write_error(lox: Loxia, error: OSError) -> None:
+    lox.reporter.backend_error(
+        None,
+        f"internal error: cannot write the THIR payload ({_os_error(error)}).",
+        code=Code.BACKEND_INTERNAL,
+    )
+    lox.flush("run", exit_code=65, always=True)
+
+
+def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
+    """`run --engine=thir`: THIR do checker Python + avaliador em Loxia (ADR-0157).
+
+    A ordem importa: parse/resolver/check e THIR vêm **antes** de qualquer build, então
+    uma recusa de compilação continua exit 65 sem toolchain — é o bloco `recusas` do G1.
+    """
+    from loxia import thir_eval
+
+    payload = _thir_payload(lox, args, source)
+    if payload is None:
+        sys.exit(65)
+
+    keep = bool(getattr(args, "keep_thir", None))
+    try:
+        evaluator = thir_eval.Evaluator()
+        binary = evaluator.ensure()
+        if binary is None:
+            if evaluator.toolchain_missing():
+                print(_THIR_TOOLCHAIN_HINT, file=sys.stderr)
+            sys.exit(65)
+        _execute_native(lox, args, binary, extra_args=(str(payload),))
+    finally:
+        if not keep:
+            payload.unlink(missing_ok=True)
 
 
 def cache_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
