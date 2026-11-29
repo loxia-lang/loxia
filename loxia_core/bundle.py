@@ -36,3 +36,12 @@ def bundle_dir(name: str) -> Path:
 def bundle_file(name: str, *parts: str) -> Path:
     """Arquivo dentro de um `bundle_dir`, com a mesma regra de resolução."""
     return bundle_dir(name).joinpath(*parts)
+
+
+def thir_eval_dir() -> Path:
+    """Fontes do THIR eval (Loxia), dentro do pacote em dev e no wheel (ADR-0157).
+
+    Diferente de `std/`/`runtime/`, elas já moram dentro de `loxia_core/`, então a
+    resolução é a mesma nos dois casos: o diretório do módulo, sem force-include.
+    """
+    return Path(__file__).resolve().parent / "thir_eval"

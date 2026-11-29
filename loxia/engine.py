@@ -53,6 +53,7 @@ from loxia_core.semantics.resolver import Resolver
 
 if TYPE_CHECKING:
     from loxia_core.backend.driver import Emit
+    from loxia_core.thir.model import TModule
 
 # Comandos de inspeção: o JSON vai para stdout (não há saída de programa). `build` e
 # `run` podem escrever IR/programa em stdout, então o JSON deles vai para stderr.
@@ -710,20 +711,21 @@ class Loxia:
             warn_unused=warn_unused,
         )
 
-    def compile_prepared(
+    def prepare_thir(
         self,
         statements: list[Stmt],
         *,
-        emit: str,
-        output: Path | None,
-        stem: str,
-        max_heap: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
-    ) -> bool:
-        """Resolver + checker estrito + lowering; `statements` vem de `prepare`.
+    ) -> "TModule | None":
+        """Resolver + checker estrito + THIR, sem lowering; vem de `prepare`.
 
-        `warn_unused=False` é o contrato do `run` (AOT ou não): o programa não
+        É a metade "contrato" do `compile_prepared`: o `--emit=thir` serializa o
+        resultado e o `run --engine=thir` o entrega ao avaliador (ADR-0149/0154).
+        Erro de resolver/checker/TFIR é reportado e o retorno é `None`; quem chama
+        não faz um segundo `flush`.
+
+        `warn_unused=False` é o contrato do `run` (AOT ou THIR): o programa não
         emite warnings e o stderr tem que bater com o do interpretador (I1). O
         `build` mantém os avisos, que são úteis para quem está compilando.
         """
@@ -731,7 +733,7 @@ class Loxia:
         resolver.resolve(statements)
         if self.reporter.had_error:
             self.flush(command, exit_code=65, always=True)
-            return False
+            return None
 
         # Erro que o interpretador só levantaria em runtime é rebaixável: não bloqueia
         # o build e não é impresso agora — vira `lox_panic` no ponto (ADR-0031).
@@ -746,14 +748,14 @@ class Loxia:
         checker.check(statements)
         if self.reporter.had_fatal_error:
             self.flush(command, exit_code=65, always=True)
-            return False
+            return None
 
-        # O THIR é construído **uma vez** por compilação: é o contrato de entrada do
-        # lowering e o artefato do `--emit=thir` (ADR-0149/ADR-0154).
+        # O THIR é construído **uma vez** por execução: é o contrato de entrada do
+        # lowering, o artefato do `--emit=thir` e o payload do THIR eval.
         from loxia_core.semantics.thir_build import ThirBuildError, build_thir
 
         try:
-            thir_module = build_thir(
+            return build_thir(
                 statements,
                 storage_types=checker.storage_types,
                 flow_types=checker.types,
@@ -771,6 +773,26 @@ class Loxia:
                 None, f"internal THIR error: {error}", code=Code.BACKEND_INTERNAL
             )
             self.flush(command, exit_code=65, always=True)
+            return None
+
+    def compile_prepared(
+        self,
+        statements: list[Stmt],
+        *,
+        emit: str,
+        output: Path | None,
+        stem: str,
+        max_heap: int | None = None,
+        command: str = "build",
+        warn_unused: bool = True,
+    ) -> bool:
+        """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`."""
+        thir_module = self.prepare_thir(
+            statements,
+            command=command,
+            warn_unused=warn_unused,
+        )
+        if thir_module is None:
             return False
 
         # `--emit=thir` para no contrato tipado: não precisa de llvmlite nem de `cc`,

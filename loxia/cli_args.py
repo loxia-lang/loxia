@@ -24,6 +24,10 @@ from loxia_core.execution.limits import (
     MIN_HEAP_BYTES,
 )
 
+# Motores do `run` (ADR-0157 §1): `native` é o produto; `thir` avalia o payload do
+# checker Python e `tree` é a árvore congelada (o antigo `--interpret`).
+_ENGINES = ("native", "thir", "tree")
+
 COMMANDS = (
     "run",
     "repl",
@@ -515,6 +519,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="executa no tree-walk em vez de compilar (equivalente a 'run --interpret')",
     )
+    parser.add_argument(
+        "--engine",
+        choices=_ENGINES,
+        default=None,
+        help="motor de execução do run: native (padrão), thir (THIR eval) ou tree",
+    )
+    parser.add_argument(
+        "--keep-thir",
+        metavar="PATH",
+        help="com --engine=thir: grava o payload nesse caminho e o mantém (debug)",
+    )
     _add_diagnostics_options(parser)
     _add_module_options(parser)
     _add_input_options(parser)
@@ -568,6 +583,20 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
                 "--json, --json-lines, --error-format diferente de human, "
                 "--sandbox, --stdin e --color=always já implicam isto"
             ),
+        )
+        groups.execution.add_argument(
+            "--engine",
+            choices=_ENGINES,
+            default=None,
+            help=(
+                "motor de execução: native (padrão) compila; thir avalia o THIR do "
+                "checker Python; tree é a árvore congelada (equivalente a --interpret)"
+            ),
+        )
+        groups.execution.add_argument(
+            "--keep-thir",
+            metavar="PATH",
+            help="com --engine=thir: grava o payload nesse caminho e o mantém (debug)",
         )
         groups.execution.add_argument(
             "--no-cache",
@@ -895,6 +924,75 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
     return parser
 
 
+def _tree_only_flags(args: argparse.Namespace) -> list[str]:
+    """Flags cujo contrato hoje é o do tree-walk (ADR-0157 §6).
+
+    Enquanto o avaliador não as implementa, cada uma é **recusada** com o próprio
+    nome — nunca redirecionada em silêncio para outro motor.
+    """
+    found: list[str] = []
+    if getattr(args, "stdin", False):
+        found.append("--stdin")
+    if getattr(args, "sandbox", False):
+        found.append("--sandbox")
+    if getattr(args, "json", False):
+        found.append("--json")
+    if getattr(args, "json_lines", False):
+        found.append("--json-lines")
+    if getattr(args, "error_format", "human") != "human":
+        found.append("--error-format")
+    if getattr(args, "color", "auto") == "always":
+        found.append("--color=always")
+    return found
+
+
+def _validate_engine(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    *,
+    command: str,
+) -> None:
+    """Regras do `--engine` (e do `--keep-thir`), iguais nos dois parsers do `run`."""
+    engine = getattr(args, "engine", None)
+    keep = getattr(args, "keep_thir", None)
+    if command != "run":
+        if engine is not None:
+            parser.error("--engine is only supported by run")
+        if keep is not None:
+            parser.error("--keep-thir is only supported by run")
+        return
+    if getattr(args, "interpret", False) and engine is not None:
+        parser.error("--interpret is the tree-walk alias and cannot be combined with --engine")
+    if engine is None:
+        if keep is not None:
+            parser.error("--keep-thir requires --engine=thir")
+        return
+    if keep is not None and engine != "thir":
+        parser.error(f"--keep-thir requires --engine=thir (got --engine={engine})")
+    if engine == "native":
+        blockers = _tree_only_flags(args)
+        if blockers:
+            parser.error(
+                f"--engine=native cannot be combined with {blockers[0]}; use --engine=tree"
+            )
+        return
+    if engine == "tree":
+        if getattr(args, "max_heap", None) is not None:
+            parser.error("--max-heap requires --engine=native")
+        if getattr(args, "no_cache", False):
+            parser.error("--no-cache requires --engine=native")
+        return
+    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag.
+    for flag in _tree_only_flags(args):
+        parser.error(f"--engine=thir does not support {flag} yet; use --engine=tree")
+    if getattr(args, "debug", False):
+        parser.error("--engine=thir does not support --debug yet; use --engine=tree")
+    if getattr(args, "max_heap", None) is not None:
+        parser.error("--max-heap requires --engine=native")
+    if getattr(args, "no_cache", False):
+        parser.error("--no-cache requires --engine=native")
+
+
 def _shift_stdin_args(args: argparse.Namespace) -> None:
     """`run --stdin -- a b`: the first positional is a program argument, not a script.
 
@@ -943,6 +1041,7 @@ def _validate(
             _shift_stdin_args(args)
         else:
             parser.error("--stdin cannot be combined with a script")
+    _validate_engine(args, parser, command=command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")
     ast_format = getattr(args, "format", "sexp")
@@ -1029,6 +1128,10 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         if args.dump_ast or args.check or args.emit:
             parser.error("--stdin cannot be combined with a script")
         _shift_stdin_args(args)
+    legacy_command = (
+        "ast" if args.dump_ast else "check" if args.check else "build" if args.emit else "run"
+    )
+    _validate_engine(args, parser, command=legacy_command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")
     if (args.dump_ast or args.check or args.emit) and not (args.script or args.stdin):

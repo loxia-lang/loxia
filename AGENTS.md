@@ -191,7 +191,9 @@ Python **3.13** (`.python-version`, `pyproject.toml`). The code uses PEP 695 gen
 `loxia run` compiles with the native backend by default (ADR-0149/ADR-0152); the
 tree-walk is the oracle and runs under `--interpret`. Programs that do not pass the strict
 check (missing annotations, declared backend gaps) are refused by `run` with a hint, never
-silently interpreted.
+silently interpreted. `--engine=native|thir|tree` selects the engine during the transition
+(ADR-0157): `thir` serializes the THIR to the Loxia evaluator (`loxia_core/thir_eval/`) and
+refuses, per flag, what the evaluator does not implement yet — it never falls back.
 
 ```bash
 uv run main.py                  # REPL
