@@ -1920,5 +1920,7 @@ comparado com `==` desreferenciava o payload nulo e matava o binário; caso
 - `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (400 AST/400 fmt; o caso
   novo em `l2.5`).
 - `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/tech/thir.md` — **no-change**: o caso novo só mudou o manifesto de hashes do corpus;
+  modelo e serialização v1 intactos.
 
-<!-- triaged: babc50f -->
+<!-- triaged: 60c5ec2 -->
