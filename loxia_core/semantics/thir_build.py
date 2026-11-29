@@ -368,6 +368,8 @@ class _Builder:
             if binding is None:
                 continue
             if binding.unit is None or binding.generic_fn:
+                # Função genérica (mesmo local) não tem slot em runtime: a chamada
+                # é monomorfizada pelo `Decl`; GLOBAL aqui só evita a captura.
                 return Ref(storage=Storage.GLOBAL, decl=binding.decl, name=name)
             if binding.unit is self._unit:
                 return Ref(storage=Storage.LOCAL, decl=binding.decl, name=name)

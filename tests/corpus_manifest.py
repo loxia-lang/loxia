@@ -191,6 +191,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/generic_constraints.lx",
         "tests/cases/generic_functions.lx",
         "tests/cases/generic_local_function_capture.lx",
+        "tests/cases/generic_local_shadow.lx",
     ),
     "l5": (
         "tests/cases/class_bound_method.lx",

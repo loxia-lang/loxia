@@ -98,6 +98,10 @@ local e a chamada está dentro de uma closure).
 Função genérica que **captura variável externa** ainda é gap declarado do backend: a chamada
 é recusada com `E4001 ... not supported by the backend yet` e o caso vive em `PENDING`.
 
+Refs a função genérica — inclusive local, para não virar captura — usam `Storage.GLOBAL`:
+é exceção deliberada, porque não existe slot global; o consumidor resolve a chamada pelo
+`Decl`.
+
 `Ref` não carrega `depth`. O `depth` do resolver existia para o motor caminhar o encadeamento
 de escopos; com captura explícita por função, o encadeamento já está resolvido na lista.
 

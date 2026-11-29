@@ -421,18 +421,26 @@ class GenericLowering(LoweringBase):
         name = fn.name or ""
         if fn.captures:
             raise _unsupported(
-                "Generic functions that capture outer variables",
+                "A generic function that captures outer variables",
                 line if line is not None else self._decl_line(fn.id),
             )
         key = (
-            name,
+            fn.id,
             tuple(display(arg) for arg in type_args),
         )
         info = self._generic_fn_cache.get(key)
         if info is not None:
             return info
 
-        llvm_name = f"lox.{name}${'$'.join(display(arg) for arg in type_args)}"
+        base_name = f"lox.{name}${'$'.join(display(arg) for arg in type_args)}"
+        owner = self._generic_symbols.get(base_name)
+        if owner is None or owner == fn.id:
+            self._generic_symbols[base_name] = fn.id
+            llvm_name = base_name
+        else:
+            # Duas declarações homônimas (ex.: genérica local sombreando a de
+            # topo) não podem compartilhar o símbolo LLVM; o sufixo é o Decl.
+            llvm_name = f"{base_name}$d{fn.id}"
         self.budget.spend_function(
             type_args,
             llvm_name,

@@ -1748,7 +1748,19 @@ Intervalo: 79f454a..HEAD (fixes do converge).
   só do backend.
 - `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
 
+
+## 2026-11-28 — converge #303: monomorfização por decl
+
+- `docs/spec/garantias.md` — **updated**: 275 LEVELS; t7 ganha o shadowing de
+  genéricas locais.
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso.
+- `docs/tech/thir.md` — **updated**: refs de função genérica (inclusive local) usam
+  `Storage.GLOBAL` como exceção deliberada (sem slot); gap de captura externa.
+- `docs/spec/semantica.md` — **no-change**: semântica do interpretador inalterada.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
 <!-- triaged: pending -->
+
 
 
 
