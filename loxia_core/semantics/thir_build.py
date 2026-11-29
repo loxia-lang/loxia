@@ -188,11 +188,17 @@ class _DeclDraft:
 
 @dataclass
 class _Binding:
-    """Nome resolvido num escopo; `unit is None` significa binding de topo (global)."""
+    """Nome resolvido num escopo; `unit is None` significa binding de topo (global).
+
+    `generic_fn` marca função genérica: ela não é valor em runtime (o checker
+    recusa usá-la como valor), então nunca vira captura; a chamada é
+    monomorfizada pelo `Decl`.
+    """
 
     decl: DeclId
     name: str
     unit: _Unit | None
+    generic_fn: bool = False
 
 
 @dataclass
@@ -352,16 +358,16 @@ class _Builder:
         self._drafts.append(_DeclDraft(self._next_decl, name, ty, mutable, kind, span))
         return self._next_decl
 
-    def _declare(self, name: str, decl: DeclId) -> None:
+    def _declare(self, name: str, decl: DeclId, *, generic_fn: bool = False) -> None:
         owner = None if len(self._scopes) == 1 else self._unit
-        self._scopes[-1][name] = _Binding(decl=decl, name=name, unit=owner)
+        self._scopes[-1][name] = _Binding(decl=decl, name=name, unit=owner, generic_fn=generic_fn)
 
     def _use(self, name: str) -> Ref:
         for scope in reversed(self._scopes):
             binding = scope.get(name)
             if binding is None:
                 continue
-            if binding.unit is None:
+            if binding.unit is None or binding.generic_fn:
                 return Ref(storage=Storage.GLOBAL, decl=binding.decl, name=name)
             if binding.unit is self._unit:
                 return Ref(storage=Storage.LOCAL, decl=binding.decl, name=name)
@@ -503,17 +509,22 @@ class _Builder:
             span=self._tok(param.name),
         )
 
-    def _named_decl(self, stmt: object, token: Token, kind: DeclKind) -> DeclId:
+    def _named_decl(
+        self, stmt: object, token: Token, kind: DeclKind, *, generic_fn: bool = False
+    ) -> DeclId:
         """Reaproveita o `Decl` da pré-declaração de topo ou cria um novo."""
         existing = self._predeclared.get(stmt)
         if existing is not None:
+            self._declare(token.lexeme, existing, generic_fn=generic_fn)
             return existing
         decl = self._new_decl(token.lexeme, None, False, kind, self._tok(token))
-        self._declare(token.lexeme, decl)
+        self._declare(token.lexeme, decl, generic_fn=generic_fn)
         return decl
 
     def _function_decl(self, stmt: Function) -> TFunction:
-        decl = self._named_decl(stmt, stmt.name, DeclKind.FUNCTION)
+        decl = self._named_decl(
+            stmt, stmt.name, DeclKind.FUNCTION, generic_fn=bool(stmt.type_params)
+        )
         if stmt is self._entry_node:
             self._entry_id = decl
         return self._function(

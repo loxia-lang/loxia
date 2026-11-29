@@ -105,7 +105,9 @@ class CallLowering(LoweringBase):
             raise _unsupported("Native modules in the backend", paren_line)
 
         if isinstance(callee, Variable):
-            generic = self._generic_fns.get(callee.ref.name)
+            generic = (
+                self._generic_fns.get(callee.ref.decl) if callee.ref.decl is not None else None
+            )
             if generic is not None:
                 return self._call_generic(generic, expr)
             if callee.ref.name in self._generic_class_nodes:

@@ -214,3 +214,29 @@ def test_lookup_and_replace_do_not_index_by_name() -> None:
             assert "'this'" not in index and '"this"' not in index, (
                 f"{name} indexa o receptor por string: {index}"
             )
+
+
+def _frame_base(node: ast.Subscript) -> str | None:
+    base: ast.expr = node.value
+    while isinstance(base, ast.Subscript):
+        base = base.value
+    if isinstance(base, ast.Attribute) and base.attr in {"_scopes", "_captures", "_globals"}:
+        return base.attr
+    return None
+
+
+def test_binding_frames_are_never_indexed_by_name() -> None:
+    """Nenhum frame de binding é indexado por string/`ref.name` em módulo algum."""
+    offenders: list[str] = []
+    for path in _backend_modules():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Subscript):
+                continue
+            frame = _frame_base(node)
+            if frame is None:
+                continue
+            index = ast.unparse(node.slice)
+            if ".name" in index or isinstance(node.slice, ast.Constant):
+                offenders.append(f"{path.relative_to(ROOT)}: {frame}[{index}]")
+    assert not offenders, "frame de binding indexado por nome:\n" + "\n".join(offenders)

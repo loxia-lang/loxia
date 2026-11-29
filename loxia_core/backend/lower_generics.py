@@ -144,7 +144,7 @@ def _budget_error(message: str, line: int | None) -> BackendError:
 class GenericLowering(LoweringBase):
     def _prepare_generics(self, statements: tuple[TStmt, ...]) -> None:
         self._generic_fns = {
-            statement.fn.name or "": statement.fn
+            statement.fn.id: statement.fn
             for statement in statements
             if isinstance(statement, FunDecl) and statement.fn.type_params
         }

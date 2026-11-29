@@ -1,0 +1,11 @@
+# Função genérica local capturada por closure: a chamada é monomorfizada pelo
+# Decl; a função não é valor em runtime, então não entra no `env`.
+fn make() -> fn() -> Int {
+  fn id[T](x: T) -> T {
+    return x
+  }
+  return fn() -> Int { return id(5) }
+}
+
+print(make()())
+# expect: 5

@@ -190,6 +190,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/generic_class.lx",
         "tests/cases/generic_constraints.lx",
         "tests/cases/generic_functions.lx",
+        "tests/cases/generic_local_function_capture.lx",
     ),
     "l5": (
         "tests/cases/class_bound_method.lx",
@@ -320,6 +321,7 @@ PENDING: dict[str, str] = {
     # Check-clean, mas o backend ainda recusa (exit 65). O nível é a expectativa,
     # não uma promessa: o teste diferencial só roda o que está em LEVELS.
     "tests/cases/bytes/bytes_method_value.lx": "l6",
+    "tests/cases/local_generic_class.lx": "l6",
 }
 
 COMPILE_ERRORS: frozenset[str] = frozenset(

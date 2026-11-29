@@ -1,0 +1,20 @@
+# PENDING: classe genérica local é recusada pelo backend (E4001); o interpretador
+# a executa.
+fn make() -> Int {
+  class Box[T] {
+    var value: T
+
+    fn init(value: T) {
+      this.value = value
+    }
+
+    fn get() -> T {
+      return this.value
+    }
+  }
+  val box = Box(7)
+  return box.get()
+}
+
+print(make())
+# expect: 7
