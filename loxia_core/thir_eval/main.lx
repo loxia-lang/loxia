@@ -18,13 +18,31 @@ import std.json as json
 
 # --- internal control flow ----------------------------------------------------
 
+# One active activation: the callee's display name and the call site (the paren that
+# called it), same shape as the tree-walk's frame table (ADR-0089).
+class TraceFrame {
+  val name: String
+  val file: String
+  val line: Int
+  val column: Int
+
+  fn init(name: String, file: String, line: Int, column: Int) {
+    this.name = name
+    this.file = file
+    this.line = line
+    this.column = column
+  }
+}
+
 # Language errors. `message`/`site` come from the native `Exception` base; declaring them
-# again would be E2007 (and the tree-walk's R1014).
+# again would be E2007 (and the tree-walk's R1014). `trace` is snapshotted at the throw
+# point, before the frames unwind.
 class ThirError(Exception) {
   val code: String
   val file: String
   val line: Int
   val column: Int
+  var trace: List[Any]
 
   fn init(code: String, message: String, file: String, line: Int, column: Int) {
     this.code = code
@@ -32,6 +50,7 @@ class ThirError(Exception) {
     this.file = file
     this.line = line
     this.column = column
+    this.trace = []
   }
 }
 
@@ -129,10 +148,6 @@ class RangeValue {
 }
 
 # --- helpers ------------------------------------------------------------------
-
-fn fail(code: String, message: String, span: Any) -> Nil {
-  raise ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
-}
 
 # Payload/diagnostic failures are the engine's own contract, not the program's: exit 65
 # and a stable code, like the CLI diagnostics they replace.
@@ -305,6 +320,7 @@ class Evaluator {
   var inFunction: Bool
   var unitDepth: Int
   var depth: Int
+  var frames: List[Any]
 
   fn init(module: Map[String, Any]) {
     this.module = module
@@ -315,6 +331,7 @@ class Evaluator {
     this.inFunction = false
     this.unitDepth = 0
     this.depth = 0
+    this.frames = []
     for decl in asList(field(module, "decls")) {
       this.decls[intField(field(decl, "id"))] = decl
     }
@@ -521,13 +538,13 @@ class Evaluator {
       if operand is Float {
         return -(operand as Float)
       }
-      fail("R1006", "Operand must be a number.", field(node, "op_span"))
+      this.fail("R1006", "Operand must be a number.", field(node, "op_span"))
     }
     if op == "TILDE" {
       if operand is Int {
         return ~(operand as Int)
       }
-      fail("R1006", "Operand must be an integer.", field(node, "op_span"))
+      this.fail("R1006", "Operand must be an integer.", field(node, "op_span"))
     }
     gap("TUnary/${op}", field(node, "op_span"))
   }
@@ -547,7 +564,7 @@ class Evaluator {
       if left is String and right is String {
         return (left as String) + (right as String)
       }
-      fail("R1006", "Operands must be two numbers or two strings.", span)
+      this.fail("R1006", "Operands must be two numbers or two strings.", span)
     }
     if op == "MINUS" or op == "STAR" {
       if left is Int and right is Int {
@@ -562,48 +579,48 @@ class Evaluator {
         }
         return toFloat(left) * toFloat(right)
       }
-      fail("R1006", "Operands must be numbers.", span)
+      this.fail("R1006", "Operands must be numbers.", span)
     }
     if op == "SLASH" {
       if not isNumber(left) or not isNumber(right) {
-        fail("R1006", "Operands must be numbers.", span)
+        this.fail("R1006", "Operands must be numbers.", span)
       }
       if toFloat(right) == 0.0 {
-        fail("R1002", "Division by zero not allowed", span)
+        this.fail("R1002", "Division by zero not allowed", span)
       }
       return toFloat(left) / toFloat(right)
     }
     if op == "SLASH_SLASH" {
       if left is Int and right is Int {
         if (right as Int) == 0 {
-          fail("R1002", "Division by zero not allowed", span)
+          this.fail("R1002", "Division by zero not allowed", span)
         }
         return (left as Int) // (right as Int)
       }
-      fail("R1006", "Operands must be integers.", span)
+      this.fail("R1006", "Operands must be integers.", span)
     }
     if op == "PERCENT" {
       if left is Int and right is Int {
         if (right as Int) == 0 {
-          fail("R1002", "Modulo by zero not allowed", span)
+          this.fail("R1002", "Modulo by zero not allowed", span)
         }
         return (left as Int) % (right as Int)
       }
       if isNumber(left) and isNumber(right) {
         if toFloat(right) == 0.0 {
-          fail("R1002", "Modulo by zero not allowed", span)
+          this.fail("R1002", "Modulo by zero not allowed", span)
         }
         return toFloat(left) % toFloat(right)
       }
-      fail("R1006", "Operands must be numbers.", span)
+      this.fail("R1006", "Operands must be numbers.", span)
     }
     if op == "STAR_STAR" {
       if not isNumber(left) or not isNumber(right) {
-        fail("R1006", "Operands must be numbers.", span)
+        this.fail("R1006", "Operands must be numbers.", span)
       }
       if left is Int and right is Int {
         if (right as Int) < 0 {
-          fail("R1006", "Negative exponent not allowed for integer power.", span)
+          this.fail("R1006", "Negative exponent not allowed for integer power.", span)
         }
         return (left as Int) ** (right as Int)
       }
@@ -611,7 +628,7 @@ class Evaluator {
     }
     if op == "AMPERSAND" or op == "PIPE" or op == "CARET" {
       if not (left is Int) or not (right is Int) {
-        fail("R1006", "Operands must be integers.", span)
+        this.fail("R1006", "Operands must be integers.", span)
       }
       if op == "AMPERSAND" {
         return (left as Int) & (right as Int)
@@ -623,11 +640,11 @@ class Evaluator {
     }
     if op == "LESS_LESS" or op == "GREATER_GREATER" or op == "GREATER_GREATER_GREATER" {
       if not (left is Int) or not (right is Int) {
-        fail("R1006", "Operands must be integers.", span)
+        this.fail("R1006", "Operands must be integers.", span)
       }
       val count = right as Int
       if count < 0 or count > 63 {
-        fail("R1006", "Shift count must be between 0 and 63.", span)
+        this.fail("R1006", "Shift count must be between 0 and 63.", span)
       }
       if op == "LESS_LESS" {
         return (left as Int) << count
@@ -653,7 +670,7 @@ class Evaluator {
         return firstText >= secondText
       }
       if not isNumber(left) or not isNumber(right) {
-        fail("R1006", "Operands must be numbers.", span)
+        this.fail("R1006", "Operands must be numbers.", span)
       }
       val first = toFloat(left)
       val second = toFloat(right)
@@ -705,7 +722,7 @@ class Evaluator {
     val start = this.eval(field(node, "start"))
     val end = this.eval(field(node, "end"))
     if not (start is Int) or not (end is Int) {
-      fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
+      this.fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
     }
     return RangeValue(start as Int, end as Int, boolField(field(node, "inclusive")))
   }
@@ -743,6 +760,18 @@ class Evaluator {
   # globals and mirrored in the unit frame: the same `DeclId` is never used both as LOCAL
   # and GLOBAL, so the mirror is invisible and lets both storages resolve without a
   # per-decl classification pass.
+  fn fail(code: String, message: String, span: Any) -> Nil {
+    val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
+    # Snapshot at the innermost point: the `finally`s pop the active frames while the
+    # exception unwinds (the tree-walk does the same in `_capture_trace`).
+    var snapshot: List[Any] = []
+    for frame in this.frames {
+      snapshot.push(frame)
+    }
+    error.trace = snapshot
+    raise error
+  }
+
   fn declaredValue(id: Int, value: Any) -> Any {
     if this.isCell(id) {
       return Cell(value)
@@ -757,7 +786,7 @@ class Evaluator {
       if this.globals.has(name) and not (this.globals[name] as Global).mutable {
         # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
         # latest declaration's name.
-        fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
+        this.fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
       }
       this.globals[name] = Global(value, this.isMutable(id))
       return
@@ -802,14 +831,14 @@ class Evaluator {
     }
     if storage == "GLOBAL" {
       if not this.globals.has(name) {
-        fail("R1003", "Undefined variable '${name}'.", span)
+        this.fail("R1003", "Undefined variable '${name}'.", span)
       }
       return (this.globals[name] as Global).value
     }
     if storage == "BUILTIN" {
       return Builtin(name)
     }
-    fail("R1003", "Undefined variable '${name}'.", span)
+    this.fail("R1003", "Undefined variable '${name}'.", span)
   }
 
   fn assign(ref: Any, value: Any, node: Any) -> Nil {
@@ -829,11 +858,11 @@ class Evaluator {
     }
     if storage == "GLOBAL" {
       if not this.globals.has(name) {
-        fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
+        this.fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
       }
       val global = this.globals[name] as Global
       if not global.mutable {
-        fail(
+        this.fail(
           "R1009",
           "'${name}' is immutable; declare it with 'var' to allow assignment.",
           field(node, "name_span"),
@@ -842,7 +871,7 @@ class Evaluator {
       global.value = value
       return
     }
-    fail(
+    this.fail(
       "R1009",
       "'${name}' is immutable; declare it with 'var' to allow assignment.",
       field(node, "name_span"),
@@ -851,7 +880,7 @@ class Evaluator {
 
   fn writeSlot(slots: Map[Int, Any], id: Int, value: Any, name: String, span: Any) -> Nil {
     if not this.isMutable(id) {
-      fail("R1009", "'${name}' is immutable; declare it with 'var' to allow assignment.", span)
+      this.fail("R1009", "'${name}' is immutable; declare it with 'var' to allow assignment.", span)
     }
     if this.isCell(id) and slots.has(id) {
       val cell = slots[id]
@@ -908,7 +937,7 @@ class Evaluator {
     if callee is Builtin {
       gap("TBuiltin/${(callee as Builtin).name}", span)
     }
-    fail("R1001", "Can only call functions and classes.", span)
+    this.fail("R1001", "Can only call functions and classes.", span)
   }
 
   fn builtinName(callee: Any) -> String {
@@ -945,10 +974,10 @@ class Evaluator {
       } else {
         message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
       }
-      fail("R1005", message, span)
+      this.fail("R1005", message, span)
     }
     if this.depth >= 10000 {
-      fail("R1015", "Stack overflow.", this.declSpan(function))
+      this.fail("R1015", "Stack overflow.", this.declSpan(function))
     }
 
     val previousFrame = this.frame
@@ -958,6 +987,8 @@ class Evaluator {
     this.closure = func
     this.inFunction = true
     this.depth = this.depth + 1
+    val displayName = textField(field(function, "display_name"))
+    this.frames.push(TraceFrame(displayName, spanFile(span), spanLine(span), spanColumn(span)))
     # The return value crosses the `finally` through a local, not through the handler's
     # value: reading `returned.value` and returning it inside the cleanup hits a backend
     # bug (#308). Restoring state in `finally` keeps the frame/closure correct on errors.
@@ -971,6 +1002,7 @@ class Evaluator {
       }
     } finally {
       this.depth = this.depth - 1
+      this.frames.pop()
       this.frame = previousFrame
       this.closure = previousClosure
       this.inFunction = previousInFunction
@@ -1013,6 +1045,46 @@ class Evaluator {
 }
 
 # --- entry --------------------------------------------------------------------
+
+# Same trimming as the tree-walk/runtime (ADR-0089): the 5 innermost frames, an elision
+# line, the 5 outermost. The snapshot is in push order (outermost first).
+fn traceLines(error: ThirError) -> List[String] {
+  val frames = error.trace
+  val total = len(frames)
+  var lines: List[String] = []
+  if total == 0 {
+    return lines
+  }
+  if total <= 10 {
+    var index = total - 1
+    while index >= 0 {
+      lines.push(traceLine(frames[index]))
+      index = index - 1
+    }
+    return lines
+  }
+  var inner = total - 1
+  val innerStop = total - 6
+  while inner > innerStop {
+    lines.push(traceLine(frames[inner]))
+    inner = inner - 1
+  }
+  lines.push("  ... ${total - 10} frames omitted\n")
+  var outer = 4
+  while outer >= 0 {
+    lines.push(traceLine(frames[outer]))
+    outer = outer - 1
+  }
+  return lines
+}
+
+fn traceLine(frame: Any) -> String {
+  if frame is TraceFrame {
+    val item = frame as TraceFrame
+    return "  at ${item.name} (${item.file}:${item.line}:${item.column})\n"
+  }
+  return ""
+}
 
 fn start() -> Nil {
   val argv = args()
@@ -1086,6 +1158,9 @@ fn start() -> Nil {
     io.writeErr(
       "${error.file}:${error.line}:${error.column}: error[${error.code}]: ${error.message}\n",
     )
+    for line in traceLines(error) {
+      io.writeErr(line)
+    }
     os.exit(70)
   } except RuntimeError as error {
     # Os erros da linguagem saem como ThirError; um RuntimeError no topo é falha do host
