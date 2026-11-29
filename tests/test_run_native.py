@@ -9,10 +9,10 @@ próprio para não herdar binário de outro nem poluir o cache da máquina.
 from __future__ import annotations
 
 import os
+import select
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +50,10 @@ def _spawn(arguments: list[str], environment: dict[str, str]) -> subprocess.Pope
 
     def _restore_sigint() -> None:
         signal.signal(signal.SIGINT, signal.SIG_DFL)
+        # A máscara também é herdada: se o runner/xdist bloqueou SIGINT no worker, o
+        # filho a herdaria bloqueada e o sinal ficaria pendente para sempre (flake).
+        if hasattr(signal, "pthread_sigmask"):
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
     return subprocess.Popen(
         [sys.executable, str(ENTRYPOINT), *arguments],
@@ -69,6 +73,7 @@ def _run(
     stdin: str | None = None,
     env: dict[str, str] | None = None,
     cwd: Path = ROOT,
+    timeout: int = TIMEOUT_SECONDS,
 ) -> subprocess.CompletedProcess[str]:
     merged = _environment(cache, env)
     return subprocess.run(
@@ -76,7 +81,7 @@ def _run(
         cwd=cwd,
         capture_output=True,
         text=True,
-        timeout=TIMEOUT_SECONDS,
+        timeout=timeout,
         input=stdin,
         env=merged,
         check=False,
@@ -342,20 +347,56 @@ def test_cc_invalido_recusa_com_e4004(tmp_path: Path, cache: Path) -> None:
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.timeout(600)
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGINT/POSIX")
 def test_sigint_sai_130_nos_dois_motores(tmp_path: Path, cache: Path) -> None:
-    script = _write(tmp_path, "while (true) {\n}\n")
+    # Aquece as unidades de runtime com um programa trivial: o build frio do runtime
+    # passa de 60 s sob xdist e faria o `select` do teste estourar antes do programa
+    # chegar a executar. O programa do teste em si continua barato depois disso.
+    warm = _write(tmp_path, 'print("warm")\n', name="warm.lx")
+    _run(["run", str(warm)], cache=cache, timeout=300)
+
+    # `io.writeErr` chega sem buffer: a linha "ready" prova que o programa já está
+    # executando (build/parse concluídos) quando o SIGINT chega — sem `sleep` corrido.
+    script = _write(tmp_path, 'io.writeErr("ready\\n")\nwhile (true) {\n}\n')
     environment = _environment(cache)
-    # Aquece o cache: a interrupção não pode cair no meio do build.
-    _run(["run", "--timeout", "50", str(script)], cache=cache)
 
     for arguments in (["run", str(script)], ["run", "--interpret", str(script)]):
         process = _spawn(arguments, environment)
-        time.sleep(0.7)
-        process.send_signal(signal.SIGINT)
-        _stdout, stderr = process.communicate(timeout=30)
+        assert process.stderr is not None
+        ready, _, _ = select.select([process.stderr], [], [], 240)
+        if not ready:
+            process.kill()
+            process.communicate()
+            pytest.fail(f"{arguments}: o programa não chegou a executar em 60 s")
+        assert process.stderr.readline() == "ready\n"
 
-        assert process.returncode == 130
+        # Um runner carregado pode perder o primeiro SIGINT (janela de startup ou
+        # máscara herdada); o contrato é a saída 130, não "o primeiro sinal basta".
+        # No `run` nativo, o binário pode ficar vivo numa sessão própria segurando os
+        # pipes herdados; quando o CLI já saiu, fechamos as pontas em vez de esperar
+        # EOF para sempre (o `communicate()` sem timeout era o hang do CI).
+        stderr = ""
+        exited = False
+        for _attempt in range(5):
+            process.send_signal(signal.SIGINT)
+            try:
+                _stdout, stderr = process.communicate(timeout=5)
+                exited = True
+                break
+            except subprocess.TimeoutExpired:
+                if process.poll() is not None:
+                    exited = True
+                    break
+                continue
+        if not exited:
+            process.kill()
+        process.wait(timeout=10)
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
+        if process.returncode != 130:
+            pytest.fail(f"{arguments}: SIGINT não encerrou o CLI (rc={process.returncode})")
         assert "KeyboardInterrupt" not in stderr
 
 
