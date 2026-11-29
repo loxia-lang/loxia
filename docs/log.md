@@ -1759,7 +1759,7 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 - `docs/spec/semantica.md` — **no-change**: semântica do interpretador inalterada.
 - `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
 
-<!-- triaged: pending -->
+<!-- triaged: 593084e -->
 
 
 
