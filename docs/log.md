@@ -1890,3 +1890,20 @@ Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S
   altera o contrato entre checker e motores.
 
 <!-- triaged: c996b84 -->
+## 2026-11-29 — THIR eval S6: builtins, namespaces nativos e sandbox
+
+Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 279/279 `same`, 0 `gap`, 0
+`divergence`; `--sandbox` passa a ser aplicado pelo avaliador).
+
+- `docs/spec/erros.md` — **updated**: `--sandbox` sai da lista de flags que só rodam no
+  tree-walk; o avaliador nega as primitivas ambientais com a mesma mensagem e o mesmo exit.
+- `docs/spec/garantias.md` — **updated**: `--sandbox` deixa de ser "interpreter-shaped" na
+  rota THIR; a fronteira de confiança é o processo do avaliador.
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: emenda registra a
+  implementação por `LOX_THIR_SANDBOX`, sem mexer em `args()`/payload.
+- `docs/plano-de-motores.md` — **updated**: S6 fechado, contagem do G1 em 279 e o que resta
+  (S7/S8) antes do G1/G2.
+- `docs/tech/thir.md` — **no-change**: o modelo/serialização v1 não mudou; builtins e
+  namespaces são despacho do avaliador, não shape do THIR.
+
+<!-- triaged: d32864c -->

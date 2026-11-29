@@ -313,10 +313,12 @@ and stdlib decisions. What is still aspirational is marked.
 - **Native-only capabilities under `--interpret`/REPL.** They are refused at compile time
   (`E3021`); there is no interpreted fallback and no promise that the interpreter can run
   every program ([ADR-0128](../adr/0128-contrato-de-motores.md)).
-- **Interpreter-shaped flags on the binary.** `--json`/`--json-lines`/`--sandbox`/`--stdin`
-  and non-default diagnostic formats are interpreter contracts; `run` executes them on the
+- **Interpreter-shaped flags on the binary.** `--json`/`--json-lines`/`--stdin` and
+  non-default diagnostic formats are interpreter contracts; `run` executes them on the
   tree-walk until the binary grows equivalents
-  (issue [#261](https://github.com/loxia-lang/loxia/issues/261)).
+  (issue [#261](https://github.com/loxia-lang/loxia/issues/261)). `--sandbox` is not in that
+  list: the THIR evaluator applies it to the program, with the same denial message as the
+  tree-walk.
 - **Backend availability in a minimal install.** Without `llvmlite`/`libgc`/`cc` the AOT path
   refuses with `E4004` and an install hint; it does not degrade silently to the interpreter.
 - **Programs above the memory budget** in the binary (default hard cap of 512 MiB and

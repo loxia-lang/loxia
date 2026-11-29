@@ -520,9 +520,12 @@ anyway (`lowerable`, e.g. `1 + true`) is deferred and becomes the same `Rxxxx`/e
 binary. `run --interpret` keeps the gradual check: a missing annotation stays silent (`Any`),
 and the same deferral applies. There is no silent fallback between engines.
 
-`--json`, `--json-lines`, `--error-format` other than `human`, `--sandbox`, `--stdin` and
+`--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
 `--color=always` execute on the tree-walk (they are interpreter output contracts, not binary
-ones); the `--help` of `run` says so. Without `llvmlite`/`libgc`/`cc` the AOT path refuses
+ones); the `--help` of `run` says so. `--sandbox` is honored by both engines: with
+`--engine=thir` the evaluator applies the profile to the program before executing the
+primitive (the CLI does not execute the program, so it cannot enforce it); the denial message
+and exit are the same as the tree-walk's. Without `llvmlite`/`libgc`/`cc` the AOT path refuses
 with `E4004` and an install hint, and `--interpret` still runs; a **cache hit does not consult
 the toolchain** (the stored binary is standalone), so that refusal applies to a cold build and
 to `--no-cache`. `run` does not print warnings in either engine (I1 compares stderr); `-Werror`
