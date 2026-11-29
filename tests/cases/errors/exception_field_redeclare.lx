@@ -1,0 +1,13 @@
+# E2007 para campo herdado de classe nativa: "a mesma classe ou a subclasse"
+# (docs/spec/erros.md). Antes, o resolver não conhecia os campos de `Exception`,
+# o `--check` passava e os motores divergiam (R1014 na árvore, R1013 no binário).
+class MyError(Exception) {
+  val message: String
+
+  fn init(message: String) {
+    this.message = message
+  }
+}
+
+raise MyError("boom")
+# expect error: Field 'message' already declared.

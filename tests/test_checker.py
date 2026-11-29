@@ -714,6 +714,44 @@ def test_field_redeclare_superclass(
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        # Subclasse direta de uma classe nativa.
+        """
+        class E(Exception) {
+          val message: String
+        }
+        """,
+        # Herança transitiva: E não declara campos, mas herda os de `Exception`.
+        """
+        class E(Exception) {
+          fn init(m: String) { this.message = m }
+        }
+        class F(E) {
+          var site: String
+        }
+        """,
+    ],
+)
+def test_field_redeclare_builtin_superclass(
+    source: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`Exception`/`RuntimeError` também têm campos para o E2007 (I1).
+
+    Antes, o resolver só conhecia classes do fonte: `val message` numa subclasse de
+    `Exception` passava no `--check` e os motores divergiam — a árvore dava `R1014` na
+    declaração e o binário `R1013` na construção.
+    """
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "already declared." in captured.err
+    assert "E2007" in captured.err
+
+
+@pytest.mark.parametrize(
     "source,message",
     [
         (

@@ -134,6 +134,7 @@
     "tests/cases/errors/entry_main_error_type.lx": "054beed43655a5dfe0fef9bfd5387acc5627478910beb040731642b11ce807fc",
     "tests/cases/errors/entry_main_generic.lx": "ba0bcf0cff97e688c5484e791960e03dd4ec2b754ea4b5858709c53959671d98",
     "tests/cases/errors/entry_main_params.lx": "c3ec9c938fdad70f586fcacc05495e07c9fc9191d3e815b01860ea6dbc2f6b68",
+    "tests/cases/errors/exception_field_redeclare.lx": "542ffd18a67709373c8d70b93f3155a9938311e719100d4ce8575c1dab25ed0d",
     "tests/cases/errors/field_immutable.lx": "0b1e4a3b36a901c906a77ad634f78604b31f73f7756532f602d635e712d925c2",
     "tests/cases/errors/field_inherit_redeclare.lx": "dbd848843a222e7b379a3681ecdbebd486f712f0dee4aacca6bdf6df18d900c6",
     "tests/cases/errors/field_redeclare.lx": "64691ce1d91b954e88bda82353600876b2a164104e6a63c2290fa19c87b372c6",
@@ -1331,6 +1332,26 @@
             "column": 4,
             "line": 1,
             "offset": 3
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/exception_field_redeclare.lx": [
+      {
+        "code": "E2007",
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 5,
+            "offset": 283
+          },
+          "file": "tests/cases/errors/exception_field_redeclare.lx",
+          "start": {
+            "column": 7,
+            "line": 5,
+            "offset": 276
           }
         }
       }
@@ -3841,6 +3862,7 @@
     "tests/cases/errors/entry_main_error_type.lx": "1a0c902313323fa39e5d79eec2599e7a0cebe637321cd839e38430f90754829b",
     "tests/cases/errors/entry_main_generic.lx": "6541228c36ea0f9fd01dfeade786df66443a267dc5052fb59722c0cc6ee7e5ca",
     "tests/cases/errors/entry_main_params.lx": "6ddecccd9657c9833323a91942e6484d10922a9d2ccdb13785a181de5e75194f",
+    "tests/cases/errors/exception_field_redeclare.lx": "b14670635c9096a6ce5677bbd28b3e1d95f0661b3a999b920765bbaadd3b5650",
     "tests/cases/errors/field_immutable.lx": "25aacc933bf51c8f89c8fc8e8b94b1f2ad18e65a61ba461979c5584a7d82e9f6",
     "tests/cases/errors/field_inherit_redeclare.lx": "369c5d427f092d9e73310a440a42c58b4a794d0bcdb3f313b637897a2680bb9b",
     "tests/cases/errors/field_redeclare.lx": "4f0e8c14281573eea12effcf3b8066f3c5ccf2428b92d6bd279b4f026626bd13",

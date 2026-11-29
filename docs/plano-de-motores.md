@@ -63,7 +63,8 @@ Dependências que não podem ser ignoradas:
   transição), payload em arquivo temporário e avaliador empacotado no wheel; a REPL fica no
   tree-walk congelado até a F5 e o G3 cobre execução one-shot.
 - **F3 tem harness decidido** ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)):
-  G1 em dois blocos (avaliador 272 + recusas 111), corpus inteiro desde o primeiro relatório,
+  G1 em dois blocos (avaliador 278 + recusas 112, retrato de 2026-11-29), corpus inteiro
+  desde o primeiro relatório,
   processo por caso via `run --engine=thir`, relatório com `pass`/`divergence`/`gap`/`internal`/
   `skip`, ledger de soak e fuzz por mutação de fonte.
 - **#291 entra antes do G1/G2**: parênteses opcionais em `if`/`while`
@@ -102,7 +103,7 @@ Um módulo congela quando **todos** valem. O portão é verificável; a data nã
 
 | Portão | Critério | Como medir |
 | --- | --- | --- |
-| **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, hoje 272) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, hoje 111), byte a byte | `tests/corpus_manifest.py` + harness [ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md) |
+| **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, 278 em 2026-11-29) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, 112), byte a byte | `tests/corpus_manifest.py` + harness [ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md) |
 | **G2 Soak** | 4 semanas / 1 corrida completa por dia (N=28) sem divergência; fuzz de 24 h sem diff | ledger `tests/thir_eval/soak.json` + campanha de fuzz |
 | **G3 Default** | o substituto é o caminho padrão; o antigo só roda no corpus congelado | flag/engine padrão |
 | **G4 Docs** | `spec/garantias.md` + ADR + CHANGELOG registram o congelamento e a cobertura ("linguagem ≤ versão N") | diff de docs revisado |
@@ -174,6 +175,8 @@ Python. "Self-hosted" é o objetivo pessoal; o checker é a conta.
 | Port do checker escorrega | F6 sem paridade | Nível 1 entregue; checker Python como build service; issue separada |
 | Front pinado pelo checker | F5 não congela | ponte AST JSON antes de F5; round-trip testado |
 | THIR vira CFG | nós de fluxo/phi no THIR | THIR é árvore; controle desce para a IR do backend |
+| Avaliador estoura a pilha do host antes das 10k chamadas Lox | R1015 cedo demais, ou crash | contador de chamadas Lox no avaliador + limite de host próprio (medido: ~1M frames na reserva de 128 MiB); guarda vira diagnóstico estável |
+| Parse do payload domina a latência | caso de 2,4 MB ≈ 0,46 s e ~106 MB | processo por caso (ADR-0159); medição no primeiro relatório; lote só com ADR |
 | Tentação da VM | "o REPL precisa ser rápido" | decisão explícita; um interpretador; medir antes |
 | Golden drift | expectation muda "para passar" | golden do núcleo gerado pelo Python congelado; diff revisado |
 | Cache do `run` erra | binário velho/stale | chave cobre fonte+deps+compilador+flags+plataforma+heap; teste de invalidação |
