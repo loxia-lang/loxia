@@ -9,8 +9,10 @@ avaliador (6 frames por nível) e prova as duas metades do orçamento:
   `R1015` — é por isso que o avaliador pede um orçamento próprio;
 - com `thir_eval.MAX_CALL_DEPTH`, os mesmos 120.000 frames rodam e saem 0.
 
-A calibração ponta a ponta (10.000 chamadas Lox x k do avaliador real) entra junto com S4,
-quando o avaliador tiver chamadas de função; até lá este probe é o que mede o teto.
+A calibração tem duas metades: este probe (120.000 frames de host, a forma do avaliador) e o
+diferencial de 10.000 chamadas (`stack_depth_ok.lx`/`stack_overflow.lx`), que fecha a conta
+10.000 x 6-10 no G1. O probe falha se o orçamento do host voltar ao default ou se o avaliador
+perder a margem.
 """
 
 from __future__ import annotations

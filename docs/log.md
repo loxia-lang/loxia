@@ -1817,3 +1817,22 @@ passava e os motores divergiam, `R1014` na árvore × `R1013` no binário).
   #301 (`795e906`); a pendência ali é só o SHA do squash (`f893203`), que o marcador cobre.
 
 <!-- triaged: df6789a -->
+
+## 2026-11-29 — F3 rebaseado sobre dev (#305/#306) e triagem do intervalo
+
+Intervalo: `bf868fc` (S1 #306 + S2 da F3 rebaseados sobre o dev que já tem #305). O `--engine`
+e o THIR eval não mudam contrato de linguagem; o #305 só acrescentou a regra de campo nativo.
+
+- `docs/spec/erros.md` — **updated**: a linha do `E2007` já incorpora "or with a native class
+  field" (commit do #305, dentro do intervalo); a F3 não adiciona código ou mensagem nova.
+- `docs/spec/semantica.md` — **updated**: a seção de classes registra a colisão com campo de
+  classe nativa (`Exception.message`) e o idioma `this.message = ...`.
+- `docs/spec/garantias.md` — **no-change**: gerada; `make docs-sync` não teve diff e a F3 não
+  adiciona caso de corpus (o caso novo do #305 é `COMPILE_ERRORS`, fora da tabela).
+- `docs/tech/test-coverage.md` — **no-change**: gerada; `make docs-sync` não teve diff.
+- `docs/decisoes.md` — **no-change**: o ADR-0163 já está indexado; a emenda do ADR-0157
+  (`--max-heap`) não cria decisão nova.
+- `docs/tech/mcp.md` — **no-change**: o servidor MCP e as primitivas não mudam.
+- `docs/tech/test-report.md` — **no-change**: `loxia test`/`--json` não mudam.
+
+<!-- triaged: bf868fc -->
