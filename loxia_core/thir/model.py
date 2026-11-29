@@ -96,9 +96,8 @@ class Ref:
     Para `CAPTURE`, a posição no `env` é o índice do `decl` na tupla
     `TFunction.captures` da função que contém o uso. A ordem das capturas é canônica
     (nome), então dois produtores independentes chegam ao mesmo índice.
-    O motor pode mapear o slot pelo nome dentro do escopo (o resolver garante
-    unicidade por escopo — E2001) ou pelo `decl`; o contrato é o `storage`, não o
-    algoritmo de busca do lowering.
+    O motor resolve o slot pelo `decl`; o contrato é o `storage` mais o `DeclId`,
+    não uma busca pelo nome no lowering.
     """
 
     storage: Storage

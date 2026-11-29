@@ -4,7 +4,9 @@ fn make() -> fn() -> String {
       return "local"
     }
   }
-  return fn() -> String { return C().hi() }
+  return fn() -> String {
+    return C().hi()
+  }
 }
 
 print(make()())

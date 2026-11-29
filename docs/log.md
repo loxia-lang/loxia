@@ -1718,6 +1718,16 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 <!-- triaged: 4b6b897 -->
 
+## 2026-11-28 — CI do #302: cobertura e snapshots
+
+- `docs/tech/thir.md` — **no-change**: a página já diz que o slot é resolvido pelo
+  `Decl`; o docstring de `Ref` no modelo alinhou com ela.
+- `docs/tech/control-ir.md` — **no-change**: só mudou docstring/THIR e o caso de teste;
+  o control-IR não muda.
+
+<!-- triaged: pending -->
+
+
 
 
 
