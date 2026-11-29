@@ -1738,6 +1738,19 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 <!-- triaged: c2b1d48 -->
 
+## 2026-11-28 — #290: pré-existentes (genéricos) e gap de captura
+
+- `docs/tech/thir.md` — **updated**: função genérica que captura variável externa é
+  recusada com E4001 e vive em `PENDING`; a chamada sem captura é monomorfizada pelo `Decl`.
+- `docs/spec/garantias.md` — **updated**: 3 `PENDING` (bytes_method_value, local_generic_class,
+  generic_local_function_capture_outer).
+- `docs/spec/semantica.md` — **no-change**: a semântica do interpretador não muda; o gap é
+  só do backend.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
+<!-- triaged: pending -->
+
+
 
 
 

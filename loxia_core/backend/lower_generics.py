@@ -419,6 +419,11 @@ class GenericLowering(LoweringBase):
         line: int | None = None,
     ) -> FunctionInfo:
         name = fn.name or ""
+        if fn.captures:
+            raise _unsupported(
+                "Generic functions that capture outer variables",
+                line if line is not None else self._decl_line(fn.id),
+            )
         key = (
             name,
             tuple(display(arg) for arg in type_args),

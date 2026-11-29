@@ -71,7 +71,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 4 |
 
-**274 cases** across 14 levels compile and agree; **2 in `PENDING`** (`bytes_method_value` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
+**274 cases** across 14 levels compile and agree; **3 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**

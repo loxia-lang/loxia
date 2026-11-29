@@ -322,6 +322,7 @@ PENDING: dict[str, str] = {
     # não uma promessa: o teste diferencial só roda o que está em LEVELS.
     "tests/cases/bytes/bytes_method_value.lx": "l6",
     "tests/cases/local_generic_class.lx": "l6",
+    "tests/cases/generic_local_function_capture_outer.lx": "l6",
 }
 
 COMPILE_ERRORS: frozenset[str] = frozenset(

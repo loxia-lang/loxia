@@ -1,0 +1,13 @@
+# PENDING: função genérica local que captura variável externa ainda não tem
+# suporte no backend (E4001); o interpretador a executa.
+fn make(n: Int) -> fn() -> Int {
+  fn add[T](x: T) -> Int {
+    return n
+  }
+  return fn() -> Int {
+    return add(1)
+  }
+}
+
+print(make(7)())
+# expect: 7

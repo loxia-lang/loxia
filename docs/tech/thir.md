@@ -95,6 +95,9 @@ Função genérica **não é valor** em runtime (o checker recusa usá-la como v
 não entra em `captures`; a chamada é monomorfizada pelo `Decl` (inclusive quando a função é
 local e a chamada está dentro de uma closure).
 
+Função genérica que **captura variável externa** ainda é gap declarado do backend: a chamada
+é recusada com `E4001 ... not supported by the backend yet` e o caso vive em `PENDING`.
+
 `Ref` não carrega `depth`. O `depth` do resolver existia para o motor caminhar o encadeamento
 de escopos; com captura explícita por função, o encadeamento já está resolvido na lista.
 
