@@ -47,11 +47,12 @@ elas implicam silenciosamente o tree-walk. O G3 muda o dono da rota interpretada
    - O build ganha um knob interno `max_call_depth` (`loxia_core/backend/driver.py`), que
      substitui `-DLOX_MAX_CALL_DEPTH` **só** no binário que o pedir; o default continua
      `MAX_CALL_DEPTH` (10.000) e o contrato do produto não muda.
-   - O avaliador é compilado com **250.000** frames de host (`THIR_EVAL_MAX_CALL_DEPTH` em
-     `loxia/thir_eval.py`), ~25× o pior caso do corpus, e a chave do cache do avaliador inclui
+   - O avaliador é compilado com **250.000** frames de host (`MAX_CALL_DEPTH` em
+     `loxia/thir_eval.py`), 2,5–4,2× o pior caso (10.000 chamadas × 6–10 frames de host), e a
+     chave do cache do avaliador inclui
      esse valor (mudar o orçamento recompila).
    - O contrato de **10.000 chamadas Lox** é aplicado pelo próprio avaliador, com contador
-     (S4, quando chamadas existirem): a 10.001ª vira `R1015` com o `Decl.span` do chamado e o
+     (a partir da fatia de chamadas): a 10.001ª vira `R1015` com o `Decl.span` do chamado e o
      trace, capturável, igual ao oráculo.
    - A guarda: um `RuntimeError` de host que escapar até o topo do avaliador é traduzido para
      `E4001` + `hint: --engine=tree` (exit 65), nunca um panic cru. O avaliador levanta
@@ -59,7 +60,8 @@ elas implicam silenciosamente o tree-walk. O G3 muda o dono da rota interpretada
      host.
    - **Calibração:** `tests/test_thir_stack.py` compila um probe com o mesmo knob e exige
      ≥ 120.000 frames hospedados (a forma do avaliador); a calibração ponta a ponta (10.000
-     chamadas Lox × k) entra junto com S4, quando o avaliador tiver chamadas, e falha se a
+     chamadas Lox × k) entra com a fatia de chamadas (`stack_depth_ok.lx`/`stack_overflow.lx`
+     no diferencial) e falha se a
      margem cair abaixo de 2×.
    - **Gatilhos para trocar a abordagem** (work-stack de expressões: `eval` iterativo com
      pilha explícita, chamadas ainda recursivas): (a) plataforma suportada com stack utilizável
@@ -72,8 +74,9 @@ elas implicam silenciosamente o tree-walk. O G3 muda o dono da rota interpretada
    `TGet.name_span`, `TIndex.bracket_span`, `TClass.superclass_span`, `TSuper.method_span`,
    `TAssign.name_span`, `TMatch`/`TRaise` cujo `span` começa no keyword) e `Decl.span` para
    nomes (`R1013` de campo, variável de `for-in`, declaração do `R1015`). A tabela completa
-   fica em [`docs/tech/thir.md`](../tech/thir.md) e é policiada pelo diferencial (G1) e pelo
-   fuzz (G2). Se um sítio ambíguo aparecer, ele vira um campo **aditivo** na v1 (produtor e
+   fica em [`docs/tech/thir.md`](../tech/thir.md). O diferencial (G1) policia as linhas dos
+   nós que o avaliador já executa; as demais são contrato declarado e cada fatia passa a
+   exercitá-las. Se um sítio ambíguo aparecer, ele vira um campo **aditivo** na v1 (produtor e
    leitor viajam juntos), com caso golden — nunca um `schema_version` novo por causa disso.
 3. **No G3, as flags são implementadas ou recusadas por nome.** `--sandbox`, `--stdin`,
    `--debug` e `--timeout` são requisitos do G3 (o avaliador aplica a política de sandbox ao
@@ -119,7 +122,7 @@ elas implicam silenciosamente o tree-walk. O G3 muda o dono da rota interpretada
 
 | Alternativa | Por que não |
 | --- | --- |
-| Work-stack de expressões já na S2 | Custo de ~1 fatia (máquina de fases por nó) para um teto que o Linux hospeda com 25× de margem; fica como gatilho declarado, não como trabalho especulativo. |
+| Work-stack de expressões já na S2 | Custo de ~1 fatia (máquina de fases por nó) para um teto que o Linux hospeda com 2,5–4,2× de folga; fica como gatilho declarado, não como trabalho especulativo. |
 | CEK completo | Zero recursão de host, mas é a maior implementação, a mais lenta, e beira a VM que o plano veta; só com decisão própria se o self-host rodar dentro do avaliador. |
 | Não elevar o limite do host | O corpus tem `f(10000)`; o avaliador falharia no G1 antes do contrato da linguagem. |
 | Contar frames do host no avaliador | Não há como ler a profundidade do host na linguagem; o contador de chamadas Lox + a guarda no topo cobrem o contrato e a falha de host. |
@@ -134,8 +137,9 @@ elas implicam silenciosamente o tree-walk. O G3 muda o dono da rota interpretada
   iguais ao oráculo (S1) e, a partir de S4, `f(10000)` → `R1015` catchable com o trace igual.
 - `tests/thir_eval_parity.py` (S7) exige zero divergência; um sítio de erro errado aparece como
   `divergence` de stderr.
-- `make check` e `make docs-fresh` verdes; a tabela de sítios em `docs/tech/thir.md` é coberta
-  por `tests/test_thir_docs.py` se a página declarar a seção.
+- `make check` e `make docs-fresh` verdes; `tests/test_thir_docs.py` garante que todo nó do
+  modelo aparece em `docs/tech/thir.md`, e o diferencial exercita as linhas de erro à medida
+  que cada fatia chega.
 
 ## Referências
 

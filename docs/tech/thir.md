@@ -357,6 +357,13 @@ garantidos pelo checker (não aparecem num payload check-limpo: `except` de tipo
 interface desconhecida, campo duplicado, `raise` de não-exceção) ou pertencem à robustez de
 payload (`E4002`).
 
+A tabela é o **contrato de mapeamento do modelo**: cada linha fixa o span que o avaliador (e
+qualquer motor THIR futuro) usa quando aquele nó é avaliado. Cobertura da F3 hoje: escalares e
+operadores, `TVar`/`TAssign`, `TCall`, `TRange`, `TForIn`, `TFnDecl`/`TReturn` e `TThis`. Nós de
+classes, containers, `match`, `is`/`as`, `raise`/`try` e o `entry` ainda saem como `E4001` (gap
+declarado, não divergência) e passam a usar a linha correspondente quando a fatia chega. O G1
+mede a paridade por caso; a tabela não é um checklist de implementação.
+
 | Erro | Nó | Span |
 | --- | --- | --- |
 | `R1003` variável indefinida | `TVar` | `span` (o nó só carrega o nome) |
