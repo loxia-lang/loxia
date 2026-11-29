@@ -1761,6 +1761,14 @@ Intervalo: 79f454a..HEAD (fixes do converge).
 
 <!-- triaged: 593084e -->
 
+## 2026-11-28 — #303: gramática da recusa de classe local genérica
+
+- `docs/spec/garantias.md` — **no-change**: só a mensagem E4001 mudou; contagens iguais.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` idênticos.
+
+<!-- triaged: 6e191f7 -->
+
+
 
 
 
