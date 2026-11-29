@@ -72,11 +72,17 @@ REGEX_CRATE_LOCK = bundle_dir("native") / "regex" / "Cargo.lock"
 RUNTIME_FLAGS = ("-O2", "-std=c11")
 
 
-def _runtime_flags(heap_bytes: int) -> tuple[str, ...]:
+def _runtime_flags(heap_bytes: int, max_call_depth: int = MAX_CALL_DEPTH) -> tuple[str, ...]:
+    """Flags do runtime; `max_call_depth` só é diferente do contrato no build do avaliador.
+
+    O contrato de 10.000 chamadas Lox ([ADR-0077]) é do programa. O avaliador THIR é um
+    programa Loxia que hospeda outro: cada chamada Lox custa ~6-10 ativações de host, então
+    ele pede um orçamento interno maior (ADR-0163). Nada disso muda o binário do usuário.
+    """
     return (
         *RUNTIME_FLAGS,
         f"-DLOX_GC_MAX_HEAP_BYTES={heap_bytes}ull",
-        f"-DLOX_MAX_CALL_DEPTH={MAX_CALL_DEPTH}",
+        f"-DLOX_MAX_CALL_DEPTH={max_call_depth}",
         f"-DLOX_TRACE_HEAD={TRACE_HEAD}",
         f"-DLOX_TRACE_TAIL={TRACE_TAIL}",
         f"-DLOX_STACK_RESERVE_BYTES={NATIVE_STACK_RESERVE_BYTES}ull",
@@ -92,6 +98,7 @@ def build(
     stem: str,
     source_path: str = "<lox>",
     max_heap: int | None = None,
+    max_call_depth: int | None = None,
     debug: bool = False,
 ) -> Path | None:
     """Gera a saída pedida. Devolve o arquivo criado (ou `None` quando foi o stdout)."""
@@ -126,9 +133,10 @@ def build(
 
     target = output or Path(stem)
     heap_bytes = DEFAULT_HEAP_BYTES if max_heap is None else max_heap
+    depth = MAX_CALL_DEPTH if max_call_depth is None else max_call_depth
     regex_used = _uses_regex(module)
     try:
-        _link(object_bytes, target, heap_bytes, regex_used)
+        _link(object_bytes, target, heap_bytes, regex_used, depth)
     except BackendError:
         raise
     except Exception as error:
@@ -176,7 +184,13 @@ def runtime_sources(regex: bool) -> tuple[Path, ...]:
     return tuple(RUNTIME_DIR / name for name in names)
 
 
-def _link(object_bytes: bytes, target: Path, heap_bytes: int, regex: bool) -> None:
+def _link(
+    object_bytes: bytes,
+    target: Path,
+    heap_bytes: int,
+    regex: bool,
+    max_call_depth: int,
+) -> None:
     compiler = _compiler()
     sources = runtime_sources(regex)
 
@@ -184,7 +198,9 @@ def _link(object_bytes: bytes, target: Path, heap_bytes: int, regex: bool) -> No
         build_dir = Path(directory)
         program_object = build_dir / "program.o"
         program_object.write_bytes(object_bytes)
-        runtime_objects = _runtime_objects(compiler, build_dir, heap_bytes, sources, regex)
+        runtime_objects = _runtime_objects(
+            compiler, build_dir, heap_bytes, sources, regex, max_call_depth
+        )
 
         command = [
             compiler,
@@ -205,7 +221,12 @@ def _link(object_bytes: bytes, target: Path, heap_bytes: int, regex: bool) -> No
 
 
 def _runtime_objects(
-    compiler: str, build_dir: Path, heap_bytes: int, sources: tuple[Path, ...], regex: bool
+    compiler: str,
+    build_dir: Path,
+    heap_bytes: int,
+    sources: tuple[Path, ...],
+    regex: bool,
+    max_call_depth: int,
 ) -> tuple[Path, ...]:
     """Compila as unidades do runtime uma vez por (fontes, compilador, flags).
 
@@ -216,7 +237,7 @@ def _runtime_objects(
     """
     cache = _runtime_cache_dir()
     if cache is not None:
-        key = _runtime_key(compiler, heap_bytes, sources, regex)
+        key = _runtime_key(compiler, heap_bytes, sources, regex, max_call_depth)
         directory = cache / f"runtime-{key}"
         objects = tuple(directory / f"{source.stem}.o" for source in sources)
         if all(object_.is_file() and object_.stat().st_size > 0 for object_ in objects):
@@ -229,7 +250,9 @@ def _runtime_objects(
                     continue
                 temporary = directory / f"{source.stem}.{os.getpid()}.tmp.o"
                 try:
-                    _compile_runtime_unit(compiler, source, temporary, directory, heap_bytes)
+                    _compile_runtime_unit(
+                        compiler, source, temporary, directory, heap_bytes, max_call_depth
+                    )
                     os.replace(temporary, object_)
                 finally:
                     temporary.unlink(missing_ok=True)
@@ -240,7 +263,7 @@ def _runtime_objects(
     fallback: list[Path] = []
     for source in sources:
         object_ = build_dir / f"runtime_{source.stem}.o"
-        _compile_runtime_unit(compiler, source, object_, build_dir, heap_bytes)
+        _compile_runtime_unit(compiler, source, object_, build_dir, heap_bytes, max_call_depth)
         fallback.append(object_)
     return tuple(fallback)
 
@@ -251,12 +274,13 @@ def _compile_runtime_unit(
     output: Path,
     sanitized_dir: Path,
     heap_bytes: int,
+    max_call_depth: int,
 ) -> None:
     try:
         _run(
             [
                 compiler,
-                *_runtime_flags(heap_bytes),
+                *_runtime_flags(heap_bytes, max_call_depth),
                 "-c",
                 str(source),
                 "-o",
@@ -269,7 +293,13 @@ def _compile_runtime_unit(
         ) from error
 
 
-def _runtime_key(compiler: str, heap_bytes: int, sources: tuple[Path, ...], regex: bool) -> str:
+def _runtime_key(
+    compiler: str,
+    heap_bytes: int,
+    sources: tuple[Path, ...],
+    regex: bool,
+    max_call_depth: int,
+) -> str:
     digest = hashlib.sha256()
     for path in (*sources, *RUNTIME_HEADERS):
         try:
@@ -281,7 +311,7 @@ def _runtime_key(compiler: str, heap_bytes: int, sources: tuple[Path, ...], rege
         digest.update(source)
     digest.update(compiler.encode("utf-8"))
     digest.update(_compiler_version(compiler).encode("utf-8"))
-    digest.update(" ".join(_runtime_flags(heap_bytes)).encode("utf-8"))
+    digest.update(" ".join(_runtime_flags(heap_bytes, max_call_depth)).encode("utf-8"))
     # `CPATH` muda de onde vem o `gc.h`; incluir evita cache de header trocado.
     digest.update(os.environ.get("CPATH", "").encode("utf-8"))
     if regex:

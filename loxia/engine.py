@@ -693,6 +693,7 @@ class Loxia:
         output: Path | None,
         stem: str,
         max_heap: int | None = None,
+        max_call_depth: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
     ) -> bool:
@@ -707,6 +708,7 @@ class Loxia:
             output=output,
             stem=stem,
             max_heap=max_heap,
+            max_call_depth=max_call_depth,
             command=command,
             warn_unused=warn_unused,
         )
@@ -783,10 +785,15 @@ class Loxia:
         output: Path | None,
         stem: str,
         max_heap: int | None = None,
+        max_call_depth: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
     ) -> bool:
-        """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`."""
+        """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`.
+
+        `max_call_depth` é interno: só o build do avaliador THIR pede um orçamento de
+        pilha do host maior que o contrato da linguagem (ADR-0163).
+        """
         thir_module = self.prepare_thir(
             statements,
             command=command,
@@ -864,6 +871,7 @@ class Loxia:
                 stem=stem,
                 source_path=self._file,
                 max_heap=max_heap,
+                max_call_depth=max_call_depth,
                 debug=self.debug,
             )
         except BackendError as error:

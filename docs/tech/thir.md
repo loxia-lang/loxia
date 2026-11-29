@@ -347,3 +347,42 @@ mesmo contrato: o site do erro é o token do operador.
 8. exceções/enums/`match` (`lower_exceptions`, `lower_enums`), remoção de `captures.py` e
    das assinaturas antigas (`driver`, `engine`).
 
+
+## Sítios de erro do runtime (F3, [ADR-0163](../adr/0163-orcamento-de-pilha-sitios-de-erro-e-g3.md))
+
+O tree-walk levanta cada erro de runtime com um **token** específico; o avaliador precisa do
+mesmo `file:line:col` para o stderr bater byte a byte (I1). O THIR v1 não tem um campo
+`error_span` por nó: o mapa abaixo diz qual span o avaliador usa. Erros fora desta tabela são
+garantidos pelo checker (não aparecem num payload check-limpo: `except` de tipo inválido,
+interface desconhecida, campo duplicado, `raise` de não-exceção) ou pertencem à robustez de
+payload (`E4002`).
+
+A tabela é o **contrato de mapeamento do modelo**: cada linha fixa o span que o avaliador (e
+qualquer motor THIR futuro) usa quando aquele nó é avaliado. Cobertura da F3 hoje: escalares e
+operadores, `TVar`/`TAssign`, `TCall`, `TRange`, `TForIn`, `TFnDecl`/`TReturn` e `TThis`. Nós de
+classes, containers, `match`, `is`/`as`, `raise`/`try` e o `entry` ainda saem como `E4001` (gap
+declarado, não divergência) e passam a usar a linha correspondente quando a fatia chega. O G1
+mede a paridade por caso; a tabela não é um checklist de implementação.
+
+| Erro | Nó | Span |
+| --- | --- | --- |
+| `R1003` variável indefinida | `TVar` | `span` (o nó só carrega o nome) |
+| `R1009` atribuição a imutável | `TAssign` | `name_span` |
+| `R1006` operandos/operadores, `R1002` divisão/módulo por zero, `R1014` overflow de `Int`/expoente, `R1011` cast, limites de range | `TUnary`, `TBinary`, `TRange`, `TIs`, `TAs` | `op_span` |
+| `R1001` valor não chamável, `R1005` aridade, `R1006` de conversão (`Int()`/`Float()`), spread inválido | `TCall` | `paren_span` |
+| `R1004` propriedade/variante indefinida, "only instances have properties/fields" | `TGet`, `TSet` | `name_span` |
+| `R1007` índice fora dos limites, `R1006` tipo do índice, "only lists and maps can be indexed" | `TIndex`, `TIndexSet` | `bracket_span` |
+| `R1004` de `super.m` | `TSuper` | `method_span` |
+| `R1006`/`R1014` de `match` (scrutinee, variante, sem braço) | `TMatch` | `span` (começa no `match`) |
+| `R1012` iteração de `for-in` (não iterável, protocolo `iter`/`next`) | `TForIn` | `Decl.span` do `decl` (nome da variável) |
+| `R1013` campo não inicializado | `TField` | `Decl.span` do `decl` (nome do campo) — **não** `TField.span` |
+| `R1014` superclasse não é classe | `TClass` | `superclass_span` |
+| `R1015` estouro de pilha | `TFunction`/`TClass` | `Decl.span` do chamado nomeado; `TFunction.decl_span` para lambda (começa no `fn`) |
+| `R1010` exceção não tratada / re-raise | `TRaise` | `span` (começa no `raise`) |
+| `R1016` `Err` do entry | — | sem posição (a mensagem vem do valor) |
+| `R1014` de destructuring ("only a tuple", aridade) | `TDestructureStmt` | `Decl.span` do primeiro `TNamePattern` do padrão |
+
+`Decl.span` é o token do **nome** (não o span mesclado da declaração); é o mesmo site que o
+tree-walk usa em `_iterate`, `_bind_pattern` e na checagem de campo inicializado. `TFunction.id`
+é o `Decl` da função nomeada, então o `R1015` do chamado sai por ele; `decl_span` (mesclado,
+começando no `fn`) só serve para lambda.

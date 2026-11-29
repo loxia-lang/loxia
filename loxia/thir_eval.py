@@ -26,6 +26,10 @@ from loxia_core.frontend.stmt import Stmt
 
 ENTRY_NAME = "main.lx"
 CACHE_KIND = "thir-eval"
+# O avaliador hospeda 10.000 chamadas Lox; com ~6-10 frames de host por chamada, 250k dá
+# ~25x o pior caso do corpus. O contrato da linguagem continua 10.000 (ADR-0163): quem o
+# aplica é o contador do próprio avaliador, não o host.
+MAX_CALL_DEPTH = 250_000
 
 
 def entry() -> Path:
@@ -58,7 +62,7 @@ class Evaluator:
         texts = self.lox.closure_texts()
         request = native_cache.BuildRequest(
             entry=entry(),
-            flags=("emit=exe", "thir-eval"),
+            flags=("emit=exe", "thir-eval", f"max-call-depth={MAX_CALL_DEPTH}"),
             stamp=native_cache.toolchain_stamp(),
         )
         key = native_cache.build_key(request, texts)
@@ -100,6 +104,7 @@ class Evaluator:
             emit="exe",
             output=target,
             stem="thir_eval",
+            max_call_depth=MAX_CALL_DEPTH,
             command="run",
             warn_unused=False,
         )

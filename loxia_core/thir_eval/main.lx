@@ -223,6 +223,12 @@ class Evaluator {
       }
       fail("R1006", "Operand must be a number.", field(node, "op_span"))
     }
+    if op == "TILDE" {
+      if operand is Int {
+        return ~(operand as Int)
+      }
+      fail("R1006", "Operand must be an integer.", field(node, "op_span"))
+    }
     gap("TUnary/${op}", field(node, "op_span"))
   }
 
@@ -290,6 +296,46 @@ class Evaluator {
         return toFloat(left) % toFloat(right)
       }
       fail("R1006", "Operands must be numbers.", span)
+    }
+    if op == "STAR_STAR" {
+      if not isNumber(left) or not isNumber(right) {
+        fail("R1006", "Operands must be numbers.", span)
+      }
+      if left is Int and right is Int {
+        if (right as Int) < 0 {
+          fail("R1006", "Negative exponent not allowed for integer power.", span)
+        }
+        return (left as Int) ** (right as Int)
+      }
+      return toFloat(left) ** toFloat(right)
+    }
+    if op == "AMPERSAND" or op == "PIPE" or op == "CARET" {
+      if not (left is Int) or not (right is Int) {
+        fail("R1006", "Operands must be integers.", span)
+      }
+      if op == "AMPERSAND" {
+        return (left as Int) & (right as Int)
+      }
+      if op == "PIPE" {
+        return (left as Int) | (right as Int)
+      }
+      return (left as Int) ^ (right as Int)
+    }
+    if op == "LESS_LESS" or op == "GREATER_GREATER" or op == "GREATER_GREATER_GREATER" {
+      if not (left is Int) or not (right is Int) {
+        fail("R1006", "Operands must be integers.", span)
+      }
+      val count = right as Int
+      if count < 0 or count > 63 {
+        fail("R1006", "Shift count must be between 0 and 63.", span)
+      }
+      if op == "LESS_LESS" {
+        return (left as Int) << count
+      }
+      if op == "GREATER_GREATER" {
+        return (left as Int) >> count
+      }
+      return (left as Int) >>> count
     }
     if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
       if not isNumber(left) or not isNumber(right) {
@@ -420,6 +466,13 @@ fn start() -> Nil {
       "${error.file}:${error.line}:${error.column}: error[${error.code}]: ${error.message}\n",
     )
     os.exit(70)
+  } except RuntimeError as error {
+    # Os erros da linguagem saem como ThirError; um RuntimeError no topo é falha do host
+    # (o próprio avaliador estourou o orçamento de pilha). Diagnóstico estável, sem panic
+    # cru e sem caminho absoluto (ADR-0163).
+    io.writeErr("error[E4001]: the THIR evaluator exhausted its host stack (${error.message}).\n")
+    io.writeErr("hint: run with --engine=tree.\n")
+    os.exit(65)
   }
 }
 
