@@ -4436,8 +4436,7 @@ fn start() -> Nil {
     argument = argument + 1
   }
   val evaluator = Evaluator(root, scriptArgs)
-  val sandboxFlag = os.getenv("LOX_THIR_SANDBOX") ?? "0"
-  evaluator.sandbox = sandboxFlag == "1"
+  evaluator.sandbox = os.getenv("LOX_THIR_SANDBOX") == "1"
   try {
     evaluator.run()
   } except RaiseSignal as raised {
