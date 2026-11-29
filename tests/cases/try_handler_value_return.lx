@@ -1,0 +1,51 @@
+# Regressão (#308): valor lido de um campo no `except` atravessa o `finally` no return.
+# O `ret` roda em profundidade 0; o valor nasce na profundidade do handler.
+class Caught(Exception) {
+  val value: Any
+
+  fn init(value: Any) {
+    this.message = ""
+    this.value = value
+  }
+}
+
+fn fail_now() -> Any {
+  raise Caught(7)
+}
+
+fn handler_value(flag: Bool) -> Any {
+  try {
+    try {
+      if flag {
+        fail_now()
+      }
+    } except Caught as caught {
+      return caught.value
+    }
+    return nil
+  } finally {
+    print("cleanup")
+  }
+}
+
+print(handler_value(true)) # expect: cleanup
+# expect: 7
+print(handler_value(false)) # expect: cleanup
+
+# expect: nil
+
+fn nested_return() -> Int {
+  try {
+    try {
+      return 3
+    } finally {
+      print("inner")
+    }
+  } finally {
+    print("outer")
+  }
+}
+
+print(nested_return()) # expect: inner
+# expect: outer
+# expect: 3

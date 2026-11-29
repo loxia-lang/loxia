@@ -259,6 +259,7 @@
     "tests/cases/try_continue_cleanup.lx": "17f804a086dd2a74c62a4ed701df409b526bd4acbf69f4f88bfa37ea5e3f0f38",
     "tests/cases/try_finally_scope.lx": "3511d50b99365094371c305edda6bd538102a1aa801f1b3b2ca5eebd3b6464e8",
     "tests/cases/try_handler_finally_capture.lx": "7740c9f0f61b3ace56e9135f864ab855a1e6f62300f89bb1aaeb7cae9c2910b6",
+    "tests/cases/try_handler_value_return.lx": "4b3497ebb6e89a588b1b1467b709bc651ae736043db5de80de26f4555b240142",
     "tests/cases/try_return_cleanup.lx": "047d7d8e5c09779f1a24f8d7f6867e93b9d1c9bccf2762e485e6b38fba1ce51b",
     "tests/cases/tuple_destructure.lx": "5a5bf78b2b48972df0d05fe1e948528b00f4b92394afb758cabb4ffae6b02835",
     "tests/cases/tuple_iteration.lx": "3e8627d8ce97339cafbc05daf2e47c6261a83eb3e8ae971ddb823d631a68228f",

@@ -95,6 +95,12 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   A tabela de campos nativos agora vem do prelúdio (`Interpreter.known_class_fields()`),
   a herança é transitiva e o caso é `E2007` estático, como a spec já prometia para "a mesma
   classe ou a subclasse".
+- **`return` de valor lido no `except` atravessa o `finally` no backend**
+  ([#308](https://github.com/loxia-lang/loxia/issues/308)): o valor era gerado no bloco do
+  handler (profundidade de cleanup > 0) e o `ret` saía em profundidade 0 depois de rodar o
+  `finally`, violando o C6 do control IR (erro interno `E4002`). O lowering agora derrama o
+  valor num `alloca` antes dos cleanups e recarrega depois; nenhum programa muda de saída, e
+  a regressão está em `tests/cases/try_handler_value_return.lx`.
 - **`std.json.pretty` falha rápido em valores profundos** ([#297](https://github.com/loxia-lang/loxia/issues/297)):
   a indentação de cada nível era montada antes da chamada recursiva, então um valor acima do
   contrato de profundidade de chamadas gastava tempo (e memória) antes de chegar ao
