@@ -66,7 +66,10 @@ Dependências que não podem ser ignoradas:
   G1 em dois blocos (avaliador 278 + recusas 112, retrato de 2026-11-29), corpus inteiro
   desde o primeiro relatório,
   processo por caso via `run --engine=thir`, relatório com `pass`/`divergence`/`gap`/`internal`/
-  `skip`, ledger de soak e fuzz por mutação de fonte.
+  `skip`, ledger de soak e fuzz por mutação de fonte. Enquanto a #289 não chega, `make
+  thir-parity` ([`tools/thir_eval_parity.py`](../tools/thir_eval_parity.py)) roda o mesmo
+  recorte por processo e classifica `same`/`gap`/`internal`/`timeout`/`divergence`; o número
+  no corpo dos PRs da F3 sai daí.
 - **#291 entra antes do G1/G2**: parênteses opcionais em `if`/`while`
   ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)) mudam corpus e snapshots; a janela
   é antes do congelamento e a versão congelada no G4 é **1.4**, não 2.0 — a 2.0 fica para o LTS

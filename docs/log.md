@@ -1848,3 +1848,12 @@ novo; o fix só faz o backend cumprir o try/finally que a spec já descreve.
   (vindo do #305 no dev); o #308 não muda diagnóstico.
 
 <!-- triaged: 49cf011 -->
+## 2026-11-29 — S5/trace, semântica de borda e ferramenta de paridade
+
+Intervalo: `df5e39d` (trace, correções de inf/NaN/Int/identidade/args e `make thir-parity`).
+Nenhuma página de contrato muda.
+
+- `docs/tech/python-coverage.md` — **no-change**: `make thir-parity` mede paridade de motores,
+  não cobertura Python; alvos e pisos do ratchet seguem iguais.
+
+<!-- triaged: df5e39d -->
