@@ -5,16 +5,21 @@
 # path (written by `loxia run --engine=thir` in `canonical`), and the rest of `args()` is
 # the evaluated program's argv. Stdin/stdout/stderr belong to the program (ADR-0157).
 #
-# S1 keeps the subset the CLI plumbing needs to prove the whole path end to end
-# (print/const/unary/binary + the arithmetic runtime errors). Any other node is an
-# explicit `gap` (`E4001`), never a silent skip (ADR-0156).
+# Coverage grows slice by slice; anything not implemented is an explicit `E4001` gap,
+# never a silent skip (ADR-0156), and the gap list below is the inventory (not an
+# estimate): scalars and operators, globals, blocks, if/while/break/continue, for-in over
+# ranges/strings, functions/closures/cells/defaults/variadic, `return` and the runtime
+# trace are evaluated. Gaps today: classes/interfaces/enums/`this`/`super`, lists/maps/
+# tuples/indexing/destructuring, `match`, `is`/`as` runtime tests, `try`/`raise`/
+# `finally`, lambdas (`TLambda`), the builtins beyond `print` (including `range`, `len`,
+# `str`, `args`, `Int`/`Float`/`math`), and a `main` entry point (`TModule/entry`).
 import std.fs as fs
 import std.json as json
 
-# --- diagnose -----------------------------------------------------------------
+# --- internal control flow ----------------------------------------------------
 
-# Internal control-flow exception. `message`/`site` come from the native `Exception`
-# base; declaring them again would be E2007 (and the tree-walk's R1014).
+# Language errors. `message`/`site` come from the native `Exception` base; declaring them
+# again would be E2007 (and the tree-walk's R1014).
 class ThirError(Exception) {
   val code: String
   val file: String
@@ -29,6 +34,101 @@ class ThirError(Exception) {
     this.column = column
   }
 }
+
+# Non-local control flow of the evaluated program. They are evaluator exceptions, caught
+# only by the evaluator's own loops/calls, so a user `except` can never see them.
+class BreakSignal(Exception) {
+  fn init() {
+    this.message = ""
+  }
+}
+
+class ContinueSignal(Exception) {
+  fn init() {
+    this.message = ""
+  }
+}
+
+class ReturnSignal(Exception) {
+  val value: Any
+
+  fn init(value: Any) {
+    this.message = ""
+    this.value = value
+  }
+}
+
+# --- values -------------------------------------------------------------------
+
+# Shared mutable binding for a captured variable (ADR-0046). `Decl.cell` decides which
+# bindings are stored as cells; reads/writes go through it.
+class Cell {
+  var value: Any
+
+  fn init(value: Any) {
+    this.value = value
+  }
+}
+
+# One call frame. Locals are function-scoped, so blocks do not create frames: the resolver
+# already gave every local its own `DeclId`.
+class Frame {
+  var slots: Map[Int, Any]
+
+  fn init() {
+    this.slots = {}
+  }
+}
+
+# A function value: the THIR `TFunction` plus the captured bindings and `this` (nil outside
+# methods). Builtins still dispatch by name at the call site (S6).
+class Func {
+  val function: Map[String, Any]
+  val captured: Map[Int, Any]
+  val thisValue: Any
+
+  fn init(function: Map[String, Any], captured: Map[Int, Any], thisValue: Any) {
+    this.function = function
+    this.captured = captured
+    this.thisValue = thisValue
+  }
+}
+
+class Builtin {
+  val name: String
+
+  fn init(name: String) {
+    this.name = name
+  }
+}
+
+# A global binding. Globals are keyed by **name**, like the tree-walk's global
+# environment: a redeclaration replaces the binding (and its mutability) and every use
+# after it resolves to the same name, even though the THIR gives each declaration its own
+# `DeclId`.
+class Global {
+  var value: Any
+  var mutable: Bool
+
+  fn init(value: Any, mutable: Bool) {
+    this.value = value
+    this.mutable = mutable
+  }
+}
+
+class RangeValue {
+  val start: Int
+  val end: Int
+  val inclusive: Bool
+
+  fn init(start: Int, end: Int, inclusive: Bool) {
+    this.start = start
+    this.end = end
+    this.inclusive = inclusive
+  }
+}
+
+# --- helpers ------------------------------------------------------------------
 
 fn fail(code: String, message: String, span: Any) -> Nil {
   raise ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
@@ -50,8 +150,6 @@ fn gap(kind: String, span: Any) -> Nil {
   os.exit(65)
 }
 
-# --- payload access -----------------------------------------------------------
-
 fn field(node: Any, name: String) -> Any {
   if node is Map[String, Any] {
     val map = node as Map[String, Any]
@@ -63,11 +161,35 @@ fn field(node: Any, name: String) -> Any {
 }
 
 fn kindOf(node: Any) -> String {
-  val kind = field(node, "k")
-  if kind is String {
-    return kind as String
+  return textField(field(node, "k"))
+}
+
+fn textField(value: Any) -> String {
+  if value is String {
+    return value as String
   }
   return ""
+}
+
+fn intField(value: Any) -> Int {
+  if value is Int {
+    return value as Int
+  }
+  return 0
+}
+
+fn boolField(value: Any) -> Bool {
+  if value is Bool {
+    return value as Bool
+  }
+  return false
+}
+
+fn asList(value: Any) -> List[Any] {
+  if value is List[Any] {
+    return value as List[Any]
+  }
+  return []
 }
 
 fn spanStart(span: Any) -> Any {
@@ -83,11 +205,7 @@ fn spanFile(span: Any) -> String {
 }
 
 fn spanLine(span: Any) -> Int {
-  val line = field(spanStart(span), "line")
-  if line is Int {
-    return line as Int
-  }
-  return 0
+  return intField(field(spanStart(span), "line"))
 }
 
 fn spanColumn(span: Any) -> Int {
@@ -97,15 +215,6 @@ fn spanColumn(span: Any) -> Int {
   }
   return 1
 }
-
-fn textField(value: Any) -> String {
-  if value is String {
-    return value as String
-  }
-  return ""
-}
-
-# --- values -------------------------------------------------------------------
 
 fn isNumber(value: Any) -> Bool {
   if value is Int {
@@ -147,6 +256,13 @@ fn isEqual(left: Any, right: Any) -> Bool {
   if left is Bool and right is Bool {
     return (left as Bool) == (right as Bool)
   }
+  if left is RangeValue and right is RangeValue {
+    val first = left as RangeValue
+    val second = right as RangeValue
+    return first.start == second.start and
+      first.end == second.end and
+      first.inclusive == second.inclusive
+  }
   return false
 }
 
@@ -158,6 +274,23 @@ fn render(value: Any) -> String {
   if value is String {
     return value as String
   }
+  if value is Func {
+    val name = textField(field((value as Func).function, "display_name"))
+    if name == "<lambda>" {
+      return "<lambda>"
+    }
+    return "<fn ${name}>"
+  }
+  if value is Builtin {
+    return "<native fn>"
+  }
+  if value is RangeValue {
+    val range = value as RangeValue
+    if range.inclusive {
+      return "<range ${range.start}..=${range.end}>"
+    }
+    return "<range ${range.start}..${range.end}>"
+  }
   return str(value)
 }
 
@@ -165,19 +298,35 @@ fn render(value: Any) -> String {
 
 class Evaluator {
   var module: Map[String, Any]
-  var globals: Map[String, Any]
+  var decls: Map[Int, Any]
+  var globals: Map[String, Global]
+  var frame: Frame
+  var closure: Func?
+  var inFunction: Bool
+  var unitDepth: Int
+  var depth: Int
 
   fn init(module: Map[String, Any]) {
     this.module = module
+    this.decls = {}
     this.globals = {}
+    this.frame = Frame()
+    this.closure = nil
+    this.inFunction = false
+    this.unitDepth = 0
+    this.depth = 0
+    for decl in asList(field(module, "decls")) {
+      this.decls[intField(field(decl, "id"))] = decl
+    }
   }
 
   fn run() -> Nil {
-    val statements = field(this.module, "statements")
-    if statements is List[Any] {
-      for statement in (statements as List[Any]) {
-        this.exec(statement)
-      }
+    this.execStatements(asList(field(this.module, "statements")))
+  }
+
+  fn execStatements(statements: List[Any]) -> Nil {
+    for statement in statements {
+      this.exec(statement)
     }
   }
 
@@ -187,7 +336,132 @@ class Evaluator {
       this.eval(field(stmt, "expression"))
       return
     }
+    if kind == "TVarStmt" {
+      val id = intField(field(stmt, "decl"))
+      val initializer = field(stmt, "initializer")
+      var value: Any = nil
+      if initializer != nil {
+        value = this.eval(initializer)
+      }
+      this.declare(id, value)
+      return
+    }
+    if kind == "TBlock" {
+      # A block at unit level is a local scope (its declarations are frame slots, not
+      # globals), matching the resolver: only the top-level scope is global.
+      if this.inFunction {
+        this.execStatements(asList(field(stmt, "body")))
+        return
+      }
+      this.unitDepth = this.unitDepth + 1
+      try {
+        this.execStatements(asList(field(stmt, "body")))
+      } finally {
+        this.unitDepth = this.unitDepth - 1
+      }
+      return
+    }
+    if kind == "TIf" {
+      if isTruthy(this.eval(field(stmt, "condition"))) {
+        this.exec(field(stmt, "then_branch"))
+      } else {
+        val otherwise = field(stmt, "else_branch")
+        if otherwise != nil {
+          this.exec(otherwise)
+        }
+      }
+      return
+    }
+    if kind == "TWhile" {
+      this.whileLoop(stmt)
+      return
+    }
+    if kind == "TForIn" {
+      this.forIn(stmt)
+      return
+    }
+    if kind == "TFnDecl" {
+      val function = field(stmt, "fn")
+      this.declare(intField(field(function, "id")), this.makeFunc(function))
+      return
+    }
+    if kind == "TReturn" {
+      val node = field(stmt, "value")
+      var value: Any = nil
+      if node != nil {
+        value = this.eval(node)
+      }
+      raise ReturnSignal(value)
+    }
+    if kind == "TBreak" {
+      raise BreakSignal()
+    }
+    if kind == "TContinue" {
+      raise ContinueSignal()
+    }
+    if kind == "TTypeAlias" {
+      return
+    }
     gap(kind, field(stmt, "span"))
+  }
+
+  fn whileLoop(stmt: Any) -> Nil {
+    while isTruthy(this.eval(field(stmt, "condition"))) {
+      try {
+        this.exec(field(stmt, "body"))
+      } except BreakSignal as _broken {
+        return
+      } except ContinueSignal as _continued {
+        continue
+      }
+    }
+  }
+
+  fn inRange(index: Int, range: RangeValue) -> Bool {
+    if range.inclusive {
+      return index <= range.end
+    }
+    return index < range.end
+  }
+
+  fn forIn(stmt: Any) -> Nil {
+    val id = intField(field(stmt, "decl"))
+    val iterable = this.eval(field(stmt, "iterable"))
+    if iterable is RangeValue {
+      val range = iterable as RangeValue
+      var index = range.start
+      while this.inRange(index, range) {
+        this.bindLoop(id, index)
+        try {
+          this.exec(field(stmt, "body"))
+        } except BreakSignal as _broken {
+          return
+        } except ContinueSignal as _continued {
+          # `continue` just falls through: the increment below is the loop's step.
+        }
+        # `index + 1` wraps at INT_MAX; stop *before* incrementing on the last
+        # inclusive value (the tree-walk iterates with Python ints, no wrap).
+        if range.inclusive and index == range.end {
+          return
+        }
+        index = index + 1
+      }
+      return
+    }
+    if iterable is String {
+      for character in chars(iterable as String) {
+        this.bindLoop(id, character)
+        try {
+          this.exec(field(stmt, "body"))
+        } except BreakSignal as _broken {
+          return
+        } except ContinueSignal as _continued {
+          continue
+        }
+      }
+      return
+    }
+    gap("TForIn", field(stmt, "span"))
   }
 
   fn eval(node: Any) -> Any {
@@ -201,8 +475,34 @@ class Evaluator {
     if kind == "TBinary" {
       return this.binary(node)
     }
+    if kind == "TLogical" {
+      return this.logical(node)
+    }
+    if kind == "TConditional" {
+      if isTruthy(this.eval(field(node, "condition"))) {
+        return this.eval(field(node, "then_branch"))
+      }
+      return this.eval(field(node, "else_branch"))
+    }
+    if kind == "TVar" {
+      return this.lookup(field(node, "ref"), field(node, "span"))
+    }
+    if kind == "TAssign" {
+      val value = this.eval(field(node, "value"))
+      this.assign(field(node, "ref"), value, node)
+      return value
+    }
     if kind == "TCall" {
       return this.call(node)
+    }
+    if kind == "TInterp" {
+      return this.interpolate(node)
+    }
+    if kind == "TRange" {
+      return this.range(node)
+    }
+    if kind == "TThis" {
+      return this.lookup(field(node, "ref"), field(node, "span"))
     }
     gap(kind, field(node, "span"))
     return nil
@@ -338,6 +638,20 @@ class Evaluator {
       return (left as Int) >>> count
     }
     if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
+      if left is String and right is String {
+        val firstText = left as String
+        val secondText = right as String
+        if op == "LESS" {
+          return firstText < secondText
+        }
+        if op == "LESS_EQUAL" {
+          return firstText <= secondText
+        }
+        if op == "GREATER" {
+          return firstText > secondText
+        }
+        return firstText >= secondText
+      }
       if not isNumber(left) or not isNumber(right) {
         fail("R1006", "Operands must be numbers.", span)
       }
@@ -357,26 +671,244 @@ class Evaluator {
     if op == "EQUAL_EQUAL" {
       return isEqual(left, right)
     }
-    if op == "BANG_EQUAL" {
+    if op == "BANG_EQUAL" or op == "NOT_EQUAL" {
       return not isEqual(left, right)
     }
     gap("TBinary/${op}", span)
   }
 
+  fn logical(node: Any) -> Any {
+    val left = this.eval(field(node, "left"))
+    val op = textField(field(node, "op"))
+    if op == "QUESTION_QUESTION" {
+      if left != nil {
+        return left
+      }
+      return this.eval(field(node, "right"))
+    }
+    if op == "OR" {
+      if isTruthy(left) {
+        return left
+      }
+      return this.eval(field(node, "right"))
+    }
+    if op == "AND" {
+      if not isTruthy(left) {
+        return left
+      }
+      return this.eval(field(node, "right"))
+    }
+    gap("TLogical/${op}", field(node, "span"))
+  }
+
+  fn range(node: Any) -> Any {
+    val start = this.eval(field(node, "start"))
+    val end = this.eval(field(node, "end"))
+    if not (start is Int) or not (end is Int) {
+      fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
+    }
+    return RangeValue(start as Int, end as Int, boolField(field(node, "inclusive")))
+  }
+
+  fn interpolate(node: Any) -> Any {
+    var text = ""
+    for part in asList(field(node, "parts")) {
+      if part is String {
+        text = text + (part as String)
+      } else {
+        text = text + render(this.eval(part))
+      }
+    }
+    return text
+  }
+
+  # --- bindings ---------------------------------------------------------------
+
+  fn declOf(id: Int) -> Any {
+    if this.decls.has(id) {
+      return this.decls[id]
+    }
+    return nil
+  }
+
+  fn isCell(id: Int) -> Bool {
+    return boolField(field(this.declOf(id), "cell"))
+  }
+
+  fn isMutable(id: Int) -> Bool {
+    return boolField(field(this.declOf(id), "mutable"))
+  }
+
+  # A unit-level declaration (top level, including top-level blocks) is stored in the
+  # globals and mirrored in the unit frame: the same `DeclId` is never used both as LOCAL
+  # and GLOBAL, so the mirror is invisible and lets both storages resolve without a
+  # per-decl classification pass.
+  fn declaredValue(id: Int, value: Any) -> Any {
+    if this.isCell(id) {
+      return Cell(value)
+    }
+    return value
+  }
+
+  fn declare(id: Int, value: Any) -> Nil {
+    val decl = this.declOf(id)
+    val name = textField(field(decl, "name"))
+    if not this.inFunction and this.unitDepth == 0 {
+      if this.globals.has(name) and not (this.globals[name] as Global).mutable {
+        # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
+        # latest declaration's name.
+        fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
+      }
+      this.globals[name] = Global(value, this.isMutable(id))
+      return
+    }
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn bindLocal(id: Int, value: Any) -> Nil {
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn bindLoop(id: Int, value: Any) -> Nil {
+    # New binding per iteration: a closure created in the body must capture this
+    # iteration's value, as the tree-walk's per-iteration Environment does.
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn readSlot(slots: Map[Int, Any], id: Int) -> Any {
+    if not slots.has(id) {
+      return nil
+    }
+    val value = slots[id]
+    if value is Cell {
+      return (value as Cell).value
+    }
+    return value
+  }
+
+  fn lookup(ref: Any, span: Any) -> Any {
+    val storage = textField(field(ref, "storage"))
+    val id = intField(field(ref, "decl"))
+    val name = textField(field(ref, "name"))
+    if storage == "LOCAL" {
+      return this.readSlot(this.frame.slots, id)
+    }
+    if storage == "CAPTURE" {
+      val func = this.closure
+      if func == nil {
+        return nil
+      }
+      return this.readSlot((func as Func).captured, id)
+    }
+    if storage == "GLOBAL" {
+      if not this.globals.has(name) {
+        fail("R1003", "Undefined variable '${name}'.", span)
+      }
+      return (this.globals[name] as Global).value
+    }
+    if storage == "BUILTIN" {
+      return Builtin(name)
+    }
+    fail("R1003", "Undefined variable '${name}'.", span)
+  }
+
+  fn assign(ref: Any, value: Any, node: Any) -> Nil {
+    val storage = textField(field(ref, "storage"))
+    val id = intField(field(ref, "decl"))
+    val name = textField(field(ref, "name"))
+    if storage == "LOCAL" {
+      this.writeSlot(this.frame.slots, id, value, name, field(node, "name_span"))
+      return
+    }
+    if storage == "CAPTURE" {
+      val func = this.closure
+      if func != nil {
+        this.writeSlot((func as Func).captured, id, value, name, field(node, "name_span"))
+      }
+      return
+    }
+    if storage == "GLOBAL" {
+      if not this.globals.has(name) {
+        fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
+      }
+      val global = this.globals[name] as Global
+      if not global.mutable {
+        fail(
+          "R1009",
+          "'${name}' is immutable; declare it with 'var' to allow assignment.",
+          field(node, "name_span"),
+        )
+      }
+      global.value = value
+      return
+    }
+    fail(
+      "R1009",
+      "'${name}' is immutable; declare it with 'var' to allow assignment.",
+      field(node, "name_span"),
+    )
+  }
+
+  fn writeSlot(slots: Map[Int, Any], id: Int, value: Any, name: String, span: Any) -> Nil {
+    if not this.isMutable(id) {
+      fail("R1009", "'${name}' is immutable; declare it with 'var' to allow assignment.", span)
+    }
+    if this.isCell(id) and slots.has(id) {
+      val cell = slots[id]
+      if cell is Cell {
+        (cell as Cell).value = value
+        return
+      }
+    }
+    slots[id] = value
+  }
+
+  # --- functions --------------------------------------------------------------
+
+  fn makeFunc(function: Any) -> Func {
+    val captured: Map[Int, Any] = {}
+    for capture in asList(field(function, "captures")) {
+      val id = intField(field(capture, "decl"))
+      captured[id] = this.readForCapture(id)
+    }
+    return Func(function as Map[String, Any], captured, nil)
+  }
+
+  fn readForCapture(id: Int) -> Any {
+    if this.frame.slots.has(id) {
+      return this.frame.slots[id]
+    }
+    val func = this.closure
+    if func != nil and (func as Func).captured.has(id) {
+      return (func as Func).captured[id]
+    }
+    return nil
+  }
+
   fn call(node: Any) -> Any {
-    val callee = field(node, "callee")
-    if this.builtinName(callee) == "print" {
-      val arguments = field(node, "arguments")
+    val calleeNode = field(node, "callee")
+    val name = this.builtinName(calleeNode)
+    val span = field(node, "paren_span")
+    if name == "print" {
       var rendered = ""
-      if arguments is List[Any] {
-        for argument in (arguments as List[Any]) {
-          rendered = rendered + render(this.eval(argument))
-        }
+      for argument in asList(field(node, "arguments")) {
+        rendered = rendered + render(this.eval(argument))
       }
       print(rendered)
       return nil
     }
-    gap("TCall", field(node, "paren_span"))
+    val callee = this.eval(calleeNode)
+    var arguments: List[Any] = []
+    for argument in asList(field(node, "arguments")) {
+      arguments.push(this.eval(argument))
+    }
+    if callee is Func {
+      return this.callFunc(callee as Func, arguments, span)
+    }
+    if callee is Builtin {
+      gap("TBuiltin/${(callee as Builtin).name}", span)
+    }
+    fail("R1001", "Can only call functions and classes.", span)
   }
 
   fn builtinName(callee: Any) -> String {
@@ -388,6 +920,95 @@ class Evaluator {
       return ""
     }
     return textField(field(ref, "name"))
+  }
+
+  fn callFunc(func: Func, arguments: List[Any], span: Any) -> Any {
+    val function = func.function
+    val params = asList(field(function, "params"))
+    val count = len(arguments)
+    var minimum = 0
+    var variadic = false
+    for param in params {
+      if boolField(field(param, "variadic")) {
+        variadic = true
+      } elif field(param, "default") == nil {
+        minimum = minimum + 1
+      }
+    }
+    val maximum = len(params)
+    if count < minimum or (not variadic and count > maximum) {
+      var message = ""
+      if minimum == maximum {
+        message = "Expected ${minimum} arguments but got ${count}."
+      } elif count < minimum {
+        message = "Expected at least ${minimum} arguments but got ${count}."
+      } else {
+        message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
+      }
+      fail("R1005", message, span)
+    }
+    if this.depth >= 10000 {
+      fail("R1015", "Stack overflow.", this.declSpan(function))
+    }
+
+    val previousFrame = this.frame
+    val previousClosure = this.closure
+    val previousInFunction = this.inFunction
+    this.frame = Frame()
+    this.closure = func
+    this.inFunction = true
+    this.depth = this.depth + 1
+    # The return value crosses the `finally` through a local, not through the handler's
+    # value: reading `returned.value` and returning it inside the cleanup hits a backend
+    # bug (#308). Restoring state in `finally` keeps the frame/closure correct on errors.
+    var result: Any = nil
+    try {
+      this.bindParams(params, arguments)
+      try {
+        this.execStatements(asList(field(function, "body")))
+      } except ReturnSignal as returned {
+        result = returned.value
+      }
+    } finally {
+      this.depth = this.depth - 1
+      this.frame = previousFrame
+      this.closure = previousClosure
+      this.inFunction = previousInFunction
+    }
+    return result
+  }
+
+  fn bindParams(params: List[Any], arguments: List[Any]) -> Nil {
+    var index = 0
+    for param in params {
+      val id = intField(field(param, "decl"))
+      if boolField(field(param, "variadic")) {
+        val rest: List[Any] = []
+        var offset = index
+        while offset < len(arguments) {
+          rest.push(arguments[offset])
+          offset = offset + 1
+        }
+        this.bindLocal(id, rest)
+        return
+      }
+      var value: Any = nil
+      if index < len(arguments) {
+        value = arguments[index]
+      } else {
+        val default = field(param, "default")
+        if default != nil {
+          value = this.eval(default)
+        }
+      }
+      this.bindLocal(id, value)
+      index = index + 1
+    }
+  }
+
+  fn declSpan(function: Any) -> Any {
+    val decl = this.declOf(intField(field(function, "id")))
+    return field(decl, "span")
   }
 }
 
