@@ -1857,3 +1857,21 @@ Nenhuma página de contrato muda.
   não cobertura Python; alvos e pisos do ratchet seguem iguais.
 
 <!-- triaged: df5e39d -->
+
+## 2026-11-29 — Composição do THIR eval (ADR-0164)
+
+Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S6 e
+`mod.Type` como enabler do split).
+
+- `docs/decisoes.md` — **updated**: linha do ADR-0164 com a decisão e os bloqueios
+  (`E3005`/`E1001`/`E3025`, identidade de classe).
+- `docs/plano-de-motores.md` — **updated**: nota de composição na seção da F3 (3.417 linhas,
+  split bloqueado por tipo qualificado, reavaliação depois de S6).
+- `docs/spec/erros.md` — **no-change**: nenhum código/mensagem/fase de diagnóstico muda; a
+  decisão é de layout de fonte e o catálogo continua o mesmo.
+- `docs/tech/python-coverage.md` — **no-change**: `Makefile`, `pyproject.toml`, CI e o ratchet
+  não mudam.
+- `docs/tech/thir.md` — **no-change**: modelo/schema/fronteira do THIR intactos; a decisão não
+  altera o contrato entre checker e motores.
+
+<!-- triaged: c996b84 -->
