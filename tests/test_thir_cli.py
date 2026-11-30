@@ -129,6 +129,26 @@ def test_engine_thir_reproduz_erro_de_runtime_com_exit_70() -> None:
 
 
 @requires_toolchain
+def test_raise_nao_tratado_imprime_o_trace_como_o_oraculo(tmp_path: Path) -> None:
+    """Regressão do fuzz: o R1010 de um `raise` não tratado precisa do `at ...`."""
+    case = tmp_path / "raise_trace.lx"
+    case.write_text(
+        "from std.property import forAll, intRange\n"
+        "from std.test import expect\n"
+        "forAll(intRange(0, 5), fn(n: Int) {\n"
+        "  expect(n < 0).toBe(true)\n"
+        "})\n",
+        encoding="utf-8",
+    )
+    thir = _cli("run", "--engine=thir", str(case))
+    oracle = run_cli("--interpret", str(case))
+
+    assert thir.returncode == 70
+    assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
+    assert "  at forAll (" in thir.stderr
+
+
+@requires_toolchain
 def test_engine_thir_atribuicao_indefinida_e_r1003() -> None:
     """Regressão do S7 (#284): `UNRESOLVED` é R1003 (undefined), não R1009 (immutable).
 

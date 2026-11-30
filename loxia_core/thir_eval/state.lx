@@ -216,15 +216,19 @@ class EvalState {
     return value
   }
 
-  fn fail(code: String, message: String, span: Any) -> Nil {
-    val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
-    # Snapshot at the innermost point: the `finally`s pop the active frames while the
-    # exception unwinds (the tree-walk does the same in `_capture_trace`).
+  fn snapshotTrace() -> List[Any] {
     var snapshot: List[Any] = []
     for frame in this.frames {
       snapshot.push(frame)
     }
-    error.trace = snapshot
+    return snapshot
+  }
+
+  fn fail(code: String, message: String, span: Any) -> Nil {
+    val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
+    # Snapshot at the innermost point: the `finally`s pop the active frames while the
+    # exception unwinds (the tree-walk does the same in `_capture_trace`).
+    error.trace = this.snapshotTrace()
     raise error
   }
 

@@ -462,18 +462,22 @@ fn raiseStmt(state: EvalState, stmt: Any) -> Nil {
     if finalSite == "" {
       finalSite = exception.site
     }
-    raise RaiseSignal(
+    val signal = RaiseSignal(
       ExceptionValue(exception.typeName, exception.message, finalSite),
       spanFile(span),
       spanLine(span),
       spanColumn(span),
     )
+    signal.trace = state.snapshotTrace()
+    raise signal
   }
   if value is InstanceValue {
     val instance = value as InstanceValue
     if classIsSubclassOfName(instance.klass, "Exception") {
       instance.exceptionSite = site
-      raise RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
+      val signal = RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
+      signal.trace = state.snapshotTrace()
+      raise signal
     }
   }
   state.fail("R1014", "Can only raise exceptions.", span)
