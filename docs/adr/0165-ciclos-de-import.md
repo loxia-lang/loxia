@@ -1,6 +1,6 @@
 # ADR-0165 — Ciclos de import entre módulos
 
-- **Status:** proposed
+- **Status:** accepted (implemented 2026-11-29)
 - **Data:** 2026-11-29
 - **Decisores:** Cássio Dalla (dono do projeto) e agente (DSH)
 - **Relacionados:** [ADR-0073](0073-imports-modulos.md) (imports e módulos),

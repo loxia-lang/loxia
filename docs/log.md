@@ -1957,3 +1957,18 @@ Intervalo: `b172528`..`794c0f4` (rebase dos PRs #313–#318 sobre `dev` depois d
   foi atualizada pelo #313 e o rebase só reaplicou os commits.
 
 <!-- triaged: 794c0f4 -->
+
+## 2026-11-29 — ciclos de import (ADR-0165)
+
+Intervalo: `c4e6c4c..HEAD` (implementação do ADR-0165: loader, `E3028`, nota do campo
+cross-ciclo e rename/references do LSP).
+
+- `docs/spec/sintaxe.md` — **updated**: ciclos permitidos, ordem DFS pós-ordem e `E3028`.
+- `docs/spec/semantica.md` — **updated**: sem inicialização parcial, regra do folha e nota
+  do campo cross-ciclo.
+- `docs/spec/erros.md` — **updated**: `E3028` no catálogo gerado.
+- `docs/tech/arquitetura.md` — **updated**: a linha do loader cita as regras de ciclo.
+- `docs/plano-de-motores.md` — **updated**: a composição do avaliador não depende mais de
+  `mod.Type`; o bloqueio era ciclo de import.
+- `docs/decisoes.md` — **updated**: linha do ADR-0165.
+- `docs/adr/0165-ciclos-de-import.md` — **updated**: status `accepted`.

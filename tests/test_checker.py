@@ -3919,6 +3919,29 @@ def test_class_used_before_its_declaration_sees_the_methods() -> None:
     ]
 
 
+def test_superclass_declared_later_is_a_checker_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # ADR-0165: the false accept used to be clean --check plus R1003 at runtime.
+    lox = check("class Sub(Base) {}\nclass Base {}\n")
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "Superclass 'Base' must be declared before class 'Sub'." in captured.err
+    diagnostic = next(
+        item for item in lox.reporter.batch().diagnostics if item.code is Code.DECLARATION_ORDER
+    )
+    assert diagnostic.code is Code.DECLARATION_ORDER
+
+
+def test_superclass_declared_before_is_accepted() -> None:
+    lox = check("class Base {}\nclass Sub(Base) {}\n")
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
 ANY_ESCAPES = [
     "fn f(x: Int) -> Int { return x }\nval a: Any = 1\nprint(f(a))\n",
     "fn f() -> Int {\n  val a: Any = 1\n  return a\n}\n",

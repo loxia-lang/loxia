@@ -154,7 +154,6 @@ class ModuleLoader:
         # Raízes já resolvidas por `deps.resolve_dependencies` (lock/`--frozen`/git).
         self.dependencies = dict(dependencies or {})
         self.modules: dict[str, Module] = {}
-        self._loading: set[str] = set()
         self._order: list[str] = []
 
     # -- entrada ---------------------------------------------------------
@@ -444,11 +443,10 @@ class ModuleLoader:
     def _load_module(self, target: ResolvedModule, token: Token) -> None:
         name = target.name
         path = target.path
-        if name in self._loading:
-            self._error(token, f"Import cycle involving '{name}'.")
+        # Cycles are allowed (ADR-0165). `modules` is populated before recursing, so a
+        # back-edge returns here; `_order` is a deterministic DFS post-order.
         if name in self.modules:
             return
-        self._loading.add(name)
         resolved = path.resolve()
         override = self.overrides.get(resolved)
         if override is not None:
@@ -483,7 +481,6 @@ class ModuleLoader:
             )
             module.dependencies.append(target_import.name)
             self._load_module(target_import, statement.path[0])
-        self._loading.remove(name)
         self._order.append(name)
 
     def _parse_module(self, source: str, display: str) -> ParsedModule:

@@ -319,6 +319,7 @@ missing member on a valid receiver is `E3003`; `is` on an unsupported type is `E
 | `E3025` | dynamic access on `Any` requires narrowing (`is`/`as`) |
 | `E3026` | entry point `main` signature (parameters, generics, return type) |
 | `E3027` | duplicate top-level declaration (function, class or enum) |
+| `E3028` | declaration order (superclass/interface after the class or in a later module) |
 
 ### Backend
 
