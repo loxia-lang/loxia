@@ -29,6 +29,8 @@ from tests.thir_eval_parity import (
     all_cases,
     run_case,
     select_cases,
+    smoke_cases,
+    summarize_entries,
 )
 
 CASES = all_cases()
@@ -86,6 +88,56 @@ def test_relatorio_e_deterministico() -> None:
     markdown = report.to_markdown()
     assert str(ROOT) not in markdown
     assert "2026-" not in markdown
+
+
+def test_smoke_cobre_um_caso_por_nivel() -> None:
+    cases = smoke_cases()
+    levels = {case.level for case in cases if case.block == BLOCK_EVALUATOR}
+
+    assert levels == set(LEVELS)
+    assert sum(1 for case in cases if case.block == BLOCK_REFUSALS) == 2
+    assert len({case.path for case in cases}) == len(cases)
+
+
+def test_status_do_ledger_conta_soak_e_fuzz() -> None:
+    counts = {"total": 2, "by_outcome": {"pass": 2, "skip": 0}}
+    base = {
+        "kind": "parity",
+        "soak": True,
+        "corpus_hash": "a" * 64,
+        "engine_hash": "b" * 64,
+        "divergences": [],
+        "counts": counts,
+    }
+    entries = [
+        {**base, "date": "2026-01-01"},
+        {**base, "date": "2026-01-02"},
+        {"kind": "fuzz", "duration_s": 120},
+    ]
+
+    status = summarize_entries(entries)
+
+    assert status.soak_days == 2
+    assert status.fuzz_seconds == 120
+    assert status.entries == 3
+
+
+def test_status_do_ledger_reseta_com_hash_novo() -> None:
+    base = {
+        "kind": "parity",
+        "soak": True,
+        "corpus_hash": "a" * 64,
+        "engine_hash": "b" * 64,
+        "divergences": [],
+        "counts": {"total": 2, "by_outcome": {"pass": 2, "skip": 0}},
+    }
+    entries = [
+        {**base, "date": "2026-01-01"},
+        {**base, "date": "2026-01-02"},
+        {**base, "date": "2026-01-03", "corpus_hash": "c" * 64},
+    ]
+
+    assert summarize_entries(entries).soak_days == 1
 
 
 def test_exit_code_por_categoria() -> None:

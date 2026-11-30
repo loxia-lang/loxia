@@ -65,10 +65,12 @@ refusal block compares with `build --emit=thir` (exit 65 = evaluator not called)
 lowerable cases as `deferred` against `--interpret`. `LOX_REQUIRE_LLVM=1` turns a missing
 toolchain into failure; rust cases are `skip` without cargo. `tools/thir_eval_parity.py` is a shim.
 
-The soak ledger is `tests/thir_eval/soak.json` (schema and `soak_days` validated by
-`tests/test_thir_eval_soak.py`); `make thir-eval-soak` appends a full run (the N=28 window only
-starts at S8) and `make thir-eval-fuzz` runs the source-mutation smoke (default 60 s, seed and
-ledger entry; `FUZZ_SECONDS=86400` is the campaign). Payload robustness lives in
+The soak ledger is `tests/thir_eval/soak.json` (schema/`soak_days` validated by
+`tests/test_thir_eval_soak.py`). `make thir-eval-smoke` runs one case per level + one refusal +
+one deferred (the PR job); `make thir-eval-status` prints `soak_days`/`fuzz_seconds` for the
+continuous G2. The daily full run is `.github/workflows/thir-eval-soak.yml`, which appends to the
+`soak` branch (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the
+manual campaign; a 24 h block is no longer a gate. Payload robustness lives in
 `tests/test_thir_eval_payload.py`.
 
 ## Backend tests

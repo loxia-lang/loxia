@@ -192,6 +192,17 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   `soak: true` com `pass == total` e zero skips; `make thir-eval-soak` exige
   `LOX_REQUIRE_LLVM=1`; uma recusa 65 não-idêntica é `divergence`, não `gap`.
 
+- **2026-11-30 — S8: G2 contínuo e F4 em paralelo.** O G2 deixa de ser um bloqueio de
+  28 dias + 24 h: o soak vira **sinal contínuo** (uma corrida completa por dia na branch
+  `soak`, ledger append-only; merge semanal/manual para `dev`) e o fuzz é **manual**
+  (`make thir-eval-fuzz FUZZ_SECONDS=N`), com as correções no mesmo ciclo. O owner declara
+  o G2 quando a sequência de dias verdes + horas de fuzz que ele definir for atingida;
+  `make thir-eval-status` mostra `soak_days`/`fuzz_seconds`; a recomendação inicial é
+  **7 dias + 2 h**, revisável. A janela é identificada por `corpus_hash`/`engine_hash`:
+  mudar o avaliador ou o corpus zera a sequência. A branch `soak` roda o código congelado
+  do início da janela e o merge leva só o ledger. A F4 pode começar em paralelo, desde que
+  não toque `loxia_core/thir_eval/**`/`tests/cases/**`/manifesto (ou aceite o reset).
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)

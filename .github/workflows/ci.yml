@@ -125,6 +125,33 @@ jobs:
           LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
         run: make coverage-ratchet-backend
 
+  thir-eval-smoke:
+    name: THIR eval smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the evaluator build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: thir-eval-${{ runner.os }}-${{ hashFiles('loxia_core/thir_eval/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            thir-eval-${{ runner.os }}-
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: THIR eval smoke (one per level + refusal + deferred)
+        env:
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make thir-eval-smoke
+
   docs:
     name: Docs and generated files
     runs-on: ubuntu-latest
@@ -218,7 +245,7 @@ jobs:
   ci-success:
     name: CI success
     if: always()
-    needs: [lint, typecheck, unit, backend, docs, site, package, commits]
+    needs: [lint, typecheck, unit, backend, thir-eval-smoke, docs, site, package, commits]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs
