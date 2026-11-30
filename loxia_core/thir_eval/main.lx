@@ -9,11 +9,11 @@
 # never a silent skip (ADR-0156), and the gap list below is the inventory (not an
 # estimate): scalars and operators, globals, blocks, if/while/break/continue, for-in over
 # ranges/strings/lists/maps/tuples, functions/closures/cells/defaults/variadic/spread,
-# list/map/tuple literals with indexing and methods, `return` and the runtime trace are
-# evaluated. Gaps today: classes/interfaces/enums/`this`/`super`, destructuring, `match`,
-# `is`/`as` runtime tests, `try`/`raise`/`finally`, lambdas (`TLambda`), the builtins
-# beyond `print`/`args` (including `range`, `len`, `str`, `Int`/`Float`/`math`), and a
-# `main` entry point (`TModule/entry`).
+# list/map/tuple literals with indexing and methods, classes/interfaces/enums/`this`/
+# `super`, destructuring, `is`/`as`, `match`, `try`/`raise`/`finally`, lambdas, the
+# `main -> Result` entry and the runtime trace are evaluated. Gaps today: the builtins
+# beyond `print`/`args` (including `range`, `len`, `str`, `Int`/`Float`/`math`, `Bytes`)
+# and their native namespaces/sandbox (S6).
 import std.fs as fs
 import std.json as json
 
@@ -321,6 +321,68 @@ class ExceptionValue {
     this.typeName = typeName
     this.message = message
     this.site = site
+  }
+}
+
+# Valor de enum (`Cor.Verde`, `Shape.Circle(2.0)`). `key` é o nome de fonte usado nos
+# padrões de `match`; `enumName` é o nome de exibição.
+class EnumValue {
+  val enumName: String
+  val key: String
+  val variant: String
+  val payload: List[Any]
+  val serial: Int
+
+  fn init(enumName: String, key: String, variant: String, payload: List[Any], serial: Int) {
+    this.enumName = enumName
+    this.key = key
+    this.variant = variant
+    this.payload = payload
+    this.serial = serial
+  }
+}
+
+# Namespace de variantes de um enum (`Cor`, `Shape`, `Result`).
+class EnumObject {
+  val name: String
+  val key: String
+  val variants: Map[String, Int]
+
+  fn init(name: String, key: String, variants: Map[String, Int]) {
+    this.name = name
+    this.key = key
+    this.variants = variants
+  }
+}
+
+# Construtor de uma variante com payload (`Shape.Circle`), chamável como função.
+class EnumVariant {
+  val enumName: String
+  val key: String
+  val variant: String
+  val arity: Int
+
+  fn init(enumName: String, key: String, variant: String, arity: Int) {
+    this.enumName = enumName
+    this.key = key
+    this.variant = variant
+    this.arity = arity
+  }
+}
+
+# `raise` da linguagem: separado dos erros de runtime (ThirError), como o `LoxRaise`.
+class RaiseSignal(Exception) {
+  val value: Any
+  val file: String
+  val line: Int
+  val column: Int
+
+  fn init(value: Any, file: String, line: Int, column: Int) {
+    this.message = ""
+    this.value = value
+    this.file = file
+    this.line = line
+    this.column = column
   }
 }
 
@@ -716,6 +778,16 @@ fn isEqualSeen(left: Any, right: Any, seen: Map[String, Bool]) -> Bool {
   if left is BoundMethod and right is BoundMethod {
     return left == right
   }
+  if left is EnumValue or right is EnumValue {
+    if not (left is EnumValue) or not (right is EnumValue) {
+      return false
+    }
+    return enumEqual(left as EnumValue, right as EnumValue, seen)
+  }
+  if (left is EnumObject and right is EnumObject) or
+    (left is EnumVariant and right is EnumVariant) {
+    return left == right
+  }
   # Classes e instâncias comparam por identidade (ADR-0044).
   if (left is ClassValue and right is ClassValue) or
     (left is InstanceValue and right is InstanceValue) or
@@ -773,6 +845,33 @@ fn tupleEqual(first: TupleValue, second: TupleValue, seen: Map[String, Bool]) ->
   return true
 }
 
+fn enumEqual(first: EnumValue, second: EnumValue, seen: Map[String, Bool]) -> Bool {
+  if first == second {
+    return true
+  }
+  if first.enumName != second.enumName or
+    first.key != second.key or
+    first.variant != second.variant {
+    return false
+  }
+  val key = seenKey(first.serial, second.serial)
+  if seen.has(key) {
+    return true
+  }
+  seen[key] = true
+  if len(first.payload) != len(second.payload) {
+    return false
+  }
+  var index = 0
+  while index < len(first.payload) {
+    if not isEqualSeen(first.payload[index], second.payload[index], seen) {
+      return false
+    }
+    index = index + 1
+  }
+  return true
+}
+
 # Mapas comparam sem ordem: para cada chave de `first`, o mesmo valor em `second`.
 fn mapEqual(first: MapValue, second: MapValue, seen: Map[String, Bool]) -> Bool {
   if first == second {
@@ -817,6 +916,15 @@ fn renderSeen(value: Any, seen: Map[Int, Bool]) -> String {
   }
   if value is TupleValue {
     return renderTuple(value as TupleValue, seen)
+  }
+  if value is EnumValue {
+    return renderEnumValue(value as EnumValue, seen)
+  }
+  if value is EnumObject {
+    return "<enum ${(value as EnumObject).name}>"
+  }
+  if value is EnumVariant {
+    return "<native fn>"
   }
   if value is ClassValue {
     return (value as ClassValue).displayName
@@ -904,6 +1012,23 @@ fn joinParts(parts: List[String]) -> String {
   return text
 }
 
+fn renderEnumValue(value: EnumValue, seen: Map[Int, Bool]) -> String {
+  val base = "${value.enumName}.${value.variant}"
+  if len(value.payload) == 0 {
+    return base
+  }
+  if seen.has(value.serial) {
+    return "${base}(...)"
+  }
+  seen[value.serial] = true
+  var parts: List[String] = []
+  for item in value.payload {
+    parts.push(renderElement(item, seen))
+  }
+  seen.remove(value.serial)
+  return base + "(" + joinParts(parts) + ")"
+}
+
 fn renderList(value: ListValue, seen: Map[Int, Bool]) -> String {
   if seen.has(value.serial) {
     return "[...]"
@@ -953,6 +1078,13 @@ class Evaluator {
   var interfaces: Map[String, InterfaceValue]
   var typeAliases: Map[String, Any]
   var nativeClasses: Map[String, ClassValue]
+  var nativeEnums: Map[String, EnumObject]
+  # Enums declarados (nome/chave) para `is`/`as`; o nome de fonte é o dos padrões.
+  var enums: Map[String, EnumObject]
+  # Valores de `TFnDecl` por `DeclId` (entry e chamadas resolvidas pelo `Decl`).
+  var fnValues: Map[Int, Any]
+  # Valor do `raise` corrente (para `raise` sem operando dentro de um handler).
+  var currentException: Any
   # Mutabilidade em runtime: `fn`/`class` são mutáveis e `var` params/loop vars também.
   var mutableAtRuntime: Map[Int, Bool]
   var frame: Frame
@@ -984,6 +1116,20 @@ class Evaluator {
       this.typeAliases[textField(entry[0])] = entry[1]
     }
     this.nativeClasses = {}
+    this.nativeEnums = {}
+    val resultVariants: Map[String, Int] = {}
+    resultVariants["Ok"] = 1
+    resultVariants["Err"] = 1
+    val resultEnum = EnumObject("Result", "Result", resultVariants)
+    this.nativeEnums["Result"] = resultEnum
+    val bytesErrorVariants: Map[String, Int] = {}
+    bytesErrorVariants["InvalidHex"] = 1
+    bytesErrorVariants["InvalidBase64"] = 1
+    bytesErrorVariants["InvalidUtf8"] = 1
+    this.nativeEnums["BytesError"] = EnumObject("BytesError", "BytesError", bytesErrorVariants)
+    this.enums = {}
+    this.fnValues = {}
+    this.currentException = nil
     val messageField = FieldDef(0, "message", false, nil, nil)
     val siteField = FieldDef(0, "site", false, "", nil)
     val exceptionClass = ClassValue(
@@ -1043,6 +1189,7 @@ class Evaluator {
     this.pushScope()
     try {
       this.execStatements(asList(field(this.module, "statements")))
+      this.runEntry()
     } finally {
       this.popScope()
     }
@@ -1175,10 +1322,23 @@ class Evaluator {
       this.destructure(field(stmt, "pattern"), value)
       return
     }
+    if kind == "TEnumDecl" {
+      this.declareEnum(field(stmt, "enum"))
+      return
+    }
+    if kind == "TRaise" {
+      this.raiseStmt(stmt)
+      return
+    }
+    if kind == "TTry" {
+      this.tryStmt(stmt)
+      return
+    }
     if kind == "TFnDecl" {
       val function = field(stmt, "fn")
       val id = intField(field(function, "id"))
       val value = this.makeFunc(function, this.closureSuper())
+      this.fnValues[id] = value
       this.declare(id, value, true)
       if this.genericDecls.has(id) {
         # A generic function is resolved by `Decl`, not by name: keep this activation's
@@ -1428,6 +1588,9 @@ class Evaluator {
     }
     if kind == "TAs" {
       return this.asCast(node)
+    }
+    if kind == "TMatch" {
+      return this.matchExpr(node)
     }
     if kind == "TLambda" {
       return this.makeFunc(field(node, "fn"), this.closureSuper())
@@ -1827,6 +1990,9 @@ class Evaluator {
     if receiver is ExceptionValue {
       return this.exceptionGet(receiver as ExceptionValue, name, nameSpan)
     }
+    if receiver is EnumObject {
+      return this.enumGet(receiver as EnumObject, name, nameSpan)
+    }
     # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
     # runtime (o `Only instances have properties.` só vale quando o valor realmente não
     # tem propriedades, e o avaliador ainda não distingue os casos).
@@ -2135,6 +2301,276 @@ class Evaluator {
     return BoundMethod(receiver, name, methodSpan, method)
   }
 
+  # --- enums, try/raise e match -----------------------------------------------
+
+  fn declareEnum(node: Any) -> Nil {
+    val decl = intField(field(node, "decl"))
+    val name = textField(field(node, "name"))
+    var displayName = textField(field(node, "display_name"))
+    if displayName == "" {
+      displayName = name
+    }
+    val variants: Map[String, Int] = {}
+    for variant in asList(field(node, "variants")) {
+      variants[textField(field(variant, "name"))] = len(asList(field(variant, "payload")))
+    }
+    val value = EnumObject(displayName, name, variants)
+    this.enums[name] = value
+    if displayName != name {
+      this.enums[displayName] = value
+    }
+    this.declare(decl, value, false)
+  }
+
+  fn enumForName(name: String) -> EnumObject? {
+    if this.hasName(name) {
+      val value = this.findName(name)
+      if value is EnumObject {
+        return value as EnumObject
+      }
+    }
+    if this.enums.has(name) {
+      return this.enums[name]
+    }
+    if this.nativeEnums.has(name) {
+      return this.nativeEnums[name]
+    }
+    return nil
+  }
+
+  fn enumGet(enumObject: EnumObject, name: String, span: Any) -> Any {
+    if not enumObject.variants.has(name) {
+      this.fail("R1004", "Undefined variant '${name}'.", span)
+    }
+    val arity = enumObject.variants[name]
+    if arity == 0 {
+      return EnumValue(enumObject.name, enumObject.key, name, [], this.newSerial())
+    }
+    return EnumVariant(enumObject.name, enumObject.key, name, arity)
+  }
+
+  # `e.site`/`e.message` de um valor de exceção nativo.
+  fn raiseStmt(stmt: Any) -> Nil {
+    val span = field(stmt, "span")
+    var value: Any = nil
+    if field(stmt, "value") != nil {
+      value = this.eval(field(stmt, "value"))
+    } else {
+      value = this.currentException
+    }
+    if value == nil {
+      this.fail("R1014", "No exception to re-raise.", span)
+    }
+    var site = this.currentSite()
+    if site == "" {
+      site = "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}"
+    }
+    if value is ExceptionValue {
+      val exception = value as ExceptionValue
+      var finalSite = site
+      if finalSite == "" {
+        finalSite = exception.site
+      }
+      raise RaiseSignal(
+        ExceptionValue(exception.typeName, exception.message, finalSite),
+        spanFile(span),
+        spanLine(span),
+        spanColumn(span),
+      )
+    }
+    if value is InstanceValue {
+      val instance = value as InstanceValue
+      if classIsSubclassOfName(instance.klass, "Exception") {
+        instance.exceptionSite = site
+        raise RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
+      }
+    }
+    this.fail("R1014", "Can only raise exceptions.", span)
+  }
+
+  fn tryStmt(stmt: Any) -> Nil {
+    val finallyBody = field(stmt, "finally_body")
+    try {
+      try {
+        this.pushScope()
+        try {
+          this.execStatements(asList(field(stmt, "body")))
+        } finally {
+          this.popScope()
+        }
+      } except RaiseSignal as raised {
+        if not this.runHandlers(stmt, raised.value) {
+          raise raised
+        }
+      } except ThirError as error {
+        val value = ExceptionValue(
+          "RuntimeError",
+          error.message,
+          "${error.file}:${error.line}:${error.column}",
+        )
+        if not this.runHandlers(stmt, value) {
+          raise error
+        }
+      }
+    } finally {
+      if finallyBody != nil {
+        this.pushScope()
+        try {
+          this.execStatements(asList(finallyBody))
+        } finally {
+          this.popScope()
+        }
+      }
+    }
+  }
+
+  fn runHandlers(stmt: Any, value: Any) -> Bool {
+    for handler in asList(field(stmt, "handlers")) {
+      val typeName = textField(field(handler, "type_name"))
+      val klass = this.classForName(typeName)
+      if klass == nil {
+        this.fail("R1014", "Exception type must be a class.", field(handler, "span"))
+      }
+      if not this.matchesException(value, klass as ClassValue) {
+        continue
+      }
+      this.pushScope()
+      val previous = this.currentException
+      this.currentException = value
+      try {
+        this.declareLocal(intField(field(handler, "decl")), value, false)
+        this.execStatements(asList(field(handler, "body")))
+      } finally {
+        this.currentException = previous
+        this.popScope()
+      }
+      return true
+    }
+    return false
+  }
+
+  fn matchesException(value: Any, klass: ClassValue) -> Bool {
+    if value is InstanceValue {
+      return classIsSubclass((value as InstanceValue).klass, klass)
+    }
+    if value is ExceptionValue {
+      val name = (value as ExceptionValue).typeName
+      return name == klass.name or klass.name == "Exception"
+    }
+    return false
+  }
+
+  fn isMatchValue(value: Any) -> Bool {
+    if value == nil {
+      return true
+    }
+    if value is Bool or value is String or value is Int or value is EnumValue {
+      return true
+    }
+    return false
+  }
+
+  fn literalMatches(value: Any, expected: Any) -> Bool {
+    if expected == nil {
+      return value == nil
+    }
+    if expected is Bool {
+      return value is Bool and (value as Bool) == (expected as Bool)
+    }
+    if expected is Int {
+      return value is Int and (value as Int) == (expected as Int)
+    }
+    if expected is String {
+      return value is String and (value as String) == (expected as String)
+    }
+    return false
+  }
+
+  fn matchExpr(node: Any) -> Any {
+    val keyword = field(node, "span")
+    val value = this.eval(field(node, "scrutinee"))
+    if not this.isMatchValue(value) {
+      this.fail("R1014", "match requires an enum, Int, String, Bool or nil value.", keyword)
+    }
+    for arm in asList(field(node, "arms")) {
+      val pattern = field(arm, "pattern")
+      val kind = kindOf(pattern)
+      if kind == "TWildcardPattern" {
+        return this.eval(field(arm, "body"))
+      }
+      if kind == "TLiteralPattern" {
+        if this.literalMatches(value, field(pattern, "value")) {
+          return this.eval(field(arm, "body"))
+        }
+        continue
+      }
+      if kind == "TVariantPattern" {
+        if not (value is EnumValue) {
+          this.fail("R1014", "match requires an enum value.", keyword)
+        }
+        val enumValue = value as EnumValue
+        if enumValue.key != textField(field(pattern, "enum")) or
+          enumValue.variant != textField(field(pattern, "variant")) {
+          continue
+        }
+        this.pushScope()
+        try {
+          val bindings = asList(field(pattern, "bindings"))
+          var index = 0
+          while index < len(bindings) and index < len(enumValue.payload) {
+            this.declareLocal(intField(bindings[index]), enumValue.payload[index], false)
+            index = index + 1
+          }
+          return this.eval(field(arm, "body"))
+        } finally {
+          this.popScope()
+        }
+      }
+      gap("TMatch/${kind}", field(pattern, "span"))
+    }
+    this.fail("R1014", "No match arm matched.", keyword)
+    return nil
+  }
+
+  # `main -> Result` do ADR-0148: só o retorno do entry conta; `Err` vira R1016.
+  fn runEntry() -> Nil {
+    val raw = field(this.module, "entry")
+    if raw == nil {
+      return
+    }
+    val id = intField(raw)
+    if id == 0 {
+      return
+    }
+    if not this.fnValues.has(id) {
+      return
+    }
+    val value = this.fnValues[id]
+    if not (value is Func) {
+      return
+    }
+    val result = this.callFunc(value as Func, [], field(this.declOf(id), "span"), nil)
+    if not (result is EnumValue) {
+      return
+    }
+    val enumValue = result as EnumValue
+    if enumValue.key != "Result" or enumValue.variant != "Err" {
+      return
+    }
+    var payload: Any = nil
+    if len(enumValue.payload) > 0 {
+      payload = enumValue.payload[0]
+    }
+    var message = ""
+    if payload is String {
+      message = payload as String
+    } else {
+      message = render(payload)
+    }
+    io.writeErr("error[R1016]: ${message}\n")
+    os.exit(70)
+  }
+
   # --- tipos em runtime (`is`/`as`) -------------------------------------------
 
   # O THIR guarda o `Ty` cru; aliases são transparentes e precisam ser expandidos como o
@@ -2300,6 +2736,11 @@ class Evaluator {
     }
     if kind == "class_object" {
       return value is ClassValue and classIsSubclassOfName(value as ClassValue, this.tyName(ty))
+    }
+    if kind == "enum_object" {
+      return value is EnumObject and
+        ((value as EnumObject).key == this.tyName(ty) or
+          (value as EnumObject).name == this.tyName(ty))
     }
     if kind == "interface" {
       return value is InstanceValue and
@@ -2478,6 +2919,13 @@ class Evaluator {
     this.frame.slots[id] = this.declaredValue(id, value)
   }
 
+  # Binding local forçado (handler de `try`, arm de `match`): mesmo no topo, não é global.
+  fn declareLocal(id: Int, value: Any, mutable: Bool) -> Nil {
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(this.declName(id), value)
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
   fn declName(id: Int) -> String {
     return textField(field(this.declOf(id), "name"))
   }
@@ -2525,6 +2973,9 @@ class Evaluator {
     if storage == "BUILTIN" {
       if this.nativeClasses.has(name) {
         return this.nativeClasses[name]
+      }
+      if this.nativeEnums.has(name) {
+        return this.nativeEnums[name]
       }
       return this.builtin(name)
     }
@@ -2680,6 +3131,11 @@ class Evaluator {
     }
     if callee is ClassValue {
       return this.instantiate(callee as ClassValue, arguments, span)
+    }
+    if callee is EnumVariant {
+      val variant = callee as EnumVariant
+      this.checkFixedArity(variant.arity, len(arguments), span)
+      return EnumValue(variant.enumName, variant.key, variant.variant, arguments, this.newSerial())
     }
     if callee is BoundMethod {
       return this.callMethod(callee as BoundMethod, arguments, span)
@@ -2905,17 +3361,25 @@ fn start() -> Nil {
     abort("E4002", "THIR payload has no statement list.")
     return
   }
-  # O `main -> Result` (ADR-0148) ainda não é avaliado; pular o entry em silêncio daria
-  # stdout/exit errados sem aparecer no relatório. Até S5, é gap declarado.
+  # O `entry` é um FnId do payload; um id sem `Decl` de função é contrato quebrado, não
+  # um programa que roda em silêncio (E4002).
   if root.has("entry") and root["entry"] != nil {
-    var origin = "<payload>"
-    if root.has("source_path") {
-      origin = textField(root["source_path"])
+    val rawEntry = root["entry"]
+    if not (rawEntry is Int) {
+      abort("E4002", "THIR payload entry must be a function id.")
+      return
     }
-    if origin == "" {
-      origin = "<payload>"
+    val entryId = rawEntry as Int
+    var found = false
+    for decl in asList(root["decls"]) {
+      if intField(field(decl, "id")) == entryId and textField(field(decl, "kind")) == "FUNCTION" {
+        found = true
+      }
     }
-    gap("TModule/entry", { "file": origin, "start": { "line": 1, "column": 1 } })
+    if not found {
+      abort("E4002", "THIR payload entry does not name a function.")
+      return
+    }
   }
   var scriptArgs: List[Any] = []
   var argument = 1
@@ -2925,6 +3389,13 @@ fn start() -> Nil {
   }
   try {
     Evaluator(root, scriptArgs).run()
+  } except RaiseSignal as raised {
+    # `LoxRaise` não captura trace (o oráculo só monta o trace depois do unwind, vazio).
+    io.writeErr(
+      "${raised.file}:${raised.line}:${raised.column}: error[R1010]: " +
+        "Unhandled exception: ${render(raised.value)}\n",
+    )
+    os.exit(70)
   } except ThirError as error {
     io.writeErr(
       "${error.file}:${error.line}:${error.column}: error[${error.code}]: ${error.message}\n",
