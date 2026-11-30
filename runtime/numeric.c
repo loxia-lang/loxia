@@ -67,22 +67,35 @@ double lox_math_clamp(double value, double low, double high, int32_t line,
     return high < lower ? high : lower;
 }
 
-/* `floor`/`ceil`/`round`/`trunc` return Int through `lox_float_to_int`, with
- * R1011 for NaN, infinity or values outside the i64 range. */
+/* `floor`/`ceil`/`round`/`trunc` return Int with the oracle's per-function
+ * message (R1000) for NaN, infinity or values outside the i64 range. */
+static int64_t lox_math_to_int(double value, int32_t line, int32_t column,
+                               const char *message) {
+    if (isnan(value) || isinf(value) || value < -9223372036854775808.0 ||
+        value >= 9223372036854775808.0) {
+        lox_panic(line, column, "R1000", message);
+    }
+    return (int64_t)value;
+}
+
 int64_t lox_math_floor(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(floor(value), line, column);
+    return lox_math_to_int(floor(value), line, column,
+                           "math.floor() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_ceil(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(ceil(value), line, column);
+    return lox_math_to_int(ceil(value), line, column,
+                           "math.ceil() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_round(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(round(value), line, column);
+    return lox_math_to_int(round(value), line, column,
+                           "math.round() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_trunc(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(trunc(value), line, column);
+    return lox_math_to_int(trunc(value), line, column,
+                           "math.trunc() requires a finite Float in Int range.");
 }
 
 /* ---------------------------------------------------------------------------

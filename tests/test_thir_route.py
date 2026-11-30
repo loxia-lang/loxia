@@ -49,12 +49,16 @@ def _fake_binary(tmp_path: Path) -> Path:
         + sys.executable
         + "\n"
         + "import os, pathlib, sys\n"
-        + "payload = pathlib.Path(sys.argv[1])\n"
+        + "args = sys.argv[1:]\n"
+        + "sandbox = bool(args) and args[0] == '--sandbox'\n"
+        + "offset = 2 if sandbox else 1\n"
+        + "payload = pathlib.Path(args[offset - 1])\n"
         + "out = pathlib.Path(os.environ['THIR_STUB_OUT'])\n"
         + "out.with_suffix('.path').write_text(str(payload), encoding='utf-8')\n"
         + "out.with_suffix('.mode').write_text(oct(payload.stat().st_mode & 0o777), encoding='utf-8')\n"
         + "out.with_suffix('.payload').write_text(payload.read_text(encoding='utf-8'), encoding='utf-8')\n"
-        + "out.with_suffix('.args').write_text('\\n'.join(sys.argv[2:]), encoding='utf-8')\n",
+        + "out.with_suffix('.args').write_text('\\n'.join(args[offset:]), encoding='utf-8')\n"
+        + "out.with_suffix('.sandbox').write_text('1' if sandbox else '', encoding='utf-8')\n",
         encoding="utf-8",
     )
     script.chmod(0o755)
@@ -70,10 +74,6 @@ def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
             "--engine=thir does not support --json-lines",
         ),
         (("run", "--engine=thir", "--debug", CASE), "--engine=thir does not support --debug"),
-        (
-            ("run", "--engine=thir", "--sandbox", CASE),
-            "--engine=thir does not support --sandbox",
-        ),
         (("run", "--engine=thir", "--stdin", CASE), "--engine=thir does not support --stdin"),
         (
             ("run", "--engine=thir", "--error-format", "short", CASE),
@@ -164,6 +164,31 @@ def test_run_thir_com_avaliador_falso(tmp_path: Path, monkeypatch: Any) -> None:
     document = json.loads(out.with_suffix(".payload").read_text(encoding="utf-8"))
     assert document["k"] == "TModule"
     assert out.with_suffix(".args").read_text(encoding="utf-8") == ""
+
+
+def test_run_thir_sandbox_chega_ao_avaliador(tmp_path: Path, monkeypatch: Any) -> None:
+    out = tmp_path / "trace"
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setenv("THIR_STUB_OUT", str(out))
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", "--sandbox", CASE)
+
+    assert result.returncode == 0, result.stderr
+    assert out.with_suffix(".sandbox").read_text(encoding="utf-8") == "1"
+
+
+def test_run_thir_nao_le_sandbox_do_ambiente(tmp_path: Path, monkeypatch: Any) -> None:
+    out = tmp_path / "trace"
+    binary = _fake_binary(tmp_path)
+    monkeypatch.setenv("THIR_STUB_OUT", str(out))
+    monkeypatch.setenv("LOX_THIR_SANDBOX", "1")
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", CASE)
+
+    assert result.returncode == 0, result.stderr
+    assert out.with_suffix(".sandbox").read_text(encoding="utf-8") == ""
 
 
 def test_run_thir_com_keep_thir(tmp_path: Path, monkeypatch: Any) -> None:

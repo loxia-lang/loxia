@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -514,3 +515,100 @@ def test_engine_thir_try_raise_match_e_entry(tmp_path: Path) -> None:
     assert thir.returncode == 70
     assert thir.stdout == "x\nfinally\ncleanup\n1\n2\nsete\nnil\nmain\n"
     assert thir.stderr == "error[R1016]: entrada\n"
+
+
+@requires_toolchain
+def test_engine_thir_sandbox_nega_as_mesmas_primitivas(tmp_path: Path) -> None:
+    program = tmp_path / "sandbox.lx"
+    program.write_text(
+        'print("antes")\n'
+        'print(os.getenv("LOX_THIR_SANDBOX"))\n'
+        "try {\n"
+        '  print(fs.exists("/"))\n'
+        "} except RuntimeError as error {\n"
+        "  print(error.message)\n"
+        "}\n"
+        "try {\n"
+        '  print(io.readFile("/etc/hosts"))\n'
+        "} except RuntimeError as error {\n"
+        "  print(error.message)\n"
+        "}\n"
+        'io.write("fim\\n")\n',
+        encoding="utf-8",
+    )
+
+    oracle = _cli("run", "--interpret", "--sandbox", str(program))
+    thir = _cli("run", "--engine=thir", "--sandbox", str(program))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "fs.exists() is not available in sandbox mode." in thir.stdout
+    assert "io.readFile() is not available in sandbox mode." in thir.stdout
+    assert "nil" in thir.stdout
+
+
+@requires_toolchain
+def test_engine_thir_ignora_sandbox_do_ambiente(tmp_path: Path) -> None:
+    program = tmp_path / "ambient.lx"
+    program.write_text('print(fs.exists("."))\n', encoding="utf-8")
+    environment = dict(os.environ, LOX_THIR_SANDBOX="1")
+
+    oracle = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "run", "--interpret", str(program)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+    thir = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=thir", str(program)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert thir.stdout == "true\n"
+
+
+@requires_toolchain
+def test_engine_thir_renderiza_namespaces_nativos(tmp_path: Path) -> None:
+    program = tmp_path / "namespaces.lx"
+    program.write_text(
+        "print(fs)\n"
+        "print(Int)\n"
+        "print(Float)\n"
+        "print(math)\n"
+        "print(io)\n"
+        "print(os)\n"
+        "print(time)\n"
+        "print(digest)\n"
+        "print(Bytes)\n"
+        "print(regex_engine)\n"
+        "print(len)\n"
+        "print(Result)\n"
+        "print(BytesError)\n",
+        encoding="utf-8",
+    )
+
+    oracle = _cli("run", "--interpret", str(program))
+    thir = _cli("run", "--engine=thir", str(program))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "<native module regex_engine>" in thir.stdout
+    assert "<native module fs>" in thir.stdout
+    assert "<native fn>" in thir.stdout

@@ -59,11 +59,11 @@ missing, not a secret.
 | `l0` | 4 |
 | `l1` | 7 |
 | `l2` | 20 |
-| `l2.5` | 4 |
+| `l2.5` | 5 |
 | `l3` | 15 |
 | `l4` | 12 |
 | `l5` | 32 |
-| `l6` | 136 |
+| `l6` | 137 |
 | `k0` | 2 |
 | `t1` | 6 |
 | `t2` | 23 |
@@ -71,7 +71,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 5 |
 
-**276 cases** across 14 levels compile and agree; **3 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
+**278 cases** across 14 levels compile and agree; **3 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**
@@ -313,10 +313,12 @@ and stdlib decisions. What is still aspirational is marked.
 - **Native-only capabilities under `--interpret`/REPL.** They are refused at compile time
   (`E3021`); there is no interpreted fallback and no promise that the interpreter can run
   every program ([ADR-0128](../adr/0128-contrato-de-motores.md)).
-- **Interpreter-shaped flags on the binary.** `--json`/`--json-lines`/`--sandbox`/`--stdin`
-  and non-default diagnostic formats are interpreter contracts; `run` executes them on the
+- **Interpreter-shaped flags on the binary.** `--json`/`--json-lines`/`--stdin` and
+  non-default diagnostic formats are interpreter contracts; `run` executes them on the
   tree-walk until the binary grows equivalents
-  (issue [#261](https://github.com/loxia-lang/loxia/issues/261)).
+  (issue [#261](https://github.com/loxia-lang/loxia/issues/261)). `--sandbox` is not in that
+  list: the THIR evaluator applies it to the program, with the same denial message as the
+  tree-walk.
 - **Backend availability in a minimal install.** Without `llvmlite`/`libgc`/`cc` the AOT path
   refuses with `E4004` and an install hint; it does not degrade silently to the interpreter.
 - **Programs above the memory budget** in the binary (default hard cap of 512 MiB and

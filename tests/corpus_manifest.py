@@ -47,6 +47,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/optional_functions.lx",
         "tests/cases/nil_value.lx",
         "tests/cases/optional_scalars.lx",
+        "tests/cases/optional_string_equality.lx",
         "tests/cases/variables.lx",
     ),
     "l6": (
@@ -141,6 +142,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/map_cycle.lx",
         "tests/cases/map_equality.lx",
         "tests/cases/math_optional.lx",
+        "tests/cases/native_edges.lx",
         "tests/cases/map_iteration.lx",
         "tests/cases/map_key_any_error.lx",
         "tests/cases/map_keys.lx",

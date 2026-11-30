@@ -1890,3 +1890,70 @@ Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S
   altera o contrato entre checker e motores.
 
 <!-- triaged: c996b84 -->
+## 2026-11-29 — THIR eval S6: builtins, namespaces nativos e sandbox
+
+Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 281/281 `same`, 0 `gap`, 0
+`divergence`; `--sandbox` passa a ser aplicado pelo avaliador).
+
+- `docs/spec/erros.md` — **updated**: `--sandbox` sai da lista de flags que só rodam no
+  tree-walk; o avaliador nega as primitivas ambientais com a mesma mensagem e o mesmo exit.
+- `docs/spec/garantias.md` — **updated**: `--sandbox` deixa de ser "interpreter-shaped" na
+  rota THIR; a fronteira de confiança é o processo do avaliador.
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: emenda registra a
+  implementação por `LOX_THIR_SANDBOX`, sem mexer em `args()`/payload.
+- `docs/plano-de-motores.md` — **updated**: S6 fechado, contagem do G1 em 281 e o que resta
+  (S7/S8) antes do G1/G2.
+- `docs/tech/thir.md` — **no-change**: o modelo/serialização v1 não mudou; builtins e
+  namespaces são despacho do avaliador, não shape do THIR.
+
+<!-- triaged: d32864c -->
+
+## 2026-11-29 — igualdade de optional nil no backend
+
+Intervalo: `9216c83`..`babc50f` (fix de I1 encontrado ao fechar o S6: `String? = nil`
+comparado com `==` desreferenciava o payload nulo e matava o binário; caso
+`optional_string_equality.lx` entrou no corpus).
+
+- `docs/spec/erros.md` — **no-change**: a correção restaura a semântica já especificada;
+  nenhum código, mensagem ou fase de diagnóstico muda.
+- `docs/decisoes.md` — **no-change**: bugfix de runtime, sem decisão nova.
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (400 AST/400 fmt; o caso
+  novo em `l2.5`).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/tech/thir.md` — **no-change**: o caso novo só mudou o manifesto de hashes do corpus;
+  modelo e serialização v1 intactos.
+
+<!-- triaged: 60c5ec2 -->
+
+## 2026-11-29 — convergência do S6 (PR #318)
+
+Intervalo: `a13059d`..`fab851a` (achados do `lox-converge`: sqrt negativo, mensagens
+nativas, render de namespaces e canal do sandbox).
+
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: `--sandbox` vira
+  flag do avaliador antes do payload, não `LOX_THIR_SANDBOX` no ambiente; `args()` do
+  programa e o ambiente herdado ficam fora do canal.
+- `docs/spec/erros.md` — **updated**: `--sandbox` é honrado pelo tree-walk **e** pelo
+  avaliador THIR (o backend nativo continua sem o perfil).
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (278 em `LEVELS` + 3
+  em `PENDING`; 401 AST/401 fmt).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/plano-de-motores.md` — **updated**: G1 em 281 e `make thir-parity` 281/281.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos.
+- `docs/decisoes.md` — **updated**: a linha do ADR-0157 registra o sandbox aplicado pelo
+  avaliador.
+
+<!-- triaged: f481a8f -->
+
+## 2026-11-29 — rebase da pilha do THIR eval em `dev`
+
+Intervalo: `b172528`..`794c0f4` (rebase dos PRs #313–#318 sobre `dev` depois do merge do
+#317; sem mudança de código, só reaplicação de commits).
+
+- `docs/tech/mcp.md` — **no-change**: o rebase não toca LSP/MCP/servidor.
+- `docs/tech/test-report.md` — **no-change**: o relatório de testes não muda; os números
+  continuam 3.759 passed / 18 xfailed.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos; a página já
+  foi atualizada pelo #313 e o rebase só reaplicou os commits.
+
+<!-- triaged: 794c0f4 -->

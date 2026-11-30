@@ -303,7 +303,7 @@ def _add_sandbox(container: argparse._ActionsContainer) -> None:
     container.add_argument(
         "--sandbox",
         action="store_true",
-        help="nega fs/process ambientais ao programa (run)",
+        help="nega fs/process ambientais ao programa (tree-walk e --engine=thir)",
     )
 
 
@@ -581,7 +581,8 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
             help=(
                 "executa no tree-walk (oráculo/legado) em vez de compilar; "
                 "--json, --json-lines, --error-format diferente de human, "
-                "--sandbox, --stdin e --color=always já implicam isto"
+                "--stdin e --color=always já implicam isto; --sandbox roda no "
+                "tree-walk ou no avaliador com --engine=thir"
             ),
         )
         groups.execution.add_argument(
@@ -982,8 +983,11 @@ def _validate_engine(
         if getattr(args, "no_cache", False):
             parser.error("--no-cache requires --engine=native")
         return
-    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag.
+    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag. `--sandbox`
+    # é aplicado pelo próprio avaliador (via LOX_THIR_SANDBOX), não pelo CLI.
     for flag in _tree_only_flags(args):
+        if flag == "--sandbox":
+            continue
         parser.error(f"--engine=thir does not support {flag} yet; use --engine=tree")
     if getattr(args, "debug", False):
         parser.error("--engine=thir does not support --debug yet; use --engine=tree")

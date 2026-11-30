@@ -489,7 +489,12 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             if evaluator.toolchain_missing():
                 print(_THIR_TOOLCHAIN_HINT, file=sys.stderr)
             sys.exit(65)
-        _execute_native(lox, args, binary, extra_args=(str(payload),))
+        # `--sandbox` é flag do avaliador, antes do payload; o programa não a vê em
+        # `args()` e o ambiente herdado não liga o perfil (ADR-0157 §5/§6).
+        payload_args = (
+            ("--sandbox", str(payload)) if getattr(args, "sandbox", False) else (str(payload),)
+        )
+        _execute_native(lox, args, binary, extra_args=payload_args)
     finally:
         if not keep:
             payload.unlink(missing_ok=True)
