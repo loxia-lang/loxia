@@ -23,7 +23,9 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import json
 import math
+import os
 import random
 import re
 import subprocess
@@ -320,12 +322,57 @@ def _append_ledger(args: argparse.Namespace, result: CampaignResult, jobs: int) 
     return True
 
 
+def _write_status(
+    path: Path,
+    *,
+    state: str,
+    start: float,
+    duration: int,
+    seed: int,
+    cases: int,
+    checked: int,
+    divergences: int,
+    last_case: str,
+    last_kind: str,
+) -> bool:
+    """Writes the dashboard snapshot atomically; False when the path is unusable."""
+    elapsed = max(0, int(time.monotonic() - start))
+    rate = round(cases / elapsed, 2) if elapsed > 0 else 0.0
+    data = {
+        "schema": 1,
+        "campaign": "thir-eval-fuzz",
+        "state": state,
+        "duration_s": duration,
+        "elapsed_s": elapsed,
+        "seed": seed,
+        "cases": cases,
+        "checked": checked,
+        "divergences": divergences,
+        "last_case": last_case,
+        "last_kind": last_kind,
+        "rate": rate,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError as error:
+        print(f"fuzz: cannot write status: {error}", file=sys.stderr)
+        return False
+    return True
+
+
 def _campaign_once(
     args: argparse.Namespace,
     *,
     seed: int,
     out: Path,
     label: str,
+    status_path: Path | None = None,
 ) -> CampaignResult:
     """Roda uma campanha/shard; o ledger é responsabilidade do chamador."""
     bases = _base_cases(args.filter)
@@ -345,6 +392,22 @@ def _campaign_once(
     cases = 0
     checked = 0
     divergences: list[dict[str, object]] = []
+    status_last = 0.0
+    last_case = ""
+    last_kind = "start"
+    if status_path is not None and not _write_status(
+        status_path,
+        state="running",
+        start=start,
+        duration=args.duration,
+        seed=seed,
+        cases=cases,
+        checked=checked,
+        divergences=len(divergences),
+        last_case=last_case,
+        last_kind=last_kind,
+    ):
+        status_path = None
 
     with tempfile.TemporaryDirectory(prefix="lox-fuzz-") as directory:
         candidate = Path(directory) / "candidate.lx"
@@ -358,9 +421,26 @@ def _campaign_once(
                     flush=True,
                 )
                 last_progress = now
+            if status_path is not None and now - status_last >= 1.0:
+                if not _write_status(
+                    status_path,
+                    state="running",
+                    start=start,
+                    duration=args.duration,
+                    seed=seed,
+                    cases=cases,
+                    checked=checked,
+                    divergences=len(divergences),
+                    last_case=last_case,
+                    last_kind=last_kind,
+                ):
+                    status_path = None
+                status_last = now
             if args.max_cases and cases >= args.max_cases:
                 break
             base = rng.choice(bases)
+            last_case = base
+            last_kind = "unchecked"
             source = (ROOT / base).read_text(encoding="utf-8")
             mutated = _mutate(source, rng)
             if mutated is None:
@@ -375,6 +455,7 @@ def _campaign_once(
                 Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
                 timeout=args.timeout,
             )
+            last_kind = result.outcome.value
             if result.outcome in (Outcome.PASS, Outcome.SKIP):
                 continue
 
@@ -419,10 +500,36 @@ def _campaign_once(
                 f"divergence: {label}{base} -> {output} ({result.outcome.value})",
                 file=sys.stderr,
             )
+            if status_path is not None and not _write_status(
+                status_path,
+                state="running",
+                start=start,
+                duration=args.duration,
+                seed=seed,
+                cases=cases,
+                checked=checked,
+                divergences=len(divergences),
+                last_case=last_case,
+                last_kind=last_kind,
+            ):
+                status_path = None
             if args.stop_on_failure:
                 break
 
     elapsed = max(1, int(time.monotonic() - start))
+    if status_path is not None:
+        _write_status(
+            status_path,
+            state="failed" if divergences else "done",
+            start=start,
+            duration=args.duration,
+            seed=seed,
+            cases=cases,
+            checked=checked,
+            divergences=len(divergences),
+            last_case=last_case,
+            last_kind=last_kind,
+        )
     return CampaignResult(cases, checked, divergences, elapsed)
 
 
@@ -484,6 +591,10 @@ def _campaign(args: argparse.Namespace) -> int:
         print(f"no base case for filter {args.filter!r}", file=sys.stderr)
         return 2
 
+    if args.status is not None and args.jobs > 1:
+        print("fuzz: --status requires --jobs 1", file=sys.stderr)
+        return 2
+
     _warm_evaluator()
     if args.jobs > 1:
         print(
@@ -494,7 +605,7 @@ def _campaign(args: argparse.Namespace) -> int:
         )
         return _campaign_parallel(args)
 
-    result = _campaign_once(args, seed=args.seed, out=args.out, label="")
+    result = _campaign_once(args, seed=args.seed, out=args.out, label="", status_path=args.status)
     ok = _append_ledger(args, result, 1)
     _summary(result, 1)
     if not ok:
@@ -514,6 +625,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a campanha ao ledger")
+    parser.add_argument(
+        "--status",
+        type=Path,
+        default=None,
+        help="snapshot atômico para o dashboard (requer --jobs 1)",
+    )
     parser.add_argument("--stop-on-failure", action="store_true", help="para na primeira falha")
     parser.add_argument(
         "--jobs",
