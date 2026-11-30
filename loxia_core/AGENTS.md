@@ -81,8 +81,8 @@ Canonical module map: [`docs/tech/arquitetura.md`](../docs/tech/arquitetura.md).
 ## THIR eval sources
 
 `loxia_core/thir_eval/main.lx` is only the entry/payload wiring. The evaluator is split
-into `errors`/`payload`/`values`/`state` (leaves/DAG) and the mutually recursive
-`eval`/`exec`/`call`; types live outside the cycle (ADR-0164/0165). `state.lx` owns
+into `payload` (the leaf), `errors`/`values` above it, `state` on top of that DAG, and the
+mutually recursive `eval`/`exec`/`call`; types live outside the cycle (ADR-0164/0165). `state.lx` owns
 `EvalState` with the 23 fields; no module imports `main` or types its state as `Any`.
 `tests/test_thir_eval_structure.py` polices this and the source must pass the strict
 check (`make check` builds it).
