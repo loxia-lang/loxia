@@ -1988,3 +1988,17 @@ mesma janela para fechar a dívida anterior).
   (snapshot do corpus), não o modelo nem a serialização do THIR.
 
 <!-- triaged: f54945e -->
+
+## 2026-11-29 — triagem do converge de ciclos (nested class)
+
+Intervalo: `f54945e..24e097e` (correções do converge: isenção de classe aninhada no
+`E3028`, testes nativo/THIR/ordem/LSP, CHANGELOG e ajuste do ADR/spec).
+
+- `docs/decisoes.md` — **no-change**: a linha do ADR-0165 continua verdadeira; o ADR só
+  ganhou a isenção de classe aninhada na regra de superclasse.
+- `docs/spec/erros.md` — **no-change**: o catálogo gerado não mudou (`E3028` idêntico);
+  `make codes` não reescreveu nada.
+- `docs/spec/garantias.md` — **no-change**: o checker e o teste nativo mudaram, mas I1–I4 e
+  os budgets continuam os mesmos; `make docs-sync` não reescreveu nada.
+
+<!-- triaged: 24e097e -->
