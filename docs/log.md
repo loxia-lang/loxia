@@ -2013,3 +2013,14 @@ Intervalo: `24e097e..796c2a0` (inclui o merge do #323 na janela e a extração d
   nas `sources:` dela.
 
 <!-- triaged: 796c2a0 -->
+
+## 2026-11-30 — endurecimento da guarda do split (#321)
+
+Intervalo: `367622b..a2a1a5e` (converge: DAG de imports, tipos aninhados, header
+de cobertura e docs de "folhas").
+
+- `docs/decisoes.md` — **no-change**: a linha 203 já descreve o layout final e a
+  guarda; a emenda do ADR-0164 só acrescentou a nota de verificação e o roadmap
+  passou a dizer "fora do ciclo"; o texto da decisão continua verdadeiro.
+
+<!-- triaged: a2a1a5e -->
