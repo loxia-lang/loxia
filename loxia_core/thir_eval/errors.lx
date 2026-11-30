@@ -104,6 +104,14 @@ fn gap(kind: String, span: Any) -> Nil {
   os.exit(65)
 }
 
+# Same no-site rule as the tree-walk (`_location`: line < 1 => no prefix).
+fn sitePrefix(file: String, line: Int, column: Int) -> String {
+  if line < 1 {
+    return ""
+  }
+  return "${file}:${line}:${column}: "
+}
+
 fn traceLines(error: ThirError) -> List[String] {
   return traceLinesOf(error.trace)
 }
