@@ -1957,3 +1957,48 @@ Intervalo: `b172528`..`794c0f4` (rebase dos PRs #313–#318 sobre `dev` depois d
   foi atualizada pelo #313 e o rebase só reaplicou os commits.
 
 <!-- triaged: 794c0f4 -->
+
+## 2026-11-29 — ciclos de import (ADR-0165)
+
+Intervalo: `c4e6c4c..HEAD` (implementação do ADR-0165: loader, `E3028`, nota do campo
+cross-ciclo e rename/references do LSP).
+
+- `docs/spec/sintaxe.md` — **updated**: ciclos permitidos, ordem DFS pós-ordem e `E3028`.
+- `docs/spec/semantica.md` — **updated**: sem inicialização parcial, regra do folha e nota
+  do campo cross-ciclo.
+- `docs/spec/erros.md` — **updated**: `E3028` no catálogo gerado.
+- `docs/tech/arquitetura.md` — **updated**: a linha do loader cita as regras de ciclo.
+- `docs/plano-de-motores.md` — **updated**: a composição do avaliador não depende mais de
+  `mod.Type`; o bloqueio era ciclo de import.
+- `docs/decisoes.md` — **updated**: linha do ADR-0165.
+- `docs/adr/0165-ciclos-de-import.md` — **updated**: status `accepted`.
+
+## 2026-11-29 — triagem do intervalo de ciclos de import
+
+Intervalo: `794c0f4..f54945e` (ADR-0165, implementação e LSP; inclui o merge #318 na
+mesma janela para fechar a dívida anterior).
+
+- `docs/spec/garantias.md` — **no-change**: o checker ganhou `E3028`/nota, mas I1–I4,
+  budgets e o status do corpus não mudaram; `make docs-sync` não reescreveu a página.
+- `docs/tech/mcp.md` — **no-change**: o #318 mexeu em `cli_args.py`/`cli_commands.py`
+  (flag do THIR), não nas ferramentas nem na documentação do MCP.
+- `docs/tech/test-report.md` — **no-change**: `cli_args.py` mudou, mas o formato e a
+  semântica do `loxia test --json` não.
+- `docs/tech/thir.md` — **no-change**: o #318 atualizou `tests/thir/manifest.json`
+  (snapshot do corpus), não o modelo nem a serialização do THIR.
+
+<!-- triaged: f54945e -->
+
+## 2026-11-29 — triagem do converge de ciclos (nested class)
+
+Intervalo: `f54945e..24e097e` (correções do converge: isenção de classe aninhada no
+`E3028`, testes nativo/THIR/ordem/LSP, CHANGELOG e ajuste do ADR/spec).
+
+- `docs/decisoes.md` — **no-change**: a linha do ADR-0165 continua verdadeira; o ADR só
+  ganhou a isenção de classe aninhada na regra de superclasse.
+- `docs/spec/erros.md` — **no-change**: o catálogo gerado não mudou (`E3028` idêntico);
+  `make codes` não reescreveu nada.
+- `docs/spec/garantias.md` — **no-change**: o checker e o teste nativo mudaram, mas I1–I4 e
+  os budgets continuam os mesmos; `make docs-sync` não reescreveu nada.
+
+<!-- triaged: 24e097e -->

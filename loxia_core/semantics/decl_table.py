@@ -32,6 +32,10 @@ class ClassInfo:
     type_params: tuple[TyVar, ...] = ()
     type_param_names: tuple[str, ...] = ()
     interfaces: tuple[str, ...] = ()
+    # Visited in the flattened program: `False` while only predeclared. The checker
+    # uses it to reject a superclass declared later (ADR-0165, E3028) and to direct
+    # the cross-cycle field diagnostic.
+    declared: bool = False
 
 
 @dataclass

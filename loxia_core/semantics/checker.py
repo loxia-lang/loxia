@@ -8,7 +8,7 @@ retorno anotados. Tipos são apagados: o interpretador continua dinâmico.
 from __future__ import annotations
 
 import difflib
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import (
@@ -364,11 +364,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 "site": FieldBinding(STRING, False, site_token),
             },
             init=FnTy((STRING,), ClassTy("Exception"), 1),
+            declared=True,
         )
         self._classes["RuntimeError"] = ClassInfo(
             "RuntimeError",
             "Exception",
             init=FnTy((STRING,), ClassTy("RuntimeError"), 1),
+            declared=True,
         )
         self._scopes[0]["Exception"] = ClassObjectTy("Exception")
         self._scopes[0]["RuntimeError"] = ClassObjectTy("RuntimeError")
@@ -1837,6 +1839,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 f"Unknown superclass '{superclass}'.",
                 code=Code.UNKNOWN_TYPE,
             )
+        # A class declared inside a function is created when the function runs, not in
+        # the flattened order, so its superclass is not constrained by that order.
+        if (
+            superclass_token is not None
+            and superclass is not None
+            and superclass != name
+            and self._function_depth == 0
+        ):
+            declared_superclass = self._classes.get(superclass)
+            if declared_superclass is not None and not declared_superclass.declared:
+                self._error(
+                    _short_token(superclass_token),
+                    f"Superclass '{_short_name(superclass)}' must be declared before "
+                    f"class '{_short_name(name)}'.",
+                    code=Code.DECLARATION_ORDER,
+                )
 
         info = self._classes.get(name)
         if info is None:
@@ -1873,9 +1891,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 continue
             if not interface.declared:
                 self._error(
-                    token,
-                    f"Interface '{token.lexeme}' must be declared before class '{name}'.",
-                    code=Code.UNKNOWN_TYPE,
+                    _short_token(token),
+                    f"Interface '{_short_name(token.lexeme)}' must be declared before "
+                    f"class '{_short_name(name)}'.",
+                    code=Code.DECLARATION_ORDER,
                 )
                 continue
             if token.lexeme in interfaces:
@@ -1964,6 +1983,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     info.methods[method.name.lexeme] = signature
                     info.method_tokens[method.name.lexeme] = method.name
 
+            # From here on the class is part of the flattened program: its fields and
+            # method signatures are known, so code that follows may use it.
+            info.declared = True
             for method in stmt.methods:
                 is_init = method.name.lexeme == "init"
                 body_signature = info.init if is_init else info.methods.get(method.name.lexeme)
@@ -5089,7 +5111,20 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return self._substitute(method, bindings)
 
         if report:
-            self._error(name, f"Undefined property '{name.lexeme}'.", code=Code.UNDEFINED_NAME)
+            notes: tuple[str, ...] = ()
+            info = self._classes.get(obj.name)
+            if info is not None and not info.declared:
+                notes = (
+                    f"Class '{_short_name(obj.name)}' is declared later in the flattened "
+                    "program; declare it before this use or, in an import cycle, move it "
+                    "to a module outside the cycle.",
+                )
+            self._error(
+                name,
+                f"Undefined property '{name.lexeme}'.",
+                code=Code.UNDEFINED_NAME,
+                notes=notes,
+            )
 
         return ERROR
 
@@ -5994,3 +6029,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             )
             return ERROR
         return self._lookup(expr.name)
+
+
+def _short_name(name: str) -> str:
+    """Logical name of a loader-mangled declaration (ADR-0073): `mod$Name` -> `Name`."""
+    return name.rsplit("$", 1)[-1]
+
+
+def _short_token(token: Token) -> Token:
+    """Copy of a rewritten token with the logical lexeme, for stable carets."""
+    short = _short_name(token.lexeme)
+    return token if short == token.lexeme else replace(token, lexeme=short)

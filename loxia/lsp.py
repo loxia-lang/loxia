@@ -1324,45 +1324,57 @@ class Server:
             return None
         tokens = self._tokens_by_key(document.text)
         target = self._rename_target(index, token)
-        if target is not None and target[0] not in tokens:
-            target = None
-        if target is None:
-            if self.root is not None and document.path is not None:
-                from loxia.rename import semantic_rename
+        local_valid = (
+            target is not None and target[0] in tokens and all(key in tokens for key in target[1])
+        )
+        # A top-level declaration can be imported by another file (a cycle is one case,
+        # ADR-0165) and an occurrence outside this document is not in `tokens`; both need
+        # the semantic workspace, which edits every file.
+        if (
+            self.root is not None
+            and document.path is not None
+            and (self._is_top_level(index, token) or not local_valid)
+        ):
+            from loxia.rename import semantic_rename
 
-                files = dict(self._workspace_files())
-                semantic = semantic_rename(
-                    self.root,
-                    files,
-                    document.path,
-                    token,
-                    new_name,
-                    cache=self._workspace_cache(),
-                    module_cache=self.parse_cache,
-                    load_text=self._disk_text,
-                )
-                if isinstance(semantic, str):
-                    return semantic
-                if semantic is not None:
-                    return self._upgrade_semantic_edits(document, semantic)
-            if self._is_top_level(index, token):
-                return self._workspace_rename(document, token, new_name)
-            return "Rename is only supported for local variables, parameters and top-level declarations."
-        _declaration, occurrences = target
-        edits: list[dict[str, object]] = []
-        for key in sorted(occurrences, key=lambda item: (item[0], item[1])):
-            found = tokens.get(key)
-            if found is None:
-                continue
-            edits.append(
-                {
-                    "range": self._range_for(document, found),
-                    "newText": new_name,
-                }
+            files = dict(self._workspace_files())
+            semantic = semantic_rename(
+                self.root,
+                files,
+                document.path,
+                token,
+                new_name,
+                cache=self._workspace_cache(),
+                module_cache=self.parse_cache,
+                load_text=self._disk_text,
             )
-        if not edits:
-            return None
-        return {"changes": {document.uri: edits}}
+            if isinstance(semantic, str):
+                return semantic
+            if semantic is not None:
+                return self._upgrade_semantic_edits(document, semantic)
+        # A top-level entry declaration is not mangled, so the semantic workspace has no
+        # target for it; the local scan is the correct fallback (an entry is not imported).
+        if target is not None and local_valid:
+            _declaration, occurrences = target
+            edits: list[dict[str, object]] = []
+            for key in sorted(occurrences, key=lambda item: (item[0], item[1])):
+                found = tokens.get(key)
+                if found is None:
+                    continue
+                edits.append(
+                    {
+                        "range": self._range_for(document, found),
+                        "newText": new_name,
+                    }
+                )
+            if not edits:
+                return None
+            return {"changes": {document.uri: edits}}
+        if self._is_top_level(index, token):
+            return self._workspace_rename(document, token, new_name)
+        return (
+            "Rename is only supported for local variables, parameters and top-level declarations."
+        )
 
     def _workspace_symbols(self, message: dict[str, Any]) -> list[dict[str, object]]:
         params = message.get("params")
@@ -2010,19 +2022,17 @@ class Server:
         if isinstance(context, dict):
             include_declaration = context.get("includeDeclaration", True) is not False
         locations: list[dict[str, object]] = []
-
-        local = self._rename_target(index, token)
         tokens = self._tokens_by_key(document.text)
-        if local is not None and local[0] in tokens:
-            declaration, occurrences = local
-            for key in sorted(occurrences, key=lambda item: (item[0], item[1], item[2])):
-                found = tokens.get(key)
-                if found is None:
-                    continue
-                if not include_declaration and key == declaration:
-                    continue
-                locations.append({"uri": document.uri, "range": self._range_for(document, found)})
-        elif self.root is not None and document.path is not None:
+        local = self._rename_target(index, token)
+        local_valid = (
+            local is not None and local[0] in tokens and all(key in tokens for key in local[1])
+        )
+        references = None
+        if (
+            self.root is not None
+            and document.path is not None
+            and (self._is_top_level(index, token) or not local_valid)
+        ):
             from loxia.rename import semantic_references
 
             files = dict(self._workspace_files())
@@ -2035,8 +2045,7 @@ class Server:
                 module_cache=self.parse_cache,
                 load_text=self._disk_text,
             )
-            if references is None:
-                return []
+        if references is not None:
             declaration_path, declaration_offset = references.declaration
             for path, offset, name in references.occurrences:
                 if not include_declaration and (
@@ -2057,6 +2066,17 @@ class Server:
                         else _offset_range(text, offset, name),
                     }
                 )
+        elif local is not None and local_valid:
+            # Same fallback as rename: an unmangled top-level entry declaration has no
+            # semantic target, and the entry file cannot be imported.
+            declaration, occurrences = local
+            for key in sorted(occurrences, key=lambda item: (item[0], item[1], item[2])):
+                found = tokens.get(key)
+                if found is None:
+                    continue
+                if not include_declaration and key == declaration:
+                    continue
+                locations.append({"uri": document.uri, "range": self._range_for(document, found)})
 
         locations.sort(
             key=lambda item: (

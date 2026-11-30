@@ -1028,3 +1028,25 @@ def test_uncaught_exception_e_fatal(
     _, stderr = run('raise RuntimeError("boom");', capsys)
 
     assert "Unhandled exception: RuntimeError: boom" in stderr
+
+
+def test_nested_class_inherits_from_a_class_declared_later(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The class is created when `f` runs, after the top-level `class Base`; the checker
+    # accepts it (ADR-0165 exempts nested classes from the declaration-order rule).
+    stdout, stderr = run(
+        "fn f() -> Int {\n"
+        "  class Inner(Base) {\n"
+        "  }\n"
+        "  return Inner().m()\n"
+        "}\n"
+        "class Base {\n"
+        "  fn m() -> Int { return 7 }\n"
+        "}\n"
+        "print(f())\n",
+        capsys,
+    )
+
+    assert stdout == ["7"]
+    assert stderr == ""

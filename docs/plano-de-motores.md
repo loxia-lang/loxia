@@ -70,13 +70,15 @@ Dependências que não podem ser ignoradas:
   thir-parity` ([`tools/thir_eval_parity.py`](../tools/thir_eval_parity.py)) roda o mesmo
   recorte por processo e classifica `same`/`gap`/`internal`/`timeout`/`divergence`; o número
   no corpo dos PRs da F3 sai daí.
-- **Composição do avaliador** ([ADR-0164](adr/0164-composicao-do-thir-eval.md)): o
-  `loxia_core/thir_eval/main.lx` fica **único até o fim de S6** (3.417 linhas em 2026-11-29,
-  `Evaluator` ~2.195). O split em `errors`/`values`/`eval`/`exec`/`call` + `EvalState` exige
-  **nomes de tipo qualificados** (`mod.Type`), hoje bloqueados pela gramática de tipo
-  (`E1001`); `import` só traz valores (`E3005`) e `Any` não acessa membro (`E3025`). `mod.Type`
-  é gate do ADR-0066 e entra como feature própria; o split é reavaliado depois de S6, com a
-  paridade como guarda.
+- **Composição do avaliador** ([ADR-0164](adr/0164-composicao-do-thir-eval.md),
+  [ADR-0165](adr/0165-ciclos-de-import.md)): S6 fechou e o `loxia_core/thir_eval/main.lx`
+  segue único (4.516 linhas em 2026-11-29, `Evaluator` ~3.150). O split em
+  `errors`/`values`/`eval`/`exec`/`call` + `EvalState` **não** depende de `mod.Type`:
+  `from mod import T` já cobre anotações, `is`/`as`, alias e genéricos (verificado em
+  2026-11-29). O bloqueio era o **ciclo de import**, agora permitido com ordem determinística,
+  `E3028` para superclasse/interface fora de ordem e a regra de que tipos que cruzam ciclo
+  ficam no módulo folha. `mod.Type` (#320) segue aberto como ergonomia. O split é o próximo
+  passo, com a paridade como guarda.
 - **#291 entra antes do G1/G2**: parênteses opcionais em `if`/`while`
   ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)) mudam corpus e snapshots; a janela
   é antes do congelamento e a versão congelada no G4 é **1.4**, não 2.0 — a 2.0 fica para o LTS

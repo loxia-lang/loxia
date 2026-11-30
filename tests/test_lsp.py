@@ -892,6 +892,206 @@ def test_lsp_rename_cross_file(tmp_path: Path) -> None:
         process.wait(timeout=5)
 
 
+def test_lsp_cross_file_rename_with_internal_use(tmp_path: Path) -> None:
+    # A module that uses its own top-level declaration still has importers: the local
+    # fast path used to miss them (the same bug class as the cycle case, ADR-0165).
+    module = tmp_path / "mod.lx"
+    module_text = "fn foo() -> Int {\n  return 1\n}\nfn bar() -> Int {\n  return foo()\n}\n"
+    module.write_text(module_text, encoding="utf-8")
+    main = tmp_path / "main.lx"
+    main_text = "from mod import foo\nprint(foo())\n"
+    main.write_text(main_text, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        _open_document(process, module, module_text)
+        position = {"line": 0, "character": 3}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": module.as_uri()},
+                    "position": position,
+                    "newName": "baz",
+                },
+            },
+        )
+        changes = read_response(process, 2)["result"]["changes"]
+        assert set(changes) == {module.as_uri(), main.as_uri()}, changes
+        assert len(changes[main.as_uri()]) == 2
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": module.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        assert {item["uri"] for item in references} == {module.as_uri(), main.as_uri()}
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_top_level_entry_rename_and_references(tmp_path: Path) -> None:
+    # A top-level declaration in the entry file is not mangled by the loader, so the
+    # semantic workspace has no target for it: the local scan is the correct fallback
+    # (an entry cannot be imported).
+    path = tmp_path / "entrada.lx"
+    text = "val x = 1\nprint(x)\n"
+    path.write_text(text, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        _open_document(process, path, text)
+        position = {"line": 0, "character": 4}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "newName": "y",
+                },
+            },
+        )
+        changes = read_response(process, 2)["result"]["changes"]
+        assert set(changes) == {path.as_uri()}, changes
+        assert len(changes[path.as_uri()]) == 2
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        assert {item["uri"] for item in references} == {path.as_uri()}
+        assert len(references) == 2
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_rename_and_references_in_import_cycle(tmp_path: Path) -> None:
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    avaliador = tmp_path / "avaliador.lx"
+    avaliador_text = (
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n"
+    )
+    avaliador.write_text(avaliador_text, encoding="utf-8")
+    executor = tmp_path / "executor.lx"
+    executor_text = (
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n"
+    )
+    executor.write_text(executor_text, encoding="utf-8")
+    (tmp_path / "principal.lx").write_text(
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        encoding="utf-8",
+    )
+
+    process = _start_with_root(tmp_path)
+    try:
+        for path, text in ((avaliador, avaliador_text), (executor, executor_text)):
+            opened = _open_document(process, path, text)
+            errors = [item for item in opened["params"]["diagnostics"] if item.get("severity") == 1]
+            assert errors == [], errors
+
+        position = {"line": 3, "character": 4}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": avaliador.as_uri()},
+                    "position": position,
+                    "newName": "avalia2",
+                },
+            },
+        )
+        renamed = read_response(process, 2)
+        changes = renamed["result"]["changes"]
+        assert {avaliador.as_uri(), executor.as_uri()} <= set(changes), changes
+        assert all(edit["newText"] == "avalia2" for edits in changes.values() for edit in edits)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": avaliador.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        uris = {item["uri"] for item in references}
+        assert {avaliador.as_uri(), executor.as_uri()} <= uris, uris
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
 def test_lsp_workspace_symbol(tmp_path: Path) -> None:
     (tmp_path / "mod.lx").write_text("fn foo() -> Int {\n  return 1\n}\n", encoding="utf-8")
     (tmp_path / "other.lx").write_text("class Bar {\n}\n", encoding="utf-8")

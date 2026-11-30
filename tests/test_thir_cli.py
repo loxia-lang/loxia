@@ -612,3 +612,58 @@ def test_engine_thir_renderiza_namespaces_nativos(tmp_path: Path) -> None:
     assert "<native module regex_engine>" in thir.stdout
     assert "<native module fs>" in thir.stdout
     assert "<native fn>" in thir.stdout
+
+
+@requires_toolchain
+def test_engine_thir_ciclo_de_modulos(tmp_path: Path) -> None:
+    """ADR-0165: mutually recursive modules must run identically on the THIR route."""
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "avaliador.lx").write_text(
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "executor.lx").write_text(
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    entry = tmp_path / "principal.lx"
+    entry.write_text(
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(entry))
+    oracle = _cli("run", "--interpret", str(entry))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert thir.stdout == "10\n"
