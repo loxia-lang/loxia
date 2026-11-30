@@ -69,11 +69,14 @@ class ReturnSignal(Exception) {
 }
 
 # `raise` da linguagem: separado dos erros de runtime (ThirError), como o `LoxRaise`.
+# `trace` é o snapshot no ponto do throw; sem ele o R1010 não tem a linha `at ...` que o
+# tree-walk imprime.
 class RaiseSignal(Exception) {
   val value: Any
   val file: String
   val line: Int
   val column: Int
+  var trace: List[Any]
 
   fn init(value: Any, file: String, line: Int, column: Int) {
     this.message = ""
@@ -81,6 +84,7 @@ class RaiseSignal(Exception) {
     this.file = file
     this.line = line
     this.column = column
+    this.trace = []
   }
 }
 
@@ -100,10 +104,13 @@ fn gap(kind: String, span: Any) -> Nil {
   os.exit(65)
 }
 
+fn traceLines(error: ThirError) -> List[String] {
+  return traceLinesOf(error.trace)
+}
+
 # Same trimming as the tree-walk/runtime (ADR-0089): the 5 innermost frames, an elision
 # line, the 5 outermost. The snapshot is in push order (outermost first).
-fn traceLines(error: ThirError) -> List[String] {
-  val frames = error.trace
+fn traceLinesOf(frames: List[Any]) -> List[String] {
   val total = len(frames)
   var lines: List[String] = []
   if total == 0 {
