@@ -1,0 +1,637 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Harness de paridade do THIR eval (ADR-0159, F3/#284).
+
+Um caso por processo: o oráculo (`--interpret`) roda in-process e o avaliador
+(`run --engine=thir`) é o subprocesso, então stdout/stderr/exit são os do processo de
+verdade. O bloco de recusas usa o `build --emit=thir` como referência do front end
+estrito (o mesmo `prepare_thir` do `run --engine=thir`, sem toolchain):
+
+- se a referência sai 65, o `run --engine=thir` tem que sair 65 com o mesmo stderr —
+  prova que o avaliador não foi chamado (`refusal`);
+- se a referência produz THIR (erro *lowerable* rebaixado), o caso é `deferred` e
+  compara com o oráculo `--interpret`.
+
+Taxonomia: `pass`, `divergence` (três canais diferentes), `gap` (E4001/nó não
+implementado), `internal` (E4002, crash, timeout, traceback) e `skip` (rust/toolchain
+ausente). Exit: 0 pass, 1 divergence, 3 gap, 4 internal, 2 uso.
+
+Uso:
+    uv run python tests/thir_eval_parity.py --level l4
+    uv run python tests/thir_eval_parity.py --json --report /tmp/parity.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import difflib
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
+
+from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
+from tests.inprocess import run_cli
+from tests.runner import missing_requirements, requirements, timeout_for
+
+ROOT = Path(__file__).resolve().parents[1]
+ENTRYPOINT = ROOT / "main.py"
+DEFAULT_TIMEOUT = 120
+REQUIRE_LLVM_ENV = "LOX_REQUIRE_LLVM"
+
+EXIT_OK = 0
+EXIT_DIVERGENCE = 1
+EXIT_USAGE = 2
+EXIT_GAP = 3
+EXIT_INTERNAL = 4
+
+DIFF_LINES = 40
+DIFF_CHARS = 4000
+
+BLOCK_EVALUATOR = "avaliador"
+BLOCK_REFUSALS = "recusas"
+LEVELS_ORDER = (*LEVELS, BLOCK_REFUSALS)
+
+
+class Outcome(StrEnum):
+    """Resultado de um caso, na ordem em que o relatório o apresenta."""
+
+    PASS = "pass"
+    DIVERGENCE = "divergence"
+    GAP = "gap"
+    INTERNAL = "internal"
+    SKIP = "skip"
+
+
+@dataclass(frozen=True)
+class Case:
+    """Um caso do corpus e o bloco a que ele pertence."""
+
+    path: str
+    block: str
+    level: str
+    subkind: str = ""
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    """Resultado de um caso; os canais só ficam guardados quando não é `pass`."""
+
+    case: Case
+    outcome: Outcome
+    reference: str = ""
+    subkind: str = ""
+    detail: str = ""
+    expected: tuple[int, str, str] | None = None
+    actual: tuple[int, str, str] | None = None
+
+    def message(self) -> str:
+        parts = [f"{self.outcome.value}: {self.case.path}"]
+        if self.detail:
+            parts.append(self.detail)
+        if self.expected is not None and self.actual is not None:
+            if self.expected[0] != self.actual[0]:
+                parts.append(f"exit {self.expected[0]} != {self.actual[0]}")
+            if self.expected[1] != self.actual[1]:
+                parts.append("stdout differs")
+            if self.expected[2] != self.actual[2]:
+                parts.append("stderr differs")
+        return "; ".join(parts)
+
+
+def _evaluator_cases() -> list[Case]:
+    cases: list[Case] = []
+    seen: set[str] = set()
+    for level, paths in LEVELS.items():
+        for path in paths:
+            if path not in seen:
+                seen.add(path)
+                cases.append(Case(path=path, block=BLOCK_EVALUATOR, level=level))
+    for path, level in PENDING.items():
+        if path not in seen:
+            seen.add(path)
+            cases.append(Case(path=path, block=BLOCK_EVALUATOR, level=level, subkind="pending"))
+    return cases
+
+
+def _refusal_cases() -> list[Case]:
+    return [
+        Case(path=path, block=BLOCK_REFUSALS, level=BLOCK_REFUSALS)
+        for path in sorted(NEGATIVE | COMPILE_ERRORS)
+    ]
+
+
+def all_cases() -> list[Case]:
+    """Corpus inteiro na ordem estável do relatório (avaliador, depois recusas)."""
+    return _evaluator_cases() + _refusal_cases()
+
+
+def select_cases(level: str = "", filter_text: str = "") -> list[Case]:
+    """Recorta o corpus por nível/bloco e por substring do caminho."""
+    if level in ("", "all"):
+        cases = all_cases()
+    elif level == BLOCK_EVALUATOR:
+        cases = _evaluator_cases()
+    elif level == BLOCK_REFUSALS:
+        cases = _refusal_cases()
+    elif level == "pending":
+        cases = [case for case in _evaluator_cases() if case.subkind == "pending"]
+    elif level in LEVELS:
+        cases = [case for case in _evaluator_cases() if case.level == level]
+    else:
+        known = ", ".join((*LEVELS, "pending", BLOCK_EVALUATOR, BLOCK_REFUSALS, "all"))
+        raise ValueError(f"unknown level: {level!r} (use {known})")
+    return [case for case in cases if filter_text in case.path]
+
+
+def _run(argv: list[str], timeout: int) -> tuple[int, str, str]:
+    try:
+        done = subprocess.run(
+            [sys.executable, str(ENTRYPOINT), *argv],
+            cwd=ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return -1, "", f"timeout after {timeout}s"
+    except OSError as error:
+        return -2, "", f"cannot run the CLI: {error}"
+    return done.returncode, done.stdout, done.stderr
+
+
+def _oracle(case: Case, timeout: int) -> tuple[int, str, str]:
+    source = (ROOT / case.path).read_text(encoding="utf-8")
+    if "rust" in requirements(source):
+        # O motor nativo de regex guarda handles no processo (#239): isola o oráculo.
+        return _run(["--interpret", case.path], timeout)
+    result = run_cli("--interpret", case.path)
+    return result.returncode, result.stdout, result.stderr
+
+
+def _engine(case: Case, timeout: int) -> tuple[int, str, str]:
+    return _run(["run", "--engine=thir", case.path], timeout)
+
+
+def _thir_reference(case: Case, timeout: int) -> tuple[int, str, str]:
+    with tempfile.TemporaryDirectory(prefix="lox-thir-ref-") as directory:
+        output = Path(directory) / "payload.json"
+        return _run(["build", "--emit=thir", "-o", str(output), case.path], timeout)
+
+
+def _first_line(text: str) -> str:
+    stripped = text.strip()
+    return stripped.splitlines()[0] if stripped else ""
+
+
+def _classify(
+    case: Case,
+    actual: tuple[int, str, str],
+    expected: tuple[int, str, str],
+    *,
+    reference: str,
+    subkind: str,
+) -> CaseResult:
+    if expected[0] < 0 or "Traceback (most recent call last)" in expected[2]:
+        return CaseResult(
+            case,
+            Outcome.INTERNAL,
+            reference=reference,
+            subkind=subkind,
+            detail="reference failed",
+            expected=expected,
+            actual=actual,
+        )
+    if actual == expected:
+        return CaseResult(case, Outcome.PASS, reference=reference, subkind=subkind)
+    code, _out, err = actual
+    if code == -1:
+        outcome = Outcome.INTERNAL
+        detail = err
+    elif code < 0:
+        outcome = Outcome.INTERNAL
+        detail = f"engine died with signal {-code}"
+    elif "Traceback (most recent call last)" in err:
+        outcome = Outcome.INTERNAL
+        detail = "traceback in engine stderr"
+    elif "E4002" in err or "E4004" in err:
+        outcome = Outcome.INTERNAL
+        detail = "internal evaluator error (E4002/E4004)"
+    elif "E4001" in err or "not supported by the backend yet" in err:
+        outcome = Outcome.GAP
+        detail = _first_line(err)
+    else:
+        outcome = Outcome.DIVERGENCE
+        detail = "three channels differ"
+    return CaseResult(
+        case,
+        outcome,
+        reference=reference,
+        subkind=subkind,
+        detail=detail,
+        expected=expected,
+        actual=actual,
+    )
+
+
+@lru_cache(maxsize=1)
+def _toolchain_missing() -> bool:
+    from tests.thir_support import missing_toolchain
+
+    return missing_toolchain() is not None
+
+
+def run_case(
+    case: Case,
+    *,
+    timeout: int = DEFAULT_TIMEOUT,
+    toolchain_missing: bool | None = None,
+) -> CaseResult:
+    """Roda um caso e devolve o resultado; nunca levanta por divergência."""
+    path = ROOT / case.path
+    try:
+        source = path.read_text(encoding="utf-8")
+        missing = missing_requirements(path)
+    except (OSError, ValueError) as error:
+        return CaseResult(case, Outcome.INTERNAL, detail=f"cannot read case: {error}")
+    if missing:
+        return CaseResult(case, Outcome.SKIP, detail=f"requires: {', '.join(sorted(missing))}")
+    case_timeout = max(timeout, timeout_for(source))
+
+    if case.block == BLOCK_EVALUATOR:
+        if toolchain_missing is None:
+            toolchain_missing = _toolchain_missing()
+        if toolchain_missing:
+            required = os.environ.get(REQUIRE_LLVM_ENV) == "1"
+            outcome = Outcome.INTERNAL if required else Outcome.SKIP
+            detail = "native toolchain missing"
+            if required:
+                detail += f" ({REQUIRE_LLVM_ENV}=1)"
+            return CaseResult(case, outcome, detail=detail)
+        expected = _oracle(case, case_timeout)
+        actual = _engine(case, case_timeout)
+        return _classify(case, actual, expected, reference="oracle", subkind=case.subkind)
+
+    reference = _thir_reference(case, case_timeout)
+    if reference[0] == 65:
+        actual = _engine(case, case_timeout)
+        return _classify(
+            case,
+            actual,
+            reference,
+            reference="build --emit=thir",
+            subkind="refusal",
+        )
+    if reference[0] == 0:
+        expected = _oracle(case, case_timeout)
+        actual = _engine(case, case_timeout)
+        return _classify(case, actual, expected, reference="oracle", subkind="deferred")
+    return CaseResult(
+        case,
+        Outcome.INTERNAL,
+        reference="build --emit=thir",
+        detail=f"reference failed with exit {reference[0]}: {_first_line(reference[2])}",
+    )
+
+
+def corpus_hash() -> str:
+    """Hash do corpus declarado (classificação + conteúdo dos casos)."""
+    digest = hashlib.sha256()
+    for case in all_cases():
+        digest.update(case.block.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(case.level.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(case.path.encode("utf-8"))
+        digest.update(b"\0")
+        try:
+            content = (ROOT / case.path).read_bytes()
+        except OSError:
+            content = b""
+        digest.update(hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def engine_hash() -> str:
+    """Hash do closure do avaliador (fontes do THIR eval + stdlib resolvida)."""
+    from loxia.thir_eval import Evaluator
+
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        texts = Evaluator().closure()
+    if texts is None:
+        return "unavailable"
+    digest = hashlib.sha256()
+    for path in sorted(texts):
+        digest.update(path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(texts[path].encode("utf-8")).digest())
+    return digest.hexdigest()
+
+
+def _git_output(*args: str) -> str | None:
+    from loxia_core.loader.gitenv import git_env
+
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(ROOT), *args],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+            env=git_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip()
+
+
+def _counts_json(counts: Counter[Outcome]) -> dict[str, int]:
+    return {outcome.value: counts.get(outcome, 0) for outcome in Outcome}
+
+
+def _table(counts: dict[str, Counter[Outcome]], header: str) -> list[str]:
+    lines = [
+        f"| {header} | cases | pass | divergence | gap | internal | skip |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, counter in counts.items():
+        total = sum(counter.values())
+        cells = [str(counter.get(outcome, 0)) for outcome in Outcome]
+        lines.append(f"| `{name}` | {total} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _sanitize(text: str) -> str:
+    """Relatório determinístico: nada de path absoluto nem temporário (I3)."""
+    text = text.replace(str(ROOT), ".")
+    return re.sub(r"/tmp/[^\s:]+", "<tmp>", text)
+
+
+def _diff(expected: str, actual: str, label: str) -> str:
+    if expected == actual:
+        return ""
+    lines = list(
+        difflib.unified_diff(
+            expected.splitlines(),
+            actual.splitlines(),
+            fromfile=f"expected/{label}",
+            tofile=f"actual/{label}",
+            lineterm="",
+        )
+    )
+    if not lines:
+        return ""
+    text = "\n".join(lines[:DIFF_LINES])
+    if len(lines) > DIFF_LINES:
+        text += f"\n... ({len(lines) - DIFF_LINES} lines)"
+    return _sanitize(text[:DIFF_CHARS])
+
+
+def _failure_markdown(result: CaseResult) -> list[str]:
+    lines = [
+        f"### `{result.case.path}` — {result.outcome.value}",
+        "",
+        f"- block: {result.case.block} (`{result.case.level}`); "
+        f"reference: {result.reference or '—'}",
+    ]
+    if result.subkind:
+        lines.append(f"- category: {result.subkind}")
+    if result.detail:
+        lines.append(f"- detail: {_sanitize(result.detail)}")
+    if result.expected is not None and result.actual is not None:
+        expected_exit, expected_out, expected_err = result.expected
+        actual_exit, actual_out, actual_err = result.actual
+        if expected_exit != actual_exit:
+            lines.append(f"- exit: expected {expected_exit}, got {actual_exit}")
+        for channel, expected_text, actual_text in (
+            ("stdout", expected_out, actual_out),
+            ("stderr", expected_err, actual_err),
+        ):
+            diff = _diff(expected_text, actual_text, channel)
+            if diff:
+                lines.extend([f"- {channel}:", "", "```diff", diff, "```", ""])
+    return lines
+
+
+def _failure_json(result: CaseResult) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "case": result.case.path,
+        "block": result.case.block,
+        "level": result.case.level,
+        "category": result.subkind or "normal",
+        "outcome": result.outcome.value,
+        "reference": result.reference,
+        "detail": _sanitize(result.detail),
+    }
+    if result.expected is not None and result.actual is not None:
+        expected_exit, expected_out, expected_err = result.expected
+        actual_exit, actual_out, actual_err = result.actual
+        payload["exit"] = {"expected": expected_exit, "actual": actual_exit}
+        payload["stdout"] = {
+            "expected": _sanitize(expected_out[:DIFF_CHARS]),
+            "actual": _sanitize(actual_out[:DIFF_CHARS]),
+        }
+        payload["stderr"] = {
+            "expected": _sanitize(expected_err[:DIFF_CHARS]),
+            "actual": _sanitize(actual_err[:DIFF_CHARS]),
+        }
+    return payload
+
+
+@dataclass(frozen=True)
+class Report:
+    """Resultado de uma corrida; serializável em JSON e Markdown determinísticos."""
+
+    commit: str
+    dirty: bool
+    corpus_hash: str
+    engine_hash: str
+    required_llvm: bool
+    results: tuple[CaseResult, ...]
+
+    def counts(self) -> Counter[Outcome]:
+        return Counter(result.outcome for result in self.results)
+
+    def by_block(self) -> dict[str, Counter[Outcome]]:
+        blocks: dict[str, Counter[Outcome]] = {}
+        for result in self.results:
+            blocks.setdefault(result.case.block, Counter())[result.outcome] += 1
+        return blocks
+
+    def by_level(self) -> dict[str, Counter[Outcome]]:
+        levels: dict[str, Counter[Outcome]] = {}
+        for result in self.results:
+            levels.setdefault(result.case.level, Counter())[result.outcome] += 1
+        ordered = {level: levels[level] for level in LEVELS_ORDER if level in levels}
+        ordered.update({level: counts for level, counts in levels.items() if level not in ordered})
+        return ordered
+
+    def by_subkind(self) -> dict[str, Counter[Outcome]]:
+        kinds: dict[str, Counter[Outcome]] = {}
+        for result in self.results:
+            key = result.subkind or "normal"
+            kinds.setdefault(key, Counter())[result.outcome] += 1
+        return kinds
+
+    def failures(self) -> list[CaseResult]:
+        failed = (Outcome.DIVERGENCE, Outcome.GAP, Outcome.INTERNAL)
+        return [result for result in self.results if result.outcome in failed]
+
+    def skips(self) -> list[CaseResult]:
+        return [result for result in self.results if result.outcome is Outcome.SKIP]
+
+    def exit_code(self) -> int:
+        outcomes = {result.outcome for result in self.results}
+        if Outcome.INTERNAL in outcomes:
+            return EXIT_INTERNAL
+        if Outcome.DIVERGENCE in outcomes:
+            return EXIT_DIVERGENCE
+        if Outcome.GAP in outcomes:
+            return EXIT_GAP
+        return EXIT_OK
+
+    def summary_text(self) -> str:
+        lines = [f"cases: {len(self.results)}"]
+        for name, counts in self.by_block().items():
+            cells = ", ".join(f"{outcome.value}={counts.get(outcome, 0)}" for outcome in Outcome)
+            lines.append(f"  {name}: {cells}")
+        failures = self.failures()
+        if failures:
+            lines.append("failures:")
+            for result in failures:
+                lines.append(f"  {result.outcome.value:<10} {result.case.path} — {result.detail}")
+        skips = self.skips()
+        if skips:
+            lines.append(f"skips: {len(skips)}")
+        return "\n".join(lines)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "commit": self.commit,
+            "dirty": self.dirty,
+            "corpus_hash": self.corpus_hash,
+            "engine_hash": self.engine_hash,
+            "required_llvm": self.required_llvm,
+            "totals": _counts_json(self.counts()),
+            "blocks": {name: _counts_json(counts) for name, counts in self.by_block().items()},
+            "levels": {name: _counts_json(counts) for name, counts in self.by_level().items()},
+            "categories": {
+                name: _counts_json(counts) for name, counts in self.by_subkind().items()
+            },
+            "failures": [_failure_json(result) for result in self.failures()],
+            "skips": [
+                {"case": result.case.path, "detail": _sanitize(result.detail)}
+                for result in self.skips()
+            ],
+        }
+
+    def to_markdown(self) -> str:
+        lines = [
+            "# THIR eval — parity (ADR-0159)",
+            "",
+            f"- commit: `{self.commit}`" + (" (dirty)" if self.dirty else ""),
+            f"- corpus: `{self.corpus_hash}`",
+            f"- engine: `{self.engine_hash}`",
+            f"- LOX_REQUIRE_LLVM: {'1' if self.required_llvm else '0'}",
+            f"- cases: {len(self.results)}",
+            "",
+            "## Blocks",
+            "",
+            *_table(self.by_block(), "block"),
+            "",
+            "## Levels",
+            "",
+            *_table(self.by_level(), "level"),
+            "",
+            "## Categories",
+            "",
+            *_table(self.by_subkind(), "category"),
+            "",
+            "## Failures",
+            "",
+        ]
+        failures = self.failures()
+        if not failures:
+            lines.append("None.")
+        for result in failures:
+            lines.extend(_failure_markdown(result))
+        skips = self.skips()
+        if skips:
+            lines.extend(["", "## Skips", ""])
+            for result in skips:
+                lines.append(f"- `{result.case.path}` — {_sanitize(result.detail)}")
+        return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="thir_eval_parity",
+        description="Harness de paridade do THIR eval (ADR-0159, F3/#284).",
+    )
+    parser.add_argument(
+        "--level",
+        default="",
+        help="l0..t7, pending, avaliador, recusas ou all (default: all)",
+    )
+    parser.add_argument("--filter", default="", help="substring do caminho do caso")
+    parser.add_argument("--json", action="store_true", help="relatório JSON no stdout")
+    parser.add_argument("--report", type=Path, default=None, help="grava o relatório Markdown")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
+    args = parser.parse_args(argv)
+
+    try:
+        cases = select_cases(args.level, args.filter)
+    except ValueError as error:
+        parser.error(str(error))
+    if not cases:
+        print(f"no case for filter {args.filter!r}.", file=sys.stderr)
+        return EXIT_USAGE
+
+    required_llvm = os.environ.get(REQUIRE_LLVM_ENV) == "1"
+    toolchain_missing = _toolchain_missing()
+    if required_llvm and toolchain_missing:
+        from tests.thir_support import missing_toolchain
+
+        print(f"{REQUIRE_LLVM_ENV}=1: {missing_toolchain()}", file=sys.stderr)
+
+    results = [
+        run_case(case, timeout=args.timeout, toolchain_missing=toolchain_missing) for case in cases
+    ]
+    report = Report(
+        commit=_git_output("rev-parse", "HEAD") or "unknown",
+        dirty=bool(_git_output("status", "--porcelain")),
+        corpus_hash=corpus_hash(),
+        engine_hash=engine_hash(),
+        required_llvm=required_llvm,
+        results=tuple(results),
+    )
+
+    if args.report is not None:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(report.to_markdown() + "\n", encoding="utf-8")
+    if args.json:
+        print(json.dumps(report.to_json(), ensure_ascii=False, sort_keys=True, indent=2))
+    else:
+        print(report.summary_text())
+        if args.report is not None:
+            print(f"report: {args.report}", file=sys.stderr)
+    return report.exit_code()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

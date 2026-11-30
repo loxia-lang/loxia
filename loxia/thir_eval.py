@@ -47,6 +47,22 @@ class Evaluator:
         self.lox.use_file(f"thir_eval/{ENTRY_NAME}", module_root=entry().parent)
         self._scratch: tempfile.TemporaryDirectory[str] | None = None
 
+    def _prepare(self) -> tuple[list[Stmt], dict[str, str]] | None:
+        statements = self.lox.prepare(entry().read_text(encoding="utf-8"))
+        if statements is None:
+            self.lox.flush("run", exit_code=65, always=True)
+            return None
+        return statements, self.lox.closure_texts()
+
+    def closure(self) -> dict[str, str] | None:
+        """Fontes resolvidas que a chave de cache cobre, sem buildar.
+
+        O harness usa o hash desse closure como `engine_hash`; a chave de cache inclui
+        a toolchain, então ela não serve como identidade portátil do avaliador.
+        """
+        prepared = self._prepare()
+        return None if prepared is None else prepared[1]
+
     def ensure(self) -> Path | None:
         """Devolve o binário (cache ou build novo); `None` se o build falhou.
 
@@ -54,12 +70,11 @@ class Evaluator:
         resultado). No caminho sem cache o temporário precisa sobreviver até a execução,
         por isso fica guardado na sessão.
         """
-        statements = self.lox.prepare(entry().read_text(encoding="utf-8"))
-        if statements is None:
-            self.lox.flush("run", exit_code=65, always=True)
+        prepared = self._prepare()
+        if prepared is None:
             return None
+        statements, texts = prepared
 
-        texts = self.lox.closure_texts()
         request = native_cache.BuildRequest(
             entry=entry(),
             flags=("emit=exe", "thir-eval", f"max-call-depth={MAX_CALL_DEPTH}"),

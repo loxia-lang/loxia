@@ -3,6 +3,11 @@
 
 from __future__ import annotations
 
+import importlib.util
+import shutil
+import subprocess
+import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from loxia.engine import Loxia
@@ -17,6 +22,32 @@ from loxia_core.semantics.thir_build import build_thir
 from loxia_core.thir import TModule
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@lru_cache(maxsize=1)
+def missing_toolchain() -> str | None:
+    """Motivo da ausência da toolchain nativa, ou `None` se ela está completa.
+
+    O probe é o mesmo do backend: llvmlite importável, um compilador C e `libgc` para
+    linkar. O resultado é memoizado: o harness e os testes chamam uma vez por processo.
+    """
+    if importlib.util.find_spec("llvmlite") is None:
+        return "llvmlite não instalado; rode `uv sync --extra llvm`"
+    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if compiler is None:
+        return "nenhum compilador C encontrado (cc, clang ou gcc)"
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "probe.c"
+        binary = Path(directory) / "probe"
+        source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+        done = subprocess.run(
+            [compiler, str(source), "-lgc", "-o", str(binary)],
+            capture_output=True,
+            check=False,
+        )
+    if done.returncode != 0:
+        return "libgc não encontrada (instale libgc-dev)"
+    return None
 
 
 def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], Checker]:

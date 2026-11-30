@@ -5,10 +5,12 @@ FILE ?=
 COVERAGE_JOBS ?= 4
 # Workers do pytest-xdist no loop local. `auto` usa o número de CPUs; `0` desliga.
 TEST_JOBS ?= auto
+# 1 = toolchain nativa ausente falha (CI/gate); vazio = skip (dev sem llvmlite/libgc).
+REQUIRE_LLVM ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -28,7 +30,10 @@ help:
 	@echo "make check                     lint + fmt-check + type + test + docs (gate, ~30 s)"
 	@echo "make check-serial              mesmo gate em série (investigar um erro)"
 	@echo "make check-fast                lint + fmt-check + type + test-fast + smoke + docs (loop local)"
-	@echo "make thir-parity               mede a paridade do THIR eval (mes/ gap/ divergência)"
+	@echo "make thir-eval                 harness de paridade do THIR eval (ADR-0159)"
+	@echo "make thir-eval LEVEL=l4        recorte por nível (pending/avaliador/recusas)"
+	@echo "make thir-eval-pytest          wrapper pytest do harness (xdist)"
+	@echo "make thir-parity               alias histórico de thir-eval"
 	@echo "make oracle                    confere o snapshot de AST/formatter/diagnósticos"
 	@echo "make oracle-update             regrava tests/oracle/frontend.json"
 	@echo "make coverage                  mede cobertura Python (sem gate; não roda backend)"
@@ -72,7 +77,7 @@ test-serial:
 	uv run pytest
 
 test-fast:
-	uv run pytest -m "not backend and not install" -n $(TEST_JOBS)
+	uv run pytest -m "not backend and not install and not thir_eval" -n $(TEST_JOBS)
 
 test-backend:
 	uv run pytest -m "backend and not slow" -n $(TEST_JOBS)
@@ -83,8 +88,15 @@ test-backend-all:
 smoke-backend:
 	uv run pytest -m smoke -q
 
-thir-parity:
-	uv run python tools/thir_eval_parity.py $(if $(FILTER),--filter $(FILTER),)
+thir-eval:
+	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run python tests/thir_eval_parity.py \
+		$(if $(FILTER),--filter $(FILTER),) $(if $(LEVEL),--level $(LEVEL),)
+
+thir-eval-pytest:
+	-LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run python main.py run --engine=thir tests/cases/literals.lx >/dev/null
+	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -m thir_eval -n $(TEST_JOBS) -o addopts=""
+
+thir-parity: thir-eval
 
 oracle:
 	uv run python tools/oracle_snapshot.py --check
@@ -115,7 +127,7 @@ check-fast: lint fmt-check type test-fast smoke-backend docs-fresh
 
 coverage:
 	rm -f .coverage .coverage.*
-	uv run coverage run -m pytest -m "not backend and not install" -n $(COVERAGE_JOBS) \
+	uv run coverage run -m pytest -m "not backend and not install and not thir_eval" -n $(COVERAGE_JOBS) \
 		--deselect tests/test_cli.py::test_timeout_exits_124_with_c0001 \
 		--deselect tests/test_cli.py::test_timeout_json_lines_emits_c0001
 	uv run coverage combine

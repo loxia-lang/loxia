@@ -378,6 +378,12 @@ class EvalState {
       global.value = value
       return
     }
+    if storage == "UNRESOLVED" {
+      # Atribuição a nome que o resolver não achou: o tree-walk e o lowering respondem
+      # R1003 (undefined), não R1009 (immutable). O fallback abaixo é para storage
+      # conhecido e imutável (builtin/namespace); UNRESOLVED não é isso.
+      this.fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
+    }
     this.fail(
       "R1009",
       "'${name}' is immutable; declare it with 'var' to allow assignment.",

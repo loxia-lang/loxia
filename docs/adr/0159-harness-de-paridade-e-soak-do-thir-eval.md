@@ -145,6 +145,27 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 - Critérios para revisitar: vazão do fuzz (lote), crescimento do corpus (blocos), e a primeira
   medição de startup/parse por caso (se dominar, volta ao ADR).
 
+## Emendas
+
+- **2026-11-30 — S7: harness canônico, referência das recusas e R1003.** O retrato do corpus
+  passou a **393 casos**: `LEVELS` 278 + `PENDING` 3 = **281** no bloco avaliador e `NEGATIVE`
+  7 + `COMPILE_ERRORS` 105 = **112** no bloco de recusas. A medição do S7 mostrou que os 112
+  não são homogêneos: **101** recusam no front end (exit 65) e **11** produzem THIR porque o
+  check estrito do `run` rebaixa erros *lowerable*; desses, 10 batem com o oráculo e 1
+  (`undefined_assignment.lx`) respondia R1009 em vez de R1003. A referência do bloco de
+  recusas passou a ser o **`build --emit=thir`** (o mesmo `prepare_thir` do
+  `run --engine=thir`, sem toolchain): se ele sai 65, o `run --engine=thir` tem que sair 65
+  com o mesmo stderr (prova que o avaliador não foi chamado); se ele produz THIR, o caso é
+  `deferred` e compara com o oráculo `--interpret`. O relatório mostra as categorias
+  `refusal` (101) e `deferred` (11); os dois sub-blocos fecham os 112. O `state.lx` ganhou o
+  branch `UNRESOLVED` → R1003; a regressão é
+  `test_engine_thir_atribuicao_indefinida_e_r1003`. O harness canônico é
+  `tests/thir_eval_parity.py`; `tools/thir_eval_parity.py` fica como shim e `make thir-parity`
+  é alias de `make thir-eval`. Exit codes: 0 pass, 1 divergence, 3 gap, 4 internal, 2 uso. O
+  wrapper pytest usa o marker `thir_eval`, fora do `make check` e do loop local; os alvos
+  próprios são `make thir-eval` (completo, serial) e `make thir-eval-pytest` (xdist).
+  `LOX_REQUIRE_LLVM=1` transforma toolchain ausente em falha, não em `skip`.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)

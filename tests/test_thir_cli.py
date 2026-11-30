@@ -8,43 +8,23 @@ higiene do payload (modo `0600`, forma `canonical`) rodam in-process.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
 
 from tests.inprocess import run_cli
+from tests.thir_support import missing_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = ROOT / "main.py"
 
 pytestmark = pytest.mark.backend
 
-_MISSING_TOOLCHAIN: str | None = None
-_compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
-if importlib.util.find_spec("llvmlite") is None:
-    _MISSING_TOOLCHAIN = "llvmlite não instalado; rode `uv sync --extra llvm`"
-elif _compiler is None:
-    _MISSING_TOOLCHAIN = "nenhum compilador C encontrado (cc, clang ou gcc)"
-else:
-    # `libgc-dev` é exigida pelo link; probe com o compilador (mesma regra do backend).
-    with tempfile.TemporaryDirectory() as directory:
-        source = Path(directory) / "probe.c"
-        binary = Path(directory) / "probe"
-        source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
-        done = subprocess.run(
-            [_compiler, str(source), "-lgc", "-o", str(binary)],
-            capture_output=True,
-            check=False,
-        )
-        if done.returncode != 0:
-            _MISSING_TOOLCHAIN = "libgc não encontrada (instale libgc-dev)"
+_MISSING_TOOLCHAIN: str | None = missing_toolchain()
 
 requires_toolchain = pytest.mark.skipif(
     _MISSING_TOOLCHAIN is not None, reason=_MISSING_TOOLCHAIN or ""
@@ -146,6 +126,26 @@ def test_engine_thir_reproduz_erro_de_runtime_com_exit_70() -> None:
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
+
+
+@requires_toolchain
+def test_engine_thir_atribuicao_indefinida_e_r1003() -> None:
+    """Regressão do S7 (#284): `UNRESOLVED` é R1003 (undefined), não R1009 (immutable).
+
+    O `state.lx` caía no fallback de imutabilidade para qualquer storage que não fosse
+    LOCAL/CAPTURE/GLOBAL; o tree-walk e o lowering respondem R1003 no mesmo site.
+    """
+    case = "tests/cases/errors/undefined_assignment.lx"
+    thir = _cli("run", "--engine=thir", case)
+    oracle = run_cli("--interpret", case)
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "R1003" in thir.stderr
+    assert "R1009" not in thir.stderr
 
 
 @requires_toolchain
