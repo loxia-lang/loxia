@@ -18,8 +18,9 @@ import std.fs as fs
 import std.json as json
 
 from errors import BreakSignal, ContinueSignal, RaiseSignal, ReturnSignal, ThirError, TraceFrame, abort, gap, traceLines
-from payload import asList, boolField, collectGenericFns, field, intField, kindOf, spanColumn, spanFile, spanLine, textField
-from values import Cell, Frame, Func, Builtin, Global, RangeValue, ListValue, MapValue
+from payload import asList, boolField, field, intField, kindOf, spanColumn, spanFile, spanLine, textField
+from state import EvalState
+from values import Frame, Func, Builtin, RangeValue, ListValue, MapValue
 from values import TupleValue, BoundMethod, FieldDef, InterfaceValue, ClassValue, InstanceValue, ExceptionValue, EnumValue
 from values import EnumObject, EnumVariant
 from values import classFindField, classFindMethod, classIsSubclass, classIsSubclassOfName, classImplements, funcMinArity, funcMaxArity, isNumber
@@ -28,3157 +29,2762 @@ from values import render
 
 # --- evaluator ----------------------------------------------------------------
 
-class Evaluator {
-  var module: Map[String, Any]
-  var decls: Map[Int, Any]
-  var genericDecls: Map[Int, Bool]
-  var globals: Map[String, Global]
-  var interfaces: Map[String, InterfaceValue]
-  var typeAliases: Map[String, Any]
-  var nativeClasses: Map[String, ClassValue]
-  var nativeEnums: Map[String, EnumObject]
-  # Enums declarados (nome/chave) para `is`/`as`; o nome de fonte é o dos padrões.
-  var enums: Map[String, EnumObject]
-  # Valores de `TFnDecl` por `DeclId` (entry e chamadas resolvidas pelo `Decl`).
-  var fnValues: Map[Int, Any]
-  # Valor do `raise` corrente (para `raise` sem operando dentro de um handler).
-  var currentException: Any
-  # Mutabilidade em runtime: `fn`/`class` são mutáveis e `var` params/loop vars também.
-  var mutableAtRuntime: Map[Int, Bool]
-  var frame: Frame
-  var closure: Func?
-  var inFunction: Bool
-  var unitDepth: Int
-  var depth: Int
-  var frames: List[Any]
-  var builtins: Map[String, Builtin]
-  var scriptArgs: List[Any]
-  # Perfil `--sandbox` do programa avaliado (ADR-0112); o host do avaliador continua lendo
-  # o payload e o std. As primitivas ambientais do programa é que são negadas.
-  var sandbox: Bool
-  # Escopos de nomes (não de slots): espelham o encadeamento de `Environment` do oráculo
-  # para resolver `super` e nomes de classe em `is`/`as`, onde o THIR só carrega o nome.
-  var names: List[Map[String, Any]]
-  # Identidade interna dos containers (ciclos em stringify/igualdade). Nunca vai à saída.
-  var nextSerial: Int
-
-  fn init(module: Map[String, Any], scriptArgs: List[Any]) {
-    this.module = module
-    this.scriptArgs = scriptArgs
-    this.builtins = {}
-    this.sandbox = false
-    this.decls = {}
-    this.genericDecls = {}
-    collectGenericFns(module, this.genericDecls)
-    this.globals = {}
-    this.interfaces = {}
-    this.typeAliases = {}
-    for pair in asList(field(module, "type_aliases")) {
-      val entry = pair as List[Any]
-      this.typeAliases[textField(entry[0])] = entry[1]
-    }
-    this.nativeClasses = {}
-    this.nativeEnums = {}
-    val resultVariants: Map[String, Int] = {}
-    resultVariants["Ok"] = 1
-    resultVariants["Err"] = 1
-    val resultEnum = EnumObject("Result", "Result", resultVariants)
-    this.nativeEnums["Result"] = resultEnum
-    val bytesErrorVariants: Map[String, Int] = {}
-    bytesErrorVariants["InvalidHex"] = 1
-    bytesErrorVariants["InvalidBase64"] = 1
-    bytesErrorVariants["InvalidUtf8"] = 1
-    this.nativeEnums["BytesError"] = EnumObject("BytesError", "BytesError", bytesErrorVariants)
-    this.enums = {}
-    this.fnValues = {}
-    this.currentException = nil
-    val messageField = FieldDef(0, "message", false, nil, nil)
-    val siteField = FieldDef(0, "site", false, "", nil)
-    val exceptionClass = ClassValue(
-      0,
-      "Exception",
-      "Exception",
-      nil,
-      [],
-      [messageField, siteField],
-      {},
-      true,
-    )
-    this.nativeClasses["Exception"] = exceptionClass
-    this.nativeClasses["RuntimeError"] = ClassValue(
-      0,
-      "RuntimeError",
-      "RuntimeError",
-      exceptionClass,
-      [],
-      [messageField, siteField],
-      {},
-      true,
-    )
-    this.mutableAtRuntime = {}
-    this.frame = Frame()
-    this.closure = nil
-    this.inFunction = false
-    this.unitDepth = 0
-    this.depth = 0
-    this.frames = []
-    this.names = []
-    this.nextSerial = 0
-    for decl in asList(field(module, "decls")) {
-      this.decls[intField(field(decl, "id"))] = decl
-    }
-  }
-
-  # `current_site()` do oráculo: file:line:column do frame ativo, "" no topo.
-  fn currentSite() -> String {
-    if len(this.frames) == 0 {
-      return ""
-    }
-    val frame = this.frames[len(this.frames) - 1]
-    if frame is TraceFrame {
-      val item = frame as TraceFrame
-      return "${item.file}:${item.line}:${item.column}"
-    }
-    return ""
-  }
-
-  fn newSerial() -> Int {
-    this.nextSerial = this.nextSerial + 1
-    return this.nextSerial
-  }
-
-  fn run() -> Nil {
-    this.pushScope()
-    try {
-      this.execStatements(asList(field(this.module, "statements")))
-      this.runEntry()
-    } finally {
-      this.popScope()
-    }
-  }
-
-  fn pushScope() -> Nil {
-    this.names.push({})
-  }
-
-  fn popScope() -> Nil {
-    this.names.pop()
-  }
-
-  fn bindName(name: String, value: Any) -> Nil {
-    if len(this.names) > 0 {
-      this.names[len(this.names) - 1][name] = value
-    }
-  }
-
-  fn hasName(name: String) -> Bool {
-    var index = len(this.names) - 1
-    while index >= 0 {
-      if this.names[index].has(name) {
-        return true
-      }
-      index = index - 1
-    }
-    return false
-  }
-
-  fn findName(name: String) -> Any {
-    var index = len(this.names) - 1
-    while index >= 0 {
-      val scope = this.names[index]
-      if scope.has(name) {
-        return scope[name]
-      }
-      index = index - 1
-    }
-    return nil
-  }
-
-  # Resolve um nome de tipo-classe no ambiente léxico, como o `_class_for_type` do oráculo:
-  # o primeiro binding com o nome vence, mesmo que não seja uma classe.
-  fn classForName(name: String) -> ClassValue? {
-    if this.hasName(name) {
-      val value = this.findName(name)
-      if value is ClassValue {
-        return value as ClassValue
-      }
-      # O primeiro binding com o nome vence, mesmo que não seja classe.
-      return nil
-    }
-    if this.nativeClasses.has(name) {
-      return this.nativeClasses[name]
-    }
-    return nil
-  }
-
-  fn execStatements(statements: List[Any]) -> Nil {
-    for statement in statements {
-      this.exec(statement)
-    }
-  }
-
-  fn exec(stmt: Any) -> Nil {
-    val kind = kindOf(stmt)
-    if kind == "TExprStmt" {
-      this.eval(field(stmt, "expression"))
-      return
-    }
-    if kind == "TVarStmt" {
-      val id = intField(field(stmt, "decl"))
-      val initializer = field(stmt, "initializer")
-      var value: Any = nil
-      if initializer != nil {
-        value = this.eval(initializer)
-      }
-      this.declare(id, value, boolField(field(this.declOf(id), "mutable")))
-      return
-    }
-    if kind == "TBlock" {
-      # A block at unit level is a local scope (its declarations are frame slots, not
-      # globals), matching the resolver: only the top-level scope is global. Blocks also
-      # open a name scope for `super`/`is` lookups.
-      val unitLevel = not this.inFunction and this.unitDepth == 0
-      if unitLevel {
-        this.unitDepth = this.unitDepth + 1
-      }
-      this.pushScope()
-      try {
-        this.execStatements(asList(field(stmt, "body")))
-      } finally {
-        this.popScope()
-        if unitLevel {
-          this.unitDepth = this.unitDepth - 1
-        }
-      }
-      return
-    }
-    if kind == "TIf" {
-      if isTruthy(this.eval(field(stmt, "condition"))) {
-        this.exec(field(stmt, "then_branch"))
-      } else {
-        val otherwise = field(stmt, "else_branch")
-        if otherwise != nil {
-          this.exec(otherwise)
-        }
-      }
-      return
-    }
-    if kind == "TWhile" {
-      this.whileLoop(stmt)
-      return
-    }
-    if kind == "TForIn" {
-      this.forIn(stmt)
-      return
-    }
-    if kind == "TClassDecl" {
-      this.declareClass(field(stmt, "klass"))
-      return
-    }
-    if kind == "TInterfaceDecl" {
-      this.declareInterface(field(stmt, "interface"))
-      return
-    }
-    if kind == "TDestructureStmt" {
-      val value = this.eval(field(stmt, "initializer"))
-      this.destructure(field(stmt, "pattern"), value)
-      return
-    }
-    if kind == "TEnumDecl" {
-      this.declareEnum(field(stmt, "enum"))
-      return
-    }
-    if kind == "TRaise" {
-      this.raiseStmt(stmt)
-      return
-    }
-    if kind == "TTry" {
-      this.tryStmt(stmt)
-      return
-    }
-    if kind == "TFnDecl" {
-      val function = field(stmt, "fn")
-      val id = intField(field(function, "id"))
-      val value = this.makeFunc(function, this.closureSuper())
-      this.fnValues[id] = value
-      this.declare(id, value, true)
-      if this.genericDecls.has(id) {
-        # A generic function is resolved by `Decl`, not by name: keep this activation's
-        # value addressable even when the declaration is a global.
-        this.frame.slots[id] = value
-      }
-      return
-    }
-    if kind == "TReturn" {
-      val node = field(stmt, "value")
-      var value: Any = nil
-      if node != nil {
-        value = this.eval(node)
-      }
-      raise ReturnSignal(value)
-    }
-    if kind == "TBreak" {
-      raise BreakSignal()
-    }
-    if kind == "TContinue" {
-      raise ContinueSignal()
-    }
-    if kind == "TTypeAlias" {
-      return
-    }
-    gap(kind, field(stmt, "span"))
-  }
-
-  fn whileLoop(stmt: Any) -> Nil {
-    while isTruthy(this.eval(field(stmt, "condition"))) {
-      try {
-        this.exec(field(stmt, "body"))
-      } except BreakSignal as _broken {
-        return
-      } except ContinueSignal as _continued {
-        continue
-      }
-    }
-  }
-
-  fn inRange(index: Int, range: RangeValue) -> Bool {
-    if range.step > 0 {
-      if range.inclusive {
-        return index <= range.end
-      }
-      return index < range.end
-    }
-    if range.step < 0 {
-      if range.inclusive {
-        return index >= range.end
-      }
-      return index > range.end
-    }
-    # Passo 0 nunca itera (o `range()` valida antes de criar o valor).
-    return false
-  }
-
-  # Site dos erros de iteração: o nome da variável do laço (`Decl.span`), como o oráculo.
-  fn loopSpan(id: Int) -> Any {
-    return field(this.declOf(id), "span")
-  }
-
-  fn destructure(pattern: Any, value: Any) -> Nil {
-    val kind = kindOf(pattern)
-    if kind == "TNamePattern" {
-      val decl = intField(field(pattern, "decl"))
-      this.declare(decl, value, boolField(field(this.declOf(decl), "mutable")))
-      return
-    }
-    if kind == "TTuplePattern" {
-      val span = field(pattern, "span")
-      if not (value is TupleValue) {
-        this.fail("R1014", "Can only destructure a tuple.", span)
-      }
-      val tuple = value as TupleValue
-      val elements = asList(field(pattern, "elements"))
-      if len(elements) != len(tuple.items) {
-        this.fail(
-          "R1005",
-          "Destructuring expects ${len(elements)} values, found ${len(tuple.items)}.",
-          span,
-        )
-      }
-      var index = 0
-      while index < len(elements) {
-        this.destructure(elements[index], tuple.items[index])
-        index = index + 1
-      }
-      return
-    }
-    gap("TDestructure/${kind}", field(pattern, "span"))
-  }
-
-  # Uma iteração de `for-in` abre um escopo de nomes: a variável é um binding novo por
-  # volta (o `Environment` do oráculo), o que também restaura nomes de classe sombreados.
-  # Devolve `true` quando o corpo deu `break`.
-  fn runLoopIteration(stmt: Any, id: Int, value: Any) -> Bool {
-    this.pushScope()
-    var broken = false
-    try {
-      this.bindLoop(id, value)
-      try {
-        this.exec(field(stmt, "body"))
-      } except ContinueSignal as _continued {
-        # `continue` cai no passo/checagem do laço, como no oráculo.
-      } except BreakSignal as _broken {
-        broken = true
-      }
-    } finally {
-      this.popScope()
-    }
-    return broken
-  }
-
-  fn forIn(stmt: Any) -> Nil {
-    val id = intField(field(stmt, "decl"))
-    val iterable = this.eval(field(stmt, "iterable"))
-    if iterable is RangeValue {
-      val range = iterable as RangeValue
-      var index = range.start
-      while this.inRange(index, range) {
-        if this.runLoopIteration(stmt, id, index) {
-          return
-        }
-        # `index + step` wraps at the i64 edge; stop *before* incrementing on the last
-        # inclusive value (the tree-walk iterates with Python ints, no wrap).
-        if range.inclusive and index == range.end {
-          return
-        }
-        index = index + range.step
-      }
-      return
-    }
-    if iterable is String {
-      for character in chars(iterable as String) {
-        if this.runLoopIteration(stmt, id, character) {
-          return
-        }
-      }
-      return
-    }
-    if iterable is ListValue {
-      val list = iterable as ListValue
-      val version = list.version
-      var position = 0
-      while position < len(list.items) {
-        if list.version != version {
-          this.fail("R1012", "Can't modify a list while iterating over it.", this.loopSpan(id))
-        }
-        if this.runLoopIteration(stmt, id, list.items[position]) {
-          return
-        }
-        position = position + 1
-      }
-      if list.version != version {
-        this.fail("R1012", "Can't modify a list while iterating over it.", this.loopSpan(id))
-      }
-      return
-    }
-    if iterable is MapValue {
-      val map = iterable as MapValue
-      val version = map.version
-      val keys = map.entries.keys()
-      var position = 0
-      while position < len(keys) {
-        if map.version != version {
-          this.fail("R1012", "Can't modify a map while iterating over it.", this.loopSpan(id))
-        }
-        if this.runLoopIteration(stmt, id, keys[position]) {
-          return
-        }
-        position = position + 1
-      }
-      if map.version != version {
-        this.fail("R1012", "Can't modify a map while iterating over it.", this.loopSpan(id))
-      }
-      return
-    }
-    if iterable is TupleValue {
-      for item in (iterable as TupleValue).items {
-        if this.runLoopIteration(stmt, id, item) {
-          return
-        }
-      }
-      return
-    }
-    if iterable is Bytes {
-      for byte in iterable as Bytes {
-        if this.runLoopIteration(stmt, id, byte) {
-          return
-        }
-      }
-      return
-    }
-    if iterable is InstanceValue {
-      # Protocolo estrutural (ADR-0082): `iter()` uma vez, `next()` até nil.
-      val iterator = this.iteratorMethod(iterable as InstanceValue, "iter", id)
-      if not (iterator is InstanceValue) {
-        this.fail("R1012", "iter() must return an instance with next() -> T?.", this.loopSpan(id))
-      }
-      while true {
-        val nextValue = this.iteratorMethod(iterator as InstanceValue, "next", id)
-        if nextValue == nil {
-          return
-        }
-        if this.runLoopIteration(stmt, id, nextValue) {
-          return
-        }
-      }
-    }
-    gap("TForIn", field(stmt, "span"))
-  }
-
-  fn iteratorMethod(instance: InstanceValue, name: String, id: Int) -> Any {
-    val span = this.loopSpan(id)
-    val found = this.instanceGet(instance, name, span)
-    if found is BoundMethod {
-      val method = found as BoundMethod
-      if method.func != nil and funcMinArity(method.func as Func) != 0 {
-        this.fail("R1012", "${name}() must take no arguments.", span)
-      }
-      return this.callMethod(method, [], span)
-    }
-    if found is Func {
-      if funcMinArity(found as Func) != 0 {
-        this.fail("R1012", "${name}() must take no arguments.", span)
-      }
-      return this.callFunc(found as Func, [], span, nil)
-    }
-    this.fail("R1012", "${name}() must take no arguments.", span)
-    return nil
-  }
-
-  fn eval(node: Any) -> Any {
-    val kind = kindOf(node)
-    if kind == "TConst" {
-      return constant(field(node, "value"))
-    }
-    if kind == "TUnary" {
-      return this.unary(node)
-    }
-    if kind == "TBinary" {
-      return this.binary(node)
-    }
-    if kind == "TLogical" {
-      return this.logical(node)
-    }
-    if kind == "TConditional" {
-      if isTruthy(this.eval(field(node, "condition"))) {
-        return this.eval(field(node, "then_branch"))
-      }
-      return this.eval(field(node, "else_branch"))
-    }
-    if kind == "TVar" {
-      return this.lookup(field(node, "ref"), field(node, "span"))
-    }
-    if kind == "TAssign" {
-      val value = this.eval(field(node, "value"))
-      this.assign(field(node, "ref"), value, node)
-      return value
-    }
-    if kind == "TCall" {
-      return this.call(node)
-    }
-    if kind == "TList" {
-      return this.makeList(node)
-    }
-    if kind == "TMap" {
-      return this.makeMap(node)
-    }
-    if kind == "TTuple" {
-      return this.makeTuple(node)
-    }
-    if kind == "TIndex" {
-      return this.index(node)
-    }
-    if kind == "TIndexSet" {
-      return this.indexSet(node)
-    }
-    if kind == "TGet" {
-      return this.get(node)
-    }
-    if kind == "TSet" {
-      return this.setField(node)
-    }
-    if kind == "TSuper" {
-      return this.superGet(node)
-    }
-    if kind == "TIs" {
-      return this.isTest(node)
-    }
-    if kind == "TAs" {
-      return this.asCast(node)
-    }
-    if kind == "TMatch" {
-      return this.matchExpr(node)
-    }
-    if kind == "TLambda" {
-      return this.makeFunc(field(node, "fn"), this.closureSuper())
-    }
-    if kind == "TInterp" {
-      return this.interpolate(node)
-    }
-    if kind == "TRange" {
-      return this.range(node)
-    }
-    if kind == "TThis" {
-      return this.lookup(field(node, "ref"), field(node, "span"))
-    }
-    gap(kind, field(node, "span"))
-    return nil
-  }
-
-  fn unary(node: Any) -> Any {
-    val operand = this.eval(field(node, "operand"))
-    val op = textField(field(node, "op"))
-    if op == "NOT" {
-      return not isTruthy(operand)
-    }
-    if op == "MINUS" {
-      if operand is Int {
-        return -(operand as Int)
-      }
-      if operand is Float {
-        return -(operand as Float)
-      }
-      this.fail("R1006", "Operand must be a number.", field(node, "op_span"))
-    }
-    if op == "TILDE" {
-      if operand is Int {
-        return ~(operand as Int)
-      }
-      this.fail("R1006", "Operand must be an integer.", field(node, "op_span"))
-    }
-    gap("TUnary/${op}", field(node, "op_span"))
-  }
-
-  fn binary(node: Any) -> Any {
-    val left = this.eval(field(node, "left"))
-    val right = this.eval(field(node, "right"))
-    val op = textField(field(node, "op"))
-    val span = field(node, "op_span")
-    if op == "PLUS" {
-      if left is Int and right is Int {
-        return (left as Int) + (right as Int)
-      }
-      if isNumber(left) and isNumber(right) {
-        return toFloat(left) + toFloat(right)
-      }
-      if left is String and right is String {
-        return (left as String) + (right as String)
-      }
-      this.fail("R1006", "Operands must be two numbers or two strings.", span)
-    }
-    if op == "MINUS" or op == "STAR" {
-      if left is Int and right is Int {
-        if op == "MINUS" {
-          return (left as Int) - (right as Int)
-        }
-        return (left as Int) * (right as Int)
-      }
-      if isNumber(left) and isNumber(right) {
-        if op == "MINUS" {
-          return toFloat(left) - toFloat(right)
-        }
-        return toFloat(left) * toFloat(right)
-      }
-      this.fail("R1006", "Operands must be numbers.", span)
-    }
-    if op == "SLASH" {
-      if not isNumber(left) or not isNumber(right) {
-        this.fail("R1006", "Operands must be numbers.", span)
-      }
-      if toFloat(right) == 0.0 {
-        this.fail("R1002", "Division by zero not allowed", span)
-      }
-      return toFloat(left) / toFloat(right)
-    }
-    if op == "SLASH_SLASH" {
-      if left is Int and right is Int {
-        if (right as Int) == 0 {
-          this.fail("R1002", "Division by zero not allowed", span)
-        }
-        return (left as Int) // (right as Int)
-      }
-      this.fail("R1006", "Operands must be integers.", span)
-    }
-    if op == "PERCENT" {
-      if left is Int and right is Int {
-        if (right as Int) == 0 {
-          this.fail("R1002", "Modulo by zero not allowed", span)
-        }
-        return (left as Int) % (right as Int)
-      }
-      if isNumber(left) and isNumber(right) {
-        if toFloat(right) == 0.0 {
-          this.fail("R1002", "Modulo by zero not allowed", span)
-        }
-        return toFloat(left) % toFloat(right)
-      }
-      this.fail("R1006", "Operands must be numbers.", span)
-    }
-    if op == "STAR_STAR" {
-      if not isNumber(left) or not isNumber(right) {
-        this.fail("R1006", "Operands must be numbers.", span)
-      }
-      if left is Int and right is Int {
-        if (right as Int) < 0 {
-          this.fail("R1006", "Negative exponent not allowed for integer power.", span)
-        }
-        return (left as Int) ** (right as Int)
-      }
-      # O host recusa 0.0 ** -1.0 e overflow de Float com mensagens estáveis; o oráculo
-      # as emite no `op_span` com R1006/R1014, não como falha do avaliador.
-      try {
-        return toFloat(left) ** toFloat(right)
-      } except RuntimeError as error {
-        if error.message == "Exponentiation overflow." {
-          this.fail("R1014", error.message, span)
-        }
-        this.fail("R1006", error.message, span)
-      }
-      return nil
-    }
-    if op == "AMPERSAND" or op == "PIPE" or op == "CARET" {
-      if not (left is Int) or not (right is Int) {
-        this.fail("R1006", "Operands must be integers.", span)
-      }
-      if op == "AMPERSAND" {
-        return (left as Int) & (right as Int)
-      }
-      if op == "PIPE" {
-        return (left as Int) | (right as Int)
-      }
-      return (left as Int) ^ (right as Int)
-    }
-    if op == "LESS_LESS" or op == "GREATER_GREATER" or op == "GREATER_GREATER_GREATER" {
-      if not (left is Int) or not (right is Int) {
-        this.fail("R1006", "Operands must be integers.", span)
-      }
-      val count = right as Int
-      if count < 0 or count > 63 {
-        this.fail("R1006", "Shift count must be between 0 and 63.", span)
-      }
-      if op == "LESS_LESS" {
-        return (left as Int) << count
-      }
-      if op == "GREATER_GREATER" {
-        return (left as Int) >> count
-      }
-      return (left as Int) >>> count
-    }
-    if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
-      if left is String and right is String {
-        val firstText = left as String
-        val secondText = right as String
-        if op == "LESS" {
-          return firstText < secondText
-        }
-        if op == "LESS_EQUAL" {
-          return firstText <= secondText
-        }
-        if op == "GREATER" {
-          return firstText > secondText
-        }
-        return firstText >= secondText
-      }
-      if left is Int and right is Int {
-        val firstInt = left as Int
-        val secondInt = right as Int
-        if op == "LESS" {
-          return firstInt < secondInt
-        }
-        if op == "LESS_EQUAL" {
-          return firstInt <= secondInt
-        }
-        if op == "GREATER" {
-          return firstInt > secondInt
-        }
-        return firstInt >= secondInt
-      }
-      if not isNumber(left) or not isNumber(right) {
-        this.fail("R1006", "Operands must be numbers.", span)
-      }
-      val first = toFloat(left)
-      val second = toFloat(right)
-      if op == "LESS" {
-        return first < second
-      }
-      if op == "LESS_EQUAL" {
-        return first <= second
-      }
-      if op == "GREATER" {
-        return first > second
-      }
-      return first >= second
-    }
-    if op == "EQUAL_EQUAL" {
-      return isEqual(left, right)
-    }
-    if op == "BANG_EQUAL" or op == "NOT_EQUAL" {
-      return not isEqual(left, right)
-    }
-    gap("TBinary/${op}", span)
-  }
-
-  fn logical(node: Any) -> Any {
-    val left = this.eval(field(node, "left"))
-    val op = textField(field(node, "op"))
-    if op == "QUESTION_QUESTION" {
-      if left != nil {
-        return left
-      }
-      return this.eval(field(node, "right"))
-    }
-    if op == "OR" {
-      if isTruthy(left) {
-        return left
-      }
-      return this.eval(field(node, "right"))
-    }
-    if op == "AND" {
-      if not isTruthy(left) {
-        return left
-      }
-      return this.eval(field(node, "right"))
-    }
-    gap("TLogical/${op}", field(node, "span"))
-  }
-
-  fn range(node: Any) -> Any {
-    val start = this.eval(field(node, "start"))
-    val end = this.eval(field(node, "end"))
-    if not (start is Int) or not (end is Int) {
-      this.fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
-    }
-    return RangeValue(start as Int, end as Int, 1, boolField(field(node, "inclusive")))
-  }
-
-  fn interpolate(node: Any) -> Any {
-    var text = ""
-    for part in asList(field(node, "parts")) {
-      if part is String {
-        text = text + (part as String)
-      } else {
-        text = text + render(this.eval(part))
-      }
-    }
-    return text
-  }
-
-  # --- containers ---------------------------------------------------------------
-
-  fn makeList(node: Any) -> Any {
-    var items: List[Any] = []
-    for item in asList(field(node, "items")) {
-      items.push(this.eval(item))
-    }
-    return ListValue(items, this.newSerial())
-  }
-
-  fn makeTuple(node: Any) -> Any {
-    var items: List[Any] = []
-    for item in asList(field(node, "items")) {
-      items.push(this.eval(item))
-    }
-    return TupleValue(items, this.newSerial())
-  }
-
-  fn makeMap(node: Any) -> Any {
-    val result = MapValue(this.newSerial())
-    # O oráculo usa o token `{` no erro de chave repetida/inválida; o `span` do TMap começa nele.
-    val brace = field(node, "span")
-    for entry in asList(field(node, "entries")) {
-      val pair = entry as List[Any]
-      val entryKey = this.eval(pair[0])
-      if not isValidKey(entryKey) {
-        this.fail("R1014", "Map keys must be strings, integers or booleans.", brace)
-      }
-      if result.entries.has(entryKey) {
-        this.fail("R1014", "Duplicate key in map literal.", brace)
-      }
-      val entryValue = this.eval(pair[1])
-      result.entries[entryKey] = entryValue
-      result.version = result.version + 1
-    }
-    return result
-  }
-
-  fn index(node: Any) -> Any {
-    val receiver = this.eval(field(node, "receiver"))
-    val bracket = field(node, "bracket_span")
-    # A ordem é a do oráculo: o índice só é avaliado depois de o receptor decidir o tipo.
-    if receiver is ListValue {
-      return this.listGet(receiver as ListValue, this.eval(field(node, "index")), bracket)
-    }
-    if receiver is MapValue {
-      return this.mapGet(receiver as MapValue, this.eval(field(node, "index")), bracket)
-    }
-    if receiver is TupleValue {
-      return this.tupleGet(receiver as TupleValue, this.eval(field(node, "index")), bracket)
-    }
-    if receiver is Bytes {
-      val bytes = receiver as Bytes
-      val position = this.eval(field(node, "index"))
-      if not (position is Int) {
-        this.fail("R1006", "Bytes index must be an integer.", bracket)
-      }
-      val index = position as Int
-      if index < 0 or index >= len(bytes) {
-        this.fail("R1007", "Bytes index ${index} out of bounds for length ${len(bytes)}.", bracket)
-      }
-      return bytes[index]
-    }
-    this.fail("R1006", "Only lists and maps can be indexed.", bracket)
-    return nil
-  }
-
-  fn indexSet(node: Any) -> Any {
-    val receiver = this.eval(field(node, "receiver"))
-    val bracket = field(node, "bracket_span")
-    if receiver is ListValue {
-      val position = this.eval(field(node, "index"))
-      val value = this.eval(field(node, "value"))
-      return this.listSet(receiver as ListValue, position, value, bracket)
-    }
-    if receiver is MapValue {
-      val entryKey = this.eval(field(node, "index"))
-      val value = this.eval(field(node, "value"))
-      return this.mapSet(receiver as MapValue, entryKey, value, bracket)
-    }
-    this.fail("R1006", "Only lists and maps can be indexed.", bracket)
-    return nil
-  }
-
-  fn listGet(list: ListValue, index: Any, span: Any) -> Any {
-    if index is Int {
-      val position = index as Int
-      val length = len(list.items)
-      if position >= 0 and position < length {
-        return list.items[position]
-      }
-      this.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
-      return nil
-    }
-    this.fail("R1006", "List index must be an integer.", span)
-    return nil
-  }
-
-  fn listSet(list: ListValue, index: Any, value: Any, span: Any) -> Any {
-    if index is Int {
-      val position = index as Int
-      val length = len(list.items)
-      if position < 0 or position >= length {
-        this.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
-      }
-      list.items[position] = value
-      list.version = list.version + 1
-      return value
-    }
-    this.fail("R1006", "List index must be an integer.", span)
-    return nil
-  }
-
-  fn mapGet(map: MapValue, key: Any, span: Any) -> Any {
-    if not isValidKey(key) {
-      this.fail("R1014", "Map keys must be strings, integers or booleans.", span)
-    }
-    if not map.entries.has(key) {
-      this.fail("R1008", "Key not found in map.", span)
-    }
-    return map.entries[key]
-  }
-
-  fn mapSet(map: MapValue, key: Any, value: Any, span: Any) -> Any {
-    if not isValidKey(key) {
-      this.fail("R1014", "Map keys must be strings, integers or booleans.", span)
-    }
-    map.entries[key] = value
-    map.version = map.version + 1
-    return value
-  }
-
-  fn tupleGet(tuple: TupleValue, index: Any, span: Any) -> Any {
-    if index is Int {
-      val position = index as Int
-      if position < 0 or position >= len(tuple.items) {
-        this.fail(
-          "R1007",
-          "Tuple index ${position} out of bounds for length ${len(tuple.items)}.",
-          span,
-        )
-      }
-      return tuple.items[position]
-    }
-    this.fail("R1006", "Tuple index must be an integer.", span)
-    return nil
-  }
-
-  # `TGet` de lista/mapa vira um método ligado (o oráculo também devolve um callable); campo
-  # de instância e namespace nativo entram com classes/S6.
-  fn get(node: Any) -> Any {
-    val receiver = this.eval(field(node, "receiver"))
-    if receiver == nil and boolField(field(node, "optional")) {
-      return nil
-    }
-    val name = textField(field(node, "name"))
-    val nameSpan = field(node, "name_span")
-    if receiver is ListValue or receiver is MapValue {
-      return BoundMethod(receiver, name, nameSpan, nil)
-    }
-    if receiver is InstanceValue {
-      return this.instanceGet(receiver as InstanceValue, name, nameSpan)
-    }
-    if receiver is ExceptionValue {
-      return this.exceptionGet(receiver as ExceptionValue, name, nameSpan)
-    }
-    if receiver is EnumObject {
-      return this.enumGet(receiver as EnumObject, name, nameSpan)
-    }
-    if receiver is Builtin or receiver is Bytes {
-      return BoundMethod(receiver, name, nameSpan, nil)
-    }
-    # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
-    # runtime (o `Only instances have properties.` só vale quando o valor realmente não
-    # tem propriedades, e o avaliador ainda não distingue os casos).
-    gap("TGet/${name}", nameSpan)
-    return nil
-  }
-
-  # `obj.field = v` avalia o receptor, valida que é instância e só então o valor, como o
-  # `visit_set_expr` do oráculo.
-  fn setField(node: Any) -> Any {
-    val receiver = this.eval(field(node, "receiver"))
-    val nameSpan = field(node, "name_span")
-    if not (receiver is InstanceValue) {
-      this.fail("R1014", "Only instances have fields.", nameSpan)
-    }
-    val value = this.eval(field(node, "value"))
-    return this.instanceSet(
-      receiver as InstanceValue,
-      textField(field(node, "name")),
-      value,
-      nameSpan,
-    )
-  }
-
-  fn callMethod(method: BoundMethod, arguments: List[Any], span: Any) -> Any {
-    if method.func != nil {
-      return this.callFunc(method.func as Func, arguments, span, method.receiver)
-    }
-    val receiver = method.receiver
-    if receiver is Builtin {
-      return this.callNative((receiver as Builtin).name, method.name, arguments, span)
-    }
-    if receiver is Bytes {
-      return this.callBytesMethod(receiver as Bytes, method, arguments, span)
-    }
-    if receiver is ListValue {
-      return this.callListMethod(receiver as ListValue, method, arguments, span)
-    }
-    if receiver is MapValue {
-      return this.callMapMethod(receiver as MapValue, method, arguments, span)
-    }
-    this.fail("R1014", "Only instances have properties.", method.nameSpan)
-    return nil
-  }
-
-  fn checkFixedArity(expected: Int, count: Int, span: Any) -> Nil {
-    if count != expected {
-      this.fail("R1005", "Expected ${expected} arguments but got ${count}.", span)
-    }
-  }
-
-  fn callListMethod(list: ListValue, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
-    if method.name == "push" {
-      this.checkFixedArity(1, len(arguments), span)
-      list.items.push(arguments[0])
-      list.version = list.version + 1
-      return nil
-    }
-    if method.name == "pop" {
-      this.checkFixedArity(0, len(arguments), span)
-      if len(list.items) == 0 {
-        this.fail("R1007", "Can't pop from an empty list.", method.nameSpan)
-      }
-      val value = list.items.pop()
-      list.version = list.version + 1
-      return value
-    }
-    this.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
-    return nil
-  }
-
-  fn callMapMethod(map: MapValue, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
-    if method.name == "get" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not isValidKey(arguments[0]) {
-        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
-      }
-      if not map.entries.has(arguments[0]) {
-        return nil
-      }
-      return map.entries[arguments[0]]
-    }
-    if method.name == "has" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not isValidKey(arguments[0]) {
-        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
-      }
-      return map.entries.has(arguments[0])
-    }
-    if method.name == "remove" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not isValidKey(arguments[0]) {
-        this.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
-      }
-      if not map.entries.has(arguments[0]) {
-        this.fail("R1008", "Key not found in map.", method.nameSpan)
-      }
-      val value = map.entries.remove(arguments[0])
-      map.version = map.version + 1
-      return value
-    }
-    if method.name == "keys" {
-      this.checkFixedArity(0, len(arguments), span)
-      return ListValue(map.entries.keys(), this.newSerial())
-    }
-    if method.name == "values" {
-      this.checkFixedArity(0, len(arguments), span)
-      return ListValue(map.entries.values(), this.newSerial())
-    }
-    this.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
-    return nil
-  }
-
-  # --- classes ----------------------------------------------------------------
-
-  fn declareClass(node: Any) -> Nil {
-    val decl = intField(field(node, "decl"))
-    val name = textField(field(node, "name"))
-    var displayName = textField(field(node, "display_name"))
-    if displayName == "" {
-      displayName = name
-    }
-    var superclass: ClassValue? = nil
-    if field(node, "superclass") != nil {
-      val superName = textField(field(node, "superclass"))
-      superclass = this.classForName(superName)
-      if superclass == nil {
-        this.fail("R1014", "Superclass must be a class.", field(node, "superclass_span"))
-      }
-    }
-    val interfaces: List[InterfaceValue] = []
-    for interfaceName in asList(field(node, "interfaces")) {
-      val text = textField(interfaceName)
-      if not this.interfaces.has(text) {
-        this.fail("R1014", "Unknown interface '${text}'.", field(node, "span"))
-      }
-      interfaces.push(this.interfaces[text])
-    }
-    # `LoxClass` achata os campos da superclasse na declaração (inclusive para o
-    # `assert_initialized` e para os inicializadores rodarem na construção da subclasse).
-    val fields: List[FieldDef] = []
-    if superclass != nil {
-      for field in (superclass as ClassValue).fields {
-        fields.push(field)
-      }
-    }
-    for fieldNode in asList(field(node, "fields")) {
-      fields.push(
-        FieldDef(
-          intField(field(fieldNode, "decl")),
-          textField(field(fieldNode, "name")),
-          boolField(field(fieldNode, "mutable")),
-          field(fieldNode, "initializer"),
-          field(fieldNode, "span"),
-        ),
-      )
-    }
-    val methods: Map[String, Func] = {}
-    for methodNode in asList(field(node, "methods")) {
-      methods[textField(field(methodNode, "name"))] = this.makeFunc(methodNode, superclass)
-    }
-    val klass = ClassValue(decl, name, displayName, superclass, interfaces, fields, methods, false)
-    this.declare(decl, klass, true)
-  }
-
-  fn declareInterface(node: Any) -> Nil {
-    val name = textField(field(node, "name"))
-    var displayName = textField(field(node, "display_name"))
-    if displayName == "" {
-      displayName = name
-    }
-    val methods: Map[String, Func] = {}
-    for methodNode in asList(field(node, "methods")) {
-      # Assinaturas abstratas são contrato do checker; só os defaults têm corpo.
-      if not boolField(field(methodNode, "abstract")) {
-        methods[textField(field(methodNode, "name"))] = this.makeFunc(methodNode, nil)
-      }
-    }
-    val value = InterfaceValue(name, displayName, methods)
-    this.interfaces[name] = value
-    if displayName != name {
-      this.interfaces[displayName] = value
-    }
-  }
-
-  fn instanceGet(instance: InstanceValue, name: String, span: Any) -> Any {
-    # `e.site` de uma exceção levantada é o throw point, não o campo (ADR-0120).
-    if name == "site" and classIsSubclassOfName(instance.klass, "Exception") {
-      return instance.exceptionSite
-    }
-    if instance.fields.has(name) {
-      return instance.fields[name]
-    }
-    val method = classFindMethod(instance.klass, name)
-    if method != nil {
-      return BoundMethod(instance, name, span, method)
-    }
-    this.fail("R1004", "Undefined property '${name}'.", span)
-    return nil
-  }
-
-  fn exceptionGet(exception: ExceptionValue, name: String, span: Any) -> Any {
-    if name == "message" {
-      return exception.message
-    }
-    if name == "site" {
-      return exception.site
-    }
-    this.fail("R1004", "Undefined property '${name}'.", span)
-    return nil
-  }
-
-  fn instanceSet(instance: InstanceValue, name: String, value: Any, span: Any) -> Any {
-    val found = classFindField(instance.klass, name)
-    if found == nil {
-      this.fail("R1004", "Undefined field '${name}'.", span)
-    }
-    val fieldDef = found as FieldDef
-    if not fieldDef.mutable and instance.initialized.has(name) {
-      this.fail("R1009", "Can't assign to immutable field '${name}'.", span)
-    }
-    instance.fields[name] = value
-    instance.initialized[name] = true
-    return value
-  }
-
-  fn assertInitialized(instance: InstanceValue) -> Nil {
-    for field in instance.klass.fields {
-      if not instance.initialized.has(field.name) {
-        this.fail("R1013", "Field '${field.name}' must be initialized.", field.span)
-      }
-    }
-  }
-
-  # `C(args)`: inicializadores de campo na ordem achatada, depois `init`; o frame da
-  # construção entra na pilha de trace como no `LoxClass.call` do oráculo.
-  fn instantiate(klass: ClassValue, arguments: List[Any], span: Any) -> Any {
-    if klass.native {
-      # `Exception(msg)`/`RuntimeError(msg)`: aridade 1 e o valor carrega o call site.
-      if len(arguments) != 1 {
-        this.fail("R1005", "Expected 1 arguments but got ${len(arguments)}.", span)
-      }
-      return ExceptionValue(klass.name, render(arguments[0]), this.currentSite())
-    }
-    val initializer = classFindMethod(klass, "init")
-    var minimum = 0
-    var maximum = 0
-    if initializer != nil {
-      minimum = funcMinArity(initializer as Func)
-      maximum = funcMaxArity(initializer as Func)
-    }
-    val count = len(arguments)
-    if count < minimum or count > maximum {
-      var message = ""
-      if minimum == maximum {
-        message = "Expected ${minimum} arguments but got ${count}."
-      } elif count < minimum {
-        message = "Expected at least ${minimum} arguments but got ${count}."
-      } else {
-        message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
-      }
-      this.fail("R1005", message, span)
-    }
-    val declaration = this.declOf(klass.decl)
-    if this.depth >= 10000 {
-      this.fail("R1015", "Stack overflow.", field(declaration, "span"))
-    }
-    this.depth = this.depth + 1
-    this.frames.push(
-      TraceFrame(klass.displayName, spanFile(span), spanLine(span), spanColumn(span)),
-    )
-    val instance = InstanceValue(klass)
-    try {
-      for fieldDef in klass.fields {
-        if fieldDef.initializer != nil {
-          # Campos nativos (`site`) guardam a constante pronta; os do payload são nós.
-          if fieldDef.initializer is Map[String, Any] {
-            instance.fields[fieldDef.name] = this.eval(fieldDef.initializer)
-          } else {
-            instance.fields[fieldDef.name] = fieldDef.initializer
-          }
-          instance.initialized[fieldDef.name] = true
-        }
-      }
-      if initializer != nil {
-        this.callFunc(initializer as Func, arguments, span, instance)
-      }
-      this.assertInitialized(instance)
-    } finally {
-      this.frames.pop()
-      this.depth = this.depth - 1
-    }
-    return instance
-  }
-
-  fn superGet(node: Any) -> Any {
-    val methodSpan = field(node, "method_span")
-    val func = this.closure
-    if func == nil or (func as Func).superValue == nil {
-      this.fail("R1014", "No superclass to call.", methodSpan)
-    }
-    val superclass = (func as Func).superValue as ClassValue
-    val name = textField(field(node, "method"))
-    val receiver = this.lookup(field(node, "receiver"), methodSpan)
-    if not (receiver is InstanceValue) {
-      this.fail("R1014", "Only instances have properties.", methodSpan)
-    }
-    val method = classFindMethod(superclass, name)
-    if method == nil {
-      this.fail("R1004", "Undefined property '${name}'.", methodSpan)
-    }
-    return BoundMethod(receiver, name, methodSpan, method)
-  }
-
-  # --- enums, try/raise e match -----------------------------------------------
-
-  fn declareEnum(node: Any) -> Nil {
-    val decl = intField(field(node, "decl"))
-    val name = textField(field(node, "name"))
-    var displayName = textField(field(node, "display_name"))
-    if displayName == "" {
-      displayName = name
-    }
-    val variants: Map[String, Int] = {}
-    for variant in asList(field(node, "variants")) {
-      variants[textField(field(variant, "name"))] = len(asList(field(variant, "payload")))
-    }
-    val value = EnumObject(displayName, name, variants)
-    this.enums[name] = value
-    if displayName != name {
-      this.enums[displayName] = value
-    }
-    this.declare(decl, value, false)
-  }
-
-  fn enumForName(name: String) -> EnumObject? {
-    if this.hasName(name) {
-      val value = this.findName(name)
-      if value is EnumObject {
-        return value as EnumObject
-      }
-    }
-    if this.enums.has(name) {
-      return this.enums[name]
-    }
-    if this.nativeEnums.has(name) {
-      return this.nativeEnums[name]
-    }
-    return nil
-  }
-
-  fn enumGet(enumObject: EnumObject, name: String, span: Any) -> Any {
-    if not enumObject.variants.has(name) {
-      this.fail("R1004", "Undefined variant '${name}'.", span)
-    }
-    val arity = enumObject.variants[name]
-    if arity == 0 {
-      return EnumValue(enumObject.name, enumObject.key, name, [], this.newSerial())
-    }
-    return EnumVariant(enumObject.name, enumObject.key, name, arity)
-  }
-
-  # `e.site`/`e.message` de um valor de exceção nativo.
-  fn raiseStmt(stmt: Any) -> Nil {
-    val span = field(stmt, "span")
-    var value: Any = nil
-    if field(stmt, "value") != nil {
-      value = this.eval(field(stmt, "value"))
-    } else {
-      value = this.currentException
-    }
-    if value == nil {
-      this.fail("R1014", "No exception to re-raise.", span)
-    }
-    var site = this.currentSite()
-    if site == "" {
-      site = "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}"
-    }
-    if value is ExceptionValue {
-      val exception = value as ExceptionValue
-      var finalSite = site
-      if finalSite == "" {
-        finalSite = exception.site
-      }
-      raise RaiseSignal(
-        ExceptionValue(exception.typeName, exception.message, finalSite),
-        spanFile(span),
-        spanLine(span),
-        spanColumn(span),
-      )
-    }
-    if value is InstanceValue {
-      val instance = value as InstanceValue
-      if classIsSubclassOfName(instance.klass, "Exception") {
-        instance.exceptionSite = site
-        raise RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
-      }
-    }
-    this.fail("R1014", "Can only raise exceptions.", span)
-  }
-
-  # Corpo de try/catch/finally é um bloco léxico mesmo sem `TBlock`: no topo, as
-  # declarações são locais (o lowering as resolve como LOCAL), como o `Environment` novo
-  # do oráculo. `unitDepth` é o mesmo interruptor do `TBlock` de topo.
-  fn execLocalBlock(statements: List[Any]) -> Nil {
-    this.unitDepth = this.unitDepth + 1
-    try {
-      this.execStatements(statements)
-    } finally {
-      this.unitDepth = this.unitDepth - 1
-    }
-  }
-
-  fn tryStmt(stmt: Any) -> Nil {
-    val finallyBody = field(stmt, "finally_body")
-    try {
-      try {
-        this.pushScope()
-        try {
-          this.execLocalBlock(asList(field(stmt, "body")))
-        } finally {
-          this.popScope()
-        }
-      } except RaiseSignal as raised {
-        if not this.runHandlers(stmt, raised.value) {
-          raise raised
-        }
-      } except ThirError as error {
-        val value = ExceptionValue(
-          "RuntimeError",
-          error.message,
-          "${error.file}:${error.line}:${error.column}",
-        )
-        if not this.runHandlers(stmt, value) {
-          raise error
-        }
-      }
-    } finally {
-      if finallyBody != nil {
-        this.pushScope()
-        try {
-          this.execStatements(asList(finallyBody))
-        } finally {
-          this.popScope()
-        }
-      }
-    }
-  }
-
-  fn runHandlers(stmt: Any, value: Any) -> Bool {
-    for handler in asList(field(stmt, "handlers")) {
-      val typeName = textField(field(handler, "type_name"))
-      val klass = this.classForName(typeName)
-      if klass == nil {
-        this.fail("R1014", "Exception type must be a class.", field(handler, "span"))
-      }
-      if not this.matchesException(value, klass as ClassValue) {
-        continue
-      }
-      this.pushScope()
-      val previous = this.currentException
-      this.currentException = value
-      try {
-        this.declareLocal(intField(field(handler, "decl")), value, false)
-        this.execLocalBlock(asList(field(handler, "body")))
-      } finally {
-        this.currentException = previous
-        this.popScope()
-      }
-      return true
-    }
-    return false
-  }
-
-  fn matchesException(value: Any, klass: ClassValue) -> Bool {
-    if value is InstanceValue {
-      return classIsSubclass((value as InstanceValue).klass, klass)
-    }
-    if value is ExceptionValue {
-      val name = (value as ExceptionValue).typeName
-      return name == klass.name or klass.name == "Exception"
-    }
-    return false
-  }
-
-  fn isMatchValue(value: Any) -> Bool {
-    if value == nil {
-      return true
-    }
-    if value is Bool or value is String or value is Int or value is EnumValue {
-      return true
-    }
-    return false
-  }
-
-  fn literalMatches(value: Any, expected: Any) -> Bool {
-    if expected == nil {
-      return value == nil
-    }
-    if expected is Bool {
-      return value is Bool and (value as Bool) == (expected as Bool)
-    }
-    if expected is Int {
-      return value is Int and (value as Int) == (expected as Int)
-    }
-    if expected is String {
-      return value is String and (value as String) == (expected as String)
-    }
-    return false
-  }
-
-  fn matchExpr(node: Any) -> Any {
-    val keyword = field(node, "span")
-    val value = this.eval(field(node, "scrutinee"))
-    if not this.isMatchValue(value) {
-      this.fail("R1014", "match requires an enum, Int, String, Bool or nil value.", keyword)
-    }
-    for arm in asList(field(node, "arms")) {
-      val pattern = field(arm, "pattern")
-      val kind = kindOf(pattern)
-      if kind == "TWildcardPattern" {
-        return this.eval(field(arm, "body"))
-      }
-      if kind == "TLiteralPattern" {
-        if this.literalMatches(value, field(pattern, "value")) {
-          return this.eval(field(arm, "body"))
-        }
-        continue
-      }
-      if kind == "TVariantPattern" {
-        if not (value is EnumValue) {
-          this.fail("R1014", "match requires an enum value.", keyword)
-        }
-        val enumValue = value as EnumValue
-        if enumValue.key != textField(field(pattern, "enum")) or
-          enumValue.variant != textField(field(pattern, "variant")) {
-          continue
-        }
-        this.pushScope()
-        try {
-          val bindings = asList(field(pattern, "bindings"))
-          var index = 0
-          while index < len(bindings) and index < len(enumValue.payload) {
-            this.declareLocal(intField(bindings[index]), enumValue.payload[index], false)
-            index = index + 1
-          }
-          return this.eval(field(arm, "body"))
-        } finally {
-          this.popScope()
-        }
-      }
-      gap("TMatch/${kind}", field(pattern, "span"))
-    }
-    this.fail("R1014", "No match arm matched.", keyword)
-    return nil
-  }
-
-  # `main -> Result` do ADR-0148: só o retorno do entry conta; `Err` vira R1016.
-  fn runEntry() -> Nil {
-    val raw = field(this.module, "entry")
-    if raw == nil {
-      return
-    }
-    val id = intField(raw)
-    if id == 0 {
-      return
-    }
-    if not this.fnValues.has(id) {
-      return
-    }
-    val value = this.fnValues[id]
-    if not (value is Func) {
-      return
-    }
-    val result = this.callFunc(value as Func, [], field(this.declOf(id), "span"), nil)
-    if not (result is EnumValue) {
-      return
-    }
-    val enumValue = result as EnumValue
-    if enumValue.key != "Result" or enumValue.variant != "Err" {
-      return
-    }
-    var payload: Any = nil
-    if len(enumValue.payload) > 0 {
-      payload = enumValue.payload[0]
-    }
-    var message = ""
-    if payload is String {
-      message = payload as String
-    } else {
-      message = render(payload)
-    }
-    io.writeErr("error[R1016]: ${message}\n")
-    os.exit(70)
-  }
-
-  # --- tipos em runtime (`is`/`as`) -------------------------------------------
-
-  # O THIR guarda o `Ty` cru; aliases são transparentes e precisam ser expandidos como o
-  # `_expand_type_aliases` do oráculo (`UserId` vira `Int`, `Par` vira tupla).
-  fn expandTy(ty: Any) -> Any {
-    if not (ty is Map[String, Any]) {
-      return ty
-    }
-    val map = ty as Map[String, Any]
-    val kind = textField(field(map, "k"))
-    if kind == "class" {
-      val name = textField(field(map, "name"))
-      if this.typeAliases.has(name) {
-        return this.expandTy(this.typeAliases[name])
-      }
-      return map
-    }
-    if kind == "list" {
-      map["element"] = this.expandTy(map["element"])
-      return map
-    }
-    if kind == "map" {
-      map["key"] = this.expandTy(map["key"])
-      map["value"] = this.expandTy(map["value"])
-      return map
-    }
-    if kind == "tuple" {
-      var items: List[Any] = []
-      for item in asList(field(map, "items")) {
-        items.push(this.expandTy(item))
-      }
-      map["items"] = items
-      return map
-    }
-    if kind == "union" {
-      var members: List[Any] = []
-      for member in asList(field(map, "members")) {
-        members.push(this.expandTy(member))
-      }
-      map["members"] = members
-      return map
-    }
-    if kind == "fn" {
-      var params: List[Any] = []
-      for param in asList(field(map, "params")) {
-        params.push(this.expandTy(param))
-      }
-      map["params"] = params
-      map["ret"] = this.expandTy(map["ret"])
-      return map
-    }
-    return map
-  }
-
-  fn tyKind(ty: Any) -> String {
-    return textField(field(ty, "k"))
-  }
-
-  fn tyName(ty: Any) -> String {
-    return textField(field(ty, "name"))
-  }
-
-  fn tyArgs(ty: Any) -> List[Any] {
-    return asList(field(ty, "args"))
-  }
-
-  # Espelha `matches_type` (`execution/type_test.py`) para os tipos que a linguagem
-  # realmente produz hoje; tipos de função continuam gap declarado.
-  fn matchesTy(value: Any, ty: Any) -> Bool {
-    val kind = this.tyKind(ty)
-    if kind == "prim" {
-      val name = this.tyName(ty)
-      if name == "Any" {
-        return true
-      }
-      if name == "Never" or name == "<error>" {
-        return false
-      }
-      if name == "Nil" {
-        return value == nil
-      }
-      if name == "Bool" {
-        return value is Bool
-      }
-      if name == "Int" {
-        return value is Int
-      }
-      if name == "Float" {
-        return value is Float
-      }
-      if name == "String" {
-        return value is String
-      }
-      if name == "Range" {
-        return value is RangeValue
-      }
-      if name == "Bytes" {
-        return value is Bytes
-      }
-      return false
-    }
-    if kind == "list" {
-      if not (value is ListValue) {
-        return false
-      }
-      for item in (value as ListValue).items {
-        if not this.matchesTy(item, field(ty, "element")) {
-          return false
-        }
-      }
-      return true
-    }
-    if kind == "map" {
-      if not (value is MapValue) {
-        return false
-      }
-      val map = value as MapValue
-      for entryKey in map.entries.keys() {
-        if not this.matchesTy(entryKey, field(ty, "key")) {
-          return false
-        }
-        if not this.matchesTy(map.entries[entryKey], field(ty, "value")) {
-          return false
-        }
-      }
-      return true
-    }
-    if kind == "tuple" {
-      if not (value is TupleValue) {
-        return false
-      }
-      val tuple = value as TupleValue
-      val items = asList(field(ty, "items"))
-      if len(tuple.items) != len(items) {
-        return false
-      }
-      var index = 0
-      while index < len(items) {
-        if not this.matchesTy(tuple.items[index], items[index]) {
-          return false
-        }
-        index = index + 1
-      }
-      return true
-    }
-    if kind == "class" or kind == "enum" {
-      val name = this.tyName(ty)
-      # O THIR serializa interface e enum como `class` (o parser não distingue); o
-      # ambiente resolve o nome, como o `_runtime_type` do oráculo.
-      if this.enumForName(name) != nil {
-        if not (value is EnumValue) {
-          return false
-        }
-        val enumValue = value as EnumValue
-        return enumValue.enumName == name or enumValue.key == name
-      }
-      if kind == "enum" {
-        return false
-      }
-      if this.interfaces.has(name) {
-        return value is InstanceValue and classImplements((value as InstanceValue).klass, name)
-      }
-      if value is ExceptionValue {
-        val exception = value as ExceptionValue
-        return exception.typeName == name or name == "Exception"
-      }
-      if value is InstanceValue {
-        val klass = this.classForName(name)
-        val actual = (value as InstanceValue).klass
-        if klass != nil {
-          return classIsSubclass(actual, klass as ClassValue)
-        }
-        return classIsSubclassOfName(actual, name)
-      }
-      return false
-    }
-    if kind == "class_object" {
-      return value is ClassValue and classIsSubclassOfName(value as ClassValue, this.tyName(ty))
-    }
-    if kind == "enum_object" {
-      return value is EnumObject and
-        ((value as EnumObject).key == this.tyName(ty) or
-          (value as EnumObject).name == this.tyName(ty))
-    }
-    if kind == "interface" {
-      return value is InstanceValue and
-        classImplements((value as InstanceValue).klass, this.tyName(ty))
-    }
-    if kind == "union" {
-      for member in asList(field(ty, "members")) {
-        if this.matchesTy(value, member) {
-          return true
-        }
-      }
-      return false
-    }
-    if kind == "fn" or kind == "generic_fn" {
-      var target = ty
-      if kind == "generic_fn" {
-        target = field(ty, "fn")
-      }
-      var actual: Any = nil
-      if value is Func {
-        actual = field((value as Func).function, "fn_ty")
-      } elif value is BoundMethod {
-        val method = value as BoundMethod
-        if method.func != nil {
-          actual = field((method.func as Func).function, "fn_ty")
-        }
-      }
-      if actual == nil {
-        return false
-      }
-      return this.fnAssignable(target, actual) and fnAbiCompatible(target, actual)
-    }
-    return false
-  }
-
-  # Função é contravariante nos parâmetros e covariante no retorno (type_ops.assignable_fn).
-  fn fnAssignable(expected: Any, actual: Any) -> Bool {
-    if boolField(field(expected, "variadic")) != boolField(field(actual, "variadic")) {
-      return false
-    }
-    val expectedParams = asList(field(expected, "params"))
-    val actualParams = asList(field(actual, "params"))
-    val count = len(expectedParams)
-    if boolField(field(actual, "variadic")) {
-      if len(actualParams) != count {
-        return false
-      }
-    } else {
-      val minimum = intField(field(actual, "min_params"))
-      if count < minimum or count > len(actualParams) {
-        return false
-      }
-    }
-    var index = 0
-    while index < count and index < len(actualParams) {
-      if not this.tyAssignable(actualParams[index], expectedParams[index]) {
-        return false
-      }
-      index = index + 1
-    }
-    return this.tyAssignable(field(expected, "ret"), field(actual, "ret"))
-  }
-
-  fn tyAssignable(expected: Any, actual: Any) -> Bool {
-    val expectedKind = this.tyKind(expected)
-    val actualKind = this.tyKind(actual)
-    if expectedKind == "prim" and this.tyName(expected) == "Any" {
-      return true
-    }
-    # Modo gradual: `Any` é consistente com qualquer tipo (type_ops.assignable).
-    if actualKind == "prim" and this.tyName(actual) == "Any" {
-      return true
-    }
-    if expectedKind == "var" or actualKind == "var" {
-      return false
-    }
-    if actualKind == "union" {
-      for member in asList(field(actual, "members")) {
-        if not this.tyAssignable(expected, member) {
-          return false
-        }
-      }
-      return true
-    }
-    if expectedKind == "union" {
-      for member in asList(field(expected, "members")) {
-        if this.tyAssignable(member, actual) {
-          return true
-        }
-      }
-      return false
-    }
-    if expectedKind == "list" and actualKind == "list" {
-      return field(expected, "element") == field(actual, "element")
-    }
-    if expectedKind == "map" and actualKind == "map" {
-      return field(expected, "key") == field(actual, "key") and
-        field(expected, "value") == field(actual, "value")
-    }
-    if expectedKind == "tuple" and actualKind == "tuple" {
-      val expectedItems = asList(field(expected, "items"))
-      val actualItems = asList(field(actual, "items"))
-      if len(expectedItems) != len(actualItems) {
-        return false
-      }
-      var index = 0
-      while index < len(expectedItems) {
-        if not this.tyAssignable(expectedItems[index], actualItems[index]) {
-          return false
-        }
-        index = index + 1
-      }
-      return true
-    }
-    if expectedKind == "fn" and actualKind == "fn" {
-      return this.fnAssignable(expected, actual)
-    }
-    if expectedKind == "class" and actualKind == "class" {
-      val expectedName = this.tyName(expected)
-      val actualName = this.tyName(actual)
-      if expectedName == actualName {
-        return true
-      }
-      val actualClass = this.classForName(actualName)
-      if actualClass == nil {
-        return false
-      }
-      val expectedClass = this.classForName(expectedName)
-      if expectedClass != nil {
-        return classIsSubclass(actualClass as ClassValue, expectedClass as ClassValue)
-      }
-      return classIsSubclassOfName(actualClass as ClassValue, expectedName)
-    }
-    if expectedKind == "interface" and actualKind == "interface" {
-      return this.tyName(expected) == this.tyName(actual)
-    }
-    if expectedKind == "interface" and actualKind == "class" {
-      val klass = this.classForName(this.tyName(actual))
-      if klass != nil {
-        return classImplements(klass as ClassValue, this.tyName(expected))
-      }
-      return this.tyName(expected) == this.tyName(actual)
-    }
-    if expectedKind == "class" and actualKind == "interface" {
-      return this.tyName(expected) == this.tyName(actual)
-    }
-    if expectedKind == "enum" and actualKind == "enum" {
-      return this.tyName(expected) == this.tyName(actual)
-    }
-    # O parser serializa `Cor` como `class` no alvo de `is`/`as`; o ambiente desambigua.
-    if expectedKind == "class" and actualKind == "enum" {
-      if this.enumForName(this.tyName(expected)) != nil {
-        return this.tyName(expected) == this.tyName(actual)
-      }
-      return false
-    }
-    if expectedKind == "enum" and actualKind == "class" {
-      if this.enumForName(this.tyName(actual)) != nil {
-        return this.tyName(expected) == this.tyName(actual)
-      }
-      return false
-    }
-    if expectedKind == "prim" and actualKind == "prim" {
-      return this.tyName(expected) == this.tyName(actual)
-    }
-    return false
-  }
-
-  fn isTest(node: Any) -> Any {
-    val opSpan = field(node, "op_span")
-    val target = this.expandTy(field(node, "test_type"))
-    val kind = this.tyKind(target)
-    if (kind == "class" or kind == "enum") and len(this.tyArgs(target)) > 0 {
-      if kind == "enum" {
-        this.fail("R1014", "is doesn't support type arguments on enums yet.", opSpan)
-      }
-      this.fail("R1014", "is doesn't support type arguments on classes yet.", opSpan)
-    }
-    val value = this.eval(field(node, "operand"))
-    return this.matchesTy(value, target)
-  }
-
-  fn asCast(node: Any) -> Any {
-    val opSpan = field(node, "op_span")
-    val target = this.expandTy(field(node, "target_type"))
-    val value = this.eval(field(node, "operand"))
-    val kind = this.tyKind(target)
-    if (kind == "class" or kind == "enum") and len(this.tyArgs(target)) > 0 {
-      if kind == "enum" {
-        this.fail("R1011", "as doesn't support type arguments on enums yet.", opSpan)
-      }
-      this.fail("R1011", "as doesn't support type arguments on classes yet.", opSpan)
-    }
-    if kind == "var" {
-      # Tipo apagado: o cast dinâmico para um parâmetro de tipo é identidade.
-      return value
-    }
-    if (kind == "class" or kind == "enum") and this.enumForName(this.tyName(target)) != nil {
-      if value is EnumValue {
-        val enumValue = value as EnumValue
-        val name = this.tyName(target)
-        if enumValue.enumName == name or enumValue.key == name {
-          return value
-        }
-      }
-      this.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
-    }
-    if kind == "class" and
-      not this.interfaces.has(this.tyName(target)) and
-      this.classForName(this.tyName(target)) == nil {
-      # Nome de classe sem binding também é parâmetro apagado (o checker já validou).
-      return value
-    }
-    if kind == "prim" {
-      val name = this.tyName(target)
-      if name == "Any" {
-        return value
-      }
-      if name == "Int" {
-        if value is Int {
-          return value
-        }
-        if value is Float {
-          try {
-            return (value as Float) as Int
-          } except RuntimeError as _error {
-            this.fail("R1011", "Can't cast this Float to Int.", opSpan)
-          }
-        }
-        this.fail("R1011", "Can't cast value to Int.", opSpan)
-      }
-      if name == "Float" {
-        if value is Float {
-          return value
-        }
-        if value is Int {
-          return (value as Int) as Float
-        }
-        this.fail("R1011", "Can't cast value to Float.", opSpan)
-      }
-    }
-    if kind == "union" {
-      this.fail("R1011", "as doesn't support union types yet; narrow first.", opSpan)
-    }
-    if this.matchesTy(value, target) {
-      return value
-    }
-    this.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
-    return nil
-  }
-
-  # --- bindings ---------------------------------------------------------------
-
-  fn declOf(id: Int) -> Any {
-    if this.decls.has(id) {
-      return this.decls[id]
-    }
-    return nil
-  }
-
-  fn isCell(id: Int) -> Bool {
-    return boolField(field(this.declOf(id), "cell"))
-  }
-
-  fn isMutable(id: Int) -> Bool {
-    # `fn`/`class` são bindings mutáveis no runtime mesmo com `Decl.mutable` falso
-    # (decisão aberta da spec); parâmetros e loop vars trazem a mutabilidade do nó.
-    if this.mutableAtRuntime.has(id) {
-      return this.mutableAtRuntime[id]
-    }
-    return boolField(field(this.declOf(id), "mutable"))
-  }
-
-  # A unit-level declaration (top level, including top-level blocks) is stored in the
-  # globals and mirrored in the unit frame: the same `DeclId` is never used both as LOCAL
-  # and GLOBAL, so the mirror is invisible and lets both storages resolve without a
-  # per-decl classification pass.
-  fn builtin(name: String) -> Builtin {
-    if this.builtins.has(name) {
-      return this.builtins[name]
-    }
-    val value = Builtin(name)
-    this.builtins[name] = value
-    return value
-  }
-
-  fn fail(code: String, message: String, span: Any) -> Nil {
-    val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
-    # Snapshot at the innermost point: the `finally`s pop the active frames while the
-    # exception unwinds (the tree-walk does the same in `_capture_trace`).
-    var snapshot: List[Any] = []
-    for frame in this.frames {
-      snapshot.push(frame)
-    }
-    error.trace = snapshot
-    raise error
-  }
-
-  fn declaredValue(id: Int, value: Any) -> Any {
-    if this.isCell(id) {
-      return Cell(value)
-    }
-    return value
-  }
-
-  fn declare(id: Int, value: Any, mutable: Bool) -> Nil {
-    val decl = this.declOf(id)
-    val name = textField(field(decl, "name"))
-    this.mutableAtRuntime[id] = mutable
-    this.bindName(name, value)
-    if not this.inFunction and this.unitDepth == 0 {
-      if this.globals.has(name) and not (this.globals[name] as Global).mutable {
-        # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
-        # latest declaration's name.
-        this.fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
-      }
-      this.globals[name] = Global(value, mutable)
-      return
-    }
-    this.frame.slots[id] = this.declaredValue(id, value)
-  }
-
-  fn bindLocal(id: Int, value: Any, mutable: Bool) -> Nil {
-    this.mutableAtRuntime[id] = mutable
-    this.bindName(this.declName(id), value)
-    this.frame.slots[id] = this.declaredValue(id, value)
-  }
-
-  fn bindLoop(id: Int, value: Any) -> Nil {
-    # New binding per iteration: a closure created in the body must capture this
-    # iteration's value, as the tree-walk's per-iteration Environment does. A variável do
-    # `for-in` é um `val` por iteração.
-    this.mutableAtRuntime[id] = false
-    this.bindName(this.declName(id), value)
-    this.frame.slots[id] = this.declaredValue(id, value)
-  }
-
-  # Binding local forçado (handler de `try`, arm de `match`): mesmo no topo, não é global.
-  fn declareLocal(id: Int, value: Any, mutable: Bool) -> Nil {
-    this.mutableAtRuntime[id] = mutable
-    this.bindName(this.declName(id), value)
-    this.frame.slots[id] = this.declaredValue(id, value)
-  }
-
-  fn declName(id: Int) -> String {
-    return textField(field(this.declOf(id), "name"))
-  }
-
-  fn readSlot(slots: Map[Int, Any], id: Int) -> Any {
-    if not slots.has(id) {
-      return nil
-    }
-    val value = slots[id]
-    if value is Cell {
-      return (value as Cell).value
-    }
-    return value
-  }
-
-  fn lookup(ref: Any, span: Any) -> Any {
-    val storage = textField(field(ref, "storage"))
-    val id = intField(field(ref, "decl"))
-    val name = textField(field(ref, "name"))
-    if storage == "LOCAL" {
-      return this.readSlot(this.frame.slots, id)
-    }
-    if storage == "CAPTURE" {
-      val func = this.closure
-      if func == nil {
-        return nil
-      }
-      return this.readSlot((func as Func).captured, id)
-    }
-    if storage == "GLOBAL" {
-      # Generic functions (even locally declared) are monomorphized by `Decl`: the ref
-      # carries GLOBAL storage and the value lives in the declaration frame, not in the
-      # name-keyed globals map.
-      if this.genericDecls.has(id) {
-        val declared = this.findDeclValue(id)
-        if declared != nil {
-          return declared
-        }
-      }
-      if not this.globals.has(name) {
-        this.fail("R1003", "Undefined variable '${name}'.", span)
-      }
-      return (this.globals[name] as Global).value
-    }
-    if storage == "BUILTIN" {
-      if this.nativeClasses.has(name) {
-        return this.nativeClasses[name]
-      }
-      if this.nativeEnums.has(name) {
-        return this.nativeEnums[name]
-      }
-      return this.builtin(name)
-    }
-    this.fail("R1003", "Undefined variable '${name}'.", span)
-  }
-
-  # Walk the lexical frame chain for a declaration resolved by `Decl`; generic functions are
-  # the only values stored this way on purpose.
-  fn findDeclValue(id: Int) -> Any {
-    var frame: Frame? = this.frame
-    while frame != nil {
-      val current = frame as Frame
-      if current.slots.has(id) {
-        val value = current.slots[id]
-        if value is Cell {
-          return (value as Cell).value
-        }
-        return value
-      }
-      frame = current.parent
-    }
-    return nil
-  }
-
-  fn assign(ref: Any, value: Any, node: Any) -> Nil {
-    val storage = textField(field(ref, "storage"))
-    val id = intField(field(ref, "decl"))
-    val name = textField(field(ref, "name"))
-    if storage == "LOCAL" {
-      this.writeSlot(this.frame.slots, id, value, name, field(node, "name_span"))
-      return
-    }
-    if storage == "CAPTURE" {
-      val func = this.closure
-      if func != nil {
-        this.writeSlot((func as Func).captured, id, value, name, field(node, "name_span"))
-      }
-      return
-    }
-    if storage == "GLOBAL" {
-      if not this.globals.has(name) {
-        this.fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
-      }
-      val global = this.globals[name] as Global
-      if not global.mutable {
-        this.fail(
-          "R1009",
-          "'${name}' is immutable; declare it with 'var' to allow assignment.",
-          field(node, "name_span"),
-        )
-      }
-      global.value = value
-      return
-    }
-    this.fail(
-      "R1009",
-      "'${name}' is immutable; declare it with 'var' to allow assignment.",
-      field(node, "name_span"),
-    )
-  }
-
-  fn writeSlot(slots: Map[Int, Any], id: Int, value: Any, name: String, span: Any) -> Nil {
-    if not this.isMutable(id) {
-      this.fail("R1009", "'${name}' is immutable; declare it with 'var' to allow assignment.", span)
-    }
-    if this.isCell(id) and slots.has(id) {
-      val cell = slots[id]
-      if cell is Cell {
-        (cell as Cell).value = value
-        return
-      }
-    }
-    slots[id] = value
-  }
-
-  # --- functions --------------------------------------------------------------
-
-  fn makeFunc(function: Any, superValue: ClassValue?) -> Func {
-    val captured: Map[Int, Any] = {}
-    for capture in asList(field(function, "captures")) {
-      val id = intField(field(capture, "decl"))
-      captured[id] = this.readForCapture(id)
-    }
-    return Func(function as Map[String, Any], captured, nil, this.frame, superValue)
-  }
-
-  # `super` léxico de uma função aninhada: herda do método que a declarou.
-  fn closureSuper() -> ClassValue? {
-    val func = this.closure
-    if func != nil {
-      return (func as Func).superValue
-    }
-    return nil
-  }
-
-  fn readForCapture(id: Int) -> Any {
-    if this.frame.slots.has(id) {
-      return this.frame.slots[id]
-    }
-    val func = this.closure
-    if func != nil and (func as Func).captured.has(id) {
-      return (func as Func).captured[id]
-    }
-    return nil
-  }
-
-  fn evalArguments(node: Any) -> List[Any] {
-    var arguments: List[Any] = []
-    val argumentNodes = asList(field(node, "arguments"))
-    if boolField(field(node, "spread")) and len(argumentNodes) > 0 {
-      var index = 0
-      while index < len(argumentNodes) - 1 {
-        arguments.push(this.eval(argumentNodes[index]))
-        index = index + 1
-      }
-      val spread = this.eval(argumentNodes[len(argumentNodes) - 1])
-      if not (spread is ListValue) {
-        this.fail("R1006", "Spread argument must be a list.", field(node, "paren_span"))
-      }
-      for item in (spread as ListValue).items {
-        arguments.push(item)
-      }
-    } else {
-      for argument in argumentNodes {
-        arguments.push(this.eval(argument))
-      }
-    }
-    return arguments
-  }
-
-  fn call(node: Any) -> Any {
-    val calleeNode = field(node, "callee")
-    val span = field(node, "paren_span")
-    # Membro de namespace nativo (`math.sqrt`, `Bytes.fromText`): despacho por nome, como
-    # o oráculo faz com o callable já resolvido. Não há valor de namespace no programa.
-    if kindOf(calleeNode) == "TGet" {
-      val receiverNode = field(calleeNode, "receiver")
-      if kindOf(receiverNode) == "TVar" {
-        val ref = field(receiverNode, "ref")
-        if textField(field(ref, "storage")) == "BUILTIN" {
-          val namespace = textField(field(ref, "name"))
-          # `Result`/`BytesError`/`Exception` são valores nativos, não namespaces de
-          # função: a chamada normal resolve variante/classe.
-          if not this.nativeEnums.has(namespace) and not this.nativeClasses.has(namespace) {
-            val arguments = this.evalArguments(node)
-            return this.callNative(namespace, textField(field(calleeNode, "name")), arguments, span)
-          }
-        }
-      }
-    }
-    val name = this.builtinName(calleeNode)
-    if name != "" and not this.nativeClasses.has(name) and not this.nativeEnums.has(name) {
-      return this.callBuiltin(name, this.evalArguments(node), span)
-    }
-    val callee = this.eval(calleeNode)
-    if boolField(field(node, "optional")) and callee == nil {
-      return nil
-    }
-    val arguments = this.evalArguments(node)
-    if callee is Func {
-      return this.callFunc(callee as Func, arguments, span, nil)
-    }
-    if callee is ClassValue {
-      return this.instantiate(callee as ClassValue, arguments, span)
-    }
-    if callee is EnumVariant {
-      val variant = callee as EnumVariant
-      this.checkFixedArity(variant.arity, len(arguments), span)
-      return EnumValue(variant.enumName, variant.key, variant.variant, arguments, this.newSerial())
-    }
-    if callee is BoundMethod {
-      return this.callMethod(callee as BoundMethod, arguments, span)
-    }
-    if callee is Builtin {
-      return this.callBuiltin((callee as Builtin).name, arguments, span)
-    }
-    this.fail("R1001", "Can only call functions and classes.", span)
-  }
-
-  # --- builtins e namespaces nativos (S6) -------------------------------------
-
-  fn valueLen(value: Any, span: Any) -> Any {
-    if value is String {
-      return len(value as String)
-    }
-    if value is ListValue {
-      return len((value as ListValue).items)
-    }
-    if value is MapValue {
-      return len((value as MapValue).entries)
-    }
-    if value is TupleValue {
-      return len((value as TupleValue).items)
-    }
-    if value is Bytes {
-      return len(value as Bytes)
-    }
-    this.fail("R1000", "len() expects a string, a list or a map.", span)
-    return nil
-  }
-
-  fn callBuiltin(name: String, arguments: List[Any], span: Any) -> Any {
-    if name == "print" {
-      this.checkFixedArity(1, len(arguments), span)
-      print(render(arguments[0]))
-      return nil
-    }
-    if name == "str" {
-      this.checkFixedArity(1, len(arguments), span)
-      return render(arguments[0])
-    }
-    if name == "repr" {
-      this.checkFixedArity(1, len(arguments), span)
-      return reprValue(arguments[0])
-    }
-    if name == "len" {
-      this.checkFixedArity(1, len(arguments), span)
-      return this.valueLen(arguments[0], span)
-    }
-    if name == "args" {
-      this.checkFixedArity(0, len(arguments), span)
-      # `args()` devolve uma lista nova a cada chamada (mutar o retorno não persiste).
-      var copy: List[Any] = []
-      for argument in this.scriptArgs {
-        copy.push(argument)
-      }
-      return ListValue(copy, this.newSerial())
-    }
-    if name == "chars" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "chars() expects a string.", span)
-      }
-      var parts: List[Any] = []
-      for character in chars(arguments[0] as String) {
-        parts.push(character)
-      }
-      return ListValue(parts, this.newSerial())
-    }
-    if name == "charCodeAt" {
-      this.checkFixedArity(2, len(arguments), span)
-      if not (arguments[0] is String) or not (arguments[1] is Int) {
-        this.fail("R1000", "charCodeAt() index out of bounds.", span)
-      }
-      val text = arguments[0] as String
-      val index = arguments[1] as Int
-      if index < 0 or index >= len(text) {
-        this.fail("R1000", "charCodeAt() index out of bounds.", span)
-      }
-      return charCodeAt(text, index)
-    }
-    if name == "fromCodePoint" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Int) {
-        this.fail("R1000", "fromCodePoint() expects a valid Unicode code point.", span)
-      }
-      val codePoint = arguments[0] as Int
-      if codePoint < 0 or codePoint > 1114111 or (codePoint >= 55296 and codePoint <= 57343) {
-        this.fail("R1000", "fromCodePoint() expects a valid Unicode code point.", span)
-      }
-      return fromCodePoint(codePoint)
-    }
-    if name == "substr" {
-      this.checkFixedArity(3, len(arguments), span)
-      if not (arguments[0] is String) or not (arguments[1] is Int) or not (arguments[2] is Int) {
-        this.fail("R1000", "substr() index out of bounds.", span)
-      }
-      val text = arguments[0] as String
-      val start = arguments[1] as Int
-      val end = arguments[2] as Int
-      if start < 0 or end < start or end > len(text) {
-        this.fail("R1000", "substr() index out of bounds.", span)
-      }
-      return substr(text, start, end)
-    }
-    if name == "join" {
-      this.checkFixedArity(2, len(arguments), span)
-      if not (arguments[0] is ListValue) or not (arguments[1] is String) {
-        this.fail("R1000", "join() expects List[String].", span)
-      }
-      var parts: List[String] = []
-      for item in (arguments[0] as ListValue).items {
-        if not (item is String) {
-          this.fail("R1000", "join() expects List[String].", span)
-        }
-        parts.push(item as String)
-      }
-      return join(parts, arguments[1] as String)
-    }
-    if name == "range" {
-      this.checkFixedArity(3, len(arguments), span)
-      for argument in arguments {
-        if not (argument is Int) {
-          this.fail("R1000", "range() arguments must be integers.", span)
-        }
-      }
-      val step = arguments[2] as Int
-      if step == 0 {
-        this.fail("R1000", "range() step can't be zero.", span)
-      }
-      return RangeValue(arguments[0] as Int, arguments[1] as Int, step, false)
-    }
-    gap("TBuiltin/${name}", span)
-    return nil
-  }
-
-  fn callNative(namespace: String, member: String, arguments: List[Any], span: Any) -> Any {
-    if this.sandboxDenied(namespace, member) {
-      this.fail("R1000", "${namespace}.${member}() is not available in sandbox mode.", span)
-    }
-    if namespace == "Bytes" {
-      if member == "empty" {
-        this.checkFixedArity(0, len(arguments), span)
-        return Bytes.empty()
-      }
-      if member == "fromText" {
-        this.checkFixedArity(1, len(arguments), span)
-        if not (arguments[0] is String) {
-          this.fail("R1000", "Bytes.fromText() expects a string.", span)
-        }
-        return Bytes.fromText(arguments[0] as String)
-      }
-      if member == "fromList" {
-        this.checkFixedArity(1, len(arguments), span)
-        if not (arguments[0] is ListValue) {
-          this.fail("R1000", "Bytes.fromList() expects a list.", span)
-        }
-        var items: List[Int] = []
-        for item in (arguments[0] as ListValue).items {
-          if not (item is Int) {
-            this.fail("R1000", "Bytes.fromList() expects integers in 0..255.", span)
-          }
-          val byte = item as Int
-          if byte < 0 or byte > 255 {
-            this.fail("R1000", "Bytes.fromList() expects integers in 0..255.", span)
-          }
-          items.push(byte)
-        }
-        return Bytes.fromList(items)
-      }
-      if member == "fromHex" {
-        this.checkFixedArity(1, len(arguments), span)
-        if not (arguments[0] is String) {
-          this.fail("R1000", "Bytes.fromHex() expects a string.", span)
-        }
-        return this.resultBytesValue(Bytes.fromHex(arguments[0] as String))
-      }
-      if member == "fromBase64" {
-        this.checkFixedArity(1, len(arguments), span)
-        if not (arguments[0] is String) {
-          this.fail("R1000", "Bytes.fromBase64() expects a string.", span)
-        }
-        return this.resultBytesValue(Bytes.fromBase64(arguments[0] as String))
-      }
-    }
-    if namespace == "Int" and member == "parse" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "Int.parse() expects a string.", span)
-      }
-      return Int.parse(arguments[0] as String)
-    }
-    if namespace == "Float" and member == "parse" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "Float.parse() expects a string.", span)
-      }
-      return Float.parse(arguments[0] as String)
-    }
-    if namespace == "math" {
-      return this.callMath(member, arguments, span)
-    }
-    if namespace == "io" {
-      return this.callIo(member, arguments, span)
-    }
-    if namespace == "os" {
-      return this.callOs(member, arguments, span)
-    }
-    if namespace == "time" {
-      return this.callTime(member, arguments, span)
-    }
-    if namespace == "digest" {
-      return this.callDigest(member, arguments, span)
-    }
-    if namespace == "fs" {
-      return this.callFs(member, arguments, span)
-    }
-    if namespace == "regex_engine" {
-      return this.callRegex(member, arguments, span)
-    }
-    gap("TNative/${namespace}.${member}", span)
-    return nil
-  }
-
-  fn sandboxDenied(namespace: String, member: String) -> Bool {
-    if not this.sandbox {
-      return false
-    }
-    if namespace == "fs" {
-      return true
-    }
-    if namespace == "process" {
-      return true
-    }
-    if namespace == "io" and (member == "readFile" or member == "writeFile") {
-      return true
-    }
-    return false
-  }
-
-  fn callMath(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "abs" {
-      this.checkFixedArity(1, len(arguments), span)
-      if arguments[0] is Int {
-        return math.abs(arguments[0] as Int)
-      }
-      if arguments[0] is Float {
-        return math.abs(arguments[0] as Float)
-      }
-      this.fail("R1000", "math.abs() expects numbers.", span)
-    }
-    if member == "min" or member == "max" {
-      this.checkFixedArity(2, len(arguments), span)
-      if not isNumber(arguments[0]) or not isNumber(arguments[1]) {
-        this.fail("R1000", "math.${member}() expects numbers.", span)
-      }
-      if arguments[0] is Int and arguments[1] is Int {
-        if member == "min" {
-          return math.min(arguments[0] as Int, arguments[1] as Int)
-        }
-        return math.max(arguments[0] as Int, arguments[1] as Int)
-      }
-      if member == "min" {
-        return math.min(toFloat(arguments[0]), toFloat(arguments[1]))
-      }
-      return math.max(toFloat(arguments[0]), toFloat(arguments[1]))
-    }
-    if member == "clamp" {
-      this.checkFixedArity(3, len(arguments), span)
-      if not isNumber(arguments[0]) or not isNumber(arguments[1]) or not isNumber(arguments[2]) {
-        this.fail("R1000", "math.clamp() expects numbers.", span)
-      }
-      try {
-        if arguments[0] is Int and arguments[1] is Int and arguments[2] is Int {
-          return math.clamp(arguments[0] as Int, arguments[1] as Int, arguments[2] as Int)
-        }
-        return math.clamp(toFloat(arguments[0]), toFloat(arguments[1]), toFloat(arguments[2]))
-      } except RuntimeError as _error {
-        this.fail("R1000", "math.clamp() requires low <= high.", span)
-      }
-      return nil
-    }
-    if member == "floor" or member == "ceil" or member == "round" or member == "trunc" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not isNumber(arguments[0]) {
-        this.fail("R1000", "math.${member}() expects numbers.", span)
-      }
-      if arguments[0] is Int {
-        return arguments[0]
-      }
-      val value = arguments[0] as Float
-      # O runtime do avaliador emite "Can't cast this Float to Int."; o oráculo tem
-      # mensagem própria por função. Normaliza as duas bordas (NaN e faixa).
-      if value != value {
-        this.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
-      }
-      try {
-        if member == "floor" {
-          return math.floor(value)
-        }
-        if member == "ceil" {
-          return math.ceil(value)
-        }
-        if member == "round" {
-          return math.round(value)
-        }
-        return math.trunc(value)
-      } except RuntimeError as _error {
-        this.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
-      }
-      return nil
-    }
-    if member == "sqrt" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not isNumber(arguments[0]) {
-        this.fail("R1000", "math.sqrt() expects numbers.", span)
-      }
-      return math.sqrt(toFloat(arguments[0]))
-    }
-    gap("TNative/math.${member}", span)
-    return nil
-  }
-
-  fn callIo(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "write" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "io.write() expects a string.", span)
-      }
-      io.write(arguments[0] as String)
-      return nil
-    }
-    if member == "writeErr" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "io.writeErr() expects a string.", span)
-      }
-      io.writeErr(arguments[0] as String)
-      return nil
-    }
-    if member == "flush" {
-      this.checkFixedArity(0, len(arguments), span)
-      io.flush()
-      return nil
-    }
-    if member == "readAll" {
-      this.checkFixedArity(0, len(arguments), span)
-      try {
-        return io.readAll()
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
-      }
-      return nil
-    }
-    if member == "readLine" {
-      this.checkFixedArity(0, len(arguments), span)
-      try {
-        return io.readLine()
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
-      }
-      return nil
-    }
-    if member == "readUtf8" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Int) {
-        this.fail("R1000", "io.readUtf8() expects a non-negative count.", span)
-      }
-      try {
-        return io.readUtf8(arguments[0] as Int)
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
-      }
-      return nil
-    }
-    if member == "readFile" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "io.readFile() expects a string.", span)
-      }
-      return io.readFile(arguments[0] as String)
-    }
-    if member == "writeFile" {
-      this.checkFixedArity(2, len(arguments), span)
-      if not (arguments[0] is String) or not (arguments[1] is String) {
-        this.fail("R1000", "io.writeFile() expects strings.", span)
-      }
-      return io.writeFile(arguments[0] as String, arguments[1] as String)
-    }
-    gap("TNative/io.${member}", span)
-    return nil
-  }
-
-  fn callOs(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "exit" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Int) or (arguments[0] as Int) < 0 or (arguments[0] as Int) > 255 {
-        this.fail("R1000", "os.exit() expects a code between 0 and 255.", span)
-      }
-      os.exit(arguments[0] as Int)
-      return nil
-    }
-    if member == "getenv" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "os.getenv() expects a string.", span)
-      }
-      return os.getenv(arguments[0] as String)
-    }
-    gap("TNative/os.${member}", span)
-    return nil
-  }
-
-  fn callTime(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "now" {
-      this.checkFixedArity(0, len(arguments), span)
-      return time.now()
-    }
-    if member == "sleep" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Int) {
-        this.fail("R1000", "time.sleep() expects milliseconds.", span)
-      }
-      try {
-        time.sleep(arguments[0] as Int)
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
-      }
-      return nil
-    }
-    gap("TNative/time.${member}", span)
-    return nil
-  }
-
-  fn callDigest(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "sha256" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is String) {
-        this.fail("R1000", "digest.sha256() expects a string.", span)
-      }
-      return digest.sha256(arguments[0] as String)
-    }
-    if member == "sha256Bytes" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Bytes) {
-        this.fail("R1000", "digest.sha256Bytes() expects Bytes.", span)
-      }
-      return digest.sha256Bytes(arguments[0] as Bytes)
-    }
-    gap("TNative/digest.${member}", span)
-    return nil
-  }
-
-  fn callRegex(member: String, arguments: List[Any], span: Any) -> Any {
-    try {
-      if member == "compile" {
-        this.checkFixedArity(3, len(arguments), span)
-        return this.intListValue(
-          regex_engine.compile(arguments[0] as String, arguments[1] as Int, arguments[2] as Int),
-        )
-      }
-      if member == "find" {
-        this.checkFixedArity(3, len(arguments), span)
-        val found = regex_engine.find(
-          arguments[0] as Int,
-          arguments[1] as String,
-          arguments[2] as Int,
-        )
-        if found == nil {
-          return nil
-        }
-        return this.intListValue(found)
-      }
-      if member == "groupNames" {
-        this.checkFixedArity(1, len(arguments), span)
-        return this.stringListValue(regex_engine.groupNames(arguments[0] as Int))
-      }
-      if member == "free" {
-        this.checkFixedArity(1, len(arguments), span)
-        regex_engine.free(arguments[0] as Int)
-        return nil
-      }
-    } except RuntimeError as error {
-      this.fail("R1000", error.message, span)
-    }
-    gap("TNative/regex_engine.${member}", span)
-    return nil
-  }
-
-  fn intListValue(values: List[Int]) -> ListValue {
-    var items: List[Any] = []
-    for value in values {
-      items.push(value)
-    }
-    return ListValue(items, this.newSerial())
-  }
-
-  fn failValue(message: String, span: Any) -> Any {
-    this.fail("R1000", message, span)
-    return nil
-  }
-
-  fn stringListValue(names: List[String]) -> ListValue {
-    var items: List[Any] = []
-    for name in names {
-      items.push(name)
-    }
-    return ListValue(items, this.newSerial())
-  }
-
-  fn statTuple(size: Int, mtime: Int, isDir: Bool) -> TupleValue {
-    var items: List[Any] = [size, mtime, isDir]
-    return TupleValue(items, this.newSerial())
-  }
-
-  fn callFs(member: String, arguments: List[Any], span: Any) -> Any {
-    if member == "exists" {
-      this.checkFixedArity(1, len(arguments), span)
-      return fs.exists(arguments[0] as String)
-    }
-    if member == "listDir" {
-      this.checkFixedArity(1, len(arguments), span)
-      return match fs.listDir(arguments[0] as String) {
-        Result.Ok(names) => this.stringListValue(names)
-        Result.Err(_error) => nil
-      }
-    }
-    if member == "open" {
-      this.checkFixedArity(2, len(arguments), span)
-      return match fs.open(arguments[0] as String, arguments[1] as String) {
-        Result.Ok(file) => file.id
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "read" or member == "readBytes" {
-      this.checkFixedArity(2, len(arguments), span)
-      val file = fs.File(arguments[0] as Int)
-      if member == "read" {
-        return match file.read(arguments[1] as Int) {
-          Result.Ok(value) => value
-          Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-        }
-      }
-      return match file.readBytes(arguments[1] as Int) {
-        Result.Ok(value) => value
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "write" {
-      this.checkFixedArity(2, len(arguments), span)
-      val file = fs.File(arguments[0] as Int)
-      return match file.write(arguments[1] as String) {
-        Result.Ok(_value) => nil
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "close" {
-      this.checkFixedArity(1, len(arguments), span)
-      val file = fs.File(arguments[0] as Int)
-      return match file.close() {
-        Result.Ok(_value) => nil
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "rename" {
-      this.checkFixedArity(2, len(arguments), span)
-      return match fs.rename(arguments[0] as String, arguments[1] as String) {
-        Result.Ok(_value) => nil
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "remove" {
-      this.checkFixedArity(1, len(arguments), span)
-      return match fs.remove(arguments[0] as String) {
-        Result.Ok(_value) => nil
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "mkdir" {
-      this.checkFixedArity(1, len(arguments), span)
-      return match fs.mkdir(arguments[0] as String) {
-        Result.Ok(_value) => nil
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    if member == "stat" {
-      this.checkFixedArity(1, len(arguments), span)
-      return match fs.stat(arguments[0] as String) {
-        Result.Ok(info) => this.statTuple(info.size, info.mtimeMs, info.isDir)
-        Result.Err(error) => this.failValue("${error.kind}: ${error.message}", span)
-      }
-    }
-    gap("TNative/fs.${member}", span)
-    return nil
-  }
-
-  fn callBytesMethod(value: Bytes, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
-    if method.name == "slice" {
-      this.checkFixedArity(2, len(arguments), span)
-      if not (arguments[0] is Int) or not (arguments[1] is Int) {
-        this.fail("R1006", "Bytes.slice() expects integer indices.", method.nameSpan)
-      }
-      val start = arguments[0] as Int
-      val end = arguments[1] as Int
-      if start < 0 or end < start or end > len(value) {
-        this.fail("R1007", "Bytes.slice() index out of bounds.", method.nameSpan)
-      }
-      return value.slice(start, end)
-    }
-    if method.name == "concat" {
-      this.checkFixedArity(1, len(arguments), span)
-      if not (arguments[0] is Bytes) {
-        this.fail("R1006", "Bytes.concat() expects Bytes.", method.nameSpan)
-      }
-      return value.concat(arguments[0] as Bytes)
-    }
-    if method.name == "toList" {
-      this.checkFixedArity(0, len(arguments), span)
-      var items: List[Any] = []
-      for byte in value {
-        items.push(byte)
-      }
-      return ListValue(items, this.newSerial())
-    }
-    if method.name == "toText" {
-      this.checkFixedArity(0, len(arguments), span)
-      return this.resultTextValue(value.toText())
-    }
-    if method.name == "toHex" {
-      this.checkFixedArity(0, len(arguments), span)
-      return value.toHex()
-    }
-    if method.name == "toBase64" {
-      this.checkFixedArity(0, len(arguments), span)
-      return value.toBase64()
-    }
-    this.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
-    return nil
-  }
-
-  fn resultBytesValue(result: Result[Bytes, BytesError]) -> EnumValue {
-    return match result {
-      Result.Ok(value) => EnumValue("Result", "Result", "Ok", [value], this.newSerial())
-      Result.Err(error) => EnumValue(
-        "Result",
-        "Result",
-        "Err",
-        [this.bytesErrorValue(error)],
-        this.newSerial(),
-      )
-    }
-  }
-
-  fn resultTextValue(result: Result[String, BytesError]) -> EnumValue {
-    return match result {
-      Result.Ok(value) => EnumValue("Result", "Result", "Ok", [value], this.newSerial())
-      Result.Err(error) => EnumValue(
-        "Result",
-        "Result",
-        "Err",
-        [this.bytesErrorValue(error)],
-        this.newSerial(),
-      )
-    }
-  }
-
-  fn bytesErrorValue(error: BytesError) -> EnumValue {
-    return match error {
-      BytesError.InvalidHex(message) => EnumValue(
-        "BytesError",
-        "BytesError",
-        "InvalidHex",
-        [message],
-        this.newSerial(),
-      )
-      BytesError.InvalidBase64(message) => EnumValue(
-        "BytesError",
-        "BytesError",
-        "InvalidBase64",
-        [message],
-        this.newSerial(),
-      )
-      BytesError.InvalidUtf8(message) => EnumValue(
-        "BytesError",
-        "BytesError",
-        "InvalidUtf8",
-        [message],
-        this.newSerial(),
-      )
-    }
-  }
-
-  fn builtinName(callee: Any) -> String {
-    if kindOf(callee) != "TVar" {
-      return ""
-    }
-    val ref = field(callee, "ref")
-    if textField(field(ref, "storage")) != "BUILTIN" {
-      return ""
-    }
-    return textField(field(ref, "name"))
-  }
-
-  fn callFunc(func: Func, arguments: List[Any], span: Any, receiver: Any) -> Any {
-    val function = func.function
-    val params = asList(field(function, "params"))
-    val count = len(arguments)
-    var minimum = 0
-    var variadic = false
-    for param in params {
-      if boolField(field(param, "variadic")) {
-        variadic = true
-      } elif field(param, "default") == nil {
-        minimum = minimum + 1
-      }
-    }
-    val maximum = len(params)
-    if count < minimum or (not variadic and count > maximum) {
-      var message = ""
-      if minimum == maximum {
-        message = "Expected ${minimum} arguments but got ${count}."
-      } elif count < minimum {
-        message = "Expected at least ${minimum} arguments but got ${count}."
-      } else {
-        message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
-      }
-      this.fail("R1005", message, span)
-    }
-    if this.depth >= 10000 {
-      this.fail("R1015", "Stack overflow.", this.declSpan(function))
-    }
-
-    val previousFrame = this.frame
-    val previousClosure = this.closure
-    val previousInFunction = this.inFunction
-    val nextFrame = Frame()
-    nextFrame.parent = func.home
-    this.frame = nextFrame
-    this.closure = func
-    this.inFunction = true
-    this.depth = this.depth + 1
-    this.pushScope()
-    val displayName = textField(field(function, "display_name"))
-    this.frames.push(TraceFrame(displayName, spanFile(span), spanLine(span), spanColumn(span)))
-    # The return value crosses the `finally` through a local, not through the handler's
-    # value: reading `returned.value` and returning it inside the cleanup hits a backend
-    # bug (#308). Restoring state in `finally` keeps the frame/closure correct on errors.
-    var result: Any = nil
-    try {
-      # `this` é um local do frame do método (`this_decl`), como os parâmetros; closures
-      # aninhadas o capturam por célula pelo caminho normal.
-      val thisDecl = field(function, "this_decl")
-      if thisDecl != nil and receiver != nil {
-        this.frame.slots[intField(thisDecl)] = receiver
-      }
-      this.bindParams(params, arguments)
-      try {
-        this.execStatements(asList(field(function, "body")))
-      } except ReturnSignal as returned {
-        result = returned.value
-      }
-    } finally {
-      this.popScope()
-      this.depth = this.depth - 1
-      this.frames.pop()
-      this.frame = previousFrame
-      this.closure = previousClosure
-      this.inFunction = previousInFunction
-    }
-    # `init` devolve sempre o receptor, inclusive em `return` explícito (LoxFunction.call).
-    if boolField(field(function, "is_init")) {
-      result = receiver
-    }
-    return result
-  }
-
-  fn bindParams(params: List[Any], arguments: List[Any]) -> Nil {
-    var index = 0
-    for param in params {
-      val id = intField(field(param, "decl"))
-      if boolField(field(param, "variadic")) {
-        val rest: List[Any] = []
-        var offset = index
-        while offset < len(arguments) {
-          rest.push(arguments[offset])
-          offset = offset + 1
-        }
-        # O resto variádico é uma lista da linguagem (iterável/indexável), não a lista do host.
-        this.bindLocal(id, ListValue(rest, this.newSerial()), boolField(field(param, "mutable")))
-        return
-      }
-      var value: Any = nil
-      if index < len(arguments) {
-        value = arguments[index]
-      } else {
-        val default = field(param, "default")
-        if default != nil {
-          value = this.eval(default)
-        }
-      }
-      this.bindLocal(id, value, boolField(field(param, "mutable")))
-      index = index + 1
-    }
-  }
-
-  fn declSpan(function: Any) -> Any {
-    val decl = this.declOf(intField(field(function, "id")))
-    return field(decl, "span")
+fn run(state: EvalState) -> Nil {
+  state.pushScope()
+  try {
+    execStatements(state, asList(field(state.module, "statements")))
+    runEntry(state)
+  } finally {
+    state.popScope()
   }
 }
 
-# --- entry --------------------------------------------------------------------
+fn execStatements(state: EvalState, statements: List[Any]) -> Nil {
+  for statement in statements {
+    exec(state, statement)
+  }
+}
+
+fn exec(state: EvalState, stmt: Any) -> Nil {
+  val kind = kindOf(stmt)
+  if kind == "TExprStmt" {
+    eval(state, field(stmt, "expression"))
+    return
+  }
+  if kind == "TVarStmt" {
+    val id = intField(field(stmt, "decl"))
+    val initializer = field(stmt, "initializer")
+    var value: Any = nil
+    if initializer != nil {
+      value = eval(state, initializer)
+    }
+    state.declare(id, value, boolField(field(state.declOf(id), "mutable")))
+    return
+  }
+  if kind == "TBlock" {
+    # A block at unit level is a local scope (its declarations are frame slots, not
+    # globals), matching the resolver: only the top-level scope is global. Blocks also
+    # open a name scope for `super`/`is` lookups.
+    val unitLevel = not state.inFunction and state.unitDepth == 0
+    if unitLevel {
+      state.unitDepth = state.unitDepth + 1
+    }
+    state.pushScope()
+    try {
+      execStatements(state, asList(field(stmt, "body")))
+    } finally {
+      state.popScope()
+      if unitLevel {
+        state.unitDepth = state.unitDepth - 1
+      }
+    }
+    return
+  }
+  if kind == "TIf" {
+    if isTruthy(eval(state, field(stmt, "condition"))) {
+      exec(state, field(stmt, "then_branch"))
+    } else {
+      val otherwise = field(stmt, "else_branch")
+      if otherwise != nil {
+        exec(state, otherwise)
+      }
+    }
+    return
+  }
+  if kind == "TWhile" {
+    whileLoop(state, stmt)
+    return
+  }
+  if kind == "TForIn" {
+    forIn(state, stmt)
+    return
+  }
+  if kind == "TClassDecl" {
+    declareClass(state, field(stmt, "klass"))
+    return
+  }
+  if kind == "TInterfaceDecl" {
+    declareInterface(state, field(stmt, "interface"))
+    return
+  }
+  if kind == "TDestructureStmt" {
+    val value = eval(state, field(stmt, "initializer"))
+    destructure(state, field(stmt, "pattern"), value)
+    return
+  }
+  if kind == "TEnumDecl" {
+    declareEnum(state, field(stmt, "enum"))
+    return
+  }
+  if kind == "TRaise" {
+    raiseStmt(state, stmt)
+    return
+  }
+  if kind == "TTry" {
+    tryStmt(state, stmt)
+    return
+  }
+  if kind == "TFnDecl" {
+    val function = field(stmt, "fn")
+    val id = intField(field(function, "id"))
+    val value = state.makeFunc(function, state.closureSuper())
+    state.fnValues[id] = value
+    state.declare(id, value, true)
+    if state.genericDecls.has(id) {
+      # A generic function is resolved by `Decl`, not by name: keep this activation's
+      # value addressable even when the declaration is a global.
+      state.frame.slots[id] = value
+    }
+    return
+  }
+  if kind == "TReturn" {
+    val node = field(stmt, "value")
+    var value: Any = nil
+    if node != nil {
+      value = eval(state, node)
+    }
+    raise ReturnSignal(value)
+  }
+  if kind == "TBreak" {
+    raise BreakSignal()
+  }
+  if kind == "TContinue" {
+    raise ContinueSignal()
+  }
+  if kind == "TTypeAlias" {
+    return
+  }
+  gap(kind, field(stmt, "span"))
+}
+
+fn whileLoop(state: EvalState, stmt: Any) -> Nil {
+  while isTruthy(eval(state, field(stmt, "condition"))) {
+    try {
+      exec(state, field(stmt, "body"))
+    } except BreakSignal as _broken {
+      return
+    } except ContinueSignal as _continued {
+      continue
+    }
+  }
+}
+
+fn inRange(state: EvalState, index: Int, range: RangeValue) -> Bool {
+  if range.step > 0 {
+    if range.inclusive {
+      return index <= range.end
+    }
+    return index < range.end
+  }
+  if range.step < 0 {
+    if range.inclusive {
+      return index >= range.end
+    }
+    return index > range.end
+  }
+  # Passo 0 nunca itera (o `range()` valida antes de criar o valor).
+  return false
+}
+
+# Site dos erros de iteração: o nome da variável do laço (`Decl.span`), como o oráculo.
+fn loopSpan(state: EvalState, id: Int) -> Any {
+  return field(state.declOf(id), "span")
+}
+
+fn destructure(state: EvalState, pattern: Any, value: Any) -> Nil {
+  val kind = kindOf(pattern)
+  if kind == "TNamePattern" {
+    val decl = intField(field(pattern, "decl"))
+    state.declare(decl, value, boolField(field(state.declOf(decl), "mutable")))
+    return
+  }
+  if kind == "TTuplePattern" {
+    val span = field(pattern, "span")
+    if not (value is TupleValue) {
+      state.fail("R1014", "Can only destructure a tuple.", span)
+    }
+    val tuple = value as TupleValue
+    val elements = asList(field(pattern, "elements"))
+    if len(elements) != len(tuple.items) {
+      state.fail(
+        "R1005",
+        "Destructuring expects ${len(elements)} values, found ${len(tuple.items)}.",
+        span,
+      )
+    }
+    var index = 0
+    while index < len(elements) {
+      destructure(state, elements[index], tuple.items[index])
+      index = index + 1
+    }
+    return
+  }
+  gap("TDestructure/${kind}", field(pattern, "span"))
+}
+
+# Uma iteração de `for-in` abre um escopo de nomes: a variável é um binding novo por
+# volta (o `Environment` do oráculo), o que também restaura nomes de classe sombreados.
+# Devolve `true` quando o corpo deu `break`.
+fn runLoopIteration(state: EvalState, stmt: Any, id: Int, value: Any) -> Bool {
+  state.pushScope()
+  var broken = false
+  try {
+    state.bindLoop(id, value)
+    try {
+      exec(state, field(stmt, "body"))
+    } except ContinueSignal as _continued {
+      # `continue` cai no passo/checagem do laço, como no oráculo.
+    } except BreakSignal as _broken {
+      broken = true
+    }
+  } finally {
+    state.popScope()
+  }
+  return broken
+}
+
+fn forIn(state: EvalState, stmt: Any) -> Nil {
+  val id = intField(field(stmt, "decl"))
+  val iterable = eval(state, field(stmt, "iterable"))
+  if iterable is RangeValue {
+    val range = iterable as RangeValue
+    var index = range.start
+    while inRange(state, index, range) {
+      if runLoopIteration(state, stmt, id, index) {
+        return
+      }
+      # `index + step` wraps at the i64 edge; stop *before* incrementing on the last
+      # inclusive value (the tree-walk iterates with Python ints, no wrap).
+      if range.inclusive and index == range.end {
+        return
+      }
+      index = index + range.step
+    }
+    return
+  }
+  if iterable is String {
+    for character in chars(iterable as String) {
+      if runLoopIteration(state, stmt, id, character) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is ListValue {
+    val list = iterable as ListValue
+    val version = list.version
+    var position = 0
+    while position < len(list.items) {
+      if list.version != version {
+        state.fail("R1012", "Can't modify a list while iterating over it.", loopSpan(state, id))
+      }
+      if runLoopIteration(state, stmt, id, list.items[position]) {
+        return
+      }
+      position = position + 1
+    }
+    if list.version != version {
+      state.fail("R1012", "Can't modify a list while iterating over it.", loopSpan(state, id))
+    }
+    return
+  }
+  if iterable is MapValue {
+    val map = iterable as MapValue
+    val version = map.version
+    val keys = map.entries.keys()
+    var position = 0
+    while position < len(keys) {
+      if map.version != version {
+        state.fail("R1012", "Can't modify a map while iterating over it.", loopSpan(state, id))
+      }
+      if runLoopIteration(state, stmt, id, keys[position]) {
+        return
+      }
+      position = position + 1
+    }
+    if map.version != version {
+      state.fail("R1012", "Can't modify a map while iterating over it.", loopSpan(state, id))
+    }
+    return
+  }
+  if iterable is TupleValue {
+    for item in (iterable as TupleValue).items {
+      if runLoopIteration(state, stmt, id, item) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is Bytes {
+    for byte in iterable as Bytes {
+      if runLoopIteration(state, stmt, id, byte) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is InstanceValue {
+    # Protocolo estrutural (ADR-0082): `iter()` uma vez, `next()` até nil.
+    val iterator = iteratorMethod(state, iterable as InstanceValue, "iter", id)
+    if not (iterator is InstanceValue) {
+      state.fail("R1012", "iter() must return an instance with next() -> T?.", loopSpan(state, id))
+    }
+    while true {
+      val nextValue = iteratorMethod(state, iterator as InstanceValue, "next", id)
+      if nextValue == nil {
+        return
+      }
+      if runLoopIteration(state, stmt, id, nextValue) {
+        return
+      }
+    }
+  }
+  gap("TForIn", field(stmt, "span"))
+}
+
+fn iteratorMethod(state: EvalState, instance: InstanceValue, name: String, id: Int) -> Any {
+  val span = loopSpan(state, id)
+  val found = instanceGet(state, instance, name, span)
+  if found is BoundMethod {
+    val method = found as BoundMethod
+    if method.func != nil and funcMinArity(method.func as Func) != 0 {
+      state.fail("R1012", "${name}() must take no arguments.", span)
+    }
+    return callMethod(state, method, [], span)
+  }
+  if found is Func {
+    if funcMinArity(found as Func) != 0 {
+      state.fail("R1012", "${name}() must take no arguments.", span)
+    }
+    return callFunc(state, found as Func, [], span, nil)
+  }
+  state.fail("R1012", "${name}() must take no arguments.", span)
+  return nil
+}
+
+fn eval(state: EvalState, node: Any) -> Any {
+  val kind = kindOf(node)
+  if kind == "TConst" {
+    return constant(field(node, "value"))
+  }
+  if kind == "TUnary" {
+    return unary(state, node)
+  }
+  if kind == "TBinary" {
+    return binary(state, node)
+  }
+  if kind == "TLogical" {
+    return logical(state, node)
+  }
+  if kind == "TConditional" {
+    if isTruthy(eval(state, field(node, "condition"))) {
+      return eval(state, field(node, "then_branch"))
+    }
+    return eval(state, field(node, "else_branch"))
+  }
+  if kind == "TVar" {
+    return state.lookup(field(node, "ref"), field(node, "span"))
+  }
+  if kind == "TAssign" {
+    val value = eval(state, field(node, "value"))
+    state.assign(field(node, "ref"), value, node)
+    return value
+  }
+  if kind == "TCall" {
+    return call(state, node)
+  }
+  if kind == "TList" {
+    return makeList(state, node)
+  }
+  if kind == "TMap" {
+    return makeMap(state, node)
+  }
+  if kind == "TTuple" {
+    return makeTuple(state, node)
+  }
+  if kind == "TIndex" {
+    return index(state, node)
+  }
+  if kind == "TIndexSet" {
+    return indexSet(state, node)
+  }
+  if kind == "TGet" {
+    return get(state, node)
+  }
+  if kind == "TSet" {
+    return setField(state, node)
+  }
+  if kind == "TSuper" {
+    return superGet(state, node)
+  }
+  if kind == "TIs" {
+    return isTest(state, node)
+  }
+  if kind == "TAs" {
+    return asCast(state, node)
+  }
+  if kind == "TMatch" {
+    return matchExpr(state, node)
+  }
+  if kind == "TLambda" {
+    return state.makeFunc(field(node, "fn"), state.closureSuper())
+  }
+  if kind == "TInterp" {
+    return interpolate(state, node)
+  }
+  if kind == "TRange" {
+    return rangeExpr(state, node)
+  }
+  if kind == "TThis" {
+    return state.lookup(field(node, "ref"), field(node, "span"))
+  }
+  gap(kind, field(node, "span"))
+  return nil
+}
+
+fn unary(state: EvalState, node: Any) -> Any {
+  val operand = eval(state, field(node, "operand"))
+  val op = textField(field(node, "op"))
+  if op == "NOT" {
+    return not isTruthy(operand)
+  }
+  if op == "MINUS" {
+    if operand is Int {
+      return -(operand as Int)
+    }
+    if operand is Float {
+      return -(operand as Float)
+    }
+    state.fail("R1006", "Operand must be a number.", field(node, "op_span"))
+  }
+  if op == "TILDE" {
+    if operand is Int {
+      return ~(operand as Int)
+    }
+    state.fail("R1006", "Operand must be an integer.", field(node, "op_span"))
+  }
+  gap("TUnary/${op}", field(node, "op_span"))
+}
+
+fn binary(state: EvalState, node: Any) -> Any {
+  val left = eval(state, field(node, "left"))
+  val right = eval(state, field(node, "right"))
+  val op = textField(field(node, "op"))
+  val span = field(node, "op_span")
+  if op == "PLUS" {
+    if left is Int and right is Int {
+      return (left as Int) + (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      return toFloat(left) + toFloat(right)
+    }
+    if left is String and right is String {
+      return (left as String) + (right as String)
+    }
+    state.fail("R1006", "Operands must be two numbers or two strings.", span)
+  }
+  if op == "MINUS" or op == "STAR" {
+    if left is Int and right is Int {
+      if op == "MINUS" {
+        return (left as Int) - (right as Int)
+      }
+      return (left as Int) * (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      if op == "MINUS" {
+        return toFloat(left) - toFloat(right)
+      }
+      return toFloat(left) * toFloat(right)
+    }
+    state.fail("R1006", "Operands must be numbers.", span)
+  }
+  if op == "SLASH" {
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    if toFloat(right) == 0.0 {
+      state.fail("R1002", "Division by zero not allowed", span)
+    }
+    return toFloat(left) / toFloat(right)
+  }
+  if op == "SLASH_SLASH" {
+    if left is Int and right is Int {
+      if (right as Int) == 0 {
+        state.fail("R1002", "Division by zero not allowed", span)
+      }
+      return (left as Int) // (right as Int)
+    }
+    state.fail("R1006", "Operands must be integers.", span)
+  }
+  if op == "PERCENT" {
+    if left is Int and right is Int {
+      if (right as Int) == 0 {
+        state.fail("R1002", "Modulo by zero not allowed", span)
+      }
+      return (left as Int) % (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      if toFloat(right) == 0.0 {
+        state.fail("R1002", "Modulo by zero not allowed", span)
+      }
+      return toFloat(left) % toFloat(right)
+    }
+    state.fail("R1006", "Operands must be numbers.", span)
+  }
+  if op == "STAR_STAR" {
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    if left is Int and right is Int {
+      if (right as Int) < 0 {
+        state.fail("R1006", "Negative exponent not allowed for integer power.", span)
+      }
+      return (left as Int) ** (right as Int)
+    }
+    # O host recusa 0.0 ** -1.0 e overflow de Float com mensagens estáveis; o oráculo
+    # as emite no `op_span` com R1006/R1014, não como falha do avaliador.
+    try {
+      return toFloat(left) ** toFloat(right)
+    } except RuntimeError as error {
+      if error.message == "Exponentiation overflow." {
+        state.fail("R1014", error.message, span)
+      }
+      state.fail("R1006", error.message, span)
+    }
+    return nil
+  }
+  if op == "AMPERSAND" or op == "PIPE" or op == "CARET" {
+    if not (left is Int) or not (right is Int) {
+      state.fail("R1006", "Operands must be integers.", span)
+    }
+    if op == "AMPERSAND" {
+      return (left as Int) & (right as Int)
+    }
+    if op == "PIPE" {
+      return (left as Int) | (right as Int)
+    }
+    return (left as Int) ^ (right as Int)
+  }
+  if op == "LESS_LESS" or op == "GREATER_GREATER" or op == "GREATER_GREATER_GREATER" {
+    if not (left is Int) or not (right is Int) {
+      state.fail("R1006", "Operands must be integers.", span)
+    }
+    val count = right as Int
+    if count < 0 or count > 63 {
+      state.fail("R1006", "Shift count must be between 0 and 63.", span)
+    }
+    if op == "LESS_LESS" {
+      return (left as Int) << count
+    }
+    if op == "GREATER_GREATER" {
+      return (left as Int) >> count
+    }
+    return (left as Int) >>> count
+  }
+  if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
+    if left is String and right is String {
+      val firstText = left as String
+      val secondText = right as String
+      if op == "LESS" {
+        return firstText < secondText
+      }
+      if op == "LESS_EQUAL" {
+        return firstText <= secondText
+      }
+      if op == "GREATER" {
+        return firstText > secondText
+      }
+      return firstText >= secondText
+    }
+    if left is Int and right is Int {
+      val firstInt = left as Int
+      val secondInt = right as Int
+      if op == "LESS" {
+        return firstInt < secondInt
+      }
+      if op == "LESS_EQUAL" {
+        return firstInt <= secondInt
+      }
+      if op == "GREATER" {
+        return firstInt > secondInt
+      }
+      return firstInt >= secondInt
+    }
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    val first = toFloat(left)
+    val second = toFloat(right)
+    if op == "LESS" {
+      return first < second
+    }
+    if op == "LESS_EQUAL" {
+      return first <= second
+    }
+    if op == "GREATER" {
+      return first > second
+    }
+    return first >= second
+  }
+  if op == "EQUAL_EQUAL" {
+    return isEqual(left, right)
+  }
+  if op == "BANG_EQUAL" or op == "NOT_EQUAL" {
+    return not isEqual(left, right)
+  }
+  gap("TBinary/${op}", span)
+}
+
+fn logical(state: EvalState, node: Any) -> Any {
+  val left = eval(state, field(node, "left"))
+  val op = textField(field(node, "op"))
+  if op == "QUESTION_QUESTION" {
+    if left != nil {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  if op == "OR" {
+    if isTruthy(left) {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  if op == "AND" {
+    if not isTruthy(left) {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  gap("TLogical/${op}", field(node, "span"))
+}
+
+fn rangeExpr(state: EvalState, node: Any) -> Any {
+  val start = eval(state, field(node, "start"))
+  val end = eval(state, field(node, "end"))
+  if not (start is Int) or not (end is Int) {
+    state.fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
+  }
+  return RangeValue(start as Int, end as Int, 1, boolField(field(node, "inclusive")))
+}
+
+fn interpolate(state: EvalState, node: Any) -> Any {
+  var text = ""
+  for part in asList(field(node, "parts")) {
+    if part is String {
+      text = text + (part as String)
+    } else {
+      text = text + render(eval(state, part))
+    }
+  }
+  return text
+}
+
+# --- containers ---------------------------------------------------------------
+
+fn makeList(state: EvalState, node: Any) -> Any {
+  var items: List[Any] = []
+  for item in asList(field(node, "items")) {
+    items.push(eval(state, item))
+  }
+  return ListValue(items, state.newSerial())
+}
+
+fn makeTuple(state: EvalState, node: Any) -> Any {
+  var items: List[Any] = []
+  for item in asList(field(node, "items")) {
+    items.push(eval(state, item))
+  }
+  return TupleValue(items, state.newSerial())
+}
+
+fn makeMap(state: EvalState, node: Any) -> Any {
+  val result = MapValue(state.newSerial())
+  # O oráculo usa o token `{` no erro de chave repetida/inválida; o `span` do TMap começa nele.
+  val brace = field(node, "span")
+  for entry in asList(field(node, "entries")) {
+    val pair = entry as List[Any]
+    val entryKey = eval(state, pair[0])
+    if not isValidKey(entryKey) {
+      state.fail("R1014", "Map keys must be strings, integers or booleans.", brace)
+    }
+    if result.entries.has(entryKey) {
+      state.fail("R1014", "Duplicate key in map literal.", brace)
+    }
+    val entryValue = eval(state, pair[1])
+    result.entries[entryKey] = entryValue
+    result.version = result.version + 1
+  }
+  return result
+}
+
+fn index(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val bracket = field(node, "bracket_span")
+  # A ordem é a do oráculo: o índice só é avaliado depois de o receptor decidir o tipo.
+  if receiver is ListValue {
+    return listGet(state, receiver as ListValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is MapValue {
+    return mapGet(state, receiver as MapValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is TupleValue {
+    return tupleGet(state, receiver as TupleValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is Bytes {
+    val bytes = receiver as Bytes
+    val position = eval(state, field(node, "index"))
+    if not (position is Int) {
+      state.fail("R1006", "Bytes index must be an integer.", bracket)
+    }
+    val index = position as Int
+    if index < 0 or index >= len(bytes) {
+      state.fail("R1007", "Bytes index ${index} out of bounds for length ${len(bytes)}.", bracket)
+    }
+    return bytes[index]
+  }
+  state.fail("R1006", "Only lists and maps can be indexed.", bracket)
+  return nil
+}
+
+fn indexSet(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val bracket = field(node, "bracket_span")
+  if receiver is ListValue {
+    val position = eval(state, field(node, "index"))
+    val value = eval(state, field(node, "value"))
+    return listSet(state, receiver as ListValue, position, value, bracket)
+  }
+  if receiver is MapValue {
+    val entryKey = eval(state, field(node, "index"))
+    val value = eval(state, field(node, "value"))
+    return mapSet(state, receiver as MapValue, entryKey, value, bracket)
+  }
+  state.fail("R1006", "Only lists and maps can be indexed.", bracket)
+  return nil
+}
+
+fn listGet(state: EvalState, list: ListValue, index: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    val length = len(list.items)
+    if position >= 0 and position < length {
+      return list.items[position]
+    }
+    state.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+    return nil
+  }
+  state.fail("R1006", "List index must be an integer.", span)
+  return nil
+}
+
+fn listSet(state: EvalState, list: ListValue, index: Any, value: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    val length = len(list.items)
+    if position < 0 or position >= length {
+      state.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+    }
+    list.items[position] = value
+    list.version = list.version + 1
+    return value
+  }
+  state.fail("R1006", "List index must be an integer.", span)
+  return nil
+}
+
+fn mapGet(state: EvalState, map: MapValue, key: Any, span: Any) -> Any {
+  if not isValidKey(key) {
+    state.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+  }
+  if not map.entries.has(key) {
+    state.fail("R1008", "Key not found in map.", span)
+  }
+  return map.entries[key]
+}
+
+fn mapSet(state: EvalState, map: MapValue, key: Any, value: Any, span: Any) -> Any {
+  if not isValidKey(key) {
+    state.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+  }
+  map.entries[key] = value
+  map.version = map.version + 1
+  return value
+}
+
+fn tupleGet(state: EvalState, tuple: TupleValue, index: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    if position < 0 or position >= len(tuple.items) {
+      state.fail(
+        "R1007",
+        "Tuple index ${position} out of bounds for length ${len(tuple.items)}.",
+        span,
+      )
+    }
+    return tuple.items[position]
+  }
+  state.fail("R1006", "Tuple index must be an integer.", span)
+  return nil
+}
+
+# `TGet` de lista/mapa vira um método ligado (o oráculo também devolve um callable); campo
+# de instância e namespace nativo entram com classes/S6.
+fn get(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  if receiver == nil and boolField(field(node, "optional")) {
+    return nil
+  }
+  val name = textField(field(node, "name"))
+  val nameSpan = field(node, "name_span")
+  if receiver is ListValue or receiver is MapValue {
+    return BoundMethod(receiver, name, nameSpan, nil)
+  }
+  if receiver is InstanceValue {
+    return instanceGet(state, receiver as InstanceValue, name, nameSpan)
+  }
+  if receiver is ExceptionValue {
+    return exceptionGet(state, receiver as ExceptionValue, name, nameSpan)
+  }
+  if receiver is EnumObject {
+    return enumGet(state, receiver as EnumObject, name, nameSpan)
+  }
+  if receiver is Builtin or receiver is Bytes {
+    return BoundMethod(receiver, name, nameSpan, nil)
+  }
+  # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
+  # runtime (o `Only instances have properties.` só vale quando o valor realmente não
+  # tem propriedades, e o avaliador ainda não distingue os casos).
+  gap("TGet/${name}", nameSpan)
+  return nil
+}
+
+# `obj.field = v` avalia o receptor, valida que é instância e só então o valor, como o
+# `visit_set_expr` do oráculo.
+fn setField(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val nameSpan = field(node, "name_span")
+  if not (receiver is InstanceValue) {
+    state.fail("R1014", "Only instances have fields.", nameSpan)
+  }
+  val value = eval(state, field(node, "value"))
+  return instanceSet(
+    state,
+    receiver as InstanceValue,
+    textField(field(node, "name")),
+    value,
+    nameSpan,
+  )
+}
+
+fn callMethod(state: EvalState, method: BoundMethod, arguments: List[Any], span: Any) -> Any {
+  if method.func != nil {
+    return callFunc(state, method.func as Func, arguments, span, method.receiver)
+  }
+  val receiver = method.receiver
+  if receiver is Builtin {
+    return callNative(state, (receiver as Builtin).name, method.name, arguments, span)
+  }
+  if receiver is Bytes {
+    return callBytesMethod(state, receiver as Bytes, method, arguments, span)
+  }
+  if receiver is ListValue {
+    return callListMethod(state, receiver as ListValue, method, arguments, span)
+  }
+  if receiver is MapValue {
+    return callMapMethod(state, receiver as MapValue, method, arguments, span)
+  }
+  state.fail("R1014", "Only instances have properties.", method.nameSpan)
+  return nil
+}
+
+fn checkFixedArity(state: EvalState, expected: Int, count: Int, span: Any) -> Nil {
+  if count != expected {
+    state.fail("R1005", "Expected ${expected} arguments but got ${count}.", span)
+  }
+}
+
+fn callListMethod(
+  state: EvalState,
+  list: ListValue,
+  method: BoundMethod,
+  arguments: List[Any],
+  span: Any,
+) -> Any {
+  if method.name == "push" {
+    checkFixedArity(state, 1, len(arguments), span)
+    list.items.push(arguments[0])
+    list.version = list.version + 1
+    return nil
+  }
+  if method.name == "pop" {
+    checkFixedArity(state, 0, len(arguments), span)
+    if len(list.items) == 0 {
+      state.fail("R1007", "Can't pop from an empty list.", method.nameSpan)
+    }
+    val value = list.items.pop()
+    list.version = list.version + 1
+    return value
+  }
+  state.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
+  return nil
+}
+
+fn callMapMethod(
+  state: EvalState,
+  map: MapValue,
+  method: BoundMethod,
+  arguments: List[Any],
+  span: Any,
+) -> Any {
+  if method.name == "get" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not isValidKey(arguments[0]) {
+      state.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+    }
+    if not map.entries.has(arguments[0]) {
+      return nil
+    }
+    return map.entries[arguments[0]]
+  }
+  if method.name == "has" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not isValidKey(arguments[0]) {
+      state.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+    }
+    return map.entries.has(arguments[0])
+  }
+  if method.name == "remove" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not isValidKey(arguments[0]) {
+      state.fail("R1014", "Map keys must be strings, integers or booleans.", method.nameSpan)
+    }
+    if not map.entries.has(arguments[0]) {
+      state.fail("R1008", "Key not found in map.", method.nameSpan)
+    }
+    val value = map.entries.remove(arguments[0])
+    map.version = map.version + 1
+    return value
+  }
+  if method.name == "keys" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return ListValue(map.entries.keys(), state.newSerial())
+  }
+  if method.name == "values" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return ListValue(map.entries.values(), state.newSerial())
+  }
+  state.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
+  return nil
+}
+
+# --- classes ----------------------------------------------------------------
+
+fn declareClass(state: EvalState, node: Any) -> Nil {
+  val decl = intField(field(node, "decl"))
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  var superclass: ClassValue? = nil
+  if field(node, "superclass") != nil {
+    val superName = textField(field(node, "superclass"))
+    superclass = state.classForName(superName)
+    if superclass == nil {
+      state.fail("R1014", "Superclass must be a class.", field(node, "superclass_span"))
+    }
+  }
+  val interfaces: List[InterfaceValue] = []
+  for interfaceName in asList(field(node, "interfaces")) {
+    val text = textField(interfaceName)
+    if not state.interfaces.has(text) {
+      state.fail("R1014", "Unknown interface '${text}'.", field(node, "span"))
+    }
+    interfaces.push(state.interfaces[text])
+  }
+  # `LoxClass` achata os campos da superclasse na declaração (inclusive para o
+  # `assert_initialized` e para os inicializadores rodarem na construção da subclasse).
+  val fields: List[FieldDef] = []
+  if superclass != nil {
+    for field in (superclass as ClassValue).fields {
+      fields.push(field)
+    }
+  }
+  for fieldNode in asList(field(node, "fields")) {
+    fields.push(
+      FieldDef(
+        intField(field(fieldNode, "decl")),
+        textField(field(fieldNode, "name")),
+        boolField(field(fieldNode, "mutable")),
+        field(fieldNode, "initializer"),
+        field(fieldNode, "span"),
+      ),
+    )
+  }
+  val methods: Map[String, Func] = {}
+  for methodNode in asList(field(node, "methods")) {
+    methods[textField(field(methodNode, "name"))] = state.makeFunc(methodNode, superclass)
+  }
+  val klass = ClassValue(decl, name, displayName, superclass, interfaces, fields, methods, false)
+  state.declare(decl, klass, true)
+}
+
+fn declareInterface(state: EvalState, node: Any) -> Nil {
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  val methods: Map[String, Func] = {}
+  for methodNode in asList(field(node, "methods")) {
+    # Assinaturas abstratas são contrato do checker; só os defaults têm corpo.
+    if not boolField(field(methodNode, "abstract")) {
+      methods[textField(field(methodNode, "name"))] = state.makeFunc(methodNode, nil)
+    }
+  }
+  val value = InterfaceValue(name, displayName, methods)
+  state.interfaces[name] = value
+  if displayName != name {
+    state.interfaces[displayName] = value
+  }
+}
+
+fn instanceGet(state: EvalState, instance: InstanceValue, name: String, span: Any) -> Any {
+  # `e.site` de uma exceção levantada é o throw point, não o campo (ADR-0120).
+  if name == "site" and classIsSubclassOfName(instance.klass, "Exception") {
+    return instance.exceptionSite
+  }
+  if instance.fields.has(name) {
+    return instance.fields[name]
+  }
+  val method = classFindMethod(instance.klass, name)
+  if method != nil {
+    return BoundMethod(instance, name, span, method)
+  }
+  state.fail("R1004", "Undefined property '${name}'.", span)
+  return nil
+}
+
+fn exceptionGet(state: EvalState, exception: ExceptionValue, name: String, span: Any) -> Any {
+  if name == "message" {
+    return exception.message
+  }
+  if name == "site" {
+    return exception.site
+  }
+  state.fail("R1004", "Undefined property '${name}'.", span)
+  return nil
+}
+
+fn instanceSet(
+  state: EvalState,
+  instance: InstanceValue,
+  name: String,
+  value: Any,
+  span: Any,
+) -> Any {
+  val found = classFindField(instance.klass, name)
+  if found == nil {
+    state.fail("R1004", "Undefined field '${name}'.", span)
+  }
+  val fieldDef = found as FieldDef
+  if not fieldDef.mutable and instance.initialized.has(name) {
+    state.fail("R1009", "Can't assign to immutable field '${name}'.", span)
+  }
+  instance.fields[name] = value
+  instance.initialized[name] = true
+  return value
+}
+
+fn assertInitialized(state: EvalState, instance: InstanceValue) -> Nil {
+  for field in instance.klass.fields {
+    if not instance.initialized.has(field.name) {
+      state.fail("R1013", "Field '${field.name}' must be initialized.", field.span)
+    }
+  }
+}
+
+# `C(args)`: inicializadores de campo na ordem achatada, depois `init`; o frame da
+# construção entra na pilha de trace como no `LoxClass.call` do oráculo.
+fn instantiate(state: EvalState, klass: ClassValue, arguments: List[Any], span: Any) -> Any {
+  if klass.native {
+    # `Exception(msg)`/`RuntimeError(msg)`: aridade 1 e o valor carrega o call site.
+    if len(arguments) != 1 {
+      state.fail("R1005", "Expected 1 arguments but got ${len(arguments)}.", span)
+    }
+    return ExceptionValue(klass.name, render(arguments[0]), state.currentSite())
+  }
+  val initializer = classFindMethod(klass, "init")
+  var minimum = 0
+  var maximum = 0
+  if initializer != nil {
+    minimum = funcMinArity(initializer as Func)
+    maximum = funcMaxArity(initializer as Func)
+  }
+  val count = len(arguments)
+  if count < minimum or count > maximum {
+    var message = ""
+    if minimum == maximum {
+      message = "Expected ${minimum} arguments but got ${count}."
+    } elif count < minimum {
+      message = "Expected at least ${minimum} arguments but got ${count}."
+    } else {
+      message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
+    }
+    state.fail("R1005", message, span)
+  }
+  val declaration = state.declOf(klass.decl)
+  if state.depth >= 10000 {
+    state.fail("R1015", "Stack overflow.", field(declaration, "span"))
+  }
+  state.depth = state.depth + 1
+  state.frames.push(TraceFrame(klass.displayName, spanFile(span), spanLine(span), spanColumn(span)))
+  val instance = InstanceValue(klass)
+  try {
+    for fieldDef in klass.fields {
+      if fieldDef.initializer != nil {
+        # Campos nativos (`site`) guardam a constante pronta; os do payload são nós.
+        if fieldDef.initializer is Map[String, Any] {
+          instance.fields[fieldDef.name] = eval(state, fieldDef.initializer)
+        } else {
+          instance.fields[fieldDef.name] = fieldDef.initializer
+        }
+        instance.initialized[fieldDef.name] = true
+      }
+    }
+    if initializer != nil {
+      callFunc(state, initializer as Func, arguments, span, instance)
+    }
+    assertInitialized(state, instance)
+  } finally {
+    state.frames.pop()
+    state.depth = state.depth - 1
+  }
+  return instance
+}
+
+fn superGet(state: EvalState, node: Any) -> Any {
+  val methodSpan = field(node, "method_span")
+  val func = state.closure
+  if func == nil or (func as Func).superValue == nil {
+    state.fail("R1014", "No superclass to call.", methodSpan)
+  }
+  val superclass = (func as Func).superValue as ClassValue
+  val name = textField(field(node, "method"))
+  val receiver = state.lookup(field(node, "receiver"), methodSpan)
+  if not (receiver is InstanceValue) {
+    state.fail("R1014", "Only instances have properties.", methodSpan)
+  }
+  val method = classFindMethod(superclass, name)
+  if method == nil {
+    state.fail("R1004", "Undefined property '${name}'.", methodSpan)
+  }
+  return BoundMethod(receiver, name, methodSpan, method)
+}
+
+# --- enums, try/raise e match -----------------------------------------------
+
+fn declareEnum(state: EvalState, node: Any) -> Nil {
+  val decl = intField(field(node, "decl"))
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  val variants: Map[String, Int] = {}
+  for variant in asList(field(node, "variants")) {
+    variants[textField(field(variant, "name"))] = len(asList(field(variant, "payload")))
+  }
+  val value = EnumObject(displayName, name, variants)
+  state.enums[name] = value
+  if displayName != name {
+    state.enums[displayName] = value
+  }
+  state.declare(decl, value, false)
+}
+
+fn enumForName(state: EvalState, name: String) -> EnumObject? {
+  if state.hasName(name) {
+    val value = state.findName(name)
+    if value is EnumObject {
+      return value as EnumObject
+    }
+  }
+  if state.enums.has(name) {
+    return state.enums[name]
+  }
+  if state.nativeEnums.has(name) {
+    return state.nativeEnums[name]
+  }
+  return nil
+}
+
+fn enumGet(state: EvalState, enumObject: EnumObject, name: String, span: Any) -> Any {
+  if not enumObject.variants.has(name) {
+    state.fail("R1004", "Undefined variant '${name}'.", span)
+  }
+  val arity = enumObject.variants[name]
+  if arity == 0 {
+    return EnumValue(enumObject.name, enumObject.key, name, [], state.newSerial())
+  }
+  return EnumVariant(enumObject.name, enumObject.key, name, arity)
+}
+
+# `e.site`/`e.message` de um valor de exceção nativo.
+fn raiseStmt(state: EvalState, stmt: Any) -> Nil {
+  val span = field(stmt, "span")
+  var value: Any = nil
+  if field(stmt, "value") != nil {
+    value = eval(state, field(stmt, "value"))
+  } else {
+    value = state.currentException
+  }
+  if value == nil {
+    state.fail("R1014", "No exception to re-raise.", span)
+  }
+  var site = state.currentSite()
+  if site == "" {
+    site = "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}"
+  }
+  if value is ExceptionValue {
+    val exception = value as ExceptionValue
+    var finalSite = site
+    if finalSite == "" {
+      finalSite = exception.site
+    }
+    raise RaiseSignal(
+      ExceptionValue(exception.typeName, exception.message, finalSite),
+      spanFile(span),
+      spanLine(span),
+      spanColumn(span),
+    )
+  }
+  if value is InstanceValue {
+    val instance = value as InstanceValue
+    if classIsSubclassOfName(instance.klass, "Exception") {
+      instance.exceptionSite = site
+      raise RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
+    }
+  }
+  state.fail("R1014", "Can only raise exceptions.", span)
+}
+
+# Corpo de try/catch/finally é um bloco léxico mesmo sem `TBlock`: no topo, as
+# declarações são locais (o lowering as resolve como LOCAL), como o `Environment` novo
+# do oráculo. `unitDepth` é o mesmo interruptor do `TBlock` de topo.
+fn execLocalBlock(state: EvalState, statements: List[Any]) -> Nil {
+  state.unitDepth = state.unitDepth + 1
+  try {
+    execStatements(state, statements)
+  } finally {
+    state.unitDepth = state.unitDepth - 1
+  }
+}
+
+fn tryStmt(state: EvalState, stmt: Any) -> Nil {
+  val finallyBody = field(stmt, "finally_body")
+  try {
+    try {
+      state.pushScope()
+      try {
+        execLocalBlock(state, asList(field(stmt, "body")))
+      } finally {
+        state.popScope()
+      }
+    } except RaiseSignal as raised {
+      if not runHandlers(state, stmt, raised.value) {
+        raise raised
+      }
+    } except ThirError as error {
+      val value = ExceptionValue(
+        "RuntimeError",
+        error.message,
+        "${error.file}:${error.line}:${error.column}",
+      )
+      if not runHandlers(state, stmt, value) {
+        raise error
+      }
+    }
+  } finally {
+    if finallyBody != nil {
+      state.pushScope()
+      try {
+        execStatements(state, asList(finallyBody))
+      } finally {
+        state.popScope()
+      }
+    }
+  }
+}
+
+fn runHandlers(state: EvalState, stmt: Any, value: Any) -> Bool {
+  for handler in asList(field(stmt, "handlers")) {
+    val typeName = textField(field(handler, "type_name"))
+    val klass = state.classForName(typeName)
+    if klass == nil {
+      state.fail("R1014", "Exception type must be a class.", field(handler, "span"))
+    }
+    if not matchesException(state, value, klass as ClassValue) {
+      continue
+    }
+    state.pushScope()
+    val previous = state.currentException
+    state.currentException = value
+    try {
+      state.declareLocal(intField(field(handler, "decl")), value, false)
+      execLocalBlock(state, asList(field(handler, "body")))
+    } finally {
+      state.currentException = previous
+      state.popScope()
+    }
+    return true
+  }
+  return false
+}
+
+fn matchesException(state: EvalState, value: Any, klass: ClassValue) -> Bool {
+  if value is InstanceValue {
+    return classIsSubclass((value as InstanceValue).klass, klass)
+  }
+  if value is ExceptionValue {
+    val name = (value as ExceptionValue).typeName
+    return name == klass.name or klass.name == "Exception"
+  }
+  return false
+}
+
+fn isMatchValue(state: EvalState, value: Any) -> Bool {
+  if value == nil {
+    return true
+  }
+  if value is Bool or value is String or value is Int or value is EnumValue {
+    return true
+  }
+  return false
+}
+
+fn literalMatches(state: EvalState, value: Any, expected: Any) -> Bool {
+  if expected == nil {
+    return value == nil
+  }
+  if expected is Bool {
+    return value is Bool and (value as Bool) == (expected as Bool)
+  }
+  if expected is Int {
+    return value is Int and (value as Int) == (expected as Int)
+  }
+  if expected is String {
+    return value is String and (value as String) == (expected as String)
+  }
+  return false
+}
+
+fn matchExpr(state: EvalState, node: Any) -> Any {
+  val keyword = field(node, "span")
+  val value = eval(state, field(node, "scrutinee"))
+  if not isMatchValue(state, value) {
+    state.fail("R1014", "match requires an enum, Int, String, Bool or nil value.", keyword)
+  }
+  for arm in asList(field(node, "arms")) {
+    val pattern = field(arm, "pattern")
+    val kind = kindOf(pattern)
+    if kind == "TWildcardPattern" {
+      return eval(state, field(arm, "body"))
+    }
+    if kind == "TLiteralPattern" {
+      if literalMatches(state, value, field(pattern, "value")) {
+        return eval(state, field(arm, "body"))
+      }
+      continue
+    }
+    if kind == "TVariantPattern" {
+      if not (value is EnumValue) {
+        state.fail("R1014", "match requires an enum value.", keyword)
+      }
+      val enumValue = value as EnumValue
+      if enumValue.key != textField(field(pattern, "enum")) or
+        enumValue.variant != textField(field(pattern, "variant")) {
+        continue
+      }
+      state.pushScope()
+      try {
+        val bindings = asList(field(pattern, "bindings"))
+        var index = 0
+        while index < len(bindings) and index < len(enumValue.payload) {
+          state.declareLocal(intField(bindings[index]), enumValue.payload[index], false)
+          index = index + 1
+        }
+        return eval(state, field(arm, "body"))
+      } finally {
+        state.popScope()
+      }
+    }
+    gap("TMatch/${kind}", field(pattern, "span"))
+  }
+  state.fail("R1014", "No match arm matched.", keyword)
+  return nil
+}
+
+# `main -> Result` do ADR-0148: só o retorno do entry conta; `Err` vira R1016.
+fn runEntry(state: EvalState) -> Nil {
+  val raw = field(state.module, "entry")
+  if raw == nil {
+    return
+  }
+  val id = intField(raw)
+  if id == 0 {
+    return
+  }
+  if not state.fnValues.has(id) {
+    return
+  }
+  val value = state.fnValues[id]
+  if not (value is Func) {
+    return
+  }
+  val result = callFunc(state, value as Func, [], field(state.declOf(id), "span"), nil)
+  if not (result is EnumValue) {
+    return
+  }
+  val enumValue = result as EnumValue
+  if enumValue.key != "Result" or enumValue.variant != "Err" {
+    return
+  }
+  var payload: Any = nil
+  if len(enumValue.payload) > 0 {
+    payload = enumValue.payload[0]
+  }
+  var message = ""
+  if payload is String {
+    message = payload as String
+  } else {
+    message = render(payload)
+  }
+  io.writeErr("error[R1016]: ${message}\n")
+  os.exit(70)
+}
+
+# --- tipos em runtime (`is`/`as`) -------------------------------------------
+
+# O THIR guarda o `Ty` cru; aliases são transparentes e precisam ser expandidos como o
+# `_expand_type_aliases` do oráculo (`UserId` vira `Int`, `Par` vira tupla).
+fn expandTy(state: EvalState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = textField(field(map, "k"))
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if state.typeAliases.has(name) {
+      return expandTy(state, state.typeAliases[name])
+    }
+    return map
+  }
+  if kind == "list" {
+    map["element"] = expandTy(state, map["element"])
+    return map
+  }
+  if kind == "map" {
+    map["key"] = expandTy(state, map["key"])
+    map["value"] = expandTy(state, map["value"])
+    return map
+  }
+  if kind == "tuple" {
+    var items: List[Any] = []
+    for item in asList(field(map, "items")) {
+      items.push(expandTy(state, item))
+    }
+    map["items"] = items
+    return map
+  }
+  if kind == "union" {
+    var members: List[Any] = []
+    for member in asList(field(map, "members")) {
+      members.push(expandTy(state, member))
+    }
+    map["members"] = members
+    return map
+  }
+  if kind == "fn" {
+    var params: List[Any] = []
+    for param in asList(field(map, "params")) {
+      params.push(expandTy(state, param))
+    }
+    map["params"] = params
+    map["ret"] = expandTy(state, map["ret"])
+    return map
+  }
+  return map
+}
+
+fn tyKind(state: EvalState, ty: Any) -> String {
+  return textField(field(ty, "k"))
+}
+
+fn tyName(state: EvalState, ty: Any) -> String {
+  return textField(field(ty, "name"))
+}
+
+fn tyArgs(state: EvalState, ty: Any) -> List[Any] {
+  return asList(field(ty, "args"))
+}
+
+# Espelha `matches_type` (`execution/type_test.py`) para os tipos que a linguagem
+# realmente produz hoje; tipos de função continuam gap declarado.
+fn matchesTy(state: EvalState, value: Any, ty: Any) -> Bool {
+  val kind = tyKind(state, ty)
+  if kind == "prim" {
+    val name = tyName(state, ty)
+    if name == "Any" {
+      return true
+    }
+    if name == "Never" or name == "<error>" {
+      return false
+    }
+    if name == "Nil" {
+      return value == nil
+    }
+    if name == "Bool" {
+      return value is Bool
+    }
+    if name == "Int" {
+      return value is Int
+    }
+    if name == "Float" {
+      return value is Float
+    }
+    if name == "String" {
+      return value is String
+    }
+    if name == "Range" {
+      return value is RangeValue
+    }
+    if name == "Bytes" {
+      return value is Bytes
+    }
+    return false
+  }
+  if kind == "list" {
+    if not (value is ListValue) {
+      return false
+    }
+    for item in (value as ListValue).items {
+      if not matchesTy(state, item, field(ty, "element")) {
+        return false
+      }
+    }
+    return true
+  }
+  if kind == "map" {
+    if not (value is MapValue) {
+      return false
+    }
+    val map = value as MapValue
+    for entryKey in map.entries.keys() {
+      if not matchesTy(state, entryKey, field(ty, "key")) {
+        return false
+      }
+      if not matchesTy(state, map.entries[entryKey], field(ty, "value")) {
+        return false
+      }
+    }
+    return true
+  }
+  if kind == "tuple" {
+    if not (value is TupleValue) {
+      return false
+    }
+    val tuple = value as TupleValue
+    val items = asList(field(ty, "items"))
+    if len(tuple.items) != len(items) {
+      return false
+    }
+    var index = 0
+    while index < len(items) {
+      if not matchesTy(state, tuple.items[index], items[index]) {
+        return false
+      }
+      index = index + 1
+    }
+    return true
+  }
+  if kind == "class" or kind == "enum" {
+    val name = tyName(state, ty)
+    # O THIR serializa interface e enum como `class` (o parser não distingue); o
+    # ambiente resolve o nome, como o `_runtime_type` do oráculo.
+    if enumForName(state, name) != nil {
+      if not (value is EnumValue) {
+        return false
+      }
+      val enumValue = value as EnumValue
+      return enumValue.enumName == name or enumValue.key == name
+    }
+    if kind == "enum" {
+      return false
+    }
+    if state.interfaces.has(name) {
+      return value is InstanceValue and classImplements((value as InstanceValue).klass, name)
+    }
+    if value is ExceptionValue {
+      val exception = value as ExceptionValue
+      return exception.typeName == name or name == "Exception"
+    }
+    if value is InstanceValue {
+      val klass = state.classForName(name)
+      val actual = (value as InstanceValue).klass
+      if klass != nil {
+        return classIsSubclass(actual, klass as ClassValue)
+      }
+      return classIsSubclassOfName(actual, name)
+    }
+    return false
+  }
+  if kind == "class_object" {
+    return value is ClassValue and classIsSubclassOfName(value as ClassValue, tyName(state, ty))
+  }
+  if kind == "enum_object" {
+    return value is EnumObject and
+      ((value as EnumObject).key == tyName(state, ty) or
+        (value as EnumObject).name == tyName(state, ty))
+  }
+  if kind == "interface" {
+    return value is InstanceValue and
+      classImplements((value as InstanceValue).klass, tyName(state, ty))
+  }
+  if kind == "union" {
+    for member in asList(field(ty, "members")) {
+      if matchesTy(state, value, member) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" or kind == "generic_fn" {
+    var target = ty
+    if kind == "generic_fn" {
+      target = field(ty, "fn")
+    }
+    var actual: Any = nil
+    if value is Func {
+      actual = field((value as Func).function, "fn_ty")
+    } elif value is BoundMethod {
+      val method = value as BoundMethod
+      if method.func != nil {
+        actual = field((method.func as Func).function, "fn_ty")
+      }
+    }
+    if actual == nil {
+      return false
+    }
+    return fnAssignable(state, target, actual) and fnAbiCompatible(target, actual)
+  }
+  return false
+}
+
+# Função é contravariante nos parâmetros e covariante no retorno (type_ops.assignable_fn).
+fn fnAssignable(state: EvalState, expected: Any, actual: Any) -> Bool {
+  if boolField(field(expected, "variadic")) != boolField(field(actual, "variadic")) {
+    return false
+  }
+  val expectedParams = asList(field(expected, "params"))
+  val actualParams = asList(field(actual, "params"))
+  val count = len(expectedParams)
+  if boolField(field(actual, "variadic")) {
+    if len(actualParams) != count {
+      return false
+    }
+  } else {
+    val minimum = intField(field(actual, "min_params"))
+    if count < minimum or count > len(actualParams) {
+      return false
+    }
+  }
+  var index = 0
+  while index < count and index < len(actualParams) {
+    if not tyAssignable(state, actualParams[index], expectedParams[index]) {
+      return false
+    }
+    index = index + 1
+  }
+  return tyAssignable(state, field(expected, "ret"), field(actual, "ret"))
+}
+
+fn tyAssignable(state: EvalState, expected: Any, actual: Any) -> Bool {
+  val expectedKind = tyKind(state, expected)
+  val actualKind = tyKind(state, actual)
+  if expectedKind == "prim" and tyName(state, expected) == "Any" {
+    return true
+  }
+  # Modo gradual: `Any` é consistente com qualquer tipo (type_ops.assignable).
+  if actualKind == "prim" and tyName(state, actual) == "Any" {
+    return true
+  }
+  if expectedKind == "var" or actualKind == "var" {
+    return false
+  }
+  if actualKind == "union" {
+    for member in asList(field(actual, "members")) {
+      if not tyAssignable(state, expected, member) {
+        return false
+      }
+    }
+    return true
+  }
+  if expectedKind == "union" {
+    for member in asList(field(expected, "members")) {
+      if tyAssignable(state, member, actual) {
+        return true
+      }
+    }
+    return false
+  }
+  if expectedKind == "list" and actualKind == "list" {
+    return field(expected, "element") == field(actual, "element")
+  }
+  if expectedKind == "map" and actualKind == "map" {
+    return field(expected, "key") == field(actual, "key") and
+      field(expected, "value") == field(actual, "value")
+  }
+  if expectedKind == "tuple" and actualKind == "tuple" {
+    val expectedItems = asList(field(expected, "items"))
+    val actualItems = asList(field(actual, "items"))
+    if len(expectedItems) != len(actualItems) {
+      return false
+    }
+    var index = 0
+    while index < len(expectedItems) {
+      if not tyAssignable(state, expectedItems[index], actualItems[index]) {
+        return false
+      }
+      index = index + 1
+    }
+    return true
+  }
+  if expectedKind == "fn" and actualKind == "fn" {
+    return fnAssignable(state, expected, actual)
+  }
+  if expectedKind == "class" and actualKind == "class" {
+    val expectedName = tyName(state, expected)
+    val actualName = tyName(state, actual)
+    if expectedName == actualName {
+      return true
+    }
+    val actualClass = state.classForName(actualName)
+    if actualClass == nil {
+      return false
+    }
+    val expectedClass = state.classForName(expectedName)
+    if expectedClass != nil {
+      return classIsSubclass(actualClass as ClassValue, expectedClass as ClassValue)
+    }
+    return classIsSubclassOfName(actualClass as ClassValue, expectedName)
+  }
+  if expectedKind == "interface" and actualKind == "interface" {
+    return tyName(state, expected) == tyName(state, actual)
+  }
+  if expectedKind == "interface" and actualKind == "class" {
+    val klass = state.classForName(tyName(state, actual))
+    if klass != nil {
+      return classImplements(klass as ClassValue, tyName(state, expected))
+    }
+    return tyName(state, expected) == tyName(state, actual)
+  }
+  if expectedKind == "class" and actualKind == "interface" {
+    return tyName(state, expected) == tyName(state, actual)
+  }
+  if expectedKind == "enum" and actualKind == "enum" {
+    return tyName(state, expected) == tyName(state, actual)
+  }
+  # O parser serializa `Cor` como `class` no alvo de `is`/`as`; o ambiente desambigua.
+  if expectedKind == "class" and actualKind == "enum" {
+    if enumForName(state, tyName(state, expected)) != nil {
+      return tyName(state, expected) == tyName(state, actual)
+    }
+    return false
+  }
+  if expectedKind == "enum" and actualKind == "class" {
+    if enumForName(state, tyName(state, actual)) != nil {
+      return tyName(state, expected) == tyName(state, actual)
+    }
+    return false
+  }
+  if expectedKind == "prim" and actualKind == "prim" {
+    return tyName(state, expected) == tyName(state, actual)
+  }
+  return false
+}
+
+fn isTest(state: EvalState, node: Any) -> Any {
+  val opSpan = field(node, "op_span")
+  val target = expandTy(state, field(node, "test_type"))
+  val kind = tyKind(state, target)
+  if (kind == "class" or kind == "enum") and len(tyArgs(state, target)) > 0 {
+    if kind == "enum" {
+      state.fail("R1014", "is doesn't support type arguments on enums yet.", opSpan)
+    }
+    state.fail("R1014", "is doesn't support type arguments on classes yet.", opSpan)
+  }
+  val value = eval(state, field(node, "operand"))
+  return matchesTy(state, value, target)
+}
+
+fn asCast(state: EvalState, node: Any) -> Any {
+  val opSpan = field(node, "op_span")
+  val target = expandTy(state, field(node, "target_type"))
+  val value = eval(state, field(node, "operand"))
+  val kind = tyKind(state, target)
+  if (kind == "class" or kind == "enum") and len(tyArgs(state, target)) > 0 {
+    if kind == "enum" {
+      state.fail("R1011", "as doesn't support type arguments on enums yet.", opSpan)
+    }
+    state.fail("R1011", "as doesn't support type arguments on classes yet.", opSpan)
+  }
+  if kind == "var" {
+    # Tipo apagado: o cast dinâmico para um parâmetro de tipo é identidade.
+    return value
+  }
+  if (kind == "class" or kind == "enum") and enumForName(state, tyName(state, target)) != nil {
+    if value is EnumValue {
+      val enumValue = value as EnumValue
+      val name = tyName(state, target)
+      if enumValue.enumName == name or enumValue.key == name {
+        return value
+      }
+    }
+    state.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
+  }
+  if kind == "class" and
+    not state.interfaces.has(tyName(state, target)) and
+    state.classForName(tyName(state, target)) == nil {
+    # Nome de classe sem binding também é parâmetro apagado (o checker já validou).
+    return value
+  }
+  if kind == "prim" {
+    val name = tyName(state, target)
+    if name == "Any" {
+      return value
+    }
+    if name == "Int" {
+      if value is Int {
+        return value
+      }
+      if value is Float {
+        try {
+          return (value as Float) as Int
+        } except RuntimeError as _error {
+          state.fail("R1011", "Can't cast this Float to Int.", opSpan)
+        }
+      }
+      state.fail("R1011", "Can't cast value to Int.", opSpan)
+    }
+    if name == "Float" {
+      if value is Float {
+        return value
+      }
+      if value is Int {
+        return (value as Int) as Float
+      }
+      state.fail("R1011", "Can't cast value to Float.", opSpan)
+    }
+  }
+  if kind == "union" {
+    state.fail("R1011", "as doesn't support union types yet; narrow first.", opSpan)
+  }
+  if matchesTy(state, value, target) {
+    return value
+  }
+  state.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
+  return nil
+}
+
+fn evalArguments(state: EvalState, node: Any) -> List[Any] {
+  var arguments: List[Any] = []
+  val argumentNodes = asList(field(node, "arguments"))
+  if boolField(field(node, "spread")) and len(argumentNodes) > 0 {
+    var index = 0
+    while index < len(argumentNodes) - 1 {
+      arguments.push(eval(state, argumentNodes[index]))
+      index = index + 1
+    }
+    val spread = eval(state, argumentNodes[len(argumentNodes) - 1])
+    if not (spread is ListValue) {
+      state.fail("R1006", "Spread argument must be a list.", field(node, "paren_span"))
+    }
+    for item in (spread as ListValue).items {
+      arguments.push(item)
+    }
+  } else {
+    for argument in argumentNodes {
+      arguments.push(eval(state, argument))
+    }
+  }
+  return arguments
+}
+
+fn call(state: EvalState, node: Any) -> Any {
+  val calleeNode = field(node, "callee")
+  val span = field(node, "paren_span")
+  # Membro de namespace nativo (`math.sqrt`, `Bytes.fromText`): despacho por nome, como
+  # o oráculo faz com o callable já resolvido. Não há valor de namespace no programa.
+  if kindOf(calleeNode) == "TGet" {
+    val receiverNode = field(calleeNode, "receiver")
+    if kindOf(receiverNode) == "TVar" {
+      val ref = field(receiverNode, "ref")
+      if textField(field(ref, "storage")) == "BUILTIN" {
+        val namespace = textField(field(ref, "name"))
+        # `Result`/`BytesError`/`Exception` são valores nativos, não namespaces de
+        # função: a chamada normal resolve variante/classe.
+        if not state.nativeEnums.has(namespace) and not state.nativeClasses.has(namespace) {
+          val arguments = evalArguments(state, node)
+          return callNative(state, namespace, textField(field(calleeNode, "name")), arguments, span)
+        }
+      }
+    }
+  }
+  val name = builtinName(state, calleeNode)
+  if name != "" and not state.nativeClasses.has(name) and not state.nativeEnums.has(name) {
+    return callBuiltin(state, name, evalArguments(state, node), span)
+  }
+  val callee = eval(state, calleeNode)
+  if boolField(field(node, "optional")) and callee == nil {
+    return nil
+  }
+  val arguments = evalArguments(state, node)
+  if callee is Func {
+    return callFunc(state, callee as Func, arguments, span, nil)
+  }
+  if callee is ClassValue {
+    return instantiate(state, callee as ClassValue, arguments, span)
+  }
+  if callee is EnumVariant {
+    val variant = callee as EnumVariant
+    checkFixedArity(state, variant.arity, len(arguments), span)
+    return EnumValue(variant.enumName, variant.key, variant.variant, arguments, state.newSerial())
+  }
+  if callee is BoundMethod {
+    return callMethod(state, callee as BoundMethod, arguments, span)
+  }
+  if callee is Builtin {
+    return callBuiltin(state, (callee as Builtin).name, arguments, span)
+  }
+  state.fail("R1001", "Can only call functions and classes.", span)
+}
+
+# --- builtins e namespaces nativos (S6) -------------------------------------
+
+fn valueLen(state: EvalState, value: Any, span: Any) -> Any {
+  if value is String {
+    return len(value as String)
+  }
+  if value is ListValue {
+    return len((value as ListValue).items)
+  }
+  if value is MapValue {
+    return len((value as MapValue).entries)
+  }
+  if value is TupleValue {
+    return len((value as TupleValue).items)
+  }
+  if value is Bytes {
+    return len(value as Bytes)
+  }
+  state.fail("R1000", "len() expects a string, a list or a map.", span)
+  return nil
+}
+
+fn callBuiltin(state: EvalState, name: String, arguments: List[Any], span: Any) -> Any {
+  if name == "print" {
+    checkFixedArity(state, 1, len(arguments), span)
+    print(render(arguments[0]))
+    return nil
+  }
+  if name == "str" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return render(arguments[0])
+  }
+  if name == "repr" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return reprValue(arguments[0])
+  }
+  if name == "len" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return valueLen(state, arguments[0], span)
+  }
+  if name == "args" {
+    checkFixedArity(state, 0, len(arguments), span)
+    # `args()` devolve uma lista nova a cada chamada (mutar o retorno não persiste).
+    var copy: List[Any] = []
+    for argument in state.scriptArgs {
+      copy.push(argument)
+    }
+    return ListValue(copy, state.newSerial())
+  }
+  if name == "chars" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "chars() expects a string.", span)
+    }
+    var parts: List[Any] = []
+    for character in chars(arguments[0] as String) {
+      parts.push(character)
+    }
+    return ListValue(parts, state.newSerial())
+  }
+  if name == "charCodeAt" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not (arguments[0] is String) or not (arguments[1] is Int) {
+      state.fail("R1000", "charCodeAt() index out of bounds.", span)
+    }
+    val text = arguments[0] as String
+    val index = arguments[1] as Int
+    if index < 0 or index >= len(text) {
+      state.fail("R1000", "charCodeAt() index out of bounds.", span)
+    }
+    return charCodeAt(text, index)
+  }
+  if name == "fromCodePoint" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Int) {
+      state.fail("R1000", "fromCodePoint() expects a valid Unicode code point.", span)
+    }
+    val codePoint = arguments[0] as Int
+    if codePoint < 0 or codePoint > 1114111 or (codePoint >= 55296 and codePoint <= 57343) {
+      state.fail("R1000", "fromCodePoint() expects a valid Unicode code point.", span)
+    }
+    return fromCodePoint(codePoint)
+  }
+  if name == "substr" {
+    checkFixedArity(state, 3, len(arguments), span)
+    if not (arguments[0] is String) or not (arguments[1] is Int) or not (arguments[2] is Int) {
+      state.fail("R1000", "substr() index out of bounds.", span)
+    }
+    val text = arguments[0] as String
+    val start = arguments[1] as Int
+    val end = arguments[2] as Int
+    if start < 0 or end < start or end > len(text) {
+      state.fail("R1000", "substr() index out of bounds.", span)
+    }
+    return substr(text, start, end)
+  }
+  if name == "join" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not (arguments[0] is ListValue) or not (arguments[1] is String) {
+      state.fail("R1000", "join() expects List[String].", span)
+    }
+    var parts: List[String] = []
+    for item in (arguments[0] as ListValue).items {
+      if not (item is String) {
+        state.fail("R1000", "join() expects List[String].", span)
+      }
+      parts.push(item as String)
+    }
+    return join(parts, arguments[1] as String)
+  }
+  if name == "range" {
+    checkFixedArity(state, 3, len(arguments), span)
+    for argument in arguments {
+      if not (argument is Int) {
+        state.fail("R1000", "range() arguments must be integers.", span)
+      }
+    }
+    val step = arguments[2] as Int
+    if step == 0 {
+      state.fail("R1000", "range() step can't be zero.", span)
+    }
+    return RangeValue(arguments[0] as Int, arguments[1] as Int, step, false)
+  }
+  gap("TBuiltin/${name}", span)
+  return nil
+}
+
+fn callNative(
+  state: EvalState,
+  namespace: String,
+  member: String,
+  arguments: List[Any],
+  span: Any,
+) -> Any {
+  if sandboxDenied(state, namespace, member) {
+    state.fail("R1000", "${namespace}.${member}() is not available in sandbox mode.", span)
+  }
+  if namespace == "Bytes" {
+    if member == "empty" {
+      checkFixedArity(state, 0, len(arguments), span)
+      return Bytes.empty()
+    }
+    if member == "fromText" {
+      checkFixedArity(state, 1, len(arguments), span)
+      if not (arguments[0] is String) {
+        state.fail("R1000", "Bytes.fromText() expects a string.", span)
+      }
+      return Bytes.fromText(arguments[0] as String)
+    }
+    if member == "fromList" {
+      checkFixedArity(state, 1, len(arguments), span)
+      if not (arguments[0] is ListValue) {
+        state.fail("R1000", "Bytes.fromList() expects a list.", span)
+      }
+      var items: List[Int] = []
+      for item in (arguments[0] as ListValue).items {
+        if not (item is Int) {
+          state.fail("R1000", "Bytes.fromList() expects integers in 0..255.", span)
+        }
+        val byte = item as Int
+        if byte < 0 or byte > 255 {
+          state.fail("R1000", "Bytes.fromList() expects integers in 0..255.", span)
+        }
+        items.push(byte)
+      }
+      return Bytes.fromList(items)
+    }
+    if member == "fromHex" {
+      checkFixedArity(state, 1, len(arguments), span)
+      if not (arguments[0] is String) {
+        state.fail("R1000", "Bytes.fromHex() expects a string.", span)
+      }
+      return resultBytesValue(state, Bytes.fromHex(arguments[0] as String))
+    }
+    if member == "fromBase64" {
+      checkFixedArity(state, 1, len(arguments), span)
+      if not (arguments[0] is String) {
+        state.fail("R1000", "Bytes.fromBase64() expects a string.", span)
+      }
+      return resultBytesValue(state, Bytes.fromBase64(arguments[0] as String))
+    }
+  }
+  if namespace == "Int" and member == "parse" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "Int.parse() expects a string.", span)
+    }
+    return Int.parse(arguments[0] as String)
+  }
+  if namespace == "Float" and member == "parse" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "Float.parse() expects a string.", span)
+    }
+    return Float.parse(arguments[0] as String)
+  }
+  if namespace == "math" {
+    return callMath(state, member, arguments, span)
+  }
+  if namespace == "io" {
+    return callIo(state, member, arguments, span)
+  }
+  if namespace == "os" {
+    return callOs(state, member, arguments, span)
+  }
+  if namespace == "time" {
+    return callTime(state, member, arguments, span)
+  }
+  if namespace == "digest" {
+    return callDigest(state, member, arguments, span)
+  }
+  if namespace == "fs" {
+    return callFs(state, member, arguments, span)
+  }
+  if namespace == "regex_engine" {
+    return callRegex(state, member, arguments, span)
+  }
+  gap("TNative/${namespace}.${member}", span)
+  return nil
+}
+
+fn sandboxDenied(state: EvalState, namespace: String, member: String) -> Bool {
+  if not state.sandbox {
+    return false
+  }
+  if namespace == "fs" {
+    return true
+  }
+  if namespace == "process" {
+    return true
+  }
+  if namespace == "io" and (member == "readFile" or member == "writeFile") {
+    return true
+  }
+  return false
+}
+
+fn callMath(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "abs" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if arguments[0] is Int {
+      return math.abs(arguments[0] as Int)
+    }
+    if arguments[0] is Float {
+      return math.abs(arguments[0] as Float)
+    }
+    state.fail("R1000", "math.abs() expects numbers.", span)
+  }
+  if member == "min" or member == "max" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not isNumber(arguments[0]) or not isNumber(arguments[1]) {
+      state.fail("R1000", "math.${member}() expects numbers.", span)
+    }
+    if arguments[0] is Int and arguments[1] is Int {
+      if member == "min" {
+        return math.min(arguments[0] as Int, arguments[1] as Int)
+      }
+      return math.max(arguments[0] as Int, arguments[1] as Int)
+    }
+    if member == "min" {
+      return math.min(toFloat(arguments[0]), toFloat(arguments[1]))
+    }
+    return math.max(toFloat(arguments[0]), toFloat(arguments[1]))
+  }
+  if member == "clamp" {
+    checkFixedArity(state, 3, len(arguments), span)
+    if not isNumber(arguments[0]) or not isNumber(arguments[1]) or not isNumber(arguments[2]) {
+      state.fail("R1000", "math.clamp() expects numbers.", span)
+    }
+    try {
+      if arguments[0] is Int and arguments[1] is Int and arguments[2] is Int {
+        return math.clamp(arguments[0] as Int, arguments[1] as Int, arguments[2] as Int)
+      }
+      return math.clamp(toFloat(arguments[0]), toFloat(arguments[1]), toFloat(arguments[2]))
+    } except RuntimeError as _error {
+      state.fail("R1000", "math.clamp() requires low <= high.", span)
+    }
+    return nil
+  }
+  if member == "floor" or member == "ceil" or member == "round" or member == "trunc" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not isNumber(arguments[0]) {
+      state.fail("R1000", "math.${member}() expects numbers.", span)
+    }
+    if arguments[0] is Int {
+      return arguments[0]
+    }
+    val value = arguments[0] as Float
+    # O runtime do avaliador emite "Can't cast this Float to Int."; o oráculo tem
+    # mensagem própria por função. Normaliza as duas bordas (NaN e faixa).
+    if value != value {
+      state.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
+    }
+    try {
+      if member == "floor" {
+        return math.floor(value)
+      }
+      if member == "ceil" {
+        return math.ceil(value)
+      }
+      if member == "round" {
+        return math.round(value)
+      }
+      return math.trunc(value)
+    } except RuntimeError as _error {
+      state.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
+    }
+    return nil
+  }
+  if member == "sqrt" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not isNumber(arguments[0]) {
+      state.fail("R1000", "math.sqrt() expects numbers.", span)
+    }
+    return math.sqrt(toFloat(arguments[0]))
+  }
+  gap("TNative/math.${member}", span)
+  return nil
+}
+
+fn callIo(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "write" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "io.write() expects a string.", span)
+    }
+    io.write(arguments[0] as String)
+    return nil
+  }
+  if member == "writeErr" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "io.writeErr() expects a string.", span)
+    }
+    io.writeErr(arguments[0] as String)
+    return nil
+  }
+  if member == "flush" {
+    checkFixedArity(state, 0, len(arguments), span)
+    io.flush()
+    return nil
+  }
+  if member == "readAll" {
+    checkFixedArity(state, 0, len(arguments), span)
+    try {
+      return io.readAll()
+    } except RuntimeError as error {
+      state.fail("R1000", error.message, span)
+    }
+    return nil
+  }
+  if member == "readLine" {
+    checkFixedArity(state, 0, len(arguments), span)
+    try {
+      return io.readLine()
+    } except RuntimeError as error {
+      state.fail("R1000", error.message, span)
+    }
+    return nil
+  }
+  if member == "readUtf8" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Int) {
+      state.fail("R1000", "io.readUtf8() expects a non-negative count.", span)
+    }
+    try {
+      return io.readUtf8(arguments[0] as Int)
+    } except RuntimeError as error {
+      state.fail("R1000", error.message, span)
+    }
+    return nil
+  }
+  if member == "readFile" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "io.readFile() expects a string.", span)
+    }
+    return io.readFile(arguments[0] as String)
+  }
+  if member == "writeFile" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not (arguments[0] is String) or not (arguments[1] is String) {
+      state.fail("R1000", "io.writeFile() expects strings.", span)
+    }
+    return io.writeFile(arguments[0] as String, arguments[1] as String)
+  }
+  gap("TNative/io.${member}", span)
+  return nil
+}
+
+fn callOs(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "exit" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Int) or (arguments[0] as Int) < 0 or (arguments[0] as Int) > 255 {
+      state.fail("R1000", "os.exit() expects a code between 0 and 255.", span)
+    }
+    os.exit(arguments[0] as Int)
+    return nil
+  }
+  if member == "getenv" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "os.getenv() expects a string.", span)
+    }
+    return os.getenv(arguments[0] as String)
+  }
+  gap("TNative/os.${member}", span)
+  return nil
+}
+
+fn callTime(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "now" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return time.now()
+  }
+  if member == "sleep" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Int) {
+      state.fail("R1000", "time.sleep() expects milliseconds.", span)
+    }
+    try {
+      time.sleep(arguments[0] as Int)
+    } except RuntimeError as error {
+      state.fail("R1000", error.message, span)
+    }
+    return nil
+  }
+  gap("TNative/time.${member}", span)
+  return nil
+}
+
+fn callDigest(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "sha256" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is String) {
+      state.fail("R1000", "digest.sha256() expects a string.", span)
+    }
+    return digest.sha256(arguments[0] as String)
+  }
+  if member == "sha256Bytes" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Bytes) {
+      state.fail("R1000", "digest.sha256Bytes() expects Bytes.", span)
+    }
+    return digest.sha256Bytes(arguments[0] as Bytes)
+  }
+  gap("TNative/digest.${member}", span)
+  return nil
+}
+
+fn callRegex(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  try {
+    if member == "compile" {
+      checkFixedArity(state, 3, len(arguments), span)
+      return intListValue(
+        state,
+        regex_engine.compile(arguments[0] as String, arguments[1] as Int, arguments[2] as Int),
+      )
+    }
+    if member == "find" {
+      checkFixedArity(state, 3, len(arguments), span)
+      val found = regex_engine.find(
+        arguments[0] as Int,
+        arguments[1] as String,
+        arguments[2] as Int,
+      )
+      if found == nil {
+        return nil
+      }
+      return intListValue(state, found)
+    }
+    if member == "groupNames" {
+      checkFixedArity(state, 1, len(arguments), span)
+      return stringListValue(state, regex_engine.groupNames(arguments[0] as Int))
+    }
+    if member == "free" {
+      checkFixedArity(state, 1, len(arguments), span)
+      regex_engine.free(arguments[0] as Int)
+      return nil
+    }
+  } except RuntimeError as error {
+    state.fail("R1000", error.message, span)
+  }
+  gap("TNative/regex_engine.${member}", span)
+  return nil
+}
+
+fn intListValue(state: EvalState, values: List[Int]) -> ListValue {
+  var items: List[Any] = []
+  for value in values {
+    items.push(value)
+  }
+  return ListValue(items, state.newSerial())
+}
+
+fn failValue(state: EvalState, message: String, span: Any) -> Any {
+  state.fail("R1000", message, span)
+  return nil
+}
+
+fn stringListValue(state: EvalState, names: List[String]) -> ListValue {
+  var items: List[Any] = []
+  for name in names {
+    items.push(name)
+  }
+  return ListValue(items, state.newSerial())
+}
+
+fn statTuple(state: EvalState, size: Int, mtime: Int, isDir: Bool) -> TupleValue {
+  var items: List[Any] = [size, mtime, isDir]
+  return TupleValue(items, state.newSerial())
+}
+
+fn callFs(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "exists" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return fs.exists(arguments[0] as String)
+  }
+  if member == "listDir" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return match fs.listDir(arguments[0] as String) {
+      Result.Ok(names) => stringListValue(state, names)
+      Result.Err(_error) => nil
+    }
+  }
+  if member == "open" {
+    checkFixedArity(state, 2, len(arguments), span)
+    return match fs.open(arguments[0] as String, arguments[1] as String) {
+      Result.Ok(file) => file.id
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "read" or member == "readBytes" {
+    checkFixedArity(state, 2, len(arguments), span)
+    val file = fs.File(arguments[0] as Int)
+    if member == "read" {
+      return match file.read(arguments[1] as Int) {
+        Result.Ok(value) => value
+        Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+      }
+    }
+    return match file.readBytes(arguments[1] as Int) {
+      Result.Ok(value) => value
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "write" {
+    checkFixedArity(state, 2, len(arguments), span)
+    val file = fs.File(arguments[0] as Int)
+    return match file.write(arguments[1] as String) {
+      Result.Ok(_value) => nil
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "close" {
+    checkFixedArity(state, 1, len(arguments), span)
+    val file = fs.File(arguments[0] as Int)
+    return match file.close() {
+      Result.Ok(_value) => nil
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "rename" {
+    checkFixedArity(state, 2, len(arguments), span)
+    return match fs.rename(arguments[0] as String, arguments[1] as String) {
+      Result.Ok(_value) => nil
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "remove" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return match fs.remove(arguments[0] as String) {
+      Result.Ok(_value) => nil
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "mkdir" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return match fs.mkdir(arguments[0] as String) {
+      Result.Ok(_value) => nil
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  if member == "stat" {
+    checkFixedArity(state, 1, len(arguments), span)
+    return match fs.stat(arguments[0] as String) {
+      Result.Ok(info) => statTuple(state, info.size, info.mtimeMs, info.isDir)
+      Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
+    }
+  }
+  gap("TNative/fs.${member}", span)
+  return nil
+}
+
+fn callBytesMethod(
+  state: EvalState,
+  value: Bytes,
+  method: BoundMethod,
+  arguments: List[Any],
+  span: Any,
+) -> Any {
+  if method.name == "slice" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not (arguments[0] is Int) or not (arguments[1] is Int) {
+      state.fail("R1006", "Bytes.slice() expects integer indices.", method.nameSpan)
+    }
+    val start = arguments[0] as Int
+    val end = arguments[1] as Int
+    if start < 0 or end < start or end > len(value) {
+      state.fail("R1007", "Bytes.slice() index out of bounds.", method.nameSpan)
+    }
+    return value.slice(start, end)
+  }
+  if method.name == "concat" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Bytes) {
+      state.fail("R1006", "Bytes.concat() expects Bytes.", method.nameSpan)
+    }
+    return value.concat(arguments[0] as Bytes)
+  }
+  if method.name == "toList" {
+    checkFixedArity(state, 0, len(arguments), span)
+    var items: List[Any] = []
+    for byte in value {
+      items.push(byte)
+    }
+    return ListValue(items, state.newSerial())
+  }
+  if method.name == "toText" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return resultTextValue(state, value.toText())
+  }
+  if method.name == "toHex" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return value.toHex()
+  }
+  if method.name == "toBase64" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return value.toBase64()
+  }
+  state.fail("R1004", "Undefined property '${method.name}'.", method.nameSpan)
+  return nil
+}
+
+fn resultBytesValue(state: EvalState, result: Result[Bytes, BytesError]) -> EnumValue {
+  return match result {
+    Result.Ok(value) => EnumValue("Result", "Result", "Ok", [value], state.newSerial())
+    Result.Err(error) => EnumValue(
+      "Result",
+      "Result",
+      "Err",
+      [bytesErrorValue(state, error)],
+      state.newSerial(),
+    )
+  }
+}
+
+fn resultTextValue(state: EvalState, result: Result[String, BytesError]) -> EnumValue {
+  return match result {
+    Result.Ok(value) => EnumValue("Result", "Result", "Ok", [value], state.newSerial())
+    Result.Err(error) => EnumValue(
+      "Result",
+      "Result",
+      "Err",
+      [bytesErrorValue(state, error)],
+      state.newSerial(),
+    )
+  }
+}
+
+fn bytesErrorValue(state: EvalState, error: BytesError) -> EnumValue {
+  return match error {
+    BytesError.InvalidHex(message) => EnumValue(
+      "BytesError",
+      "BytesError",
+      "InvalidHex",
+      [message],
+      state.newSerial(),
+    )
+    BytesError.InvalidBase64(message) => EnumValue(
+      "BytesError",
+      "BytesError",
+      "InvalidBase64",
+      [message],
+      state.newSerial(),
+    )
+    BytesError.InvalidUtf8(message) => EnumValue(
+      "BytesError",
+      "BytesError",
+      "InvalidUtf8",
+      [message],
+      state.newSerial(),
+    )
+  }
+}
+
+fn builtinName(state: EvalState, callee: Any) -> String {
+  if kindOf(callee) != "TVar" {
+    return ""
+  }
+  val ref = field(callee, "ref")
+  if textField(field(ref, "storage")) != "BUILTIN" {
+    return ""
+  }
+  return textField(field(ref, "name"))
+}
+
+fn callFunc(state: EvalState, func: Func, arguments: List[Any], span: Any, receiver: Any) -> Any {
+  val function = func.function
+  val params = asList(field(function, "params"))
+  val count = len(arguments)
+  var minimum = 0
+  var variadic = false
+  for param in params {
+    if boolField(field(param, "variadic")) {
+      variadic = true
+    } elif field(param, "default") == nil {
+      minimum = minimum + 1
+    }
+  }
+  val maximum = len(params)
+  if count < minimum or (not variadic and count > maximum) {
+    var message = ""
+    if minimum == maximum {
+      message = "Expected ${minimum} arguments but got ${count}."
+    } elif count < minimum {
+      message = "Expected at least ${minimum} arguments but got ${count}."
+    } else {
+      message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
+    }
+    state.fail("R1005", message, span)
+  }
+  if state.depth >= 10000 {
+    state.fail("R1015", "Stack overflow.", declSpan(state, function))
+  }
+
+  val previousFrame = state.frame
+  val previousClosure = state.closure
+  val previousInFunction = state.inFunction
+  val nextFrame = Frame()
+  nextFrame.parent = func.home
+  state.frame = nextFrame
+  state.closure = func
+  state.inFunction = true
+  state.depth = state.depth + 1
+  state.pushScope()
+  val displayName = textField(field(function, "display_name"))
+  state.frames.push(TraceFrame(displayName, spanFile(span), spanLine(span), spanColumn(span)))
+  # The return value crosses the `finally` through a local, not through the handler's
+  # value: reading `returned.value` and returning it inside the cleanup hits a backend
+  # bug (#308). Restoring state in `finally` keeps the frame/closure correct on errors.
+  var result: Any = nil
+  try {
+    # `this` é um local do frame do método (`this_decl`), como os parâmetros; closures
+    # aninhadas o capturam por célula pelo caminho normal.
+    val thisDecl = field(function, "this_decl")
+    if thisDecl != nil and receiver != nil {
+      state.frame.slots[intField(thisDecl)] = receiver
+    }
+    bindParams(state, params, arguments)
+    try {
+      execStatements(state, asList(field(function, "body")))
+    } except ReturnSignal as returned {
+      result = returned.value
+    }
+  } finally {
+    state.popScope()
+    state.depth = state.depth - 1
+    state.frames.pop()
+    state.frame = previousFrame
+    state.closure = previousClosure
+    state.inFunction = previousInFunction
+  }
+  # `init` devolve sempre o receptor, inclusive em `return` explícito (LoxFunction.call).
+  if boolField(field(function, "is_init")) {
+    result = receiver
+  }
+  return result
+}
+
+fn bindParams(state: EvalState, params: List[Any], arguments: List[Any]) -> Nil {
+  var index = 0
+  for param in params {
+    val id = intField(field(param, "decl"))
+    if boolField(field(param, "variadic")) {
+      val rest: List[Any] = []
+      var offset = index
+      while offset < len(arguments) {
+        rest.push(arguments[offset])
+        offset = offset + 1
+      }
+      # O resto variádico é uma lista da linguagem (iterável/indexável), não a lista do host.
+      state.bindLocal(id, ListValue(rest, state.newSerial()), boolField(field(param, "mutable")))
+      return
+    }
+    var value: Any = nil
+    if index < len(arguments) {
+      value = arguments[index]
+    } else {
+      val default = field(param, "default")
+      if default != nil {
+        value = eval(state, default)
+      }
+    }
+    state.bindLocal(id, value, boolField(field(param, "mutable")))
+    index = index + 1
+  }
+}
+
+fn declSpan(state: EvalState, function: Any) -> Any {
+  val decl = state.declOf(intField(field(function, "id")))
+  return field(decl, "span")
+}
 
 fn start() -> Nil {
   val argv = args()
@@ -3268,10 +2874,10 @@ fn start() -> Nil {
     scriptArgs.push(argv[argument])
     argument = argument + 1
   }
-  val evaluator = Evaluator(root, scriptArgs)
-  evaluator.sandbox = sandbox
+  val state = EvalState(root, scriptArgs)
+  state.sandbox = sandbox
   try {
-    evaluator.run()
+    run(state)
   } except RaiseSignal as raised {
     # `LoxRaise` não captura trace (o oráculo só monta o trace depois do unwind, vazio).
     io.writeErr(

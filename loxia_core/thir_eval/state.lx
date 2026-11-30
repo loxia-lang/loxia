@@ -1,0 +1,432 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR eval: mutable state and the bindings that live on it.
+#
+# EvalState owns the 23 fields; the evaluator logic is free functions that receive it
+# explicitly. The class lives outside the eval/exec/call cycle (ADR-0165), so all three
+# modules can import it and no type crosses the cycle.
+from errors import ThirError, TraceFrame
+from payload import asList, boolField, collectGenericFns, field, intField, spanColumn, spanFile, spanLine, textField
+from values import Builtin, Cell, ClassValue, EnumObject, FieldDef, Frame, Func, Global, InterfaceValue
+
+class EvalState {
+  var module: Map[String, Any]
+  var decls: Map[Int, Any]
+  var genericDecls: Map[Int, Bool]
+  var globals: Map[String, Global]
+  var interfaces: Map[String, InterfaceValue]
+  var typeAliases: Map[String, Any]
+  var nativeClasses: Map[String, ClassValue]
+  var nativeEnums: Map[String, EnumObject]
+  # Enums declarados (nome/chave) para `is`/`as`; o nome de fonte é o dos padrões.
+  var enums: Map[String, EnumObject]
+  # Valores de `TFnDecl` por `DeclId` (entry e chamadas resolvidas pelo `Decl`).
+  var fnValues: Map[Int, Any]
+  # Valor do `raise` corrente (para `raise` sem operando dentro de um handler).
+  var currentException: Any
+  # Mutabilidade em runtime: `fn`/`class` são mutáveis e `var` params/loop vars também.
+  var mutableAtRuntime: Map[Int, Bool]
+  var frame: Frame
+  var closure: Func?
+  var inFunction: Bool
+  var unitDepth: Int
+  var depth: Int
+  var frames: List[Any]
+  var builtins: Map[String, Builtin]
+  var scriptArgs: List[Any]
+  # Perfil `--sandbox` do programa avaliado (ADR-0112); o host do avaliador continua lendo
+  # o payload e o std. As primitivas ambientais do programa é que são negadas.
+  var sandbox: Bool
+  # Escopos de nomes (não de slots): espelham o encadeamento de `Environment` do oráculo
+  # para resolver `super` e nomes de classe em `is`/`as`, onde o THIR só carrega o nome.
+  var names: List[Map[String, Any]]
+  # Identidade interna dos containers (ciclos em stringify/igualdade). Nunca vai à saída.
+  var nextSerial: Int
+
+  fn init(module: Map[String, Any], scriptArgs: List[Any]) {
+    this.module = module
+    this.scriptArgs = scriptArgs
+    this.builtins = {}
+    this.sandbox = false
+    this.decls = {}
+    this.genericDecls = {}
+    collectGenericFns(module, this.genericDecls)
+    this.globals = {}
+    this.interfaces = {}
+    this.typeAliases = {}
+    for pair in asList(field(module, "type_aliases")) {
+      val entry = pair as List[Any]
+      this.typeAliases[textField(entry[0])] = entry[1]
+    }
+    this.nativeClasses = {}
+    this.nativeEnums = {}
+    val resultVariants: Map[String, Int] = {}
+    resultVariants["Ok"] = 1
+    resultVariants["Err"] = 1
+    val resultEnum = EnumObject("Result", "Result", resultVariants)
+    this.nativeEnums["Result"] = resultEnum
+    val bytesErrorVariants: Map[String, Int] = {}
+    bytesErrorVariants["InvalidHex"] = 1
+    bytesErrorVariants["InvalidBase64"] = 1
+    bytesErrorVariants["InvalidUtf8"] = 1
+    this.nativeEnums["BytesError"] = EnumObject("BytesError", "BytesError", bytesErrorVariants)
+    this.enums = {}
+    this.fnValues = {}
+    this.currentException = nil
+    val messageField = FieldDef(0, "message", false, nil, nil)
+    val siteField = FieldDef(0, "site", false, "", nil)
+    val exceptionClass = ClassValue(
+      0,
+      "Exception",
+      "Exception",
+      nil,
+      [],
+      [messageField, siteField],
+      {},
+      true,
+    )
+    this.nativeClasses["Exception"] = exceptionClass
+    this.nativeClasses["RuntimeError"] = ClassValue(
+      0,
+      "RuntimeError",
+      "RuntimeError",
+      exceptionClass,
+      [],
+      [messageField, siteField],
+      {},
+      true,
+    )
+    this.mutableAtRuntime = {}
+    this.frame = Frame()
+    this.closure = nil
+    this.inFunction = false
+    this.unitDepth = 0
+    this.depth = 0
+    this.frames = []
+    this.names = []
+    this.nextSerial = 0
+    for decl in asList(field(module, "decls")) {
+      this.decls[intField(field(decl, "id"))] = decl
+    }
+  }
+
+  # `current_site()` do oráculo: file:line:column do frame ativo, "" no topo.
+  fn currentSite() -> String {
+    if len(this.frames) == 0 {
+      return ""
+    }
+    val frame = this.frames[len(this.frames) - 1]
+    if frame is TraceFrame {
+      val item = frame as TraceFrame
+      return "${item.file}:${item.line}:${item.column}"
+    }
+    return ""
+  }
+
+  fn newSerial() -> Int {
+    this.nextSerial = this.nextSerial + 1
+    return this.nextSerial
+  }
+
+  fn pushScope() -> Nil {
+    this.names.push({})
+  }
+
+  fn popScope() -> Nil {
+    this.names.pop()
+  }
+
+  fn bindName(name: String, value: Any) -> Nil {
+    if len(this.names) > 0 {
+      this.names[len(this.names) - 1][name] = value
+    }
+  }
+
+  fn hasName(name: String) -> Bool {
+    var index = len(this.names) - 1
+    while index >= 0 {
+      if this.names[index].has(name) {
+        return true
+      }
+      index = index - 1
+    }
+    return false
+  }
+
+  fn findName(name: String) -> Any {
+    var index = len(this.names) - 1
+    while index >= 0 {
+      val scope = this.names[index]
+      if scope.has(name) {
+        return scope[name]
+      }
+      index = index - 1
+    }
+    return nil
+  }
+
+  # Resolve um nome de tipo-classe no ambiente léxico, como o `_class_for_type` do oráculo:
+  # o primeiro binding com o nome vence, mesmo que não seja uma classe.
+  fn classForName(name: String) -> ClassValue? {
+    if this.hasName(name) {
+      val value = this.findName(name)
+      if value is ClassValue {
+        return value as ClassValue
+      }
+      # O primeiro binding com o nome vence, mesmo que não seja classe.
+      return nil
+    }
+    if this.nativeClasses.has(name) {
+      return this.nativeClasses[name]
+    }
+    return nil
+  }
+
+  # --- bindings ---------------------------------------------------------------
+
+  fn declOf(id: Int) -> Any {
+    if this.decls.has(id) {
+      return this.decls[id]
+    }
+    return nil
+  }
+
+  fn isCell(id: Int) -> Bool {
+    return boolField(field(this.declOf(id), "cell"))
+  }
+
+  fn isMutable(id: Int) -> Bool {
+    # `fn`/`class` são bindings mutáveis no runtime mesmo com `Decl.mutable` falso
+    # (decisão aberta da spec); parâmetros e loop vars trazem a mutabilidade do nó.
+    if this.mutableAtRuntime.has(id) {
+      return this.mutableAtRuntime[id]
+    }
+    return boolField(field(this.declOf(id), "mutable"))
+  }
+
+  # A unit-level declaration (top level, including top-level blocks) is stored in the
+  # globals and mirrored in the unit frame: the same `DeclId` is never used both as LOCAL
+  # and GLOBAL, so the mirror is invisible and lets both storages resolve without a
+  # per-decl classification pass.
+  fn builtin(name: String) -> Builtin {
+    if this.builtins.has(name) {
+      return this.builtins[name]
+    }
+    val value = Builtin(name)
+    this.builtins[name] = value
+    return value
+  }
+
+  fn fail(code: String, message: String, span: Any) -> Nil {
+    val error = ThirError(code, message, spanFile(span), spanLine(span), spanColumn(span))
+    # Snapshot at the innermost point: the `finally`s pop the active frames while the
+    # exception unwinds (the tree-walk does the same in `_capture_trace`).
+    var snapshot: List[Any] = []
+    for frame in this.frames {
+      snapshot.push(frame)
+    }
+    error.trace = snapshot
+    raise error
+  }
+
+  fn declaredValue(id: Int, value: Any) -> Any {
+    if this.isCell(id) {
+      return Cell(value)
+    }
+    return value
+  }
+
+  fn declare(id: Int, value: Any, mutable: Bool) -> Nil {
+    val decl = this.declOf(id)
+    val name = textField(field(decl, "name"))
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(name, value)
+    if not this.inFunction and this.unitDepth == 0 {
+      if this.globals.has(name) and not (this.globals[name] as Global).mutable {
+        # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
+        # latest declaration's name.
+        this.fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
+      }
+      this.globals[name] = Global(value, mutable)
+      return
+    }
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn bindLocal(id: Int, value: Any, mutable: Bool) -> Nil {
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(this.declName(id), value)
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn bindLoop(id: Int, value: Any) -> Nil {
+    # New binding per iteration: a closure created in the body must capture this
+    # iteration's value, as the tree-walk's per-iteration Environment does. A variável do
+    # `for-in` é um `val` por iteração.
+    this.mutableAtRuntime[id] = false
+    this.bindName(this.declName(id), value)
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  # Binding local forçado (handler de `try`, arm de `match`): mesmo no topo, não é global.
+  fn declareLocal(id: Int, value: Any, mutable: Bool) -> Nil {
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(this.declName(id), value)
+    this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn declName(id: Int) -> String {
+    return textField(field(this.declOf(id), "name"))
+  }
+
+  fn readSlot(slots: Map[Int, Any], id: Int) -> Any {
+    if not slots.has(id) {
+      return nil
+    }
+    val value = slots[id]
+    if value is Cell {
+      return (value as Cell).value
+    }
+    return value
+  }
+
+  fn lookup(ref: Any, span: Any) -> Any {
+    val storage = textField(field(ref, "storage"))
+    val id = intField(field(ref, "decl"))
+    val name = textField(field(ref, "name"))
+    if storage == "LOCAL" {
+      return this.readSlot(this.frame.slots, id)
+    }
+    if storage == "CAPTURE" {
+      val func = this.closure
+      if func == nil {
+        return nil
+      }
+      return this.readSlot((func as Func).captured, id)
+    }
+    if storage == "GLOBAL" {
+      # Generic functions (even locally declared) are monomorphized by `Decl`: the ref
+      # carries GLOBAL storage and the value lives in the declaration frame, not in the
+      # name-keyed globals map.
+      if this.genericDecls.has(id) {
+        val declared = this.findDeclValue(id)
+        if declared != nil {
+          return declared
+        }
+      }
+      if not this.globals.has(name) {
+        this.fail("R1003", "Undefined variable '${name}'.", span)
+      }
+      return (this.globals[name] as Global).value
+    }
+    if storage == "BUILTIN" {
+      if this.nativeClasses.has(name) {
+        return this.nativeClasses[name]
+      }
+      if this.nativeEnums.has(name) {
+        return this.nativeEnums[name]
+      }
+      return this.builtin(name)
+    }
+    this.fail("R1003", "Undefined variable '${name}'.", span)
+  }
+
+  # Walk the lexical frame chain for a declaration resolved by `Decl`; generic functions are
+  # the only values stored this way on purpose.
+  fn findDeclValue(id: Int) -> Any {
+    var frame: Frame? = this.frame
+    while frame != nil {
+      val current = frame as Frame
+      if current.slots.has(id) {
+        val value = current.slots[id]
+        if value is Cell {
+          return (value as Cell).value
+        }
+        return value
+      }
+      frame = current.parent
+    }
+    return nil
+  }
+
+  fn assign(ref: Any, value: Any, node: Any) -> Nil {
+    val storage = textField(field(ref, "storage"))
+    val id = intField(field(ref, "decl"))
+    val name = textField(field(ref, "name"))
+    if storage == "LOCAL" {
+      this.writeSlot(this.frame.slots, id, value, name, field(node, "name_span"))
+      return
+    }
+    if storage == "CAPTURE" {
+      val func = this.closure
+      if func != nil {
+        this.writeSlot((func as Func).captured, id, value, name, field(node, "name_span"))
+      }
+      return
+    }
+    if storage == "GLOBAL" {
+      if not this.globals.has(name) {
+        this.fail("R1003", "Undefined variable '${name}'.", field(node, "name_span"))
+      }
+      val global = this.globals[name] as Global
+      if not global.mutable {
+        this.fail(
+          "R1009",
+          "'${name}' is immutable; declare it with 'var' to allow assignment.",
+          field(node, "name_span"),
+        )
+      }
+      global.value = value
+      return
+    }
+    this.fail(
+      "R1009",
+      "'${name}' is immutable; declare it with 'var' to allow assignment.",
+      field(node, "name_span"),
+    )
+  }
+
+  fn writeSlot(slots: Map[Int, Any], id: Int, value: Any, name: String, span: Any) -> Nil {
+    if not this.isMutable(id) {
+      this.fail("R1009", "'${name}' is immutable; declare it with 'var' to allow assignment.", span)
+    }
+    if this.isCell(id) and slots.has(id) {
+      val cell = slots[id]
+      if cell is Cell {
+        (cell as Cell).value = value
+        return
+      }
+    }
+    slots[id] = value
+  }
+
+  # --- functions --------------------------------------------------------------
+
+  fn makeFunc(function: Any, superValue: ClassValue?) -> Func {
+    val captured: Map[Int, Any] = {}
+    for capture in asList(field(function, "captures")) {
+      val id = intField(field(capture, "decl"))
+      captured[id] = this.readForCapture(id)
+    }
+    return Func(function as Map[String, Any], captured, nil, this.frame, superValue)
+  }
+
+  # `super` léxico de uma função aninhada: herda do método que a declarou.
+  fn closureSuper() -> ClassValue? {
+    val func = this.closure
+    if func != nil {
+      return (func as Func).superValue
+    }
+    return nil
+  }
+
+  fn readForCapture(id: Int) -> Any {
+    if this.frame.slots.has(id) {
+      return this.frame.slots[id]
+    }
+    val func = this.closure
+    if func != nil and (func as Func).captured.has(id) {
+      return (func as Func).captured[id]
+    }
+    return nil
+  }
+}
