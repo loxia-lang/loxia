@@ -2086,3 +2086,16 @@ divergência, ADR reconciliada e path do fuzz sanitizado).
   `thir-eval-soak` só passou a exigir `LOX_REQUIRE_LLVM=1`.
 
 <!-- triaged: 5e31a98 -->
+
+## 2026-11-30 — S8: smoke por PR e soak contínuo
+
+Intervalo: `2f1da95..0e92310` (smoke por PR, workflow diário na branch `soak`,
+`--status` e G2 contínuo).
+
+- `docs/decisoes.md` — **updated**: a linha do harness agora descreve G2 contínuo
+  (X + Y do owner), ledger na branch `soak` e o smoke por PR; a F4 pode andar em
+  paralelo.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` e os pisos não
+  mudaram; os novos alvos `thir-eval-smoke`/`thir-eval-status` não entram na cobertura.
+
+<!-- triaged: 0e92310 -->

@@ -49,7 +49,7 @@ As janelas são ilustrativas (meses a partir do início). O que decide é o port
 | **F0** | 0–1 | `run` AOT+cache; `--interpret`; medição | paridade de canais + latência aceitável + docs | — | [#244](https://github.com/loxia-lang/loxia/issues/244) |
 | **F1** | 1–2 | IR de controle (blocos/phi/cleanup; [ADR-0153](adr/0153-ir-de-controle-desenho.md)) | ADR-0065 honrado; corpus verde; I4 | — | [#245](https://github.com/loxia-lang/loxia/issues/245) |
 | **F2** | 2–5 | THIR + serialização; lowering consome THIR | **concluída em 2026-11-28**: 100% do corpus via THIR; side tables removidas; snapshot | — | [#270](https://github.com/loxia-lang/loxia/issues/270) |
-| **F3** | 5–8 | THIR eval em Loxia (codename `loxvm`) | G1–G4 + soak 4 sem + fuzz 24 h | interpretador (+resolver) | [#284](https://github.com/loxia-lang/loxia/issues/284) |
+| **F3** | 5–8 | THIR eval em Loxia (codename `loxvm`) | G1–G4 + soak contínuo + fuzz manual | interpretador (+resolver) | [#284](https://github.com/loxia-lang/loxia/issues/284) |
 | **F4** | 8–12 | compilador Loxia (THIR → `.ll` → `cc`) | G1–G4 + I4 + erros | lowering+driver | a abrir no fim de F3 |
 | **F5** | 12–15 | front Loxia + ponte AST JSON | AST/JSON/diagnósticos 100% | frontend (+loader) | a abrir no fim de F4 |
 | **F6** | 15–18+ | checker Loxia | paridade de `--check` + bootstrap | checker | a abrir no fim de F5 |
@@ -91,8 +91,9 @@ Dependências que não podem ser ignoradas:
   `math`, `io`, `os`, `time`, `fs`, `digest`, `regex_engine`), iterador de usuário e
   `--sandbox` aplicado pelo avaliador. **S7 entregue em 2026-11-30**: harness/relatório
   (`281/281` avaliador + `101/101` refusal + `11/11` deferred), ledger com a entrada gênese,
-  robustez de payload e fuzz smoke (207 casos/0 divergências); restam a campanha de 24 h e o
-  N=28 no S8 (CI/soak) antes do G2.
+  robustez de payload e fuzz smoke (207 casos/0 divergências). **S8** entrega o smoke por PR,
+  o soak diário na branch `soak` e o `make thir-eval-status` do G2 contínuo; a F4 pode
+  começar em paralelo.
 - **F5 precisa da ponte AST JSON.** Sem ela, o checker Python não tem o que consumir e o
   front fica pinado; a fase não congela.
 - **F4 e F3 podem andar em paralelo** (ambas consomem THIR), mas F4 depende de F3 ser um
@@ -126,7 +127,7 @@ Um módulo congela quando **todos** valem. O portão é verificável; a data nã
 | Portão | Critério | Como medir |
 | --- | --- | --- |
 | **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, 281 em 2026-11-30) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, 112 = 101 refusal + 11 deferred), byte a byte | `tests/corpus_manifest.py` + `tests/thir_eval_parity.py` (ADR-0159) |
-| **G2 Soak** | 4 semanas / 1 corrida completa por dia (N=28) sem divergência; fuzz de 24 h sem diff | ledger `tests/thir_eval/soak.json` + campanha de fuzz |
+| **G2 Soak** | sinal contínuo: **X dias verdes + Y h de fuzz** (owner; recomendação 7 + 2), com `corpus_hash`/`engine_hash` fixos; sem bloqueio de 28 dias/24 h | `make thir-eval-status` + ledger na branch `soak` |
 | **G3 Default** | o substituto é o caminho padrão; o antigo só roda no corpus congelado | flag/engine padrão |
 | **G4 Docs** | `spec/garantias.md` + ADR + CHANGELOG registram o congelamento e a cobertura ("linguagem ≤ versão N") | diff de docs revisado |
 | **G5 Remoção** | após 2 releases sem rollback, mover para `oracle/` (read-only) ou remover | release notes |
@@ -142,8 +143,8 @@ Não use LOC como progresso. Use:
 | --- | --- | --- |
 | `parity_<módulo>` | casos que batem / total | 100% |
 | `open_divergences` | divergências abertas | 0, tendência zero |
-| `soak_days` | dias desde a última divergência | ≥ 28 |
-| `fuzz_hours` | horas de diferencial aleatório sem diff | ≥ 24 |
+| `soak_days` | dias verdes consecutivos com os mesmos hashes | X do owner (recomendação 7) |
+| `fuzz_hours` | horas de diferencial manual sem diff | Y do owner (recomendação 2) |
 | `default_engine` | qual motor `run`/`build` usa | substituto = verdadeiro |
 | `python_imports_from_<módulo>` | acoplamento residual | 0 (teste de camadas) |
 | `pending` | lacunas declaradas no corpus | ≤ 5% (ADR-0064) |

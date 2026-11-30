@@ -27,6 +27,7 @@ import contextlib
 import difflib
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -35,10 +36,11 @@ import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
 from tests.inprocess import run_cli
@@ -62,6 +64,8 @@ DIFF_CHARS = 4000
 BLOCK_EVALUATOR = "avaliador"
 BLOCK_REFUSALS = "recusas"
 LEVELS_ORDER = (*LEVELS, BLOCK_REFUSALS)
+SMOKE_REFUSAL = "tests/cases/errors/any_call.lx"
+SMOKE_DEFERRED = "tests/cases/errors/undefined_assignment.lx"
 
 
 class Outcome(StrEnum):
@@ -132,14 +136,28 @@ def _refusal_cases() -> list[Case]:
     ]
 
 
+def smoke_cases() -> list[Case]:
+    """Um caso por nível + um `refusal` + um `deferred` (o smoke do PR)."""
+    cases = [
+        Case(path=paths[0], block=BLOCK_EVALUATOR, level=level)
+        for level, paths in LEVELS.items()
+        if paths
+    ]
+    cases.append(Case(path=SMOKE_REFUSAL, block=BLOCK_REFUSALS, level=BLOCK_REFUSALS))
+    cases.append(Case(path=SMOKE_DEFERRED, block=BLOCK_REFUSALS, level=BLOCK_REFUSALS))
+    return cases
+
+
 def all_cases() -> list[Case]:
     """Corpus inteiro na ordem estável do relatório (avaliador, depois recusas)."""
     return _evaluator_cases() + _refusal_cases()
 
 
-def select_cases(level: str = "", filter_text: str = "") -> list[Case]:
+def select_cases(level: str = "", filter_text: str = "", *, smoke: bool = False) -> list[Case]:
     """Recorta o corpus por nível/bloco e por substring do caminho."""
-    if level in ("", "all"):
+    if smoke:
+        cases = smoke_cases()
+    elif level in ("", "all"):
         cases = all_cases()
     elif level == BLOCK_EVALUATOR:
         cases = _evaluator_cases()
@@ -694,6 +712,106 @@ def append_ledger(path: Path, entry: dict[str, object]) -> str:
     return run_id
 
 
+@dataclass(frozen=True)
+class LedgerStatus:
+    """Resumo do ledger para o G2 contínuo (sem gate fixo de 28 dias)."""
+
+    entries: int
+    parity: int
+    fuzz: int
+    soak_days: int
+    fuzz_seconds: int
+    last_parity: str
+    last_hashes: tuple[str, str] | None
+
+    def text(self) -> str:
+        lines = [
+            f"entries: {self.entries} (parity {self.parity}, fuzz {self.fuzz})",
+            f"soak_days: {self.soak_days}",
+            f"fuzz_seconds: {self.fuzz_seconds} ({self.fuzz_seconds / 3600:.2f} h)",
+        ]
+        if self.last_parity:
+            lines.append(f"last_parity: {self.last_parity}")
+        if self.last_hashes is not None:
+            lines.append(f"corpus_hash: {self.last_hashes[0]}")
+            lines.append(f"engine_hash: {self.last_hashes[1]}")
+        return "\n".join(lines)
+
+
+def _pass_equals_total(entry: dict[str, Any]) -> bool:
+    counts = entry.get("counts")
+    if not isinstance(counts, dict):
+        return False
+    by_outcome = counts.get("by_outcome")
+    return isinstance(by_outcome, dict) and by_outcome.get("pass") == counts.get("total")
+
+
+def _soak_days(entries: list[dict[str, Any]]) -> int:
+    """Dias limpos consecutivos com os mesmos hashes da última entrada de soak."""
+    soaks = [
+        entry
+        for entry in entries
+        if entry.get("kind") == "parity"
+        and entry.get("soak") is True
+        and not entry.get("divergences")
+        and _pass_equals_total(entry)
+    ]
+    if not soaks:
+        return 0
+    latest = soaks[-1]
+    target = (str(latest.get("corpus_hash")), str(latest.get("engine_hash")))
+    days = sorted(
+        {
+            date.fromisoformat(str(entry["date"]))
+            for entry in soaks
+            if (str(entry.get("corpus_hash")), str(entry.get("engine_hash"))) == target
+        }
+    )
+    run = 1
+    for previous, following in itertools.pairwise(days):
+        run = run + 1 if following - previous == timedelta(days=1) else 1
+    return run
+
+
+def summarize_entries(entries: list[dict[str, Any]]) -> LedgerStatus:
+    parity = [entry for entry in entries if entry.get("kind") == "parity"]
+    fuzz = [entry for entry in entries if entry.get("kind") == "fuzz"]
+    last = parity[-1] if parity else None
+    last_parity = ""
+    last_hashes: tuple[str, str] | None = None
+    if last is not None:
+        counts = last.get("counts")
+        total = counts.get("total", "?") if isinstance(counts, dict) else "?"
+        by_outcome = counts.get("by_outcome", {}) if isinstance(counts, dict) else {}
+        passed = by_outcome.get("pass", "?") if isinstance(by_outcome, dict) else "?"
+        last_parity = f"{last.get('date')} pass={passed}/{total} soak={last.get('soak')}"
+        last_hashes = (str(last.get("corpus_hash")), str(last.get("engine_hash")))
+    fuzz_seconds = 0
+    for entry in fuzz:
+        duration = entry.get("duration_s")
+        if isinstance(duration, int):
+            fuzz_seconds += duration
+    return LedgerStatus(
+        entries=len(entries),
+        parity=len(parity),
+        fuzz=len(fuzz),
+        soak_days=_soak_days(entries),
+        fuzz_seconds=fuzz_seconds,
+        last_parity=last_parity,
+        last_hashes=last_hashes,
+    )
+
+
+def ledger_summary(path: Path) -> LedgerStatus:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or document.get("schema_version") != LEDGER_SCHEMA_VERSION:
+        raise ValueError(f"{path}: unsupported ledger schema")
+    entries = document.get("entries")
+    if not isinstance(entries, list):
+        raise ValueError(f"{path}: ledger has no 'entries' list")
+    return summarize_entries([entry for entry in entries if isinstance(entry, dict)])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="thir_eval_parity",
@@ -710,15 +828,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a corrida ao ledger")
     parser.add_argument("--soak", action="store_true", help="marca a entrada do ledger como soak")
+    parser.add_argument(
+        "--smoke", action="store_true", help="1 caso por nível + refusal + deferred"
+    )
+    parser.add_argument("--status", action="store_true", help="resume o ledger e sai")
     args = parser.parse_args(argv)
 
+    if args.status:
+        if args.level or args.filter or args.smoke or args.soak:
+            parser.error("--status cannot be combined with corpus selection")
+        ledger_path = args.ledger or (ROOT / "tests/thir_eval/soak.json")
+        try:
+            print(ledger_summary(ledger_path).text())
+        except (OSError, ValueError) as error:
+            print(f"cannot read the ledger: {error}", file=sys.stderr)
+            return EXIT_INTERNAL
+        return EXIT_OK
+    if args.smoke and args.level:
+        parser.error("--smoke cannot be combined with --level")
+    if args.smoke and (args.ledger is not None or args.soak):
+        parser.error("--smoke does not record a ledger entry")
     if args.soak and args.ledger is None:
         parser.error("--soak requires --ledger")
-    if args.soak and (args.level not in ("", "all") or args.filter):
+    if args.soak and (args.smoke or args.level not in ("", "all") or args.filter):
         parser.error("--soak requires the full corpus")
 
     try:
-        cases = select_cases(args.level, args.filter)
+        cases = select_cases(args.level, args.filter, smoke=args.smoke)
     except ValueError as error:
         parser.error(str(error))
     if not cases:

@@ -14,7 +14,7 @@ FUZZ_LEDGER ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-soak thir-eval-fuzz
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -37,6 +37,8 @@ help:
 	@echo "make thir-eval                 harness de paridade do THIR eval (ADR-0159)"
 	@echo "make thir-eval LEVEL=l4        recorte por nível (pending/avaliador/recusas)"
 	@echo "make thir-eval-pytest          wrapper pytest do harness (xdist)"
+	@echo "make thir-eval-smoke           smoke de PR: 1 caso/nível + refusal + deferred"
+	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
 	@echo "make thir-parity               alias histórico de thir-eval"
@@ -101,6 +103,12 @@ thir-eval:
 thir-eval-pytest:
 	-LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run python main.py run --engine=thir tests/cases/literals.lx >/dev/null
 	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -m thir_eval -n $(TEST_JOBS) -o addopts=""
+
+thir-eval-smoke:
+	LOX_REQUIRE_LLVM=1 uv run python tests/thir_eval_parity.py --smoke
+
+thir-eval-status:
+	uv run python tests/thir_eval_parity.py --status
 
 thir-eval-soak:
 	LOX_REQUIRE_LLVM=1 uv run python tests/thir_eval_parity.py \

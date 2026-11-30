@@ -1,0 +1,88 @@
+name: THIR eval soak
+
+# Uma corrida completa por dia na branch `soak` (o código congelado do início da
+# janela). O ledger é append-only; a branch não dispara o CI de PR. O merge para
+# `dev` é semanal/manual (o gate lê o ledger da branch).
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: thir-eval-soak
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    name: Daily soak (393 cases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Use the frozen soak branch when it exists
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin soak || true
+          if git rev-parse --verify origin/soak >/dev/null 2>&1; then
+            git switch -C soak origin/soak
+          else
+            git switch -C soak
+          fi
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the evaluator build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: thir-soak-${{ runner.os }}-${{ hashFiles('loxia_core/thir_eval/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            thir-soak-${{ runner.os }}-
+      - run: uv sync --locked --all-groups --extra llvm
+
+      - name: Full corpus + ledger append
+        id: soak
+        continue-on-error: true
+        env:
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: |
+          uv run python tests/thir_eval_parity.py \
+            --ledger tests/thir_eval/soak.json --soak --report soak-report.md
+
+      - name: Commit the ledger entry
+        if: always()
+        run: |
+          git add tests/thir_eval/soak.json
+          if git diff --cached --quiet; then
+            echo "no ledger change"
+          else
+            day="$(date -u +%F)"
+            git commit -s -m "chore(thir-eval): daily soak ${day}"
+            git push origin HEAD:soak
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thir-eval-soak-report
+          path: soak-report.md
+          if-no-files-found: ignore
+
+      - name: Fail on a red soak
+        if: steps.soak.outcome == 'failure'
+        run: exit 1
