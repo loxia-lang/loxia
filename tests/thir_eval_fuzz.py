@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -207,6 +208,30 @@ def _fuzz_entry(
     }
 
 
+def _warm_evaluator(timeout: int = 180) -> None:
+    """Compila o avaliador uma vez; o build não entra no orçamento de um caso."""
+    try:
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "main.py"),
+                "run",
+                "--engine=thir",
+                "tests/cases/literals.lx",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"fuzz: warm-up skipped ({error})", file=sys.stderr)
+        return
+    if done.returncode != 0:
+        print(f"fuzz: warm-up failed with exit {done.returncode}", file=sys.stderr)
+
+
 def _campaign(args: argparse.Namespace) -> int:
     if missing_toolchain() is not None:
         print("fuzz needs the native toolchain (llvmlite, cc, libgc)", file=sys.stderr)
@@ -215,6 +240,8 @@ def _campaign(args: argparse.Namespace) -> int:
     if not bases:
         print(f"no base case for filter {args.filter!r}", file=sys.stderr)
         return 2
+
+    _warm_evaluator()
 
     rng = random.Random(args.seed)
     start = time.monotonic()

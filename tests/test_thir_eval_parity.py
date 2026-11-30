@@ -9,6 +9,7 @@ próprio (`make thir-eval-pytest`) com xdist.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -138,6 +139,17 @@ def test_status_do_ledger_reseta_com_hash_novo() -> None:
     ]
 
     assert summarize_entries(entries).soak_days == 1
+
+
+def test_oracle_timeout_vira_skip(tmp_path: Path) -> None:
+    source = tmp_path / "hang.lx"
+    source.write_text("while true {\n}\n", encoding="utf-8")
+    case = Case(path=str(source), block=BLOCK_EVALUATOR, level="fuzz")
+
+    result = run_case(case, timeout=1, toolchain_missing=False)
+
+    assert result.outcome is Outcome.SKIP
+    assert "timeout" in result.detail
 
 
 def test_exit_code_por_categoria() -> None:

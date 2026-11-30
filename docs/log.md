@@ -2111,3 +2111,14 @@ próxima release ao `main`).
   mudaram; `soak-daily`/`soak-install` não entram na cobertura.
 
 <!-- triaged: bbc9b3d -->
+
+## 2026-11-30 — merge do runner local
+
+Intervalo: `4d5dcea..74e8d57` (squash do runner local do soak).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve G2 contínuo e o
+  ledger na branch `soak`; o runner é operacional.
+- `docs/tech/python-coverage.md` — **no-change**: coverage/pisos inalterados;
+  `soak-daily`/`soak-install` não entram na cobertura.
+
+<!-- triaged: 74e8d57 -->

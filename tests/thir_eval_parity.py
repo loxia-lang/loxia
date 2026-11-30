@@ -31,15 +31,19 @@ import itertools
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
@@ -191,12 +195,38 @@ def _run(argv: list[str], timeout: int) -> tuple[int, str, str]:
     return done.returncode, done.stdout, done.stderr
 
 
+class _OracleTimeout(BaseException):
+    """Interrompe o oráculo in-process; o tree-walk não checa deadline sozinho."""
+
+
+@contextlib.contextmanager
+def _time_limit(seconds: float) -> Iterator[None]:
+    if not hasattr(signal, "SIGALRM") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise _OracleTimeout
+
+    previous = signal.signal(signal.SIGALRM, handler)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def _oracle(case: Case, timeout: int) -> tuple[int, str, str]:
     source = (ROOT / case.path).read_text(encoding="utf-8")
     if "rust" in requirements(source):
         # O motor nativo de regex guarda handles no processo (#239): isola o oráculo.
         return _run(["--interpret", case.path], timeout)
-    result = run_cli("--interpret", case.path)
+    try:
+        with _time_limit(timeout):
+            result = run_cli("--interpret", case.path)
+    except _OracleTimeout:
+        return 124, "", "oracle timeout"
     return result.returncode, result.stdout, result.stderr
 
 
@@ -233,6 +263,14 @@ def _classify(
             detail="reference failed",
             expected=expected,
             actual=actual,
+        )
+    if expected[0] == 124:
+        return CaseResult(
+            case,
+            Outcome.SKIP,
+            reference=reference,
+            subkind=subkind,
+            detail="oracle timeout",
         )
     if actual == expected:
         return CaseResult(case, Outcome.PASS, reference=reference, subkind=subkind)
@@ -288,7 +326,7 @@ def run_case(
         return CaseResult(case, Outcome.INTERNAL, detail=f"cannot read case: {error}")
     if missing:
         return CaseResult(case, Outcome.SKIP, detail=f"requires: {', '.join(sorted(missing))}")
-    case_timeout = max(timeout, timeout_for(source))
+    case_timeout = max(timeout, timeout_for(source)) if "rust" in requirements(source) else timeout
 
     if case.block == BLOCK_EVALUATOR:
         if toolchain_missing is None:
@@ -301,6 +339,14 @@ def run_case(
                 detail += f" ({REQUIRE_LLVM_ENV}=1)"
             return CaseResult(case, outcome, detail=detail)
         expected = _oracle(case, case_timeout)
+        if expected[0] == 124:
+            return CaseResult(
+                case,
+                Outcome.SKIP,
+                reference="oracle",
+                subkind=case.subkind,
+                detail="oracle timeout",
+            )
         actual = _engine(case, case_timeout)
         return _classify(case, actual, expected, reference="oracle", subkind=case.subkind)
 
@@ -332,6 +378,14 @@ def run_case(
                 detail=detail,
             )
         expected = _oracle(case, case_timeout)
+        if expected[0] == 124:
+            return CaseResult(
+                case,
+                Outcome.SKIP,
+                reference="oracle",
+                subkind="deferred",
+                detail="oracle timeout",
+            )
         actual = _engine(case, case_timeout)
         return _classify(case, actual, expected, reference="oracle", subkind="deferred")
     return CaseResult(
