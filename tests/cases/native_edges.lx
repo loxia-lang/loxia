@@ -1,0 +1,55 @@
+# Native namespaces: NaN, overflow e mensagens de validação no THIR eval (S6).
+print(math.sqrt(-1.0))
+print(math.abs(-9223372036854775807 - 1))
+print(math.clamp(math.sqrt(-1.0), 0, 1))
+try {
+  print(math.floor(1e300))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  print(math.ceil(1e300))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  print(math.round(1e300))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  print(math.trunc(1e300))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  print(math.clamp(1, 5, 0))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  print(io.readUtf8(-1))
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  time.sleep(-1)
+} except RuntimeError as error {
+  print(error.message)
+}
+try {
+  os.exit(300)
+} except RuntimeError as error {
+  print(error.message)
+}
+# expect: NaN
+# expect: -9223372036854775808
+# expect: NaN
+# expect: math.floor() requires a finite Float in Int range.
+# expect: math.ceil() requires a finite Float in Int range.
+# expect: math.round() requires a finite Float in Int range.
+# expect: math.trunc() requires a finite Float in Int range.
+# expect: math.clamp() requires low <= high.
+# expect: io.readUtf8() expects a non-negative count.
+# expect: time.sleep() expects a non-negative duration.
+# expect: os.exit() expects a code between 0 and 255.

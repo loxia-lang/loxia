@@ -899,6 +899,22 @@ fn mapEqual(first: MapValue, second: MapValue, seen: Map[String, Bool]) -> Bool 
   return true
 }
 
+# Namespaces nativos são valores de módulo no oráculo (`<native module N>`); os
+# builtins-função (`len`, `print`, ...) continuam `<native fn>`.
+fn isNativeNamespace(name: String) -> Bool {
+  return name == "Int" or
+    name == "Float" or
+    name == "math" or
+    name == "io" or
+    name == "os" or
+    name == "time" or
+    name == "fs" or
+    name == "digest" or
+    name == "Bytes" or
+    name == "regex_engine" or
+    name == "process"
+}
+
 # `repr` contract: string citada/escapada no topo; o resto é o `stringify` normal.
 fn reprValue(value: Any) -> String {
   if value is String {
@@ -1062,6 +1078,10 @@ fn renderSeen(value: Any, seen: Map[Int, Bool]) -> String {
     return "<fn ${name}>"
   }
   if value is Builtin {
+    val builtin = value as Builtin
+    if isNativeNamespace(builtin.name) {
+      return "<native module ${builtin.name}>"
+    }
     return "<native fn>"
   }
   if value is BoundMethod {
@@ -3800,8 +3820,8 @@ class Evaluator {
           return math.clamp(arguments[0] as Int, arguments[1] as Int, arguments[2] as Int)
         }
         return math.clamp(toFloat(arguments[0]), toFloat(arguments[1]), toFloat(arguments[2]))
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
+      } except RuntimeError as _error {
+        this.fail("R1000", "math.clamp() requires low <= high.", span)
       }
       return nil
     }
@@ -3813,19 +3833,25 @@ class Evaluator {
       if arguments[0] is Int {
         return arguments[0]
       }
+      val value = arguments[0] as Float
+      # O runtime do avaliador emite "Can't cast this Float to Int."; o oráculo tem
+      # mensagem própria por função. Normaliza as duas bordas (NaN e faixa).
+      if value != value {
+        this.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
+      }
       try {
         if member == "floor" {
-          return math.floor(arguments[0] as Float)
+          return math.floor(value)
         }
         if member == "ceil" {
-          return math.ceil(arguments[0] as Float)
+          return math.ceil(value)
         }
         if member == "round" {
-          return math.round(arguments[0] as Float)
+          return math.round(value)
         }
-        return math.trunc(arguments[0] as Float)
-      } except RuntimeError as error {
-        this.fail("R1000", error.message, span)
+        return math.trunc(value)
+      } except RuntimeError as _error {
+        this.fail("R1000", "math.${member}() requires a finite Float in Int range.", span)
       }
       return nil
     }
@@ -3834,11 +3860,7 @@ class Evaluator {
       if not isNumber(arguments[0]) {
         this.fail("R1000", "math.sqrt() expects numbers.", span)
       }
-      val number = toFloat(arguments[0])
-      if number < 0.0 {
-        return 0.0 / 0.0
-      }
-      return math.sqrt(number)
+      return math.sqrt(toFloat(arguments[0]))
     }
     gap("TNative/math.${member}", span)
     return nil
@@ -3868,18 +3890,33 @@ class Evaluator {
     }
     if member == "readAll" {
       this.checkFixedArity(0, len(arguments), span)
-      return io.readAll()
+      try {
+        return io.readAll()
+      } except RuntimeError as error {
+        this.fail("R1000", error.message, span)
+      }
+      return nil
     }
     if member == "readLine" {
       this.checkFixedArity(0, len(arguments), span)
-      return io.readLine()
+      try {
+        return io.readLine()
+      } except RuntimeError as error {
+        this.fail("R1000", error.message, span)
+      }
+      return nil
     }
     if member == "readUtf8" {
       this.checkFixedArity(1, len(arguments), span)
       if not (arguments[0] is Int) {
         this.fail("R1000", "io.readUtf8() expects a non-negative count.", span)
       }
-      return io.readUtf8(arguments[0] as Int)
+      try {
+        return io.readUtf8(arguments[0] as Int)
+      } except RuntimeError as error {
+        this.fail("R1000", error.message, span)
+      }
+      return nil
     }
     if member == "readFile" {
       this.checkFixedArity(1, len(arguments), span)
@@ -3903,7 +3940,7 @@ class Evaluator {
     if member == "exit" {
       this.checkFixedArity(1, len(arguments), span)
       if not (arguments[0] is Int) or (arguments[0] as Int) < 0 or (arguments[0] as Int) > 255 {
-        this.fail("R1000", "os.exit() expects an exit code in 0..255.", span)
+        this.fail("R1000", "os.exit() expects a code between 0 and 255.", span)
       }
       os.exit(arguments[0] as Int)
       return nil
@@ -3929,7 +3966,11 @@ class Evaluator {
       if not (arguments[0] is Int) {
         this.fail("R1000", "time.sleep() expects milliseconds.", span)
       }
-      time.sleep(arguments[0] as Int)
+      try {
+        time.sleep(arguments[0] as Int)
+      } except RuntimeError as error {
+        this.fail("R1000", error.message, span)
+      }
       return nil
     }
     gap("TNative/time.${member}", span)
@@ -4357,11 +4398,19 @@ fn traceLine(frame: Any) -> String {
 
 fn start() -> Nil {
   val argv = args()
-  if len(argv) < 1 {
+  # `--sandbox` é uma flag interna do avaliador (antes do payload), não um arg do
+  # programa: `args()` do programa avaliado não a vê e o ambiente não é canal.
+  var sandbox = false
+  var payloadIndex = 0
+  if len(argv) > 0 and textField(argv[0]) == "--sandbox" {
+    sandbox = true
+    payloadIndex = 1
+  }
+  if len(argv) <= payloadIndex {
     abort("E4002", "the THIR evaluator needs a payload path.")
     return
   }
-  val path = argv[0]
+  val path = argv[payloadIndex]
   val text = match fs.readText(path) {
     Result.Ok(value) => value
     Result.Err(_error) => ""
@@ -4430,13 +4479,13 @@ fn start() -> Nil {
     }
   }
   var scriptArgs: List[Any] = []
-  var argument = 1
+  var argument = payloadIndex + 1
   while argument < len(argv) {
     scriptArgs.push(argv[argument])
     argument = argument + 1
   }
   val evaluator = Evaluator(root, scriptArgs)
-  evaluator.sandbox = os.getenv("LOX_THIR_SANDBOX") == "1"
+  evaluator.sandbox = sandbox
   try {
     evaluator.run()
   } except RaiseSignal as raised {

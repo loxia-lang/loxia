@@ -164,6 +164,7 @@
     "tests/cases/multiline_strings.lx": "6c324af980a80feec4ed1ab8a49f50b70d50cbfc955ee6bda6c4f85d6f5cfa30",
     "tests/cases/narrowed_index.lx": "0e5a8d910755a84e2cd97c2ebe3fb24775de805578c27e5400c5e0ff8d22d7ac",
     "tests/cases/narrowing_write_shape.lx": "7933e6df7c390ba12f20a18a8cb6ed50c5b480f095e2f5768be6ff29c2a073f6",
+    "tests/cases/native_edges.lx": "4613c8dd1ba5c733f7a51712b86a3a437aede756d157472476452026542eb1c4",
     "tests/cases/nested_destructure.lx": "71232fcee33c5b971aaa537f9ccb851289bbde0969e302f30c8563d96027c219",
     "tests/cases/nil_aware.lx": "19347c9d8c6b02ae87ff6215dbe3a7b3055a4446823493ffa13b59b376f02750",
     "tests/cases/nil_value.lx": "9aa88de19e2dd42e53691bd059048ad2d49ad7d33e914bbd48dc604a9b18bfe6",

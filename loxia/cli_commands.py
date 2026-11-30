@@ -282,7 +282,6 @@ def _execute_native(
     binary: Path,
     *,
     extra_args: Sequence[str] = (),
-    sandbox: bool = False,
 ) -> NoReturn:
     """Executa o binário com o stdio herdado; exit code e timeout são os do CLI.
 
@@ -291,17 +290,9 @@ def _execute_native(
     """
     milliseconds = getattr(args, "timeout", None)
     script_args = list(getattr(args, "script_args", None) or ())
-    environment = None
-    if sandbox:
-        # O avaliador é que aplica o perfil (ADR-0112): o CLI não tem como negar as
-        # primitivas ambientais do programa avaliado, e o evaluator não recebe argv extra
-        # (args()[0] continua o payload; ADR-0157 §5).
-        environment = dict(os.environ)
-        environment["LOX_THIR_SANDBOX"] = "1"
     try:
         process = subprocess.Popen(
             [str(binary), *extra_args, *script_args],
-            env=environment,
             # Sessão própria: o `--timeout` mata o grupo do programa sem levar o
             # CLI junto (o Ctrl-C do terminal continua chegando no CLI, que
             # termina o filho no `KeyboardInterrupt`).
@@ -498,13 +489,12 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             if evaluator.toolchain_missing():
                 print(_THIR_TOOLCHAIN_HINT, file=sys.stderr)
             sys.exit(65)
-        _execute_native(
-            lox,
-            args,
-            binary,
-            extra_args=(str(payload),),
-            sandbox=getattr(args, "sandbox", False),
+        # `--sandbox` é flag do avaliador, antes do payload; o programa não a vê em
+        # `args()` e o ambiente herdado não liga o perfil (ADR-0157 §5/§6).
+        payload_args = (
+            ("--sandbox", str(payload)) if getattr(args, "sandbox", False) else (str(payload),)
         )
+        _execute_native(lox, args, binary, extra_args=payload_args)
     finally:
         if not keep:
             payload.unlink(missing_ok=True)
