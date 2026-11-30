@@ -1944,3 +1944,16 @@ nativas, render de namespaces e canal do sandbox).
   avaliador.
 
 <!-- triaged: f481a8f -->
+
+## 2026-11-29 — rebase da pilha do THIR eval em `dev`
+
+Intervalo: `b172528`..`794c0f4` (rebase dos PRs #313–#318 sobre `dev` depois do merge do
+#317; sem mudança de código, só reaplicação de commits).
+
+- `docs/tech/mcp.md` — **no-change**: o rebase não toca LSP/MCP/servidor.
+- `docs/tech/test-report.md` — **no-change**: o relatório de testes não muda; os números
+  continuam 3.759 passed / 18 xfailed.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos; a página já
+  foi atualizada pelo #313 e o rebase só reaplicou os commits.
+
+<!-- triaged: 794c0f4 -->
