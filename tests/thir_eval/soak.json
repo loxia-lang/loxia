@@ -55,6 +55,48 @@
       "run_id": "2026-11-30-f0fbec8ce3f2-fuzz-001",
       "seed": 1,
       "soak": false
+    },
+    {
+      "commit": "4d5dceaa932ba7387c5d4378bd55982bb8d37ceb",
+      "corpus_hash": "e01003636dcdbbf8bb5eb531f29bc48eda2f7e7c2df34c1c6a9f8bc7f1ad0265",
+      "counts": {
+        "by_block": {
+          "avaliador": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 281,
+            "skip": 0
+          },
+          "recusas": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 112,
+            "skip": 0
+          }
+        },
+        "by_category": {
+          "deferred": 11,
+          "normal": 278,
+          "pending": 3,
+          "refusal": 101
+        },
+        "by_outcome": {
+          "divergence": 0,
+          "gap": 0,
+          "internal": 0,
+          "pass": 393,
+          "skip": 0
+        },
+        "total": 393
+      },
+      "date": "2026-11-30",
+      "divergences": [],
+      "engine_hash": "02ceba08a9500edd7e9d7d99c9293bcbd57b987a0bc5371893637483b989f2ee",
+      "kind": "parity",
+      "run_id": "2026-11-30-4d5dceaa932b-parity-001",
+      "soak": true
     }
   ],
   "schema_version": 1
