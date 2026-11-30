@@ -2070,3 +2070,19 @@ fix do loader encontrado pelo fuzz).
   o modelo/serialização do THIR não mudou.
 
 <!-- triaged: 21e2738 -->
+
+## 2026-11-30 — correções da convergência do S7
+
+Intervalo: `0d153d4..5e31a98` (soak só com `pass == total`, recusa 65 diferente vira
+divergência, ADR reconciliada e path do fuzz sanitizado).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness continua verdadeira; o fix
+  endurece a elegibilidade do soak, sem mudar a decisão.
+- `docs/spec/erros.md` — **no-change**: nenhum código/mensagem mudou; o fix do loader só
+  impede o traceback.
+- `docs/spec/semantica.md` — **no-change**: a regra de imports antes de statements já era a
+  documentada; o comportamento observável do erro não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` não mudou; o
+  `thir-eval-soak` só passou a exigir `LOX_REQUIRE_LLVM=1`.
+
+<!-- triaged: 5e31a98 -->

@@ -103,7 +103,8 @@ thir-eval-pytest:
 	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -m thir_eval -n $(TEST_JOBS) -o addopts=""
 
 thir-eval-soak:
-	uv run python tests/thir_eval_parity.py --ledger tests/thir_eval/soak.json --soak
+	LOX_REQUIRE_LLVM=1 uv run python tests/thir_eval_parity.py \
+		--ledger tests/thir_eval/soak.json --soak
 
 thir-eval-fuzz:
 	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) \

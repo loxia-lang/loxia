@@ -15,6 +15,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests.thir_eval_parity import LEDGER_SCHEMA_VERSION, append_ledger
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,15 @@ def _entries() -> list[dict[str, Any]]:
     return entries
 
 
+def _pass_equals_total(entry: dict[str, Any]) -> bool:
+    """Um dia de soak só vale se o corpus inteiro passou (sem skip)."""
+    counts = entry.get("counts")
+    if not isinstance(counts, dict):
+        return True
+    by_outcome = counts.get("by_outcome")
+    return isinstance(by_outcome, dict) and by_outcome.get("pass") == counts.get("total")
+
+
 def _soak_days(entries: list[dict[str, Any]]) -> int:
     """Maior sequência de dias `soak` limpos e consecutivos."""
     days = sorted(
@@ -51,6 +62,7 @@ def _soak_days(entries: list[dict[str, Any]]) -> int:
             if entry.get("kind") == "parity"
             and entry.get("soak") is True
             and not entry.get("divergences")
+            and _pass_equals_total(entry)
         }
     )
     if not days:
@@ -120,6 +132,9 @@ def test_soak_days_consecutivos() -> None:
     assert _soak_days([item("2026-01-01"), item("2026-01-03")]) == 1
     assert _soak_days([item("2026-01-01", soak=False)]) == 0
     assert _soak_days([item("2026-01-01"), item("2026-01-02", divergences=[{"case": "x"}])]) == 1
+    skipped = item("2026-01-01")
+    skipped["counts"] = {"total": 2, "by_outcome": {"pass": 1, "skip": 1}}
+    assert _soak_days([skipped]) == 0
 
 
 def test_append_ledger_atomico(tmp_path: Path) -> None:
@@ -147,3 +162,25 @@ def test_append_ledger_atomico(tmp_path: Path) -> None:
     assert second.endswith("-002")
     document = json.loads(path.read_text(encoding="utf-8"))
     assert [entry["run_id"] for entry in document["entries"]] == [first, second]
+
+
+def test_append_ledger_recusa_soak_com_skip(tmp_path: Path) -> None:
+    path = tmp_path / "soak.json"
+    entry: dict[str, Any] = {
+        "kind": "parity",
+        "date": "2026-11-30",
+        "commit": "a" * 40,
+        "corpus_hash": "b" * 64,
+        "engine_hash": "c" * 64,
+        "soak": True,
+        "counts": {
+            "total": 2,
+            "by_outcome": {"pass": 1, "skip": 1, "divergence": 0, "gap": 0, "internal": 0},
+        },
+        "divergences": [],
+    }
+
+    with pytest.raises(ValueError, match="pass == total"):
+        append_ledger(path, entry)
+
+    assert not path.exists()
