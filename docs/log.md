@@ -1940,5 +1940,7 @@ nativas, render de namespaces e canal do sandbox).
 - `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
 - `docs/plano-de-motores.md` — **updated**: G1 em 281 e `make thir-parity` 281/281.
 - `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos.
+- `docs/decisoes.md` — **updated**: a linha do ADR-0157 registra o sandbox aplicado pelo
+  avaliador.
 
-<!-- triaged: fab851a -->
+<!-- triaged: f481a8f -->
