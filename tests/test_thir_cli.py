@@ -166,6 +166,19 @@ def test_field_nao_inicializado_sem_site_como_o_oraculo(tmp_path: Path) -> None:
 
 
 @requires_toolchain
+def test_val_redeclarado_aponta_a_segunda_declaracao(tmp_path: Path) -> None:
+    """Regressão do fuzz: o R1009 aponta a primeira redeclaração, não a última."""
+    case = tmp_path / "redeclare.lx"
+    case.write_text("val x = 0\nval x = 1\nval x = 2\n", encoding="utf-8")
+    thir = _cli("run", "--engine=thir", str(case))
+    oracle = run_cli("--interpret", str(case))
+
+    assert thir.returncode == 70
+    assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
+    assert ":2:5: error[R1009]" in thir.stderr
+
+
+@requires_toolchain
 def test_engine_thir_atribuicao_indefinida_e_r1003() -> None:
     """Regressão do S7 (#284): `UNRESOLVED` é R1003 (undefined), não R1009 (immutable).
 

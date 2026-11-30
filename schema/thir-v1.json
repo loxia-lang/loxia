@@ -3121,6 +3121,16 @@
         "k": {
           "const": "TVarStmt"
         },
+        "name_span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "span": {
           "anyOf": [
             {
@@ -3136,7 +3146,8 @@
         "k",
         "span",
         "decl",
-        "initializer"
+        "initializer",
+        "name_span"
       ],
       "type": "object"
     },
