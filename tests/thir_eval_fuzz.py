@@ -243,8 +243,14 @@ def _campaign(args: argparse.Namespace) -> int:
 
     _warm_evaluator()
 
+    print(
+        f"fuzz: start duration={args.duration}s seed={args.seed} bases={len(bases)}",
+        file=sys.stderr,
+        flush=True,
+    )
     rng = random.Random(args.seed)
     start = time.monotonic()
+    last_progress = start
     deadline = start + args.duration
     cases = 0
     checked = 0
@@ -253,6 +259,15 @@ def _campaign(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory(prefix="lox-fuzz-") as directory:
         candidate = Path(directory) / "candidate.lx"
         while time.monotonic() < deadline:
+            now = time.monotonic()
+            if args.progress > 0 and now - last_progress >= args.progress:
+                print(
+                    f"fuzz: {cases} cases, {checked} checked, {len(divergences)} divergences, "
+                    f"{int(now - start)}s/{args.duration}s",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                last_progress = now
             if args.max_cases and cases >= args.max_cases:
                 break
             base = rng.choice(bases)
@@ -338,10 +353,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a campanha ao ledger")
     parser.add_argument("--stop-on-failure", action="store_true", help="para na primeira falha")
+    parser.add_argument(
+        "--progress",
+        type=int,
+        default=10,
+        help="segundos entre linhas de progresso (0 desliga)",
+    )
     parser.add_argument("--minimize-attempts", type=int, default=200, help="limite do delta-debug")
     args = parser.parse_args(argv)
     if args.duration < 0:
         parser.error("--duration must be >= 0")
+    if args.progress < 0:
+        parser.error("--progress must be >= 0")
     if args.minimize_attempts < 1:
         parser.error("--minimize-attempts must be >= 1")
     return _campaign(args)
