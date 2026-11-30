@@ -43,7 +43,12 @@ fn exec(state: EvalState, stmt: Any) -> Nil {
     if initializer != nil {
       value = eval(state, initializer)
     }
-    state.declare(id, value, boolField(field(state.declOf(id), "mutable")))
+    state.declare(
+      id,
+      value,
+      boolField(field(state.declOf(id), "mutable")),
+      field(stmt, "name_span"),
+    )
     return
   }
   if kind == "TBlock" {
@@ -114,7 +119,7 @@ fn exec(state: EvalState, stmt: Any) -> Nil {
     val id = intField(field(function, "id"))
     val value = state.makeFunc(function, state.closureSuper())
     state.fnValues[id] = value
-    state.declare(id, value, true)
+    state.declare(id, value, true, field(state.declOf(id), "span"))
     if state.genericDecls.has(id) {
       # A generic function is resolved by `Decl`, not by name: keep this activation's
       # value addressable even when the declaration is a global.
@@ -180,7 +185,12 @@ fn destructure(state: EvalState, pattern: Any, value: Any) -> Nil {
   val kind = kindOf(pattern)
   if kind == "TNamePattern" {
     val decl = intField(field(pattern, "decl"))
-    state.declare(decl, value, boolField(field(state.declOf(decl), "mutable")))
+    state.declare(
+      decl,
+      value,
+      boolField(field(state.declOf(decl), "mutable")),
+      field(state.declOf(decl), "span"),
+    )
     return
   }
   if kind == "TTuplePattern" {
@@ -396,7 +406,7 @@ fn declareClass(state: EvalState, node: Any) -> Nil {
     methods[textField(field(methodNode, "name"))] = state.makeFunc(methodNode, superclass)
   }
   val klass = ClassValue(decl, name, displayName, superclass, interfaces, fields, methods, false)
-  state.declare(decl, klass, true)
+  state.declare(decl, klass, true, field(state.declOf(decl), "span"))
 }
 
 fn declareInterface(state: EvalState, node: Any) -> Nil {
@@ -437,7 +447,7 @@ fn declareEnum(state: EvalState, node: Any) -> Nil {
   if displayName != name {
     state.enums[displayName] = value
   }
-  state.declare(decl, value, false)
+  state.declare(decl, value, false, field(state.declOf(decl), "span"))
 }
 
 # `e.site`/`e.message` de um valor de exceção nativo.

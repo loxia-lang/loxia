@@ -239,7 +239,7 @@ class EvalState {
     return value
   }
 
-  fn declare(id: Int, value: Any, mutable: Bool) -> Nil {
+  fn declare(id: Int, value: Any, mutable: Bool, span: Any) -> Nil {
     val decl = this.declOf(id)
     val name = textField(field(decl, "name"))
     this.mutableAtRuntime[id] = mutable
@@ -247,8 +247,13 @@ class EvalState {
     if not this.inFunction and this.unitDepth == 0 {
       if this.globals.has(name) and not (this.globals[name] as Global).mutable {
         # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
-        # latest declaration's name.
-        this.fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
+        # current declaration's name (a redeclaration reuses the slot, so the `Decl` span
+        # alone would point at the last one).
+        var site = span
+        if site == nil {
+          site = field(decl, "span")
+        }
+        this.fail("R1009", "Can't redeclare immutable variable '${name}'.", site)
       }
       this.globals[name] = Global(value, mutable)
       return
