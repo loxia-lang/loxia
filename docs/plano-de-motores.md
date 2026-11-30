@@ -92,8 +92,9 @@ Dependências que não podem ser ignoradas:
   `--sandbox` aplicado pelo avaliador. **S7 entregue em 2026-11-30**: harness/relatório
   (`281/281` avaliador + `101/101` refusal + `11/11` deferred), ledger com a entrada gênese,
   robustez de payload e fuzz smoke (207 casos/0 divergências). **S8** entrega o smoke por PR,
-  o soak diário na branch `soak` e o `make thir-eval-status` do G2 contínuo; a F4 pode
-  começar em paralelo.
+  o soak diário na branch `soak` e o `make thir-eval-status` do G2 contínuo; o runner diário é
+  `tools/soak_daily.sh` + timer local (`make soak-install`) enquanto o workflow não chega ao
+  `main`. A F4 pode começar em paralelo.
 - **F5 precisa da ponte AST JSON.** Sem ela, o checker Python não tem o que consumir e o
   front fica pinado; a fase não congela.
 - **F4 e F3 podem andar em paralelo** (ambas consomem THIR), mas F4 depende de F3 ser um

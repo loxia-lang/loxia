@@ -68,9 +68,11 @@ toolchain into failure; rust cases are `skip` without cargo. `tools/thir_eval_pa
 The soak ledger is `tests/thir_eval/soak.json` (schema/`soak_days` validated by
 `tests/test_thir_eval_soak.py`). `make thir-eval-smoke` runs one case per level + one refusal +
 one deferred (the PR job); `make thir-eval-status` prints `soak_days`/`fuzz_seconds` for the
-continuous G2. The daily full run is `.github/workflows/thir-eval-soak.yml`, which appends to the
-`soak` branch (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the
-manual campaign; a 24 h block is no longer a gate. Payload robustness lives in
+continuous G2. The daily full run is `tools/soak_daily.sh` (`make soak-daily`), driven by the
+user timer (`make soak-install`) while `.github/workflows/thir-eval-soak.yml` is not on the
+default branch; the workflow takes over once it reaches `main`. Both append to the `soak` branch
+(the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
+campaign; a 24 h block is no longer a gate. Payload robustness lives in
 `tests/test_thir_eval_payload.py`.
 
 ## Backend tests

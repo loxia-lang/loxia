@@ -1,0 +1,8 @@
+[Unit]
+Description=Loxia THIR eval daily soak
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=LOX_REPO=@REPO@
+ExecStart=@REPO@/tools/soak_daily.sh
