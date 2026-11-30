@@ -2002,3 +2002,14 @@ Intervalo: `f54945e..24e097e` (correções do converge: isenção de classe anin
   os budgets continuam os mesmos; `make docs-sync` não reescreveu nada.
 
 <!-- triaged: 24e097e -->
+
+## 2026-11-30 — split do THIR eval (fatia 1: errors/payload)
+
+Intervalo: `24e097e..796c2a0` (inclui o merge do #323 na janela e a extração de
+`errors.lx`/`payload.lx`).
+
+- `docs/spec/garantias.md` — **no-change**: I1–I4, budgets e o status do corpus não
+  mudaram; `make docs-sync` não reescreveu a página e o movimento do avaliador não entra
+  nas `sources:` dela.
+
+<!-- triaged: 796c2a0 -->

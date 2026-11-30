@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR payload accessors shared by eval/exec/call.
+#
+# The payload is a JSON-shaped tree of maps and lists; these helpers are total and never
+# raise, so diagnostics can use them too (ADR-0154).
+fn field(node: Any, name: String) -> Any {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    if map.has(name) {
+      return map[name]
+    }
+  }
+  return nil
+}
+
+fn kindOf(node: Any) -> String {
+  return textField(field(node, "k"))
+}
+
+fn textField(value: Any) -> String {
+  if value is String {
+    return value as String
+  }
+  return ""
+}
+
+fn intField(value: Any) -> Int {
+  if value is Int {
+    return value as Int
+  }
+  return 0
+}
+
+fn boolField(value: Any) -> Bool {
+  if value is Bool {
+    return value as Bool
+  }
+  return false
+}
+
+fn asList(value: Any) -> List[Any] {
+  if value is List[Any] {
+    return value as List[Any]
+  }
+  return []
+}
+
+# Functions with type parameters are not runtime values (the checker refuses using one as a
+# value); their calls are monomorphized by `Decl`. The refs to them carry GLOBAL storage, so
+# the set is collected from the payload itself instead of depending on statement kinds.
+fn collectGenericFns(node: Any, into: Map[Int, Bool]) -> Nil {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    if textField(field(map, "k")) == "TFunction" {
+      if len(asList(field(map, "type_params"))) > 0 {
+        into[intField(field(map, "id"))] = true
+      }
+    }
+    for value in map.values() {
+      collectGenericFns(value, into)
+    }
+    return
+  }
+  if node is List[Any] {
+    for value in node as List[Any] {
+      collectGenericFns(value, into)
+    }
+  }
+}
+
+fn spanStart(span: Any) -> Any {
+  return field(span, "start")
+}
+
+fn spanFile(span: Any) -> String {
+  val file = field(span, "file")
+  if file is String {
+    return file as String
+  }
+  return "<unknown>"
+}
+
+fn spanLine(span: Any) -> Int {
+  return intField(field(spanStart(span), "line"))
+}
+
+fn spanColumn(span: Any) -> Int {
+  val column = field(spanStart(span), "column")
+  if column is Int {
+    return column as Int
+  }
+  return 1
+}
