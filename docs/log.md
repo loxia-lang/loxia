@@ -2024,3 +2024,13 @@ de cobertura e docs de "folhas").
   passou a dizer "fora do ciclo"; o texto da decisão continua verdadeiro.
 
 <!-- triaged: a2a1a5e -->
+
+## 2026-11-30 — correção da referência cruzada do ADR-0164
+
+Intervalo: `a2a1a5e..50bc7c9` (a emenda passou a citar a verificação "acima", não
+"abaixo").
+
+- `docs/decisoes.md` — **no-change**: a linha 203 (composição do THIR eval) continua
+  descrevendo o layout final e a guarda; a correção foi só de referência no ADR.
+
+<!-- triaged: 50bc7c9 -->
