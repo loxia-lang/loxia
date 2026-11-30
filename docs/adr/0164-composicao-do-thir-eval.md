@@ -1,6 +1,6 @@
 # ADR-0164 — Composição do THIR eval: arquivo único até S6 e tipos qualificados
 
-- **Status:** accepted
+- **Status:** accepted (amended 2026-11-30; implemented)
 - **Data:** 2026-11-29
 - **Decisores:** Cássio Dalla (dono do projeto) e agente (DSH)
 - **Relacionados:** [ADR-0066](0066-orcamento-e-gate-sintatico.md) (gate de sintaxe),
@@ -8,9 +8,10 @@
   [ADR-0154](0154-fronteira-do-thir.md) (fronteira do THIR),
   [ADR-0163](0163-orcamento-de-pilha-sitios-de-erro-e-g3.md) (pilha/sítios/erros), issue
   [#284](https://github.com/loxia-lang/loxia/issues/284) (F3)
-- **Implementação:** `loxia_core/thir_eval/main.lx` (estado atual), nota em
-  [`docs/plano-de-motores.md`](../plano-de-motores.md); o enabler `mod.Type` é decidido no
-  gate do ADR-0066, não aqui.
+- **Implementação:** `loxia_core/thir_eval/` (split em `errors`/`payload`/`values`/`state`/
+  `eval`/`exec`/`call`; ver Emendas), nota em
+  [`docs/plano-de-motores.md`](../plano-de-motores.md). A premissa de que o split exigia
+  `mod.Type` foi corrigida pelo [ADR-0165](0165-ciclos-de-import.md).
 
 ## Contexto
 
@@ -130,6 +131,20 @@ LLVM declarado). Por isso `mod.Type` não entra como efeito colateral da F3.
   os casos de classe/`is`/`as` continuam verdes (identidade preservada).
 - Revisitar quando S6 fechar, quando `mod.Type` for aceito ou quando o arquivo passar de
   ~4.500 linhas sem split (o que vier primeiro).
+
+## Emendas
+
+- **2026-11-30 — premissa corrigida e split executado (#321).** O [ADR-0165](0165-ciclos-de-import.md)
+  mostrou que `from mod import T` já cobre anotações, campos, `is`/`as`, aliases e
+  genéricos; o bloqueio real era o ciclo de import (`eval` → `call` → `exec` → `eval`),
+  agora permitido com ordem determinística e a regra do módulo folha. S6 fechou em
+  **281/281 `same`** e o split foi executado em cinco fatias: `errors` + `payload`,
+  `values`, `state` (`EvalState` com os 23 campos), `eval`/`exec`/`call` e a guarda
+  estrutural. `eval`/`exec`/`call` são mutuamente recursivos e não declaram classes; os
+  tipos ficam em `values`/`state`/`errors`/`payload`, fora do ciclo. `main.lx` ficou com
+  **145 linhas** (só o entry e o wiring do payload). Nenhuma mudança de comportamento:
+  `make check` verde e `make thir-parity` **281/281**. A guarda é
+  `tests/test_thir_eval_structure.py`.
 
 ## Referências
 

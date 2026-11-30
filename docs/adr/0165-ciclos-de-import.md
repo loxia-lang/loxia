@@ -170,6 +170,15 @@ Ciclos de import passam a ser **permitidos**, com as regras abaixo.
   vira pré-requisito; se um programa suportado depender de herança cross-ciclo, a regra
   `E3028` é reavaliada.
 
+## Emendas
+
+- **2026-11-30 — layout do split do THIR eval (#321).** A regra do folha foi honrada com
+  `EvalState` em `state.lx`, os valores em `values.lx`, os diagnósticos em `errors.lx` e
+  os acessores de payload em `payload.lx`; `eval`/`exec`/`call` são mutuamente recursivos
+  e não declaram classes. A menção a "`EvalState` e as classes de valor ficam em
+  `values.lx`" na decisão 3 era uma sugestão de layout; a regra é o **tipo fora do
+  ciclo**, e ela foi mantida. Nenhuma mudança de comportamento; paridade 281/281.
+
 ## Referências
 
 - [ADR-0073](0073-imports-modulos.md) — imports, módulos-arquivo e privacidade `_`.

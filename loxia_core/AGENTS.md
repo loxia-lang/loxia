@@ -78,6 +78,15 @@ Canonical module map: [`docs/tech/arquitetura.md`](../docs/tech/arquitetura.md).
   touches `execution/prelude.py`, the checker pre-declaration and the lowering — all three.
 - No `print()` debugging in `loxia_core/`; use the REPL or `--dump-ast`.
 
+## THIR eval sources
+
+`loxia_core/thir_eval/main.lx` is only the entry/payload wiring. The evaluator is split
+into `errors`/`payload`/`values`/`state` (leaves/DAG) and the mutually recursive
+`eval`/`exec`/`call`; types live outside the cycle (ADR-0164/0165). `state.lx` owns
+`EvalState` with the 23 fields; no module imports `main` or types its state as `Any`.
+`tests/test_thir_eval_structure.py` polices this and the source must pass the strict
+check (`make check` builds it).
+
 ## Before you finish
 
 `make check-fast` green, plus the layer test. If you touched semantics, the spec and an ADR

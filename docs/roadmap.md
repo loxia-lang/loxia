@@ -85,9 +85,9 @@ issue.
   ([ADR-0157](adr/0157-invocacao-e-distribuicao-do-thir-eval.md)), o `std.json` perdeu o
   cap de 16 níveis ([ADR-0158](adr/0158-json-sem-cap-de-aninhamento.md)) e o harness G1/G2
   está definido ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)).
-  Com o [ADR-0165](adr/0165-ciclos-de-import.md), o split do `main.lx` deixa de ser
-  bloqueado por semântica de módulo: os tipos ficam no folha e as funções podem ser
-  mutuamente recursivas entre módulos.
+  O split do `main.lx` foi **entregue** (#321, 2026-11-30): `errors`/`payload`/`values`/
+  `state` são folhas, `eval`/`exec`/`call` são mutuamente recursivos e `main.lx` ficou só
+  com o entry. Restam S7 (harness pytest/ledger) e S8 (CI/soak) da #284.
 - **Piloto de `std.contracts`** em módulos da stdlib/exemplos e property tests
   ([ADR-0108](adr/0108-contratos-como-biblioteca.md)) — em andamento em
   `std.paths`/`std.convert`; `std.numeric`/`std.lists` ficaram só com property tests após o
