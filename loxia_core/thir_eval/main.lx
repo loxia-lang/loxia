@@ -114,12 +114,21 @@ class Func {
   val thisValue: Any
   # Frame where the declaration ran: the root of the callee's lookup chain.
   val home: Frame?
+  # Superclasse da classe que declarou o método (`super` léxico); closures herdam.
+  val superValue: ClassValue?
 
-  fn init(function: Map[String, Any], captured: Map[Int, Any], thisValue: Any, home: Frame?) {
+  fn init(
+    function: Map[String, Any],
+    captured: Map[Int, Any],
+    thisValue: Any,
+    home: Frame?,
+    superValue: ClassValue?,
+  ) {
     this.function = function
     this.captured = captured
     this.thisValue = thisValue
     this.home = home
+    this.superValue = superValue
   }
 }
 
@@ -197,17 +206,217 @@ class TupleValue {
 }
 
 # `xs.push`/`m.get` sem chamada: o oráculo devolve um método ligado; aqui o valor carrega o
-# receptor e o nome, e a chamada valida aridade e despacha (S6 cobre Bytes/strings).
+# receptor e o nome, e a chamada valida aridade e despacha. `func` é o método de classe já
+# resolvido (nil para listas/mapas/bytes, que despacham pelo nome).
 class BoundMethod {
   val receiver: Any
   val name: String
   val nameSpan: Any
+  val func: Func?
 
-  fn init(receiver: Any, name: String, nameSpan: Any) {
+  fn init(receiver: Any, name: String, nameSpan: Any, func: Func?) {
     this.receiver = receiver
     this.name = name
     this.nameSpan = nameSpan
+    this.func = func
   }
+}
+
+# Campo declarado na classe. `initializer` é sempre constante (E1004), avaliado a cada
+# construção, como o oráculo.
+class FieldDef {
+  val decl: Int
+  val name: String
+  val mutable: Bool
+  val initializer: Any
+  val span: Any
+
+  fn init(decl: Int, name: String, mutable: Bool, initializer: Any, span: Any) {
+    this.decl = decl
+    this.name = name
+    this.mutable = mutable
+    this.initializer = initializer
+    this.span = span
+  }
+}
+
+# Interface nominal: só os métodos default têm corpo; os abstratos são contrato do checker.
+class InterfaceValue {
+  val name: String
+  val displayName: String
+  val methods: Map[String, Func]
+
+  fn init(name: String, displayName: String, methods: Map[String, Func]) {
+    this.name = name
+    this.displayName = displayName
+    this.methods = methods
+  }
+
+  fn findMethod(name: String) -> Func? {
+    if this.methods.has(name) {
+      return this.methods[name]
+    }
+    return nil
+  }
+}
+
+# Classe em runtime: identidade é o objeto (ADR-0044), não o nome. `fields` já é a lista
+# achatada (própria + herdada), como o `LoxClass` do oráculo.
+class ClassValue {
+  val decl: Int
+  val name: String
+  val displayName: String
+  var superclass: ClassValue?
+  var interfaces: List[InterfaceValue]
+  val fields: List[FieldDef]
+  val methods: Map[String, Func]
+  # `Exception`/`RuntimeError` são classes nativas: chamá-las cria um valor de exceção,
+  # não uma instância comum (como o `LoxExceptionClass` do oráculo).
+  val native: Bool
+
+  fn init(
+    decl: Int,
+    name: String,
+    displayName: String,
+    superclass: ClassValue?,
+    interfaces: List[InterfaceValue],
+    fields: List[FieldDef],
+    methods: Map[String, Func],
+    native: Bool,
+  ) {
+    this.decl = decl
+    this.name = name
+    this.displayName = displayName
+    this.superclass = superclass
+    this.interfaces = interfaces
+    this.fields = fields
+    this.methods = methods
+    this.native = native
+  }
+}
+
+class InstanceValue {
+  val klass: ClassValue
+  var fields: Map[String, Any]
+  # Campo `val` só aceita a primeira atribuição (inclusive no `init`); espelha `_initialized`.
+  var initialized: Map[String, Bool]
+  # `ob.site` de uma exceção levantada: o throw point, não o campo (ADR-0120).
+  var exceptionSite: String
+
+  fn init(klass: ClassValue) {
+    this.klass = klass
+    this.fields = {}
+    this.initialized = {}
+    this.exceptionSite = ""
+  }
+}
+
+# Valor de `Exception(...)`/`RuntimeError(...)` (a classe nativa, não uma subclasse).
+class ExceptionValue {
+  val typeName: String
+  val message: String
+  val site: String
+
+  fn init(typeName: String, message: String, site: String) {
+    this.typeName = typeName
+    this.message = message
+    this.site = site
+  }
+}
+
+fn classFindField(klass: ClassValue, name: String) -> Any {
+  for field in klass.fields {
+    if field.name == name {
+      return field
+    }
+  }
+  return nil
+}
+
+fn classFindMethod(klass: ClassValue, name: String) -> Func? {
+  # Métodos da classe e dos ancestrais primeiro; depois os defaults das interfaces.
+  var current: ClassValue? = klass
+  while current != nil {
+    val value = current as ClassValue
+    if value.methods.has(name) {
+      return value.methods[name]
+    }
+    current = value.superclass
+  }
+  current = klass
+  while current != nil {
+    val value = current as ClassValue
+    for iface in value.interfaces {
+      val method = iface.findMethod(name)
+      if method != nil {
+        return method
+      }
+    }
+    current = value.superclass
+  }
+  return nil
+}
+
+fn classIsSubclass(klass: ClassValue, other: ClassValue) -> Bool {
+  var current: ClassValue? = klass
+  while current != nil {
+    val value = current as ClassValue
+    if value == other {
+      return true
+    }
+    current = value.superclass
+  }
+  return false
+}
+
+fn classIsSubclassOfName(klass: ClassValue, name: String) -> Bool {
+  var current: ClassValue? = klass
+  while current != nil {
+    val value = current as ClassValue
+    if value.name == name or value.displayName == name {
+      return true
+    }
+    current = value.superclass
+  }
+  return false
+}
+
+fn classImplements(klass: ClassValue, name: String) -> Bool {
+  var current: ClassValue? = klass
+  while current != nil {
+    val value = current as ClassValue
+    for iface in value.interfaces {
+      if iface.name == name or iface.displayName == name {
+        return true
+      }
+    }
+    current = value.superclass
+  }
+  return false
+}
+
+fn funcMinArity(function: Func) -> Int {
+  var minimum = 0
+  for param in asList(field(function.function, "params")) {
+    if boolField(field(param, "variadic")) {
+      break
+    }
+    if field(param, "default") == nil {
+      minimum = minimum + 1
+    }
+  }
+  return minimum
+}
+
+fn funcMaxArity(function: Func) -> Int {
+  var maximum = 0
+  for param in asList(field(function.function, "params")) {
+    if boolField(field(param, "variadic")) {
+      return 9223372036854775807
+    }
+    maximum = maximum + 1
+  }
+  return maximum
 }
 
 # --- helpers ------------------------------------------------------------------
@@ -355,6 +564,81 @@ fn isValidKey(key: Any) -> Bool {
   return key is Int
 }
 
+# `display(Ty)` do checker para a mensagem de `as` (`Can't cast value to List[Int].`).
+fn tyDisplay(ty: Any) -> String {
+  val kind = textField(field(ty, "k"))
+  if kind == "prim" or kind == "class_object" or kind == "interface" or kind == "native_module" {
+    return textField(field(ty, "name"))
+  }
+  if kind == "enum_object" {
+    return textField(field(ty, "name"))
+  }
+  if kind == "class" or kind == "enum" {
+    val name = textField(field(ty, "name"))
+    val args = asList(field(ty, "args"))
+    if len(args) == 0 {
+      return name
+    }
+    var rendered: List[String] = []
+    for arg in args {
+      rendered.push(tyDisplay(arg))
+    }
+    return "${name}[" + joinParts(rendered) + "]"
+  }
+  if kind == "list" {
+    return "List[${tyDisplay(field(ty, "element"))}]"
+  }
+  if kind == "map" {
+    return "Map[${tyDisplay(field(ty, "key"))}, ${tyDisplay(field(ty, "value"))}]"
+  }
+  if kind == "tuple" {
+    var rendered: List[String] = []
+    for item in asList(field(ty, "items")) {
+      rendered.push(tyDisplay(item))
+    }
+    return "(" + joinParts(rendered) + ")"
+  }
+  if kind == "union" {
+    var rendered: List[String] = []
+    for member in asList(field(ty, "members")) {
+      val text = tyDisplay(member)
+      if textField(field(member, "k")) == "fn" {
+        rendered.push("(${text})")
+      } else {
+        rendered.push(text)
+      }
+    }
+    var text = ""
+    var index = 0
+    while index < len(rendered) {
+      if index > 0 {
+        text = text + " | "
+      }
+      text = text + rendered[index]
+      index = index + 1
+    }
+    return text
+  }
+  if kind == "fn" {
+    var params: List[String] = []
+    for param in asList(field(ty, "params")) {
+      params.push(tyDisplay(param))
+    }
+    if boolField(field(ty, "variadic")) and len(params) > 0 {
+      params[len(params) - 1] = "..." + params[len(params) - 1]
+    }
+    return "fn(${joinParts(params)}) -> ${tyDisplay(field(ty, "ret"))}"
+  }
+  if kind == "generic_fn" {
+    val inner = field(ty, "fn")
+    return tyDisplay(inner)
+  }
+  if kind == "var" {
+    return textField(field(ty, "name"))
+  }
+  return "Any"
+}
+
 # `json` não tem inf/NaN: o serializador emite `{"non_finite_float": ...}` e o avaliador
 # reconstrói o Float por aritmética IEEE (1e308*10 = inf; inf - inf = NaN), como o oráculo.
 fn constant(value: Any) -> Any {
@@ -430,6 +714,12 @@ fn isEqualSeen(left: Any, right: Any, seen: Map[String, Bool]) -> Bool {
     return left == right
   }
   if left is BoundMethod and right is BoundMethod {
+    return left == right
+  }
+  # Classes e instâncias comparam por identidade (ADR-0044).
+  if (left is ClassValue and right is ClassValue) or
+    (left is InstanceValue and right is InstanceValue) or
+    (left is ExceptionValue and right is ExceptionValue) {
     return left == right
   }
   return false
@@ -527,6 +817,20 @@ fn renderSeen(value: Any, seen: Map[Int, Bool]) -> String {
   }
   if value is TupleValue {
     return renderTuple(value as TupleValue, seen)
+  }
+  if value is ClassValue {
+    return (value as ClassValue).displayName
+  }
+  if value is InstanceValue {
+    val instance = value as InstanceValue
+    if instance.fields.has("message") and classIsSubclassOfName(instance.klass, "Exception") {
+      return "${instance.klass.displayName}: ${renderSeen(instance.fields["message"], seen)}"
+    }
+    return "${instance.klass.displayName} instance"
+  }
+  if value is ExceptionValue {
+    val exception = value as ExceptionValue
+    return "${exception.typeName}: ${exception.message}"
   }
   if value is Func {
     val name = textField(field((value as Func).function, "display_name"))
@@ -646,6 +950,11 @@ class Evaluator {
   var decls: Map[Int, Any]
   var genericDecls: Map[Int, Bool]
   var globals: Map[String, Global]
+  var interfaces: Map[String, InterfaceValue]
+  var typeAliases: Map[String, Any]
+  var nativeClasses: Map[String, ClassValue]
+  # Mutabilidade em runtime: `fn`/`class` são mutáveis e `var` params/loop vars também.
+  var mutableAtRuntime: Map[Int, Bool]
   var frame: Frame
   var closure: Func?
   var inFunction: Bool
@@ -654,6 +963,9 @@ class Evaluator {
   var frames: List[Any]
   var builtins: Map[String, Builtin]
   var scriptArgs: List[Any]
+  # Escopos de nomes (não de slots): espelham o encadeamento de `Environment` do oráculo
+  # para resolver `super` e nomes de classe em `is`/`as`, onde o THIR só carrega o nome.
+  var names: List[Map[String, Any]]
   # Identidade interna dos containers (ciclos em stringify/igualdade). Nunca vai à saída.
   var nextSerial: Int
 
@@ -665,16 +977,61 @@ class Evaluator {
     this.genericDecls = {}
     collectGenericFns(module, this.genericDecls)
     this.globals = {}
+    this.interfaces = {}
+    this.typeAliases = {}
+    for pair in asList(field(module, "type_aliases")) {
+      val entry = pair as List[Any]
+      this.typeAliases[textField(entry[0])] = entry[1]
+    }
+    this.nativeClasses = {}
+    val messageField = FieldDef(0, "message", false, nil, nil)
+    val siteField = FieldDef(0, "site", false, "", nil)
+    val exceptionClass = ClassValue(
+      0,
+      "Exception",
+      "Exception",
+      nil,
+      [],
+      [messageField, siteField],
+      {},
+      true,
+    )
+    this.nativeClasses["Exception"] = exceptionClass
+    this.nativeClasses["RuntimeError"] = ClassValue(
+      0,
+      "RuntimeError",
+      "RuntimeError",
+      exceptionClass,
+      [],
+      [messageField, siteField],
+      {},
+      true,
+    )
+    this.mutableAtRuntime = {}
     this.frame = Frame()
     this.closure = nil
     this.inFunction = false
     this.unitDepth = 0
     this.depth = 0
     this.frames = []
+    this.names = []
     this.nextSerial = 0
     for decl in asList(field(module, "decls")) {
       this.decls[intField(field(decl, "id"))] = decl
     }
+  }
+
+  # `current_site()` do oráculo: file:line:column do frame ativo, "" no topo.
+  fn currentSite() -> String {
+    if len(this.frames) == 0 {
+      return ""
+    }
+    val frame = this.frames[len(this.frames) - 1]
+    if frame is TraceFrame {
+      val item = frame as TraceFrame
+      return "${item.file}:${item.line}:${item.column}"
+    }
+    return ""
   }
 
   fn newSerial() -> Int {
@@ -683,7 +1040,66 @@ class Evaluator {
   }
 
   fn run() -> Nil {
-    this.execStatements(asList(field(this.module, "statements")))
+    this.pushScope()
+    try {
+      this.execStatements(asList(field(this.module, "statements")))
+    } finally {
+      this.popScope()
+    }
+  }
+
+  fn pushScope() -> Nil {
+    this.names.push({})
+  }
+
+  fn popScope() -> Nil {
+    this.names.pop()
+  }
+
+  fn bindName(name: String, value: Any) -> Nil {
+    if len(this.names) > 0 {
+      this.names[len(this.names) - 1][name] = value
+    }
+  }
+
+  fn hasName(name: String) -> Bool {
+    var index = len(this.names) - 1
+    while index >= 0 {
+      if this.names[index].has(name) {
+        return true
+      }
+      index = index - 1
+    }
+    return false
+  }
+
+  fn findName(name: String) -> Any {
+    var index = len(this.names) - 1
+    while index >= 0 {
+      val scope = this.names[index]
+      if scope.has(name) {
+        return scope[name]
+      }
+      index = index - 1
+    }
+    return nil
+  }
+
+  # Resolve um nome de tipo-classe no ambiente léxico, como o `_class_for_type` do oráculo:
+  # o primeiro binding com o nome vence, mesmo que não seja uma classe.
+  fn classForName(name: String) -> ClassValue? {
+    if this.hasName(name) {
+      val value = this.findName(name)
+      if value is ClassValue {
+        return value as ClassValue
+      }
+      # O primeiro binding com o nome vence, mesmo que não seja classe.
+      return nil
+    }
+    if this.nativeClasses.has(name) {
+      return this.nativeClasses[name]
+    }
+    return nil
   }
 
   fn execStatements(statements: List[Any]) -> Nil {
@@ -705,21 +1121,25 @@ class Evaluator {
       if initializer != nil {
         value = this.eval(initializer)
       }
-      this.declare(id, value)
+      this.declare(id, value, boolField(field(this.declOf(id), "mutable")))
       return
     }
     if kind == "TBlock" {
       # A block at unit level is a local scope (its declarations are frame slots, not
-      # globals), matching the resolver: only the top-level scope is global.
-      if this.inFunction {
-        this.execStatements(asList(field(stmt, "body")))
-        return
+      # globals), matching the resolver: only the top-level scope is global. Blocks also
+      # open a name scope for `super`/`is` lookups.
+      val unitLevel = not this.inFunction and this.unitDepth == 0
+      if unitLevel {
+        this.unitDepth = this.unitDepth + 1
       }
-      this.unitDepth = this.unitDepth + 1
+      this.pushScope()
       try {
         this.execStatements(asList(field(stmt, "body")))
       } finally {
-        this.unitDepth = this.unitDepth - 1
+        this.popScope()
+        if unitLevel {
+          this.unitDepth = this.unitDepth - 1
+        }
       }
       return
     }
@@ -742,11 +1162,24 @@ class Evaluator {
       this.forIn(stmt)
       return
     }
+    if kind == "TClassDecl" {
+      this.declareClass(field(stmt, "klass"))
+      return
+    }
+    if kind == "TInterfaceDecl" {
+      this.declareInterface(field(stmt, "interface"))
+      return
+    }
+    if kind == "TDestructureStmt" {
+      val value = this.eval(field(stmt, "initializer"))
+      this.destructure(field(stmt, "pattern"), value)
+      return
+    }
     if kind == "TFnDecl" {
       val function = field(stmt, "fn")
       val id = intField(field(function, "id"))
-      val value = this.makeFunc(function)
-      this.declare(id, value)
+      val value = this.makeFunc(function, this.closureSuper())
+      this.declare(id, value, true)
       if this.genericDecls.has(id) {
         # A generic function is resolved by `Decl`, not by name: keep this activation's
         # value addressable even when the declaration is a global.
@@ -808,6 +1241,58 @@ class Evaluator {
     return field(this.declOf(id), "span")
   }
 
+  fn destructure(pattern: Any, value: Any) -> Nil {
+    val kind = kindOf(pattern)
+    if kind == "TNamePattern" {
+      val decl = intField(field(pattern, "decl"))
+      this.declare(decl, value, boolField(field(this.declOf(decl), "mutable")))
+      return
+    }
+    if kind == "TTuplePattern" {
+      val span = field(pattern, "span")
+      if not (value is TupleValue) {
+        this.fail("R1014", "Can only destructure a tuple.", span)
+      }
+      val tuple = value as TupleValue
+      val elements = asList(field(pattern, "elements"))
+      if len(elements) != len(tuple.items) {
+        this.fail(
+          "R1005",
+          "Destructuring expects ${len(elements)} values, found ${len(tuple.items)}.",
+          span,
+        )
+      }
+      var index = 0
+      while index < len(elements) {
+        this.destructure(elements[index], tuple.items[index])
+        index = index + 1
+      }
+      return
+    }
+    gap("TDestructure/${kind}", field(pattern, "span"))
+  }
+
+  # Uma iteração de `for-in` abre um escopo de nomes: a variável é um binding novo por
+  # volta (o `Environment` do oráculo), o que também restaura nomes de classe sombreados.
+  # Devolve `true` quando o corpo deu `break`.
+  fn runLoopIteration(stmt: Any, id: Int, value: Any) -> Bool {
+    this.pushScope()
+    var broken = false
+    try {
+      this.bindLoop(id, value)
+      try {
+        this.exec(field(stmt, "body"))
+      } except ContinueSignal as _continued {
+        # `continue` cai no passo/checagem do laço, como no oráculo.
+      } except BreakSignal as _broken {
+        broken = true
+      }
+    } finally {
+      this.popScope()
+    }
+    return broken
+  }
+
   fn forIn(stmt: Any) -> Nil {
     val id = intField(field(stmt, "decl"))
     val iterable = this.eval(field(stmt, "iterable"))
@@ -815,13 +1300,8 @@ class Evaluator {
       val range = iterable as RangeValue
       var index = range.start
       while this.inRange(index, range) {
-        this.bindLoop(id, index)
-        try {
-          this.exec(field(stmt, "body"))
-        } except BreakSignal as _broken {
+        if this.runLoopIteration(stmt, id, index) {
           return
-        } except ContinueSignal as _continued {
-          # `continue` just falls through: the increment below is the loop's step.
         }
         # `index + step` wraps at the i64 edge; stop *before* incrementing on the last
         # inclusive value (the tree-walk iterates with Python ints, no wrap).
@@ -834,13 +1314,8 @@ class Evaluator {
     }
     if iterable is String {
       for character in chars(iterable as String) {
-        this.bindLoop(id, character)
-        try {
-          this.exec(field(stmt, "body"))
-        } except BreakSignal as _broken {
+        if this.runLoopIteration(stmt, id, character) {
           return
-        } except ContinueSignal as _continued {
-          continue
         }
       }
       return
@@ -853,13 +1328,8 @@ class Evaluator {
         if list.version != version {
           this.fail("R1012", "Can't modify a list while iterating over it.", this.loopSpan(id))
         }
-        this.bindLoop(id, list.items[position])
-        try {
-          this.exec(field(stmt, "body"))
-        } except BreakSignal as _broken {
+        if this.runLoopIteration(stmt, id, list.items[position]) {
           return
-        } except ContinueSignal as _continued {
-          # `continue` re-checks the version at the top of the next iteration.
         }
         position = position + 1
       }
@@ -877,13 +1347,8 @@ class Evaluator {
         if map.version != version {
           this.fail("R1012", "Can't modify a map while iterating over it.", this.loopSpan(id))
         }
-        this.bindLoop(id, keys[position])
-        try {
-          this.exec(field(stmt, "body"))
-        } except BreakSignal as _broken {
+        if this.runLoopIteration(stmt, id, keys[position]) {
           return
-        } except ContinueSignal as _continued {
-          # `continue` re-checks the version at the top of the next iteration.
         }
         position = position + 1
       }
@@ -894,13 +1359,8 @@ class Evaluator {
     }
     if iterable is TupleValue {
       for item in (iterable as TupleValue).items {
-        this.bindLoop(id, item)
-        try {
-          this.exec(field(stmt, "body"))
-        } except BreakSignal as _broken {
+        if this.runLoopIteration(stmt, id, item) {
           return
-        } except ContinueSignal as _continued {
-          continue
         }
       }
       return
@@ -956,6 +1416,21 @@ class Evaluator {
     }
     if kind == "TGet" {
       return this.get(node)
+    }
+    if kind == "TSet" {
+      return this.setField(node)
+    }
+    if kind == "TSuper" {
+      return this.superGet(node)
+    }
+    if kind == "TIs" {
+      return this.isTest(node)
+    }
+    if kind == "TAs" {
+      return this.asCast(node)
+    }
+    if kind == "TLambda" {
+      return this.makeFunc(field(node, "fn"), this.closureSuper())
     }
     if kind == "TInterp" {
       return this.interpolate(node)
@@ -1344,16 +1819,42 @@ class Evaluator {
     val name = textField(field(node, "name"))
     val nameSpan = field(node, "name_span")
     if receiver is ListValue or receiver is MapValue {
-      return BoundMethod(receiver, name, nameSpan)
+      return BoundMethod(receiver, name, nameSpan, nil)
     }
-    # Campos/métodos de classe, namespaces nativos e enums entram na S4/S6; até lá é gap,
-    # não um erro de runtime (o `Only instances have properties.` só vale quando o valor
-    # realmente não tem propriedades, e o avaliador ainda não distingue os casos).
+    if receiver is InstanceValue {
+      return this.instanceGet(receiver as InstanceValue, name, nameSpan)
+    }
+    if receiver is ExceptionValue {
+      return this.exceptionGet(receiver as ExceptionValue, name, nameSpan)
+    }
+    # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
+    # runtime (o `Only instances have properties.` só vale quando o valor realmente não
+    # tem propriedades, e o avaliador ainda não distingue os casos).
     gap("TGet/${name}", nameSpan)
     return nil
   }
 
+  # `obj.field = v` avalia o receptor, valida que é instância e só então o valor, como o
+  # `visit_set_expr` do oráculo.
+  fn setField(node: Any) -> Any {
+    val receiver = this.eval(field(node, "receiver"))
+    val nameSpan = field(node, "name_span")
+    if not (receiver is InstanceValue) {
+      this.fail("R1014", "Only instances have fields.", nameSpan)
+    }
+    val value = this.eval(field(node, "value"))
+    return this.instanceSet(
+      receiver as InstanceValue,
+      textField(field(node, "name")),
+      value,
+      nameSpan,
+    )
+  }
+
   fn callMethod(method: BoundMethod, arguments: List[Any], span: Any) -> Any {
+    if method.func != nil {
+      return this.callFunc(method.func as Func, arguments, span, method.receiver)
+    }
     val receiver = method.receiver
     if receiver is ListValue {
       return this.callListMethod(receiver as ListValue, method, arguments, span)
@@ -1433,6 +1934,464 @@ class Evaluator {
     return nil
   }
 
+  # --- classes ----------------------------------------------------------------
+
+  fn declareClass(node: Any) -> Nil {
+    val decl = intField(field(node, "decl"))
+    val name = textField(field(node, "name"))
+    var displayName = textField(field(node, "display_name"))
+    if displayName == "" {
+      displayName = name
+    }
+    var superclass: ClassValue? = nil
+    if field(node, "superclass") != nil {
+      val superName = textField(field(node, "superclass"))
+      superclass = this.classForName(superName)
+      if superclass == nil {
+        this.fail("R1014", "Superclass must be a class.", field(node, "superclass_span"))
+      }
+    }
+    val interfaces: List[InterfaceValue] = []
+    for interfaceName in asList(field(node, "interfaces")) {
+      val text = textField(interfaceName)
+      if not this.interfaces.has(text) {
+        this.fail("R1014", "Unknown interface '${text}'.", field(node, "span"))
+      }
+      interfaces.push(this.interfaces[text])
+    }
+    # `LoxClass` achata os campos da superclasse na declaração (inclusive para o
+    # `assert_initialized` e para os inicializadores rodarem na construção da subclasse).
+    val fields: List[FieldDef] = []
+    if superclass != nil {
+      for field in (superclass as ClassValue).fields {
+        fields.push(field)
+      }
+    }
+    for fieldNode in asList(field(node, "fields")) {
+      fields.push(
+        FieldDef(
+          intField(field(fieldNode, "decl")),
+          textField(field(fieldNode, "name")),
+          boolField(field(fieldNode, "mutable")),
+          field(fieldNode, "initializer"),
+          field(fieldNode, "span"),
+        ),
+      )
+    }
+    val methods: Map[String, Func] = {}
+    for methodNode in asList(field(node, "methods")) {
+      methods[textField(field(methodNode, "name"))] = this.makeFunc(methodNode, superclass)
+    }
+    val klass = ClassValue(decl, name, displayName, superclass, interfaces, fields, methods, false)
+    this.declare(decl, klass, true)
+  }
+
+  fn declareInterface(node: Any) -> Nil {
+    val name = textField(field(node, "name"))
+    var displayName = textField(field(node, "display_name"))
+    if displayName == "" {
+      displayName = name
+    }
+    val methods: Map[String, Func] = {}
+    for methodNode in asList(field(node, "methods")) {
+      # Assinaturas abstratas são contrato do checker; só os defaults têm corpo.
+      if not boolField(field(methodNode, "abstract")) {
+        methods[textField(field(methodNode, "name"))] = this.makeFunc(methodNode, nil)
+      }
+    }
+    val value = InterfaceValue(name, displayName, methods)
+    this.interfaces[name] = value
+    if displayName != name {
+      this.interfaces[displayName] = value
+    }
+  }
+
+  fn instanceGet(instance: InstanceValue, name: String, span: Any) -> Any {
+    # `e.site` de uma exceção levantada é o throw point, não o campo (ADR-0120).
+    if name == "site" and classIsSubclassOfName(instance.klass, "Exception") {
+      return instance.exceptionSite
+    }
+    if instance.fields.has(name) {
+      return instance.fields[name]
+    }
+    val method = classFindMethod(instance.klass, name)
+    if method != nil {
+      return BoundMethod(instance, name, span, method)
+    }
+    this.fail("R1004", "Undefined property '${name}'.", span)
+    return nil
+  }
+
+  fn exceptionGet(exception: ExceptionValue, name: String, span: Any) -> Any {
+    if name == "message" {
+      return exception.message
+    }
+    if name == "site" {
+      return exception.site
+    }
+    this.fail("R1004", "Undefined property '${name}'.", span)
+    return nil
+  }
+
+  fn instanceSet(instance: InstanceValue, name: String, value: Any, span: Any) -> Any {
+    val found = classFindField(instance.klass, name)
+    if found == nil {
+      this.fail("R1004", "Undefined field '${name}'.", span)
+    }
+    val fieldDef = found as FieldDef
+    if not fieldDef.mutable and instance.initialized.has(name) {
+      this.fail("R1009", "Can't assign to immutable field '${name}'.", span)
+    }
+    instance.fields[name] = value
+    instance.initialized[name] = true
+    return value
+  }
+
+  fn assertInitialized(instance: InstanceValue) -> Nil {
+    for field in instance.klass.fields {
+      if not instance.initialized.has(field.name) {
+        this.fail("R1013", "Field '${field.name}' must be initialized.", field.span)
+      }
+    }
+  }
+
+  # `C(args)`: inicializadores de campo na ordem achatada, depois `init`; o frame da
+  # construção entra na pilha de trace como no `LoxClass.call` do oráculo.
+  fn instantiate(klass: ClassValue, arguments: List[Any], span: Any) -> Any {
+    if klass.native {
+      # `Exception(msg)`/`RuntimeError(msg)`: aridade 1 e o valor carrega o call site.
+      if len(arguments) != 1 {
+        this.fail("R1005", "Expected 1 arguments but got ${len(arguments)}.", span)
+      }
+      return ExceptionValue(klass.name, render(arguments[0]), this.currentSite())
+    }
+    val initializer = classFindMethod(klass, "init")
+    var minimum = 0
+    var maximum = 0
+    if initializer != nil {
+      minimum = funcMinArity(initializer as Func)
+      maximum = funcMaxArity(initializer as Func)
+    }
+    val count = len(arguments)
+    if count < minimum or count > maximum {
+      var message = ""
+      if minimum == maximum {
+        message = "Expected ${minimum} arguments but got ${count}."
+      } elif count < minimum {
+        message = "Expected at least ${minimum} arguments but got ${count}."
+      } else {
+        message = "Expected ${minimum} to ${maximum} arguments but got ${count}."
+      }
+      this.fail("R1005", message, span)
+    }
+    val declaration = this.declOf(klass.decl)
+    if this.depth >= 10000 {
+      this.fail("R1015", "Stack overflow.", field(declaration, "span"))
+    }
+    this.depth = this.depth + 1
+    this.frames.push(
+      TraceFrame(klass.displayName, spanFile(span), spanLine(span), spanColumn(span)),
+    )
+    val instance = InstanceValue(klass)
+    try {
+      for fieldDef in klass.fields {
+        if fieldDef.initializer != nil {
+          # Campos nativos (`site`) guardam a constante pronta; os do payload são nós.
+          if fieldDef.initializer is Map[String, Any] {
+            instance.fields[fieldDef.name] = this.eval(fieldDef.initializer)
+          } else {
+            instance.fields[fieldDef.name] = fieldDef.initializer
+          }
+          instance.initialized[fieldDef.name] = true
+        }
+      }
+      if initializer != nil {
+        this.callFunc(initializer as Func, arguments, span, instance)
+      }
+      this.assertInitialized(instance)
+    } finally {
+      this.frames.pop()
+      this.depth = this.depth - 1
+    }
+    return instance
+  }
+
+  fn superGet(node: Any) -> Any {
+    val methodSpan = field(node, "method_span")
+    val func = this.closure
+    if func == nil or (func as Func).superValue == nil {
+      this.fail("R1014", "No superclass to call.", methodSpan)
+    }
+    val superclass = (func as Func).superValue as ClassValue
+    val name = textField(field(node, "method"))
+    val receiver = this.lookup(field(node, "receiver"), methodSpan)
+    if not (receiver is InstanceValue) {
+      this.fail("R1014", "Only instances have properties.", methodSpan)
+    }
+    val method = classFindMethod(superclass, name)
+    if method == nil {
+      this.fail("R1004", "Undefined property '${name}'.", methodSpan)
+    }
+    return BoundMethod(receiver, name, methodSpan, method)
+  }
+
+  # --- tipos em runtime (`is`/`as`) -------------------------------------------
+
+  # O THIR guarda o `Ty` cru; aliases são transparentes e precisam ser expandidos como o
+  # `_expand_type_aliases` do oráculo (`UserId` vira `Int`, `Par` vira tupla).
+  fn expandTy(ty: Any) -> Any {
+    if not (ty is Map[String, Any]) {
+      return ty
+    }
+    val map = ty as Map[String, Any]
+    val kind = textField(field(map, "k"))
+    if kind == "class" {
+      val name = textField(field(map, "name"))
+      if this.typeAliases.has(name) {
+        return this.expandTy(this.typeAliases[name])
+      }
+      return map
+    }
+    if kind == "list" {
+      map["element"] = this.expandTy(map["element"])
+      return map
+    }
+    if kind == "map" {
+      map["key"] = this.expandTy(map["key"])
+      map["value"] = this.expandTy(map["value"])
+      return map
+    }
+    if kind == "tuple" {
+      var items: List[Any] = []
+      for item in asList(field(map, "items")) {
+        items.push(this.expandTy(item))
+      }
+      map["items"] = items
+      return map
+    }
+    if kind == "union" {
+      var members: List[Any] = []
+      for member in asList(field(map, "members")) {
+        members.push(this.expandTy(member))
+      }
+      map["members"] = members
+      return map
+    }
+    if kind == "fn" {
+      var params: List[Any] = []
+      for param in asList(field(map, "params")) {
+        params.push(this.expandTy(param))
+      }
+      map["params"] = params
+      map["ret"] = this.expandTy(map["ret"])
+      return map
+    }
+    return map
+  }
+
+  fn tyKind(ty: Any) -> String {
+    return textField(field(ty, "k"))
+  }
+
+  fn tyName(ty: Any) -> String {
+    return textField(field(ty, "name"))
+  }
+
+  fn tyArgs(ty: Any) -> List[Any] {
+    return asList(field(ty, "args"))
+  }
+
+  # Espelha `matches_type` (`execution/type_test.py`) para os tipos que a linguagem
+  # realmente produz hoje; tipos de função continuam gap declarado.
+  fn matchesTy(value: Any, ty: Any) -> Bool {
+    val kind = this.tyKind(ty)
+    if kind == "prim" {
+      val name = this.tyName(ty)
+      if name == "Any" {
+        return true
+      }
+      if name == "Never" or name == "<error>" {
+        return false
+      }
+      if name == "Nil" {
+        return value == nil
+      }
+      if name == "Bool" {
+        return value is Bool
+      }
+      if name == "Int" {
+        return value is Int
+      }
+      if name == "Float" {
+        return value is Float
+      }
+      if name == "String" {
+        return value is String
+      }
+      if name == "Range" {
+        return value is RangeValue
+      }
+      return false
+    }
+    if kind == "list" {
+      if not (value is ListValue) {
+        return false
+      }
+      for item in (value as ListValue).items {
+        if not this.matchesTy(item, field(ty, "element")) {
+          return false
+        }
+      }
+      return true
+    }
+    if kind == "map" {
+      if not (value is MapValue) {
+        return false
+      }
+      val map = value as MapValue
+      for entryKey in map.entries.keys() {
+        if not this.matchesTy(entryKey, field(ty, "key")) {
+          return false
+        }
+        if not this.matchesTy(map.entries[entryKey], field(ty, "value")) {
+          return false
+        }
+      }
+      return true
+    }
+    if kind == "tuple" {
+      if not (value is TupleValue) {
+        return false
+      }
+      val tuple = value as TupleValue
+      val items = asList(field(ty, "items"))
+      if len(tuple.items) != len(items) {
+        return false
+      }
+      var index = 0
+      while index < len(items) {
+        if not this.matchesTy(tuple.items[index], items[index]) {
+          return false
+        }
+        index = index + 1
+      }
+      return true
+    }
+    if kind == "class" {
+      val name = this.tyName(ty)
+      # O THIR serializa interface como `class` (o parser não distingue); o ambiente
+      # resolve o nome, como o `_runtime_type` do oráculo.
+      if this.interfaces.has(name) {
+        return value is InstanceValue and classImplements((value as InstanceValue).klass, name)
+      }
+      if value is ExceptionValue {
+        val exception = value as ExceptionValue
+        return exception.typeName == name or name == "Exception"
+      }
+      if value is InstanceValue {
+        val klass = this.classForName(name)
+        val actual = (value as InstanceValue).klass
+        if klass != nil {
+          return classIsSubclass(actual, klass as ClassValue)
+        }
+        return classIsSubclassOfName(actual, name)
+      }
+      return false
+    }
+    if kind == "class_object" {
+      return value is ClassValue and classIsSubclassOfName(value as ClassValue, this.tyName(ty))
+    }
+    if kind == "interface" {
+      return value is InstanceValue and
+        classImplements((value as InstanceValue).klass, this.tyName(ty))
+    }
+    if kind == "union" {
+      for member in asList(field(ty, "members")) {
+        if this.matchesTy(value, member) {
+          return true
+        }
+      }
+      return false
+    }
+    if kind == "fn" or kind == "generic_fn" or kind == "native_fn" {
+      gap("TIs/${kind}", field(ty, "span"))
+    }
+    return false
+  }
+
+  fn isTest(node: Any) -> Any {
+    val opSpan = field(node, "op_span")
+    val target = this.expandTy(field(node, "test_type"))
+    val kind = this.tyKind(target)
+    if (kind == "class" or kind == "enum") and len(this.tyArgs(target)) > 0 {
+      if kind == "enum" {
+        this.fail("R1014", "is doesn't support type arguments on enums yet.", opSpan)
+      }
+      this.fail("R1014", "is doesn't support type arguments on classes yet.", opSpan)
+    }
+    val value = this.eval(field(node, "operand"))
+    return this.matchesTy(value, target)
+  }
+
+  fn asCast(node: Any) -> Any {
+    val opSpan = field(node, "op_span")
+    val target = this.expandTy(field(node, "target_type"))
+    val value = this.eval(field(node, "operand"))
+    val kind = this.tyKind(target)
+    if (kind == "class" or kind == "enum") and len(this.tyArgs(target)) > 0 {
+      if kind == "enum" {
+        this.fail("R1011", "as doesn't support type arguments on enums yet.", opSpan)
+      }
+      this.fail("R1011", "as doesn't support type arguments on classes yet.", opSpan)
+    }
+    if kind == "var" {
+      # Tipo apagado: o cast dinâmico para um parâmetro de tipo é identidade.
+      return value
+    }
+    if kind == "class" and
+      not this.interfaces.has(this.tyName(target)) and
+      this.classForName(this.tyName(target)) == nil {
+      # Nome de classe sem binding também é parâmetro apagado (o checker já validou).
+      return value
+    }
+    if kind == "prim" {
+      val name = this.tyName(target)
+      if name == "Any" {
+        return value
+      }
+      if name == "Int" {
+        if value is Int {
+          return value
+        }
+        if value is Float {
+          try {
+            return (value as Float) as Int
+          } except RuntimeError as _error {
+            this.fail("R1011", "Can't cast this Float to Int.", opSpan)
+          }
+        }
+        this.fail("R1011", "Can't cast value to Int.", opSpan)
+      }
+      if name == "Float" {
+        if value is Float {
+          return value
+        }
+        if value is Int {
+          return (value as Int) as Float
+        }
+        this.fail("R1011", "Can't cast value to Float.", opSpan)
+      }
+    }
+    if kind == "union" {
+      this.fail("R1011", "as doesn't support union types yet; narrow first.", opSpan)
+    }
+    if this.matchesTy(value, target) {
+      return value
+    }
+    this.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
+    return nil
+  }
+
   # --- bindings ---------------------------------------------------------------
 
   fn declOf(id: Int) -> Any {
@@ -1447,6 +2406,11 @@ class Evaluator {
   }
 
   fn isMutable(id: Int) -> Bool {
+    # `fn`/`class` são bindings mutáveis no runtime mesmo com `Decl.mutable` falso
+    # (decisão aberta da spec); parâmetros e loop vars trazem a mutabilidade do nó.
+    if this.mutableAtRuntime.has(id) {
+      return this.mutableAtRuntime[id]
+    }
     return boolField(field(this.declOf(id), "mutable"))
   }
 
@@ -1482,29 +2446,40 @@ class Evaluator {
     return value
   }
 
-  fn declare(id: Int, value: Any) -> Nil {
+  fn declare(id: Int, value: Any, mutable: Bool) -> Nil {
     val decl = this.declOf(id)
     val name = textField(field(decl, "name"))
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(name, value)
     if not this.inFunction and this.unitDepth == 0 {
       if this.globals.has(name) and not (this.globals[name] as Global).mutable {
         # Top-level rebinding of an immutable global is the tree-walk's R1009, at the
         # latest declaration's name.
         this.fail("R1009", "Can't redeclare immutable variable '${name}'.", field(decl, "span"))
       }
-      this.globals[name] = Global(value, this.isMutable(id))
+      this.globals[name] = Global(value, mutable)
       return
     }
     this.frame.slots[id] = this.declaredValue(id, value)
   }
 
-  fn bindLocal(id: Int, value: Any) -> Nil {
+  fn bindLocal(id: Int, value: Any, mutable: Bool) -> Nil {
+    this.mutableAtRuntime[id] = mutable
+    this.bindName(this.declName(id), value)
     this.frame.slots[id] = this.declaredValue(id, value)
   }
 
   fn bindLoop(id: Int, value: Any) -> Nil {
     # New binding per iteration: a closure created in the body must capture this
-    # iteration's value, as the tree-walk's per-iteration Environment does.
+    # iteration's value, as the tree-walk's per-iteration Environment does. A variável do
+    # `for-in` é um `val` por iteração.
+    this.mutableAtRuntime[id] = false
+    this.bindName(this.declName(id), value)
     this.frame.slots[id] = this.declaredValue(id, value)
+  }
+
+  fn declName(id: Int) -> String {
+    return textField(field(this.declOf(id), "name"))
   }
 
   fn readSlot(slots: Map[Int, Any], id: Int) -> Any {
@@ -1548,6 +2523,9 @@ class Evaluator {
       return (this.globals[name] as Global).value
     }
     if storage == "BUILTIN" {
+      if this.nativeClasses.has(name) {
+        return this.nativeClasses[name]
+      }
       return this.builtin(name)
     }
     this.fail("R1003", "Undefined variable '${name}'.", span)
@@ -1624,13 +2602,22 @@ class Evaluator {
 
   # --- functions --------------------------------------------------------------
 
-  fn makeFunc(function: Any) -> Func {
+  fn makeFunc(function: Any, superValue: ClassValue?) -> Func {
     val captured: Map[Int, Any] = {}
     for capture in asList(field(function, "captures")) {
       val id = intField(field(capture, "decl"))
       captured[id] = this.readForCapture(id)
     }
-    return Func(function as Map[String, Any], captured, nil, this.frame)
+    return Func(function as Map[String, Any], captured, nil, this.frame, superValue)
+  }
+
+  # `super` léxico de uma função aninhada: herda do método que a declarou.
+  fn closureSuper() -> ClassValue? {
+    val func = this.closure
+    if func != nil {
+      return (func as Func).superValue
+    }
+    return nil
   }
 
   fn readForCapture(id: Int) -> Any {
@@ -1689,7 +2676,10 @@ class Evaluator {
       }
     }
     if callee is Func {
-      return this.callFunc(callee as Func, arguments, span)
+      return this.callFunc(callee as Func, arguments, span, nil)
+    }
+    if callee is ClassValue {
+      return this.instantiate(callee as ClassValue, arguments, span)
     }
     if callee is BoundMethod {
       return this.callMethod(callee as BoundMethod, arguments, span)
@@ -1711,7 +2701,7 @@ class Evaluator {
     return textField(field(ref, "name"))
   }
 
-  fn callFunc(func: Func, arguments: List[Any], span: Any) -> Any {
+  fn callFunc(func: Func, arguments: List[Any], span: Any, receiver: Any) -> Any {
     val function = func.function
     val params = asList(field(function, "params"))
     val count = len(arguments)
@@ -1749,6 +2739,7 @@ class Evaluator {
     this.closure = func
     this.inFunction = true
     this.depth = this.depth + 1
+    this.pushScope()
     val displayName = textField(field(function, "display_name"))
     this.frames.push(TraceFrame(displayName, spanFile(span), spanLine(span), spanColumn(span)))
     # The return value crosses the `finally` through a local, not through the handler's
@@ -1756,6 +2747,12 @@ class Evaluator {
     # bug (#308). Restoring state in `finally` keeps the frame/closure correct on errors.
     var result: Any = nil
     try {
+      # `this` é um local do frame do método (`this_decl`), como os parâmetros; closures
+      # aninhadas o capturam por célula pelo caminho normal.
+      val thisDecl = field(function, "this_decl")
+      if thisDecl != nil and receiver != nil {
+        this.frame.slots[intField(thisDecl)] = receiver
+      }
       this.bindParams(params, arguments)
       try {
         this.execStatements(asList(field(function, "body")))
@@ -1763,11 +2760,16 @@ class Evaluator {
         result = returned.value
       }
     } finally {
+      this.popScope()
       this.depth = this.depth - 1
       this.frames.pop()
       this.frame = previousFrame
       this.closure = previousClosure
       this.inFunction = previousInFunction
+    }
+    # `init` devolve sempre o receptor, inclusive em `return` explícito (LoxFunction.call).
+    if boolField(field(function, "is_init")) {
+      result = receiver
     }
     return result
   }
@@ -1784,7 +2786,7 @@ class Evaluator {
           offset = offset + 1
         }
         # O resto variádico é uma lista da linguagem (iterável/indexável), não a lista do host.
-        this.bindLocal(id, ListValue(rest, this.newSerial()))
+        this.bindLocal(id, ListValue(rest, this.newSerial()), boolField(field(param, "mutable")))
         return
       }
       var value: Any = nil
@@ -1796,7 +2798,7 @@ class Evaluator {
           value = this.eval(default)
         }
       }
-      this.bindLocal(id, value)
+      this.bindLocal(id, value, boolField(field(param, "mutable")))
       index = index + 1
     }
   }

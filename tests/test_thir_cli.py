@@ -92,6 +92,18 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
         "tests/cases/map_equality.lx",
         "tests/cases/map_stringify.lx",
         "tests/cases/map_cycle.lx",
+        "tests/cases/classes.lx",
+        "tests/cases/class_fields.lx",
+        "tests/cases/class_initializer.lx",
+        "tests/cases/inheritance_super_init.lx",
+        "tests/cases/super_with_this.lx",
+        "tests/cases/fields_val_var.lx",
+        "tests/cases/class_bound_method.lx",
+        "tests/cases/class_identity_as.lx",
+        "tests/cases/any_interface.lx",
+        "tests/cases/local_class_shadow_block.lx",
+        "tests/cases/closure_reassign.lx",
+        "tests/cases/tuple_destructure.lx",
         "tests/cases/stack_trace.lx",
         "tests/cases/stack_trace_cap.lx",
         "tests/cases/stack_overflow.lx",
@@ -351,4 +363,76 @@ def test_engine_thir_containers_batem_com_o_oraculo(tmp_path: Path) -> None:
         oracle.returncode,
         oracle.stdout,
         oracle.stderr,
+    )
+
+
+@requires_toolchain
+def test_engine_thir_classes_e_excecoes_nativas(tmp_path: Path) -> None:
+    """Classe/instância/campo/método/`super`/`is`/`as`, e `Exception`/`RuntimeError`."""
+    source = tmp_path / "classes.lx"
+    source.write_text(
+        "class Base {\n"
+        "  var x: Int\n"
+        "  fn init(x: Int) {\n"
+        "    this.x = x\n"
+        "  }\n"
+        "  fn soma(y: Int) -> Int {\n"
+        "    return this.x + y\n"
+        "  }\n"
+        "}\n"
+        "class Sub(Base) {\n"
+        "  fn init(x: Int) {\n"
+        "    super.init(x)\n"
+        "    this.x = this.x + 10\n"
+        "  }\n"
+        "  fn soma(y: Int) -> Int {\n"
+        "    return super.soma(y) + 1\n"
+        "  }\n"
+        "}\n"
+        "val s: Base = Sub(5)\n"
+        "print(s.x)\n"
+        "print(s.soma(1))\n"
+        "print(s is Sub)\n"
+        "print(Sub(1) as Base)\n"
+        'val e = Exception("boom")\n'
+        "print(e)\n"
+        "print(e.message)\n"
+        "print(e.site)\n"
+        "print(e is Exception)\n"
+        "print(e is RuntimeError)\n"
+        'print(RuntimeError("bad") is Exception)\n'
+        "class MyError(Exception) {\n"
+        "  fn init() {\n"
+        '    this.message = "custom"\n'
+        "  }\n"
+        "}\n"
+        "val m = MyError()\n"
+        "print(m)\n"
+        "print(m is Exception)\n"
+        "print(m is MyError)\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", str(source))
+    oracle = _cli("--interpret", str(source))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert thir.stdout == (
+        "15\n"
+        "17\n"
+        "true\n"
+        "Sub instance\n"
+        "Exception: boom\n"
+        "boom\n"
+        "\n"
+        "true\n"
+        "false\n"
+        "true\n"
+        "MyError: custom\n"
+        "true\n"
+        "true\n"
     )
