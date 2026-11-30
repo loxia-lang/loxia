@@ -13,7 +13,7 @@ import std.fs as fs
 import std.json as json
 
 from state import EvalState
-from errors import RaiseSignal, ThirError, abort, traceLines
+from errors import RaiseSignal, ThirError, abort, traceLines, traceLinesOf
 from payload import asList, field, intField, textField
 from values import render
 from exec import run
@@ -113,11 +113,15 @@ fn start() -> Nil {
   try {
     run(state)
   } except RaiseSignal as raised {
-    # `LoxRaise` não captura trace (o oráculo só monta o trace depois do unwind, vazio).
+    # O tree-walk congela o trace no throw e o imprime depois da mensagem; o sinal
+    # carrega o mesmo snapshot (`state.snapshotTrace`).
     io.writeErr(
       "${raised.file}:${raised.line}:${raised.column}: error[R1010]: " +
         "Unhandled exception: ${render(raised.value)}\n",
     )
+    for line in traceLinesOf(raised.trace) {
+      io.writeErr(line)
+    }
     os.exit(70)
   } except ThirError as error {
     io.writeErr(
