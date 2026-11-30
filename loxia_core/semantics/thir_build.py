@@ -593,7 +593,12 @@ class _Builder:
                     self._tok(stmt.name),
                 )
                 self._declare(stmt.name.lexeme, decl)
-            return TVarStmt(span=span, decl=decl, initializer=initializer)
+            return TVarStmt(
+                span=span,
+                decl=decl,
+                initializer=initializer,
+                name_span=self._tok(stmt.name),
+            )
 
         if isinstance(stmt, Destructure):
             initializer = self._expr(stmt.initializer)
