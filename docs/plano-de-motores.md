@@ -63,7 +63,7 @@ Dependências que não podem ser ignoradas:
   transição), payload em arquivo temporário e avaliador empacotado no wheel; a REPL fica no
   tree-walk congelado até a F5 e o G3 cobre execução one-shot.
 - **F3 tem harness decidido** ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)):
-  G1 em dois blocos (avaliador 279 + recusas 112, retrato de 2026-11-29), corpus inteiro
+  G1 em dois blocos (avaliador 281 + recusas 112, retrato de 2026-11-29), corpus inteiro
   desde o primeiro relatório,
   processo por caso via `run --engine=thir`, relatório com `pass`/`divergence`/`gap`/`internal`/
   `skip`, ledger de soak e fuzz por mutação de fonte. Enquanto a #289 não chega, `make
@@ -81,7 +81,7 @@ Dependências que não podem ser ignoradas:
   ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)) mudam corpus e snapshots; a janela
   é antes do congelamento e a versão congelada no G4 é **1.4**, não 2.0 — a 2.0 fica para o LTS
   ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)).
-- **S6 fechado no THIR eval (2026-11-29).** `make thir-parity` fecha **279/279 `same`**,
+- **S6 fechado no THIR eval (2026-11-29).** `make thir-parity` fecha **281/281 `same`**,
   0 `gap`, 0 `divergence`; builtins de valor, `Bytes`, namespaces nativos (`Int`/`Float`,
   `math`, `io`, `os`, `time`, `fs`, `digest`, `regex_engine`), iterador de usuário e
   `--sandbox` aplicado pelo avaliador. Restam S7 (harness pytest/ledger) e S8 (CI/soak) da
@@ -118,7 +118,7 @@ Um módulo congela quando **todos** valem. O portão é verificável; a data nã
 
 | Portão | Critério | Como medir |
 | --- | --- | --- |
-| **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, 279 em 2026-11-29) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, 112), byte a byte | `tests/corpus_manifest.py` + harness [ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md) |
+| **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, 281 em 2026-11-29) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, 112), byte a byte | `tests/corpus_manifest.py` + harness [ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md) |
 | **G2 Soak** | 4 semanas / 1 corrida completa por dia (N=28) sem divergência; fuzz de 24 h sem diff | ledger `tests/thir_eval/soak.json` + campanha de fuzz |
 | **G3 Default** | o substituto é o caminho padrão; o antigo só roda no corpus congelado | flag/engine padrão |
 | **G4 Docs** | `spec/garantias.md` + ADR + CHANGELOG registram o congelamento e a cobertura ("linguagem ≤ versão N") | diff de docs revisado |

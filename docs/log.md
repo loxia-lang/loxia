@@ -1892,7 +1892,7 @@ Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S
 <!-- triaged: c996b84 -->
 ## 2026-11-29 — THIR eval S6: builtins, namespaces nativos e sandbox
 
-Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 279/279 `same`, 0 `gap`, 0
+Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 281/281 `same`, 0 `gap`, 0
 `divergence`; `--sandbox` passa a ser aplicado pelo avaliador).
 
 - `docs/spec/erros.md` — **updated**: `--sandbox` sai da lista de flags que só rodam no
@@ -1901,7 +1901,7 @@ Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 279/279 `same`, 0 `gap`, 0
   rota THIR; a fronteira de confiança é o processo do avaliador.
 - `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: emenda registra a
   implementação por `LOX_THIR_SANDBOX`, sem mexer em `args()`/payload.
-- `docs/plano-de-motores.md` — **updated**: S6 fechado, contagem do G1 em 279 e o que resta
+- `docs/plano-de-motores.md` — **updated**: S6 fechado, contagem do G1 em 281 e o que resta
   (S7/S8) antes do G1/G2.
 - `docs/tech/thir.md` — **no-change**: o modelo/serialização v1 não mudou; builtins e
   namespaces são despacho do avaliador, não shape do THIR.
@@ -1924,3 +1924,21 @@ comparado com `==` desreferenciava o payload nulo e matava o binário; caso
   modelo e serialização v1 intactos.
 
 <!-- triaged: 60c5ec2 -->
+
+## 2026-11-29 — convergência do S6 (PR #318)
+
+Intervalo: `a13059d`..`fab851a` (achados do `lox-converge`: sqrt negativo, mensagens
+nativas, render de namespaces e canal do sandbox).
+
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: `--sandbox` vira
+  flag do avaliador antes do payload, não `LOX_THIR_SANDBOX` no ambiente; `args()` do
+  programa e o ambiente herdado ficam fora do canal.
+- `docs/spec/erros.md` — **updated**: `--sandbox` é honrado pelo tree-walk **e** pelo
+  avaliador THIR (o backend nativo continua sem o perfil).
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (278 em `LEVELS` + 3
+  em `PENDING`; 401 AST/401 fmt).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/plano-de-motores.md` — **updated**: G1 em 281 e `make thir-parity` 281/281.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos.
+
+<!-- triaged: fab851a -->

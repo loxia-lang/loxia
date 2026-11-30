@@ -522,7 +522,7 @@ and the same deferral applies. There is no silent fallback between engines.
 
 `--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
 `--color=always` execute on the tree-walk (they are interpreter output contracts, not binary
-ones); the `--help` of `run` says so. `--sandbox` is honored by both engines: with
+ones); the `--help` of `run` says so. `--sandbox` is honored by the tree-walk and the THIR evaluator: with
 `--engine=thir` the evaluator applies the profile to the program before executing the
 primitive (the CLI does not execute the program, so it cannot enforce it); the denial message
 and exit are the same as the tree-walk's. Without `llvmlite`/`libgc`/`cc` the AOT path refuses

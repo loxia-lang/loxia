@@ -148,12 +148,14 @@ novo que a F5 tende a apagar, porque o front end em Loxia permite uma REPL intei
 
 - **2026-11-29 — `--sandbox` é aplicado pelo avaliador (S6).** A decisão 6 listava
   `--sandbox` entre as flags a implementar ou recusar; o S6 fechou a implementação. Com
-  `--engine=thir --sandbox`, o CLI exporta `LOX_THIR_SANDBOX=1` no processo do avaliador (sem
-  mexer em `args()`: o payload continua em `argv[0]` e os args do programa vêm depois) e o
-  avaliador nega `fs.*`, `io.readFile`/`io.writeFile` e `process.*` com a mesma mensagem do
-  oráculo (`<primitiva>() is not available in sandbox mode.`, exit 70 se não capturada),
-  antes de executar o efeito. O binário do avaliador segue confiável; a fronteira nova é
-  testada em três canais em `tests/test_thir_cli.py`.
+  `--engine=thir --sandbox`, o CLI passa `--sandbox` como primeiro argumento do avaliador,
+  antes do payload; o `start` consome a flag, o payload é o argumento seguinte e os args do
+  programa vêm depois. `args()` do programa não vê a flag nem o payload, e nada é passado pelo
+  ambiente (um `LOX_THIR_SANDBOX` herdado não liga o perfil). O avaliador nega `fs.*`,
+  `io.readFile`/`io.writeFile` e `process.*` com a mesma mensagem do oráculo
+  (`<primitiva>() is not available in sandbox mode.`, exit 70 se não capturada), antes de
+  executar o efeito. O binário do avaliador segue confiável; a fronteira nova é testada em
+  três canais em `tests/test_thir_cli.py`.
 - **2026-11-29 — `--max-heap` é recusado, não natural.** A decisão 6 listava `--max-heap` entre
   as flags naturais; o build do avaliador é único e tem o próprio orçamento de heap (512 MiB,
   ADR-0074/0087), então aceitar a flag por programa a ignoraria em silêncio. O contrato passou
