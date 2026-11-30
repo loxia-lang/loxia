@@ -5,15 +5,10 @@
 # path (written by `loxia run --engine=thir` in `canonical`), and the rest of `args()` is
 # the evaluated program's argv. Stdin/stdout/stderr belong to the program (ADR-0157).
 #
-# Coverage grows slice by slice; anything not implemented is an explicit `E4001` gap,
-# never a silent skip (ADR-0156), and the gap list below is the inventory (not an
-# estimate): scalars and operators, globals, blocks, if/while/break/continue, for-in over
-# ranges/strings/lists/maps/tuples, functions/closures/cells/defaults/variadic/spread,
-# list/map/tuple literals with indexing and methods, classes/interfaces/enums/`this`/
-# `super`, destructuring, `is`/`as`, `match`, `try`/`raise`/`finally`, lambdas, the
-# `main -> Result` entry and the runtime trace are evaluated. Gaps today: the builtins
-# beyond `print`/`args` (including `range`, `len`, `str`, `Int`/`Float`/`math`, `Bytes`)
-# and their native namespaces/sandbox (S6).
+# Coverage is measured by `make thir-parity` against the tree-walk oracle: anything the
+# evaluator cannot represent is an explicit `E4001` gap, never a silent skip (ADR-0156).
+# S6 is implemented: builtins, `Bytes`, native namespaces and `--sandbox` all run here.
+# Nodes outside the declared corpus still fail with `E4001` instead of a silent fallback.
 import std.fs as fs
 import std.json as json
 

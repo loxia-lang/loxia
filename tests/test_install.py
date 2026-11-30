@@ -36,9 +36,17 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
         names = archive.namelist()
 
     assert any(name.endswith("loxia_core/std/json.lx") for name in names)
-    # O avaliador THIR é fonte Loxia dentro do pacote (ADR-0157): sem ela a rota
-    # `--engine=thir` quebra fora do clone.
-    assert any(name.endswith("loxia_core/thir_eval/main.lx") for name in names)
+    # O avaliador THIR é fonte Loxia dentro do pacote (ADR-0157): sem qualquer dos
+    # módulos a rota `--engine=thir` quebra fora do clone (ADR-0164/0165). Descobrir a
+    # lista local evita que um módulo novo fique de fora do wheel em silêncio.
+    evaluator_sources = sorted(
+        path.name for path in (ROOT / "loxia_core" / "thir_eval").glob("*.lx")
+    )
+    assert evaluator_sources, "no THIR evaluator sources found"
+    for module in evaluator_sources:
+        assert any(name.endswith(f"loxia_core/thir_eval/{module}") for name in names), (
+            f"wheel is missing thir_eval/{module}"
+        )
     assert any(name.endswith("loxia_core/runtime/lox_runtime.h") for name in names)
     assert any(name.endswith("loxia_core/runtime/kernel.c") for name in names)
     # Módulo embutido e fontes do crate (ADR-0126/0131): sem eles o `import regex`
