@@ -45,3 +45,8 @@ site/src/content/docs/
 
 # Worktree local do runner diário do soak (tools/soak_daily.sh)
 .soak-worktree/
+
+# Fuzz local (shards, ledgers e falhas minimizadas)
+.fuzz-shards/
+.fuzz-shards-shell/
+fuzz-out/

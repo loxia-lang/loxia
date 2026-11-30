@@ -2133,3 +2133,12 @@ Intervalo: `dc11131..050109d` (o `TVarStmt.name_span` do #352 e o `mutable` do #
   `schema/thir-v1.json` regenerado documenta `name_span`/`mutable`.
 
 <!-- triaged: 050109d -->
+
+## 2026-11-30 — triagem pós-squash do #355
+
+Intervalo: `050109d..6596050` (squash do fix do R1009; conteúdo idêntico).
+
+- `docs/spec/semantica.md` — **no-change**: a semântica de `val`/R1009 não mudou.
+- `docs/tech/thir.md` — **no-change**: a página lista classes, não campos; o schema é a fonte.
+
+<!-- triaged: 6596050 -->

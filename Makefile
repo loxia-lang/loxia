@@ -11,10 +11,19 @@ REQUIRE_LLVM ?=
 FUZZ_SECONDS ?= 60
 # Se definido, a campanha de fuzz anexa uma entrada kind="fuzz" ao ledger.
 FUZZ_LEDGER ?=
+# Shards paralelos do fuzzer (1 = serial); cada um roda com seed própria.
+FUZZ_JOBS ?= 1
+# Shards do caminho por shell (tools/fuzz_shards.sh).
+FUZZ_SHARDS ?= 8
+# Opcionais do fuzz (vazio = default do fuzzer).
+FUZZ_SEED ?=
+FUZZ_TIMEOUT ?=
+FUZZ_FILTER ?=
+FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -41,6 +50,8 @@ help:
 	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
+	@echo "                               FUZZ_JOBS=N paraleliza em N shards (default 1)"
+	@echo "make thir-eval-fuzz-shards     fuzz em FUZZ_SHARDS processos via shell (default 8)"
 	@echo "make soak-daily                roda o soak de hoje na branch soak e faz push"
 	@echo "make soak-install              instala o timer systemd diário (06:17 local)"
 	@echo "make thir-parity               alias histórico de thir-eval"
@@ -127,8 +138,15 @@ soak-install:
 	systemctl --user enable --now lox-thir-soak.timer
 
 thir-eval-fuzz:
-	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) \
+	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) --jobs $(FUZZ_JOBS) \
+		$(if $(FUZZ_SEED),--seed $(FUZZ_SEED),) \
+		$(if $(FUZZ_TIMEOUT),--timeout $(FUZZ_TIMEOUT),) \
+		$(if $(FUZZ_FILTER),--filter $(FUZZ_FILTER),) \
+		$(if $(FUZZ_OUT),--out $(FUZZ_OUT),) \
 		$(if $(FUZZ_LEDGER),--ledger $(FUZZ_LEDGER),)
+
+thir-eval-fuzz-shards:
+	FUZZ_SHARDS=$(FUZZ_SHARDS) FUZZ_SECONDS=$(FUZZ_SECONDS) tools/fuzz_shards.sh
 
 thir-parity: thir-eval
 
