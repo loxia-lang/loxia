@@ -2122,3 +2122,14 @@ Intervalo: `4d5dcea..74e8d57` (squash do runner local do soak).
   `soak-daily`/`soak-install` não entram na cobertura.
 
 <!-- triaged: 74e8d57 -->
+
+## 2026-11-30 — R1009: mutabilidade da redeclaração
+
+Intervalo: `dc11131..050109d` (o `TVarStmt.name_span` do #352 e o `mutable` do #354).
+
+- `docs/spec/semantica.md` — **no-change**: a imutabilidade de `val` e o R1009 na
+  redeclaração já são a especificação; o fix alinha o THIR ao tree-walk.
+- `docs/tech/thir.md` — **no-change**: a página lista as classes, não os campos; o
+  `schema/thir-v1.json` regenerado documenta `name_span`/`mutable`.
+
+<!-- triaged: 050109d -->

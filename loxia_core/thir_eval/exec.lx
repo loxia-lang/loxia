@@ -43,12 +43,7 @@ fn exec(state: EvalState, stmt: Any) -> Nil {
     if initializer != nil {
       value = eval(state, initializer)
     }
-    state.declare(
-      id,
-      value,
-      boolField(field(state.declOf(id), "mutable")),
-      field(stmt, "name_span"),
-    )
+    state.declare(id, value, boolField(field(stmt, "mutable")), field(stmt, "name_span"))
     return
   }
   if kind == "TBlock" {

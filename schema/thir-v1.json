@@ -3121,6 +3121,9 @@
         "k": {
           "const": "TVarStmt"
         },
+        "mutable": {
+          "type": "boolean"
+        },
         "name_span": {
           "anyOf": [
             {
@@ -3147,7 +3150,8 @@
         "span",
         "decl",
         "initializer",
-        "name_span"
+        "name_span",
+        "mutable"
       ],
       "type": "object"
     },
