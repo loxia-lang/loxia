@@ -144,7 +144,10 @@ LLVM declarado). Por isso `mod.Type` não entra como efeito colateral da F3.
   tipos ficam em `values`/`state`/`errors`/`payload`, fora do ciclo. `main.lx` ficou com
   **145 linhas** (só o entry e o wiring do payload). Nenhuma mudança de comportamento:
   `make check` verde e `make thir-parity` **281/281**. A guarda é
-  `tests/test_thir_eval_structure.py`.
+  `tests/test_thir_eval_structure.py`. A verificação original abaixo cita
+  `values.EvalState` porque a hipótese era `mod.Type`; no layout final `EvalState` está em
+  `state.lx` (importado com `from state import EvalState`). O Context registra 3.417 linhas
+  na data da decisão; no fim de S6 o arquivo tinha 4.516 (ADR-0165).
 
 ## Referências
 
