@@ -166,6 +166,19 @@ def test_field_nao_inicializado_sem_site_como_o_oraculo(tmp_path: Path) -> None:
 
 
 @requires_toolchain
+def test_var_depois_de_val_redeclara_immutable(tmp_path: Path) -> None:
+    """Regressão do fuzz: o `val` no meio de `var`/`val`/`var` precisa virar imutável."""
+    case = tmp_path / "var_val_var.lx"
+    case.write_text("var fuzz = 0\nval fuzz = 0\nvar fuzz = 0\n", encoding="utf-8")
+    thir = _cli("run", "--engine=thir", str(case))
+    oracle = run_cli("--interpret", str(case))
+
+    assert thir.returncode == 70
+    assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
+    assert ":3:5: error[R1009]" in thir.stderr
+
+
+@requires_toolchain
 def test_val_redeclarado_aponta_a_segunda_declaracao(tmp_path: Path) -> None:
     """Regressão do fuzz: o R1009 aponta a primeira redeclaração, não a última."""
     case = tmp_path / "redeclare.lx"

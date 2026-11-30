@@ -331,9 +331,10 @@ class TExprStmt(TStmt):
 class TVarStmt(TStmt):
     decl: DeclId
     initializer: TExpr | None
-    # Nome da declaração corrente: uma redeclaração reusa o `decl` (mesmo slot), mas o
-    # R1009 precisa apontar para *esta* declaração, não para a última do `Decl`.
+    # Nome e mutabilidade da declaração corrente: uma redeclaração reusa o `decl` (mesmo
+    # slot), mas o R1009 e a mutabilidade em runtime são os desta declaração.
     name_span: Span | None = None
+    mutable: bool = True
 
 
 @dataclass(frozen=True)
