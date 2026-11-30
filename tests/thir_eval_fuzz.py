@@ -8,15 +8,22 @@ em `--out` (o golden entra no commit da correção). A campanha grava uma entrad
 `kind: "fuzz"` no ledger; o smoke de 60 s cabe no PR, a campanha de 24 h roda depois do
 congelamento (S8/G2).
 
+`--jobs N` roda N shards em processos separados (o oráculo in-process segura o GIL),
+com warm-up único, progresso por shard, ledger agregado e dedupe dos achados por sha.
+`tools/fuzz_shards.sh` faz o mesmo por shell (útil para comparação/ambiente antigo).
+
 Uso:
     uv run python tests/thir_eval_fuzz.py --duration 60 --seed 1
+    uv run python tests/thir_eval_fuzz.py --duration 600 --jobs 8 --timeout 5
     uv run python tests/thir_eval_fuzz.py --duration 86400 --ledger tests/thir_eval/soak.json
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
+import math
 import random
 import re
 import subprocess
@@ -24,6 +31,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,7 +59,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DURATION = 60
 DEFAULT_SEED = 0
 DEFAULT_TIMEOUT = 120
+DEFAULT_JOBS = 1
 MAX_MUTATIONS = 3
+SHARD_STRIDE = 100_003
 LITERALS = ("0", "1", "2", "-1", "3.5", '"x"', '"fuzz"', "true", "false", "nil")
 OPERATORS = (
     "+",
@@ -80,6 +90,28 @@ OPERATOR_RE = re.compile(r"==|!=|<=|>=|<<|>>|\+|-|\*|/|%|&|\||\^|<|>")
 class Mutation:
     kind: str
     detail: str
+
+
+@dataclass(frozen=True)
+class CampaignResult:
+    """Resultado de um shard (ou da campanha única)."""
+
+    cases: int
+    checked: int
+    divergences: list[dict[str, object]]
+    elapsed: int
+
+
+def shard_seed(seed: int, shard: int) -> int:
+    """Seed determinística do shard; `--jobs 1 --seed S` reproduz o shard 0."""
+    return seed + shard * SHARD_STRIDE
+
+
+def split_max_cases(max_cases: int, jobs: int) -> int:
+    """Divide o `--max-cases` total entre os shards (0 = sem limite)."""
+    if max_cases <= 0:
+        return 0
+    return max(1, math.ceil(max_cases / jobs))
 
 
 def _mutate(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
@@ -145,11 +177,19 @@ def _mutate(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | Non
     return source, mutations
 
 
-def minimize(source: str, fails: Callable[[str], bool], *, max_attempts: int = 200) -> str:
+def minimize(
+    source: str,
+    fails: Callable[[str], bool],
+    *,
+    max_attempts: int = 200,
+    progress_seconds: int = 0,
+    progress: Callable[[int, int], None] | None = None,
+) -> str:
     """Delta-debug por remoção de linhas: mantém a menor fonte que ainda falha."""
     lines = source.splitlines()
     attempts = 0
     changed = True
+    last_progress = time.monotonic()
     while changed and attempts < max_attempts:
         changed = False
         for index in range(len(lines)):
@@ -157,6 +197,11 @@ def minimize(source: str, fails: Callable[[str], bool], *, max_attempts: int = 2
             attempts += 1
             if attempts > max_attempts:
                 break
+            if progress is not None and progress_seconds > 0:
+                now = time.monotonic()
+                if now - last_progress >= progress_seconds:
+                    progress(attempts, max_attempts)
+                    last_progress = now
             if fails(candidate):
                 lines.pop(index)
                 changed = True
@@ -192,6 +237,7 @@ def _fuzz_entry(
     cases: int,
     checked: int,
     divergences: list[dict[str, object]],
+    jobs: int = 1,
 ) -> dict[str, object]:
     return {
         "kind": "fuzz",
@@ -201,6 +247,7 @@ def _fuzz_entry(
         "engine_hash": engine_hash(),
         "soak": False,
         "seed": seed,
+        "jobs": jobs,
         "duration_s": duration_s,
         "cases": cases,
         "checked": checked,
@@ -232,23 +279,66 @@ def _warm_evaluator(timeout: int = 180) -> None:
         print(f"fuzz: warm-up failed with exit {done.returncode}", file=sys.stderr)
 
 
-def _campaign(args: argparse.Namespace) -> int:
-    if missing_toolchain() is not None:
-        print("fuzz needs the native toolchain (llvmlite, cc, libgc)", file=sys.stderr)
-        return 2
+def _dedupe(divergences: list[dict[str, object]]) -> list[dict[str, object]]:
+    seen: set[str] = set()
+    merged: list[dict[str, object]] = []
+    for item in divergences:
+        key = str(item.get("sha256", ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return merged
+
+
+def _summary(result: CampaignResult, jobs: int) -> None:
+    print(
+        f"fuzz: cases={result.cases} checked={result.checked} "
+        f"divergences={len(result.divergences)} duration={result.elapsed}s jobs={jobs}"
+    )
+
+
+def _append_ledger(args: argparse.Namespace, result: CampaignResult, jobs: int) -> bool:
+    if args.ledger is None:
+        return True
+    try:
+        run_id = append_ledger(
+            args.ledger,
+            _fuzz_entry(
+                seed=args.seed,
+                duration_s=result.elapsed,
+                cases=result.cases,
+                checked=result.checked,
+                divergences=result.divergences,
+                jobs=jobs,
+            ),
+        )
+    except (OSError, ValueError) as error:
+        print(f"cannot append the ledger: {error}", file=sys.stderr)
+        return False
+    print(f"ledger: {run_id}", file=sys.stderr)
+    return True
+
+
+def _campaign_once(
+    args: argparse.Namespace,
+    *,
+    seed: int,
+    out: Path,
+    label: str,
+) -> CampaignResult:
+    """Roda uma campanha/shard; o ledger é responsabilidade do chamador."""
     bases = _base_cases(args.filter)
     if not bases:
-        print(f"no base case for filter {args.filter!r}", file=sys.stderr)
-        return 2
-
-    _warm_evaluator()
+        print(f"fuzz: {label}no base case for filter {args.filter!r}", file=sys.stderr)
+        return CampaignResult(0, 0, [], 1)
 
     print(
-        f"fuzz: start duration={args.duration}s seed={args.seed} bases={len(bases)}",
+        f"fuzz: {label}start seed={seed} duration={args.duration}s bases={len(bases)} out={out}",
         file=sys.stderr,
         flush=True,
     )
-    rng = random.Random(args.seed)
+    rng = random.Random(seed)
     start = time.monotonic()
     last_progress = start
     deadline = start + args.duration
@@ -262,8 +352,8 @@ def _campaign(args: argparse.Namespace) -> int:
             now = time.monotonic()
             if args.progress > 0 and now - last_progress >= args.progress:
                 print(
-                    f"fuzz: {cases} cases, {checked} checked, {len(divergences)} divergences, "
-                    f"{int(now - start)}s/{args.duration}s",
+                    f"fuzz: {label}{cases} cases, {checked} checked, "
+                    f"{len(divergences)} divergences, {int(now - start)}s/{args.duration}s",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -298,9 +388,21 @@ def _campaign(args: argparse.Namespace) -> int:
                 )
                 return outcome.outcome not in (Outcome.PASS, Outcome.SKIP)
 
-            minimized = minimize(text, fails, max_attempts=args.minimize_attempts)
+            print(f"fuzz: {label}minimizing {base}...", file=sys.stderr, flush=True)
+            minimized = minimize(
+                text,
+                fails,
+                max_attempts=args.minimize_attempts,
+                progress_seconds=args.progress,
+                progress=lambda attempt, total: print(
+                    f"fuzz: {label}minimizing... {attempt}/{total}",
+                    file=sys.stderr,
+                    flush=True,
+                ),
+            )
+            print(f"fuzz: {label}minimized {base}", file=sys.stderr, flush=True)
             digest = hashlib.sha256(minimized.encode("utf-8")).hexdigest()[:12]
-            output = args.out / f"fuzz_{digest}.lx"
+            output = out / f"fuzz_{digest}.lx"
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(minimized, encoding="utf-8")
             divergences.append(
@@ -313,31 +415,91 @@ def _campaign(args: argparse.Namespace) -> int:
                     "sha256": digest,
                 }
             )
-            print(f"divergence: {base} -> {output} ({result.outcome.value})", file=sys.stderr)
+            print(
+                f"divergence: {label}{base} -> {output} ({result.outcome.value})",
+                file=sys.stderr,
+            )
             if args.stop_on_failure:
                 break
 
     elapsed = max(1, int(time.monotonic() - start))
-    if args.ledger is not None:
-        try:
-            run_id = append_ledger(
-                args.ledger,
-                _fuzz_entry(
-                    seed=args.seed,
-                    duration_s=elapsed,
-                    cases=cases,
-                    checked=checked,
-                    divergences=divergences,
-                ),
+    return CampaignResult(cases, checked, divergences, elapsed)
+
+
+def _shard_job(args: argparse.Namespace, shard: int) -> CampaignResult:
+    """Worker do ProcessPoolExecutor: um shard, sem ledger (o pai agrega)."""
+    return _campaign_once(args, seed=args.seed, out=args.out, label=f"[shard {shard}] ")
+
+
+def _campaign_parallel(args: argparse.Namespace) -> int:
+    start = time.monotonic()
+    per_shard = split_max_cases(args.max_cases, args.jobs)
+    results: list[CampaignResult] = []
+    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+        futures = {}
+        for shard in range(args.jobs):
+            shard_args = copy.copy(args)
+            shard_args.seed = shard_seed(args.seed, shard)
+            shard_args.max_cases = per_shard
+            shard_args.out = args.out / f"shard-{shard}"
+            shard_args.ledger = None
+            futures[pool.submit(_shard_job, shard_args, shard)] = shard
+        for future in as_completed(futures):
+            shard = futures[future]
+            try:
+                result = future.result()
+            except Exception as error:  # o shard morreu; os outros continuam
+                print(f"fuzz: shard {shard} failed: {error}", file=sys.stderr)
+                continue
+            results.append(result)
+            print(
+                f"fuzz: shard {shard} done cases={result.cases} "
+                f"checked={result.checked} divergences={len(result.divergences)}",
+                file=sys.stderr,
+                flush=True,
             )
-        except (OSError, ValueError) as error:
-            print(f"cannot append the ledger: {error}", file=sys.stderr)
-            return EXIT_INTERNAL
-        print(f"ledger: {run_id}", file=sys.stderr)
-    print(
-        f"fuzz: cases={cases} checked={checked} divergences={len(divergences)} duration={elapsed}s"
-    )
+            if args.stop_on_failure and result.divergences:
+                for other in futures:
+                    other.cancel()
+                break
+
+    elapsed = max(1, int(time.monotonic() - start))
+    cases = sum(result.cases for result in results)
+    checked = sum(result.checked for result in results)
+    divergences = _dedupe([item for result in results for item in result.divergences])
+    aggregate = CampaignResult(cases, checked, divergences, elapsed)
+    ok = _append_ledger(args, aggregate, args.jobs)
+    _summary(aggregate, args.jobs)
+    if not ok:
+        return EXIT_INTERNAL
     return EXIT_OK if not divergences else EXIT_DIVERGENCE
+
+
+def _campaign(args: argparse.Namespace) -> int:
+    if missing_toolchain() is not None:
+        print("fuzz needs the native toolchain (llvmlite, cc, libgc)", file=sys.stderr)
+        return 2
+    bases = _base_cases(args.filter)
+    if not bases:
+        print(f"no base case for filter {args.filter!r}", file=sys.stderr)
+        return 2
+
+    _warm_evaluator()
+    if args.jobs > 1:
+        print(
+            f"fuzz: start duration={args.duration}s seed={args.seed} "
+            f"jobs={args.jobs} bases={len(bases)}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return _campaign_parallel(args)
+
+    result = _campaign_once(args, seed=args.seed, out=args.out, label="")
+    ok = _append_ledger(args, result, 1)
+    _summary(result, 1)
+    if not ok:
+        return EXIT_INTERNAL
+    return EXIT_OK if not result.divergences else EXIT_DIVERGENCE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -347,12 +509,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--duration", type=int, default=DEFAULT_DURATION, help="segundos")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="seed determinística")
-    parser.add_argument("--max-cases", type=int, default=0, help="0 = sem limite")
+    parser.add_argument("--max-cases", type=int, default=0, help="0 = sem limite (por shard)")
     parser.add_argument("--filter", default="", help="substring do caminho do caso-base")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a campanha ao ledger")
     parser.add_argument("--stop-on-failure", action="store_true", help="para na primeira falha")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=DEFAULT_JOBS,
+        help="shards em processos paralelos (1 = serial)",
+    )
     parser.add_argument(
         "--progress",
         type=int,
@@ -363,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.duration < 0:
         parser.error("--duration must be >= 0")
+    if args.jobs < 1:
+        parser.error("--jobs must be >= 1")
     if args.progress < 0:
         parser.error("--progress must be >= 0")
     if args.minimize_attempts < 1:

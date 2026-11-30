@@ -74,7 +74,10 @@ default branch; the workflow takes over once it reaches `main`. Both append to t
 (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
 campaign; a 24 h block is no longer a gate. The campaign bounds the in-process oracle with a
 signal timeout (a hang becomes `skip`) and warms the evaluator once; `--timeout` is the
-per-case bound. Payload robustness lives in `tests/test_thir_eval_payload.py`.
+per-case bound. `--jobs N` roda N shards em processos separados (o oráculo in-process segura
+o GIL), com warm-up único, ledger agregado (`jobs` na entrada), dedupe dos achados por sha e
+progresso por shard e na minimização; `tools/fuzz_shards.sh` (`make thir-eval-fuzz-shards
+FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives in `tests/test_thir_eval_payload.py`.
 
 ## Backend tests
 
