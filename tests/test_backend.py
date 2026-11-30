@@ -1738,6 +1738,65 @@ print(dobro(21))
 
 
 @pytest.mark.backend
+def test_ciclo_de_modulos_nativos(tmp_path: Path) -> None:
+    # ADR-0165: the evaluator split needs mutually recursive modules; the native
+    # backend must produce the same three channels as the tree-walk.
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "avaliador.lx").write_text(
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "executor.lx").write_text(
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    path = _write(
+        tmp_path,
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        "principal.lx",
+    )
+
+    oracle = _interpret(path)
+    assert oracle.returncode == 0, oracle.stderr
+    result, binary = _build(path, tmp_path)
+    assert result.returncode == 0, result.stderr
+    native = _as_result(_run([str(binary)]))
+
+    assert (native.returncode, native.stdout, native.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert native.stdout == "10\n"
+
+
+@pytest.mark.backend
 def test_dependencia_path_bate_com_interpretador(tmp_path: Path) -> None:
     app = tmp_path / "app"
     dep = tmp_path / "acme"

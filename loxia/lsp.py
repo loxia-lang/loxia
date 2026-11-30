@@ -1352,6 +1352,8 @@ class Server:
                 return semantic
             if semantic is not None:
                 return self._upgrade_semantic_edits(document, semantic)
+        # A top-level entry declaration is not mangled, so the semantic workspace has no
+        # target for it; the local scan is the correct fallback (an entry is not imported).
         if target is not None and local_valid:
             _declaration, occurrences = target
             edits: list[dict[str, object]] = []
@@ -2065,6 +2067,8 @@ class Server:
                     }
                 )
         elif local is not None and local_valid:
+            # Same fallback as rename: an unmangled top-level entry declaration has no
+            # semantic target, and the entry file cannot be imported.
             declaration, occurrences = local
             for key in sorted(occurrences, key=lambda item: (item[0], item[1], item[2])):
                 found = tokens.get(key)

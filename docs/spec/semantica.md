@@ -1284,7 +1284,9 @@ same name. Today: `regex`.
   statement. Import is static and cycles are allowed ([ADR-0165](../adr/0165-ciclos-de-import.md)):
   imports are erased when the program is flattened, so there is no module object and no
   partial initialization. The flattened order is DFS post-order (dependencies before
-  importers, entry last); a superclass or interface must appear earlier in it (`E3028`).
+  importers, entry last); a superclass must appear earlier in it (`E3028`) — a class
+  declared inside a function is created when the function runs and is exempt — and an
+  interface must be declared before the class (`E3028`).
   A type that crosses a cycle edge lives in a module outside the cycle; the checker rejects
   a field of a class declared later with `E3003` plus a note pointing at the rule.
 - `import m`/`import m as x` creates a namespace; `from m import name [as y]` binds public names.

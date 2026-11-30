@@ -85,7 +85,9 @@ Ciclos de import passam a ser **permitidos**, com as regras abaixo.
    diagnóstico estático (`E3028`), nunca erro de runtime. A regra vale também para arquivo
    único e fecha o falso aceite pré-existente. Implementação no checker, que já visita na
    ordem achatada: guardar as classes/interfaces já visitadas e diagnosticar no token da
-   superclasse/interface; o loader não ganha passe extra.
+   superclasse/interface; o loader não ganha passe extra. A regra de superclasse vale para
+   declarações executadas na ordem achatada (topo); uma classe dentro de função é criada na
+   chamada, então a superclasse dela não é ordenada por `E3028`.
 3. **Regra de composição.** Tipo que atravessa a fronteira de um ciclo mora num módulo
    **fora** do ciclo (folha). No split, `EvalState` e as classes de valor ficam em
    `values.lx`; `eval`/`exec`/`call` trocam funções e métodos, não declarações de tipo
@@ -157,6 +159,7 @@ Ciclos de import passam a ser **permitidos**, com as regras abaixo.
     duas execuções idênticas (I3);
   - `class Sub(Base)` com `Base` depois (arquivo único e módulos): `E3028`, exit 65,
     nunca `--check` 0 seguido de `R1003`;
+  - classe dentro de função herdando de classe declarada depois: aceita (criada na chamada);
   - campo de classe do outro lado do ciclo: rejeitado com mensagem dirigida que aponta a
     folha (não o `E3003` genérico);
   - `test_ciclo_e_erro` renomeado e invertido.

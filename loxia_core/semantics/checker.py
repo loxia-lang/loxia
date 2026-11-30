@@ -1839,7 +1839,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 f"Unknown superclass '{superclass}'.",
                 code=Code.UNKNOWN_TYPE,
             )
-        if superclass_token is not None and superclass is not None and superclass != name:
+        # A class declared inside a function is created when the function runs, not in
+        # the flattened order, so its superclass is not constrained by that order.
+        if (
+            superclass_token is not None
+            and superclass is not None
+            and superclass != name
+            and self._function_depth == 0
+        ):
             declared_superclass = self._classes.get(superclass)
             if declared_superclass is not None and not declared_superclass.declared:
                 self._error(
@@ -5108,8 +5115,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             info = self._classes.get(obj.name)
             if info is not None and not info.declared:
                 notes = (
-                    f"Class '{_short_name(obj.name)}' is declared after this point; in an "
-                    "import cycle, move it to a module outside the cycle.",
+                    f"Class '{_short_name(obj.name)}' is declared later in the flattened "
+                    "program; declare it before this use or, in an import cycle, move it "
+                    "to a module outside the cycle.",
                 )
             self._error(
                 name,

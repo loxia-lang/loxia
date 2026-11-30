@@ -14,6 +14,17 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **Ciclos de import entre módulos** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0165](docs/adr/0165-ciclos-de-import.md)): o loader aceita ciclo e achata os módulos em
+  DFS pós-ordem determinística (dependências antes dos importadores, entry por último).
+  `class X(Y)`/`implements I` com `Y`/`I` declarado depois vira `E3028` (exit 65) em vez de
+  `--check` limpo seguido de `R1003`, e campo de classe declarada depois (tipo que cruza
+  ciclo) mantém `E3003` com nota apontando a regra do módulo folha. Sem sintaxe, THIR, ABI ou
+  runtime novos; o split do THIR eval pode manter `EvalState` e os valores no folha e as
+  funções em módulos mutuamente recursivos. O checker em duas fases
+  ([#322](https://github.com/loxia-lang/loxia/issues/322)) e `mod.Type`
+  ([#320](https://github.com/loxia-lang/loxia/issues/320)) seguem fora.
+
 - **`--engine=native|thir|tree` e `--keep-thir` no `run`** ([#284](https://github.com/loxia-lang/loxia/issues/284),
   [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)): a rota `thir`
   serializa o THIR do checker Python na forma `canonical` num arquivo `0600` de vida curta e
@@ -53,6 +64,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado (quebra)
 
+- **Superclasse/interface declarada depois**: agora é `E3028` no `--check`. Antes o programa
+  passava no check e morria em `R1003` no runtime; classes declaradas dentro de função ficam
+  fora da regra de superclasse (são criadas na chamada)
+  ([ADR-0165](docs/adr/0165-ciclos-de-import.md)).
+
 - **Parênteses opcionais em `if`/`elif`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291),
   [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)): a forma canônica passa a ser
   `if expr` / `while expr` (e `elif expr`); `if (expr)` continua válido como expressão
@@ -82,6 +98,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `--native` e o `make bench` continuam medindo o interpretador.
 
 ### Corrigido
+
+- **Rename/references do LSP pulavam importadores**: quando a declaração top-level era usada
+  no próprio módulo, ou estava num ciclo de import, o caminho rápido montava edições só com o
+  documento atual. Declarações top-level agora passam pelo workspace semântico; locais e
+  parâmetros mantêm o caminho rápido ([ADR-0165](docs/adr/0165-ciclos-de-import.md)).
 
 - **Payload do THIR eval: contrato e higiene** ([#284](https://github.com/loxia-lang/loxia/issues/284)):
   um payload corrompido/legado sem `k`/`schema_version`/`statements` agora é `E4002` (exit 65),

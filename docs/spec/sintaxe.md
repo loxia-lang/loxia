@@ -450,7 +450,8 @@ from dtos.dtoA import DtoA as Dto
 - Import cycles are allowed ([ADR-0165](../adr/0165-ciclos-de-import.md)): the loader
   flattens the modules into one program in DFS post-order (dependencies before importers,
   entry last), so the order is deterministic. A superclass or interface must be declared
-  earlier in the flattened program; otherwise `E3028`.
+  earlier in the flattened program; otherwise `E3028`. A class declared inside a function is
+  created when the function runs, so its superclass is not constrained by that order.
 - The path is identifiers separated by `.`; `std` is a reserved root.
 - `..` and absolute paths are not valid syntax in `import`: the root outside the project is
   declared in `loxia.toml` (`[dependencies]`/`[modules].paths`) or in `--module-path`

@@ -175,6 +175,36 @@ def test_ciclo_de_funcoes_e_permitido(tmp_path: Path) -> None:
     assert first.stdout == second.stdout == "10\n"
     assert first.stderr == second.stderr == ""
 
+    dumped = _run(main, "--dump-ast")
+    assert dumped.returncode == 0, dumped.stderr
+    functions = [line.split()[1] for line in dumped.stdout.splitlines() if line.startswith("(fn ")]
+    assert functions.index("executor$executa") < functions.index("avaliador$avalia")
+    assert dumped.stdout.splitlines()[-1].startswith("(expr ")
+
+
+def test_ordem_achatada_e_pos_ordem(tmp_path: Path) -> None:
+    (tmp_path / "c.lx").write_text("fn c() -> Int { return 1 }\n", encoding="utf-8")
+    (tmp_path / "a.lx").write_text("import c\n\nfn a() -> Int { return c.c() }\n", encoding="utf-8")
+    (tmp_path / "b.lx").write_text("import c\n\nfn b() -> Int { return c.c() }\n", encoding="utf-8")
+    main = tmp_path / "principal.lx"
+    main.write_text("import a\nimport b\n\nprint(a.a() + b.b())\n", encoding="utf-8")
+
+    checked = _run(main, "--check")
+    assert checked.returncode == 0, checked.stderr
+    interpreted = _run(main)
+    assert interpreted.returncode == 0, interpreted.stderr
+    assert interpreted.stdout == "2\n"
+
+    dumped = _run(main, "--dump-ast")
+    assert dumped.returncode == 0, dumped.stderr
+    declarations = [
+        line.split()[1]
+        for line in dumped.stdout.splitlines()
+        if line.startswith("(fn ") or line.startswith("(class ")
+    ]
+    assert declarations == ["c$c", "a$a", "b$b"]
+    assert dumped.stdout.splitlines()[-1].startswith("(expr ")
+
 
 def test_ciclo_superclasse_fora_de_ordem(tmp_path: Path) -> None:
     (tmp_path / "base.lx").write_text(

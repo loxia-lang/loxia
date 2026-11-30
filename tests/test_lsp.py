@@ -946,6 +946,59 @@ def test_lsp_cross_file_rename_with_internal_use(tmp_path: Path) -> None:
         process.wait(timeout=5)
 
 
+def test_lsp_top_level_entry_rename_and_references(tmp_path: Path) -> None:
+    # A top-level declaration in the entry file is not mangled by the loader, so the
+    # semantic workspace has no target for it: the local scan is the correct fallback
+    # (an entry cannot be imported).
+    path = tmp_path / "entrada.lx"
+    text = "val x = 1\nprint(x)\n"
+    path.write_text(text, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        _open_document(process, path, text)
+        position = {"line": 0, "character": 4}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "newName": "y",
+                },
+            },
+        )
+        changes = read_response(process, 2)["result"]["changes"]
+        assert set(changes) == {path.as_uri()}, changes
+        assert len(changes[path.as_uri()]) == 2
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        assert {item["uri"] for item in references} == {path.as_uri()}
+        assert len(references) == 2
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
 def test_lsp_rename_and_references_in_import_cycle(tmp_path: Path) -> None:
     (tmp_path / "valores.lx").write_text(
         "class Estado {\n"
