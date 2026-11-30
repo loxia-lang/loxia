@@ -55,6 +55,16 @@ Every case lives in `LEVELS`, `PENDING` or `NEGATIVE` in `tests/corpus_manifest.
 - The generated status in `docs/spec/garantias.md` comes from the manifest; never copy
   numbers by hand.
 
+## THIR eval parity harness (ADR-0159)
+
+`tests/thir_eval_parity.py` is the canonical harness (CLI + `run_case`); `tests/test_thir_eval_parity.py`
+is the pytest wrapper, marked `thir_eval` and excluded from `make check`/`make test` by addopts.
+Run `make thir-eval` (full corpus, serial) or `make thir-eval-pytest` (xdist); `make thir-parity`
+is the historical alias. The evaluator block compares `run --engine=thir` with `--interpret`; the
+refusal block compares with `build --emit=thir` (exit 65 = evaluator not called) and treats the
+lowerable cases as `deferred` against `--interpret`. `LOX_REQUIRE_LLVM=1` turns a missing
+toolchain into failure; rust cases are `skip` without cargo. `tools/thir_eval_parity.py` is a shim.
+
 ## Backend tests
 
 ```bash

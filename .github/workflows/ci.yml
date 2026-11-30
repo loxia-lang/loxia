@@ -64,7 +64,7 @@ jobs:
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
       - name: Unit tests
         if: matrix.python != '3.13'
-        run: uv run pytest -m "not backend and not install" -n auto
+        run: uv run pytest -m "not backend and not install and not thir_eval" -n auto
       - name: Unit tests + coverage ratchet
         if: matrix.python == '3.13'
         run: make coverage-ratchet
@@ -85,7 +85,7 @@ jobs:
       - name: Non-backend suite
         id: suite
         continue-on-error: true
-        run: uv run pytest -m "not backend and not install" --maxfail=20 -ra
+        run: uv run pytest -m "not backend and not install and not thir_eval" --maxfail=20 -ra
       - name: Note experimental failures
         if: steps.suite.outcome == 'failure'
         shell: bash

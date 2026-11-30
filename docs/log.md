@@ -2034,3 +2034,19 @@ Intervalo: `a2a1a5e..50bc7c9` (a emenda passou a citar a verificação "acima", 
   descrevendo o layout final e a guarda; a correção foi só de referência no ADR.
 
 <!-- triaged: 50bc7c9 -->
+
+## 2026-11-30 — harness de paridade do THIR eval (S7a)
+
+Intervalo: `e2e97af..42cacfa` (harness do ADR-0159, referência derivada das recusas e
+R1003 no avaliador).
+
+- `docs/decisoes.md` — **updated**: a linha do harness passou a 393/281/112 com o split
+  101 `refusal` + 11 `deferred` e o caminho do harness canônico.
+- `docs/tech/mcp.md` — **no-change**: as mudanças em `pyproject.toml`/CLI foram o marker
+  `thir_eval` e o alvo do harness; o contrato do MCP não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` só passou a excluir o
+  marker `thir_eval`; pisos, comandos e o que é medido continuam iguais.
+- `docs/tech/thir.md` — **no-change**: `tests/thir_support.py` ganhou o probe de toolchain e
+  o avaliador corrigiu o R1003; o modelo/serialização do THIR não mudou.
+
+<!-- triaged: 42cacfa -->
