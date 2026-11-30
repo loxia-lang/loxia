@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Fuzz de mutação de fonte do THIR eval (ADR-0159 §8, F3/#284).
+
+Pega um caso do corpus, aplica mutações determinísticas (seed), mantém só o que passa
+no `--check` estrito e roda o harness de três canais (`--interpret` x
+`run --engine=thir`). Divergência é minimizada por remoção de linhas e vira um arquivo
+em `--out` (o golden entra no commit da correção). A campanha grava uma entrada
+`kind: "fuzz"` no ledger; o smoke de 60 s cabe no PR, a campanha de 24 h roda depois do
+congelamento (S8/G2).
+
+Uso:
+    uv run python tests/thir_eval_fuzz.py --duration 60 --seed 1
+    uv run python tests/thir_eval_fuzz.py --duration 86400 --ledger tests/thir_eval/soak.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import random
+import re
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from tests.corpus_manifest import LEVELS, PENDING
+from tests.inprocess import run_cli
+from tests.runner import missing_requirements
+from tests.thir_eval_parity import (
+    BLOCK_EVALUATOR,
+    EXIT_DIVERGENCE,
+    EXIT_INTERNAL,
+    EXIT_OK,
+    Case,
+    Outcome,
+    _sanitize,
+    append_ledger,
+    corpus_hash,
+    engine_hash,
+    git_commit,
+    run_case,
+)
+from tests.thir_support import missing_toolchain
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DURATION = 60
+DEFAULT_SEED = 0
+DEFAULT_TIMEOUT = 120
+MAX_MUTATIONS = 3
+LITERALS = ("0", "1", "2", "-1", "3.5", '"x"', '"fuzz"', "true", "false", "nil")
+OPERATORS = (
+    "+",
+    "-",
+    "*",
+    "/",
+    "//",
+    "%",
+    "==",
+    "!=",
+    "<",
+    ">",
+    "<=",
+    ">=",
+    "&",
+    "|",
+    "^",
+    "<<",
+    ">>",
+)
+LITERAL_RE = re.compile(r"\b(?:true|false|nil|\d+(?:\.\d+)?)\b")
+OPERATOR_RE = re.compile(r"==|!=|<=|>=|<<|>>|\+|-|\*|/|%|&|\||\^|<|>")
+
+
+@dataclass(frozen=True)
+class Mutation:
+    kind: str
+    detail: str
+
+
+def _mutate(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
+    """Aplica 1..MAX_MUTATIONS mutações; `None` se não encontrou alvo."""
+    mutations: list[Mutation] = []
+    for _ in range(rng.randint(1, MAX_MUTATIONS)):
+        kind = rng.choice(("literal", "operator", "insert", "delete", "wrap"))
+        if kind == "literal":
+            matches = list(LITERAL_RE.finditer(source))
+            if not matches:
+                continue
+            match = rng.choice(matches)
+            replacement = rng.choice(LITERALS)
+            if replacement == match.group(0):
+                continue
+            source = source[: match.start()] + replacement + source[match.end() :]
+            mutations.append(Mutation("literal", f"{match.group(0)} -> {replacement}"))
+        elif kind == "operator":
+            matches = list(OPERATOR_RE.finditer(source))
+            if not matches:
+                continue
+            match = rng.choice(matches)
+            replacement = rng.choice(OPERATORS)
+            if replacement == match.group(0):
+                continue
+            source = source[: match.start()] + replacement + source[match.end() :]
+            mutations.append(Mutation("operator", f"{match.group(0)} -> {replacement}"))
+        elif kind == "insert":
+            lines = source.splitlines()
+            index = rng.randrange(len(lines) + 1)
+            statement = rng.choice(("print(0)", "val fuzz = 0", "var fuzz = 0"))
+            lines.insert(index, statement)
+            source = "\n".join(lines) + "\n"
+            mutations.append(Mutation("insert", f"line {index}: {statement}"))
+        elif kind == "delete":
+            lines = source.splitlines()
+            candidates = [
+                index
+                for index, line in enumerate(lines)
+                if line.strip() and not line.strip().startswith("#")
+            ]
+            if not candidates:
+                continue
+            index = rng.choice(candidates)
+            removed = lines.pop(index)
+            source = "\n".join(lines) + "\n"
+            mutations.append(Mutation("delete", f"line {index}: {removed.strip()[:60]}"))
+        else:
+            lines = source.splitlines()
+            candidates = [
+                index
+                for index, line in enumerate(lines)
+                if line.strip() and not line.strip().startswith("#")
+            ]
+            if not candidates:
+                continue
+            index = rng.choice(candidates)
+            lines[index] = f"if true {{ {lines[index].strip()} }}"
+            source = "\n".join(lines) + "\n"
+            mutations.append(Mutation("wrap", f"line {index}"))
+    if not mutations:
+        return None
+    return source, mutations
+
+
+def minimize(source: str, fails: Callable[[str], bool], *, max_attempts: int = 200) -> str:
+    """Delta-debug por remoção de linhas: mantém a menor fonte que ainda falha."""
+    lines = source.splitlines()
+    attempts = 0
+    changed = True
+    while changed and attempts < max_attempts:
+        changed = False
+        for index in range(len(lines)):
+            candidate = "\n".join(lines[:index] + lines[index + 1 :]) + "\n"
+            attempts += 1
+            if attempts > max_attempts:
+                break
+            if fails(candidate):
+                lines.pop(index)
+                changed = True
+                break
+    return "\n".join(lines) + "\n"
+
+
+def _base_cases(filter_text: str) -> list[str]:
+    seen: list[str] = []
+    for paths in LEVELS.values():
+        for path in paths:
+            if path not in seen and filter_text in path:
+                seen.append(path)
+    for path in PENDING:
+        if path not in seen and filter_text in path:
+            seen.append(path)
+    return [path for path in seen if not missing_requirements(ROOT / path)]
+
+
+def _check(path: Path) -> bool:
+    try:
+        return run_cli("--check", str(path)).returncode == 0
+    except Exception:
+        # O fuzz do avaliador só aceita o que passa no `--check`; um crash do front end
+        # é outra suíte (Atheris/hypothesis) e não pode derrubar a campanha.
+        return False
+
+
+def _fuzz_entry(
+    *,
+    seed: int,
+    duration_s: int,
+    cases: int,
+    checked: int,
+    divergences: list[dict[str, object]],
+) -> dict[str, object]:
+    return {
+        "kind": "fuzz",
+        "date": datetime.now(UTC).date().isoformat(),
+        "commit": git_commit(),
+        "corpus_hash": corpus_hash(),
+        "engine_hash": engine_hash(),
+        "soak": False,
+        "seed": seed,
+        "duration_s": duration_s,
+        "cases": cases,
+        "checked": checked,
+        "divergences": divergences,
+    }
+
+
+def _campaign(args: argparse.Namespace) -> int:
+    if missing_toolchain() is not None:
+        print("fuzz needs the native toolchain (llvmlite, cc, libgc)", file=sys.stderr)
+        return 2
+    bases = _base_cases(args.filter)
+    if not bases:
+        print(f"no base case for filter {args.filter!r}", file=sys.stderr)
+        return 2
+
+    rng = random.Random(args.seed)
+    start = time.monotonic()
+    deadline = start + args.duration
+    cases = 0
+    checked = 0
+    divergences: list[dict[str, object]] = []
+
+    with tempfile.TemporaryDirectory(prefix="lox-fuzz-") as directory:
+        candidate = Path(directory) / "candidate.lx"
+        while time.monotonic() < deadline:
+            if args.max_cases and cases >= args.max_cases:
+                break
+            base = rng.choice(bases)
+            source = (ROOT / base).read_text(encoding="utf-8")
+            mutated = _mutate(source, rng)
+            if mutated is None:
+                continue
+            text, mutations = mutated
+            cases += 1
+            candidate.write_text(text, encoding="utf-8")
+            if not _check(candidate):
+                continue
+            checked += 1
+            result = run_case(
+                Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
+                timeout=args.timeout,
+            )
+            if result.outcome in (Outcome.PASS, Outcome.SKIP):
+                continue
+
+            def fails(candidate_text: str) -> bool:
+                candidate.write_text(candidate_text, encoding="utf-8")
+                if not _check(candidate):
+                    return False
+                outcome = run_case(
+                    Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
+                    timeout=args.timeout,
+                )
+                return outcome.outcome not in (Outcome.PASS, Outcome.SKIP)
+
+            minimized = minimize(text, fails, max_attempts=args.minimize_attempts)
+            digest = hashlib.sha256(minimized.encode("utf-8")).hexdigest()[:12]
+            output = args.out / f"fuzz_{digest}.lx"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(minimized, encoding="utf-8")
+            divergences.append(
+                {
+                    "base": base,
+                    "mutations": [f"{mutation.kind}: {mutation.detail}" for mutation in mutations],
+                    "outcome": result.outcome.value,
+                    "detail": _sanitize(result.detail),
+                    "minimized": str(output),
+                    "sha256": digest,
+                }
+            )
+            print(f"divergence: {base} -> {output} ({result.outcome.value})", file=sys.stderr)
+            if args.stop_on_failure:
+                break
+
+    elapsed = max(1, int(time.monotonic() - start))
+    if args.ledger is not None:
+        try:
+            run_id = append_ledger(
+                args.ledger,
+                _fuzz_entry(
+                    seed=args.seed,
+                    duration_s=elapsed,
+                    cases=cases,
+                    checked=checked,
+                    divergences=divergences,
+                ),
+            )
+        except (OSError, ValueError) as error:
+            print(f"cannot append the ledger: {error}", file=sys.stderr)
+            return EXIT_INTERNAL
+        print(f"ledger: {run_id}", file=sys.stderr)
+    print(
+        f"fuzz: cases={cases} checked={checked} divergences={len(divergences)} duration={elapsed}s"
+    )
+    return EXIT_OK if not divergences else EXIT_DIVERGENCE
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="thir_eval_fuzz",
+        description="Fuzz de mutação de fonte do THIR eval (ADR-0159).",
+    )
+    parser.add_argument("--duration", type=int, default=DEFAULT_DURATION, help="segundos")
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="seed determinística")
+    parser.add_argument("--max-cases", type=int, default=0, help="0 = sem limite")
+    parser.add_argument("--filter", default="", help="substring do caminho do caso-base")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
+    parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
+    parser.add_argument("--ledger", type=Path, default=None, help="anexa a campanha ao ledger")
+    parser.add_argument("--stop-on-failure", action="store_true", help="para na primeira falha")
+    parser.add_argument("--minimize-attempts", type=int, default=200, help="limite do delta-debug")
+    args = parser.parse_args(argv)
+    if args.duration < 0:
+        parser.error("--duration must be >= 0")
+    if args.minimize_attempts < 1:
+        parser.error("--minimize-attempts must be >= 1")
+    return _campaign(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -166,6 +166,22 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   próprios são `make thir-eval` (completo, serial) e `make thir-eval-pytest` (xdist).
   `LOX_REQUIRE_LLVM=1` transforma toolchain ausente em falha, não em `skip`.
 
+- **2026-11-30 — S7b: ledger, robustez de payload e fuzz smoke.** O ledger versionado
+  `tests/thir_eval/soak.json` (schema 1) ganhou a entrada gênese da corrida 393/393 em
+  `f0fbec8` (`soak: false`) e o harness passou a aceitar `--ledger`/`--soak` (append atômico,
+  `run_id` `data-commit12-kind-NNN`). A janela N=28 só começa no S8, quando o job diário
+  marcar `soak: true`; `--soak` exige o corpus completo e só grava `soak: true` se a corrida
+  estiver limpa. `tests/test_thir_eval_soak.py` valida o schema, a consistência das contagens
+  e os dias consecutivos. A robustez de payload saiu para `tests/test_thir_eval_payload.py`
+  (k/schema desconhecido, JSON truncado, tipos errados e nó desconhecido → `E4001`/`E4002`,
+  exit 65, nunca traceback nem `R1008`). O fuzz por mutação de fonte está em
+  `tests/thir_eval_fuzz.py` (seed, `--duration`, `--max-cases`, `--ledger`, filtro
+  `--check`, minimização por remoção de linhas, entrada `kind: "fuzz"`); o smoke de 60 s
+  rodou 207 casos, 96 check-clean e 0 divergências, e virou a entrada `fuzz-001`. A campanha
+  de 24 h fica para depois do congelamento (S8/G2). O fuzz achou um crash do loader
+  (`import` depois de statement virava traceback); o `ModuleError` agora é capturado e vira
+  diagnóstico exit 65, com regressão em `tests/test_loader_errors.py`.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)

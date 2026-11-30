@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Schema do ledger de soak do THIR eval (ADR-0159 §7, F3/#284).
+
+O ledger é append-only e versionado: uma entrada por corrida de paridade (ou campanha
+de fuzz), com commit/hashes e contagens por bloco/categoria. O portão G2 conta os dias
+`soak: true` consecutivos sem divergência; a janela só começa no S8.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import re
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from tests.thir_eval_parity import LEDGER_SCHEMA_VERSION, append_ledger
+
+ROOT = Path(__file__).resolve().parents[1]
+LEDGER = ROOT / "tests/thir_eval/soak.json"
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+OUTCOMES = ("pass", "divergence", "gap", "internal", "skip")
+REQUIRED = {
+    "run_id",
+    "kind",
+    "date",
+    "commit",
+    "corpus_hash",
+    "engine_hash",
+    "soak",
+    "divergences",
+}
+
+
+def _entries() -> list[dict[str, Any]]:
+    document = json.loads(LEDGER.read_text(encoding="utf-8"))
+    assert document["schema_version"] == LEDGER_SCHEMA_VERSION
+    entries = document["entries"]
+    assert isinstance(entries, list) and entries
+    return entries
+
+
+def _soak_days(entries: list[dict[str, Any]]) -> int:
+    """Maior sequência de dias `soak` limpos e consecutivos."""
+    days = sorted(
+        {
+            date.fromisoformat(str(entry["date"]))
+            for entry in entries
+            if entry.get("kind") == "parity"
+            and entry.get("soak") is True
+            and not entry.get("divergences")
+        }
+    )
+    if not days:
+        return 0
+    longest = current = 1
+    for previous, following in itertools.pairwise(days):
+        current = current + 1 if following - previous == timedelta(days=1) else 1
+        longest = max(longest, current)
+    return longest
+
+
+def test_ledger_schema() -> None:
+    entries = _entries()
+    run_ids: set[str] = set()
+    for entry in entries:
+        assert set(entry) >= REQUIRED, entry.get("run_id")
+        run_id = entry["run_id"]
+        assert isinstance(run_id, str) and run_id not in run_ids
+        run_ids.add(run_id)
+        assert entry["kind"] in {"parity", "fuzz"}
+        date.fromisoformat(str(entry["date"]))
+        assert HEX40.match(str(entry["commit"])), entry["commit"]
+        assert HEX64.match(str(entry["corpus_hash"])), entry["corpus_hash"]
+        assert HEX64.match(str(entry["engine_hash"])), entry["engine_hash"]
+        assert isinstance(entry["soak"], bool)
+        assert isinstance(entry["divergences"], list)
+
+        if entry["kind"] == "parity":
+            counts = entry["counts"]
+            assert isinstance(counts, dict)
+            total = counts["total"]
+            assert isinstance(total, int) and total > 0
+            by_outcome = counts["by_outcome"]
+            assert isinstance(by_outcome, dict) and set(by_outcome) == set(OUTCOMES)
+            assert sum(by_outcome.values()) == total
+            by_block = counts["by_block"]
+            assert isinstance(by_block, dict)
+            assert sum(sum(block.values()) for block in by_block.values()) == total
+            by_category = counts["by_category"]
+            assert isinstance(by_category, dict)
+            assert sum(by_category.values()) == total
+            if entry["soak"]:
+                assert not entry["divergences"]
+                assert by_outcome["pass"] == total
+        else:
+            assert isinstance(entry["seed"], int)
+            assert isinstance(entry["duration_s"], int) and entry["duration_s"] > 0
+            assert isinstance(entry["cases"], int) and entry["cases"] >= 0
+            assert isinstance(entry["checked"], int) and entry["checked"] >= 0
+
+
+def test_soak_days_consecutivos() -> None:
+    def item(
+        day: str,
+        *,
+        soak: bool = True,
+        divergences: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "kind": "parity",
+            "date": day,
+            "soak": soak,
+            "divergences": divergences or [],
+        }
+
+    assert _soak_days([item("2026-01-01"), item("2026-01-02")]) == 2
+    assert _soak_days([item("2026-01-01"), item("2026-01-03")]) == 1
+    assert _soak_days([item("2026-01-01", soak=False)]) == 0
+    assert _soak_days([item("2026-01-01"), item("2026-01-02", divergences=[{"case": "x"}])]) == 1
+
+
+def test_append_ledger_atomico(tmp_path: Path) -> None:
+    path = tmp_path / "soak.json"
+    base: dict[str, Any] = {
+        "kind": "parity",
+        "date": "2026-11-30",
+        "commit": "a" * 40,
+        "corpus_hash": "b" * 64,
+        "engine_hash": "c" * 64,
+        "soak": False,
+        "counts": {
+            "total": 1,
+            "by_outcome": {name: int(name == "pass") for name in OUTCOMES},
+            "by_block": {"avaliador": {name: int(name == "pass") for name in OUTCOMES}},
+            "by_category": {"normal": 1},
+        },
+        "divergences": [],
+    }
+
+    first = append_ledger(path, dict(base))
+    second = append_ledger(path, dict(base))
+
+    assert first.endswith("-001")
+    assert second.endswith("-002")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert [entry["run_id"] for entry in document["entries"]] == [first, second]
