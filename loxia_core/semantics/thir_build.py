@@ -581,8 +581,8 @@ class _Builder:
             existing = self._scopes[-1].get(stmt.name.lexeme)
             if existing is not None and existing.unit is None and len(self._scopes) == 1:
                 decl = existing.decl
-                # O site do R1009 é a *última* declaração, não a primeira; o `Decl`
-                # é único, mas o span acompanha a redeclaração corrente.
+                # O site do R1009 é a declaração corrente; o `Decl` é único, mas o span
+                # acompanha a redeclaração. A mutabilidade em runtime viaja no TVarStmt.
                 self._drafts[decl - 1].span = self._tok(stmt.name)
             else:
                 decl = self._new_decl(
@@ -598,6 +598,7 @@ class _Builder:
                 decl=decl,
                 initializer=initializer,
                 name_span=self._tok(stmt.name),
+                mutable=stmt.mutable,
             )
 
         if isinstance(stmt, Destructure):
