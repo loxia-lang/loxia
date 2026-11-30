@@ -149,6 +149,23 @@ def test_raise_nao_tratado_imprime_o_trace_como_o_oraculo(tmp_path: Path) -> Non
 
 
 @requires_toolchain
+def test_field_nao_inicializado_sem_site_como_o_oraculo(tmp_path: Path) -> None:
+    """Regressão do fuzz: R1013 sem token não leva `<unknown>:0:1:` no THIR."""
+    case = tmp_path / "field_site.lx"
+    case.write_text(
+        'class E(Exception) {\n  fn init(m: String) {\n  }\n}\nE("x")\n',
+        encoding="utf-8",
+    )
+    thir = _cli("run", "--engine=thir", str(case))
+    oracle = run_cli("--interpret", str(case))
+
+    assert thir.returncode == 70
+    assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
+    assert "error[R1013]: Field 'message' must be initialized." in thir.stderr
+    assert "<unknown>" not in thir.stderr
+
+
+@requires_toolchain
 def test_engine_thir_atribuicao_indefinida_e_r1003() -> None:
     """Regressão do S7 (#284): `UNRESOLVED` é R1003 (undefined), não R1009 (immutable).
 
