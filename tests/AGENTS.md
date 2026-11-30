@@ -72,8 +72,9 @@ continuous G2. The daily full run is `tools/soak_daily.sh` (`make soak-daily`), 
 user timer (`make soak-install`) while `.github/workflows/thir-eval-soak.yml` is not on the
 default branch; the workflow takes over once it reaches `main`. Both append to the `soak` branch
 (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
-campaign; a 24 h block is no longer a gate. Payload robustness lives in
-`tests/test_thir_eval_payload.py`.
+campaign; a 24 h block is no longer a gate. The campaign bounds the in-process oracle with a
+signal timeout (a hang becomes `skip`) and warms the evaluator once; `--timeout` is the
+per-case bound. Payload robustness lives in `tests/test_thir_eval_payload.py`.
 
 ## Backend tests
 
