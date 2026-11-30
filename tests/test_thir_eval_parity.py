@@ -25,6 +25,7 @@ from tests.thir_eval_parity import (
     CaseResult,
     Outcome,
     Report,
+    _classify,
     all_cases,
     run_case,
     select_cases,
@@ -92,6 +93,41 @@ def test_exit_code_por_categoria() -> None:
     assert _report(Outcome.PASS, Outcome.GAP).exit_code() == EXIT_GAP
     assert _report(Outcome.GAP, Outcome.DIVERGENCE).exit_code() == EXIT_DIVERGENCE
     assert _report(Outcome.DIVERGENCE, Outcome.INTERNAL).exit_code() == EXIT_INTERNAL
+
+
+def test_soak_exige_corrida_limpa() -> None:
+    assert _report(Outcome.PASS).is_clean_full()
+    assert not _report(Outcome.PASS, Outcome.SKIP).is_clean_full()
+    assert not _report(Outcome.PASS, Outcome.DIVERGENCE).is_clean_full()
+
+
+def test_recusa_65_diferente_e_divergencia() -> None:
+    case = Case(path="tests/cases/errors/x.lx", block=BLOCK_REFUSALS, level=BLOCK_REFUSALS)
+
+    result = _classify(
+        case,
+        (65, "", "error[E4001]: x"),
+        (65, "", "error[E1001]: y"),
+        reference="build --emit=thir",
+        subkind="refusal",
+        allow_gap=False,
+    )
+
+    assert result.outcome is Outcome.DIVERGENCE
+
+
+def test_avaliador_com_e4001_continua_gap() -> None:
+    case = Case(path="tests/cases/x.lx", block=BLOCK_EVALUATOR, level="l0")
+
+    result = _classify(
+        case,
+        (65, "", "error[E4001]: x"),
+        (0, "", ""),
+        reference="oracle",
+        subkind="",
+    )
+
+    assert result.outcome is Outcome.GAP
 
 
 def test_avaliador_sem_toolchain_vira_skip(monkeypatch: pytest.MonkeyPatch) -> None:

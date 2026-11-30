@@ -267,7 +267,7 @@ def _campaign(args: argparse.Namespace) -> int:
                     "mutations": [f"{mutation.kind}: {mutation.detail}" for mutation in mutations],
                     "outcome": result.outcome.value,
                     "detail": _sanitize(result.detail),
-                    "minimized": str(output),
+                    "minimized": _sanitize(str(output)),
                     "sha256": digest,
                 }
             )

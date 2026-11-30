@@ -182,6 +182,16 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   (`import` depois de statement virava traceback); o `ModuleError` agora é capturado e vira
   diagnóstico exit 65, com regressão em `tests/test_loader_errors.py`.
 
+- **2026-11-30 — convergência do S7 (pós-merge).** O corpo desta ADR
+  (Contexto/Decisão/Consequências) e o "Como verificar" mantêm o retrato 383/272/111 da
+  decisão; a regra é a classificação do manifesto e o retrato atual é **393/281/112**
+  (`LEVELS`+`PENDING` 281; `NEGATIVE`+`COMPILE_ERRORS` 112, 101 `refusal` + 11 `deferred`). O
+  §4 descreve o oráculo in-process e o avaliador via `run_cli("run", "--engine=thir")`; a
+  implementação roda o avaliador em **subprocesso** (o filho escreve nos fds do processo) e o
+  harness não usa `--keep-thir` (a flag é do CLI, para debug). O `--soak` só grava
+  `soak: true` com `pass == total` e zero skips; `make thir-eval-soak` exige
+  `LOX_REQUIRE_LLVM=1`; uma recusa 65 não-idêntica é `divergence`, não `gap`.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)

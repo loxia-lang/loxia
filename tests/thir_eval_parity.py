@@ -204,6 +204,7 @@ def _classify(
     *,
     reference: str,
     subkind: str,
+    allow_gap: bool = True,
 ) -> CaseResult:
     if expected[0] < 0 or "Traceback (most recent call last)" in expected[2]:
         return CaseResult(
@@ -230,7 +231,7 @@ def _classify(
     elif "E4002" in err or "E4004" in err:
         outcome = Outcome.INTERNAL
         detail = "internal evaluator error (E4002/E4004)"
-    elif "E4001" in err or "not supported by the backend yet" in err:
+    elif allow_gap and ("E4001" in err or "not supported by the backend yet" in err):
         outcome = Outcome.GAP
         detail = _first_line(err)
     else:
@@ -294,6 +295,7 @@ def run_case(
             reference,
             reference="build --emit=thir",
             subkind="refusal",
+            allow_gap=False,
         )
     if reference[0] == 0:
         if toolchain_missing is None:
@@ -526,6 +528,11 @@ class Report:
             return EXIT_GAP
         return EXIT_OK
 
+    def is_clean_full(self) -> bool:
+        """Corrida completa, sem skip e sem falha: elegível a dia de soak."""
+        passed = self.counts().get(Outcome.PASS, 0)
+        return self.exit_code() == EXIT_OK and not self.skips() and passed == len(self.results)
+
     def summary_text(self) -> str:
         lines = [f"cases: {len(self.results)}"]
         for name, counts in self.by_block().items():
@@ -653,6 +660,15 @@ def append_ledger(path: Path, entry: dict[str, object]) -> str:
         document = {"schema_version": LEDGER_SCHEMA_VERSION, "entries": []}
         entries = document["entries"]
 
+    if entry.get("soak") is True:
+        # Defesa em profundidade: um dia de soak com skip não pode entrar no ledger
+        # append-only, mesmo que o chamador tenha calculado o flag errado.
+        counts = entry.get("counts")
+        by_outcome = counts.get("by_outcome") if isinstance(counts, dict) else None
+        total = counts.get("total") if isinstance(counts, dict) else None
+        if not isinstance(by_outcome, dict) or by_outcome.get("pass") != total:
+            raise ValueError("a soak entry must have pass == total")
+
     date = str(entry["date"])
     commit = str(entry["commit"])
     kind = str(entry["kind"])
@@ -732,9 +748,12 @@ def main(argv: list[str] | None = None) -> int:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(report.to_markdown() + "\n", encoding="utf-8")
     if args.ledger is not None:
-        soak = args.soak and report.exit_code() == EXIT_OK
+        soak = args.soak and report.is_clean_full()
         if args.soak and not soak:
-            print("run is not clean; ledger entry recorded with soak=false", file=sys.stderr)
+            print(
+                "run is not clean (failures or skips); ledger entry recorded with soak=false",
+                file=sys.stderr,
+            )
         try:
             run_id = append_ledger(args.ledger, parity_ledger_entry(report, soak=soak))
         except (OSError, ValueError) as error:
