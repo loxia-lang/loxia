@@ -1972,3 +1972,19 @@ cross-ciclo e rename/references do LSP).
   `mod.Type`; o bloqueio era ciclo de import.
 - `docs/decisoes.md` — **updated**: linha do ADR-0165.
 - `docs/adr/0165-ciclos-de-import.md` — **updated**: status `accepted`.
+
+## 2026-11-29 — triagem do intervalo de ciclos de import
+
+Intervalo: `794c0f4..f54945e` (ADR-0165, implementação e LSP; inclui o merge #318 na
+mesma janela para fechar a dívida anterior).
+
+- `docs/spec/garantias.md` — **no-change**: o checker ganhou `E3028`/nota, mas I1–I4,
+  budgets e o status do corpus não mudaram; `make docs-sync` não reescreveu a página.
+- `docs/tech/mcp.md` — **no-change**: o #318 mexeu em `cli_args.py`/`cli_commands.py`
+  (flag do THIR), não nas ferramentas nem na documentação do MCP.
+- `docs/tech/test-report.md` — **no-change**: `cli_args.py` mudou, mas o formato e a
+  semântica do `loxia test --json` não.
+- `docs/tech/thir.md` — **no-change**: o #318 atualizou `tests/thir/manifest.json`
+  (snapshot do corpus), não o modelo nem a serialização do THIR.
+
+<!-- triaged: f54945e -->
