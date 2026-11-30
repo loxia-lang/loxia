@@ -294,6 +294,21 @@ def run_case(
             subkind="refusal",
         )
     if reference[0] == 0:
+        if toolchain_missing is None:
+            toolchain_missing = _toolchain_missing()
+        if toolchain_missing:
+            required = os.environ.get(REQUIRE_LLVM_ENV) == "1"
+            outcome = Outcome.INTERNAL if required else Outcome.SKIP
+            detail = "native toolchain missing (deferred case)"
+            if required:
+                detail += f" ({REQUIRE_LLVM_ENV}=1)"
+            return CaseResult(
+                case,
+                outcome,
+                reference="oracle",
+                subkind="deferred",
+                detail=detail,
+            )
         expected = _oracle(case, case_timeout)
         actual = _engine(case, case_timeout)
         return _classify(case, actual, expected, reference="oracle", subkind="deferred")

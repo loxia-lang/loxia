@@ -94,6 +94,24 @@ def test_exit_code_por_categoria() -> None:
     assert _report(Outcome.DIVERGENCE, Outcome.INTERNAL).exit_code() == EXIT_INTERNAL
 
 
+def test_avaliador_sem_toolchain_vira_skip(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOX_REQUIRE_LLVM", raising=False)
+    case = Case(path="tests/cases/literals.lx", block=BLOCK_EVALUATOR, level="l3")
+
+    result = run_case(case, toolchain_missing=True)
+
+    assert result.outcome is Outcome.SKIP
+
+
+def test_avaliador_sem_toolchain_falha_com_require(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOX_REQUIRE_LLVM", "1")
+    case = Case(path="tests/cases/literals.lx", block=BLOCK_EVALUATOR, level="l3")
+
+    result = run_case(case, toolchain_missing=True)
+
+    assert result.outcome is Outcome.INTERNAL
+
+
 @pytest.mark.thir_eval
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.path)
 def test_paridade_do_caso(case: Case) -> None:
