@@ -62,7 +62,7 @@ Dependências que não podem ser ignoradas:
   uma chamada só (`run --interpret`, THIR eval no G3; `--engine=thir|tree|native` na
   transição), payload em arquivo temporário e avaliador empacotado no wheel; a REPL fica no
   tree-walk congelado até a F5 e o G3 cobre execução one-shot.
-- **F3 tem harness entregue (S7a, 2026-11-30)** ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)):
+- **F3 tem harness entregue (S7, 2026-11-30)** ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)):
   G1 em dois blocos (avaliador **281** + recusas **112**, retrato de 2026-11-30), corpus inteiro
   desde o primeiro relatório, processo por caso via `run --engine=thir`, relatório com
   `pass`/`divergence`/`gap`/`internal`/`skip`, ledger de soak e fuzz por mutação de fonte. O
@@ -70,7 +70,9 @@ Dependências que não podem ser ignoradas:
   roda o corpus completo e `make thir-parity` é alias histórico. No bloco de recusas, o
   `build --emit=thir` separa **101 refusal** (exit 65, avaliador nunca chamado) de **11
   deferred** (erro *lowerable* rebaixado, compara com `--interpret`); `tools/thir_eval_parity.py`
-  é shim.
+  é shim. O ledger `tests/thir_eval/soak.json`, a robustez de payload
+  (`tests/test_thir_eval_payload.py`) e o fuzz (`tests/thir_eval_fuzz.py`,
+  `make thir-eval-fuzz`) fecham o S7; a campanha de 24 h e o N=28 ficam para o S8.
 - **Composição do avaliador** ([ADR-0164](adr/0164-composicao-do-thir-eval.md),
   [ADR-0165](adr/0165-ciclos-de-import.md)): **entregue (#321, 2026-11-30)**. O
   `loxia_core/thir_eval/main.lx` (4.516 linhas em 2026-11-29, `Evaluator` ~3.150) virou
@@ -87,9 +89,10 @@ Dependências que não podem ser ignoradas:
 - **S6 fechado no THIR eval (2026-11-29).** `make thir-parity` fecha **281/281 `same`**,
   0 `gap`, 0 `divergence`; builtins de valor, `Bytes`, namespaces nativos (`Int`/`Float`,
   `math`, `io`, `os`, `time`, `fs`, `digest`, `regex_engine`), iterador de usuário e
-  `--sandbox` aplicado pelo avaliador. **S7 em andamento**: harness/relatório entregues em
-  2026-11-30 (`281/281` avaliador + `101/101` refusal + `11/11` deferred); restam ledger de
-  soak, robustez de payload e fuzz (S7b) e o S8 (CI/soak) antes do G1/G2.
+  `--sandbox` aplicado pelo avaliador. **S7 entregue em 2026-11-30**: harness/relatório
+  (`281/281` avaliador + `101/101` refusal + `11/11` deferred), ledger com a entrada gênese,
+  robustez de payload e fuzz smoke (207 casos/0 divergências); restam a campanha de 24 h e o
+  N=28 no S8 (CI/soak) antes do G2.
 - **F5 precisa da ponte AST JSON.** Sem ela, o checker Python não tem o que consumir e o
   front fica pinado; a fase não congela.
 - **F4 e F3 podem andar em paralelo** (ambas consomem THIR), mas F4 depende de F3 ser um

@@ -2050,3 +2050,23 @@ R1003 no avaliador).
   o avaliador corrigiu o R1003; o modelo/serialização do THIR não mudou.
 
 <!-- triaged: 42cacfa -->
+
+## 2026-11-30 — ledger, payload e fuzz do THIR eval (S7b)
+
+Intervalo: `f0fbec8..21e2738` (ledger de soak, robustez de payload, fuzz smoke e o
+fix do loader encontrado pelo fuzz).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve ledger, fuzz e
+  robustez de payload; os números (393/281/112) não mudaram.
+- `docs/spec/erros.md` — **no-change**: o loader já reportava "Imports must appear before
+  other statements."; o fix só impede o traceback (exit 65), sem código/mensagem novos.
+- `docs/spec/semantica.md` — **no-change**: a regra de imports antes de statements já é a
+  documentada; o comportamento observável do erro não mudou.
+- `docs/tech/mcp.md` — **no-change**: as mudanças em `pyproject.toml`/CLI foram marker e
+  alvos de teste; o contrato do MCP não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` só exclui o marker
+  `thir_eval`; pisos, comandos e módulos medidos continuam iguais.
+- `docs/tech/thir.md` — **no-change**: `tests/thir_support.py` ganhou o probe de toolchain;
+  o modelo/serialização do THIR não mudou.
+
+<!-- triaged: 21e2738 -->

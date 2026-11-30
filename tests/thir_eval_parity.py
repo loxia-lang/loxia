@@ -35,6 +35,7 @@ import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -47,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = ROOT / "main.py"
 DEFAULT_TIMEOUT = 120
 REQUIRE_LLVM_ENV = "LOX_REQUIRE_LLVM"
+LEDGER_SCHEMA_VERSION = 1
 
 EXIT_OK = 0
 EXIT_DIVERGENCE = 1
@@ -374,6 +376,11 @@ def _git_output(*args: str) -> str | None:
     return done.stdout.strip()
 
 
+def git_commit() -> str:
+    """Commit atual, ou `unknown` fora de um checkout git."""
+    return _git_output("rev-parse", "HEAD") or "unknown"
+
+
 def _counts_json(counts: Counter[Outcome]) -> dict[str, int]:
     return {outcome.value: counts.get(outcome, 0) for outcome in Outcome}
 
@@ -593,6 +600,84 @@ class Report:
         return "\n".join(lines)
 
 
+def _utc_date() -> str:
+    return datetime.now(UTC).date().isoformat()
+
+
+def parity_ledger_entry(report: Report, *, soak: bool) -> dict[str, object]:
+    """Entrada de uma corrida de paridade no ledger (ADR-0159 §7)."""
+    categories = {name: sum(counts.values()) for name, counts in report.by_subkind().items()}
+    return {
+        "kind": "parity",
+        "date": _utc_date(),
+        "commit": report.commit,
+        "corpus_hash": report.corpus_hash,
+        "engine_hash": report.engine_hash,
+        "soak": soak,
+        "counts": {
+            "total": len(report.results),
+            "by_outcome": _counts_json(report.counts()),
+            "by_block": {name: _counts_json(counts) for name, counts in report.by_block().items()},
+            "by_category": categories,
+        },
+        "divergences": [
+            {
+                "case": result.case.path,
+                "outcome": result.outcome.value,
+                "detail": _sanitize(result.detail),
+            }
+            for result in report.failures()
+        ],
+    }
+
+
+def append_ledger(path: Path, entry: dict[str, object]) -> str:
+    """Anexa uma entrada ao ledger versionado; devolve o `run_id` atribuído.
+
+    A escrita é atômica (temporário + `os.replace`): uma corrida interrompida não deixa
+    o ledger pela metade. O `run_id` é `data-commit12-kind-NNN`, único por dia/commit/tipo.
+    """
+    if path.exists():
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(f"{path}: invalid ledger: {error}") from error
+        if not isinstance(document, dict):
+            raise ValueError(f"{path}: ledger must be a JSON object")
+        if document.get("schema_version") != LEDGER_SCHEMA_VERSION:
+            raise ValueError(f"{path}: unsupported ledger schema")
+        entries = document.get("entries")
+        if not isinstance(entries, list):
+            raise ValueError(f"{path}: ledger has no 'entries' list")
+    else:
+        document = {"schema_version": LEDGER_SCHEMA_VERSION, "entries": []}
+        entries = document["entries"]
+
+    date = str(entry["date"])
+    commit = str(entry["commit"])
+    kind = str(entry["kind"])
+    sequence = 1 + sum(
+        1
+        for item in entries
+        if isinstance(item, dict)
+        and item.get("date") == date
+        and item.get("commit") == commit
+        and item.get("kind") == kind
+    )
+    run_id = f"{date}-{commit[:12]}-{kind}-{sequence:03d}"
+    entry["run_id"] = run_id
+    entries.append(entry)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+    return run_id
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="thir_eval_parity",
@@ -607,7 +692,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="relatório JSON no stdout")
     parser.add_argument("--report", type=Path, default=None, help="grava o relatório Markdown")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
+    parser.add_argument("--ledger", type=Path, default=None, help="anexa a corrida ao ledger")
+    parser.add_argument("--soak", action="store_true", help="marca a entrada do ledger como soak")
     args = parser.parse_args(argv)
+
+    if args.soak and args.ledger is None:
+        parser.error("--soak requires --ledger")
+    if args.soak and (args.level not in ("", "all") or args.filter):
+        parser.error("--soak requires the full corpus")
 
     try:
         cases = select_cases(args.level, args.filter)
@@ -639,6 +731,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(report.to_markdown() + "\n", encoding="utf-8")
+    if args.ledger is not None:
+        soak = args.soak and report.exit_code() == EXIT_OK
+        if args.soak and not soak:
+            print("run is not clean; ledger entry recorded with soak=false", file=sys.stderr)
+        try:
+            run_id = append_ledger(args.ledger, parity_ledger_entry(report, soak=soak))
+        except (OSError, ValueError) as error:
+            print(f"cannot append the ledger: {error}", file=sys.stderr)
+            return EXIT_INTERNAL
+        print(f"ledger: {run_id}", file=sys.stderr)
     if args.json:
         print(json.dumps(report.to_json(), ensure_ascii=False, sort_keys=True, indent=2))
     else:

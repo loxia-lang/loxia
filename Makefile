@@ -7,10 +7,14 @@ COVERAGE_JOBS ?= 4
 TEST_JOBS ?= auto
 # 1 = toolchain nativa ausente falha (CI/gate); vazio = skip (dev sem llvmlite/libgc).
 REQUIRE_LLVM ?=
+# Duração do fuzz de mutação (s); 86400 = campanha de 24 h (pós-freeze).
+FUZZ_SECONDS ?= 60
+# Se definido, a campanha de fuzz anexa uma entrada kind="fuzz" ao ledger.
+FUZZ_LEDGER ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-soak thir-eval-fuzz
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -33,6 +37,8 @@ help:
 	@echo "make thir-eval                 harness de paridade do THIR eval (ADR-0159)"
 	@echo "make thir-eval LEVEL=l4        recorte por nível (pending/avaliador/recusas)"
 	@echo "make thir-eval-pytest          wrapper pytest do harness (xdist)"
+	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
+	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
 	@echo "make thir-parity               alias histórico de thir-eval"
 	@echo "make oracle                    confere o snapshot de AST/formatter/diagnósticos"
 	@echo "make oracle-update             regrava tests/oracle/frontend.json"
@@ -95,6 +101,13 @@ thir-eval:
 thir-eval-pytest:
 	-LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run python main.py run --engine=thir tests/cases/literals.lx >/dev/null
 	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -m thir_eval -n $(TEST_JOBS) -o addopts=""
+
+thir-eval-soak:
+	uv run python tests/thir_eval_parity.py --ledger tests/thir_eval/soak.json --soak
+
+thir-eval-fuzz:
+	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) \
+		$(if $(FUZZ_LEDGER),--ledger $(FUZZ_LEDGER),)
 
 thir-parity: thir-eval
 

@@ -165,8 +165,11 @@ class ModuleLoader:
         *,
         warn_unused: bool = False,
     ) -> list[Stmt] | None:
-        entry_imports = self._entry_imports(entry, entry_file)
         try:
+            # `_entry_imports` também reporta erro de ordem; tem que ficar dentro do
+            # `try` para o `ModuleError` virar `None` (diagnóstico + exit 65), não
+            # traceback. Regressão do fuzz do S7b.
+            entry_imports = self._entry_imports(entry, entry_file)
             for statement in entry_imports:
                 self._load_import(statement)
             import_maps = self._import_maps(entry_imports)
