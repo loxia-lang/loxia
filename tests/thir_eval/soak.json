@@ -97,6 +97,20 @@
       "kind": "parity",
       "run_id": "2026-11-30-4d5dceaa932b-parity-001",
       "soak": true
+    },
+    {
+      "cases": 178,
+      "checked": 91,
+      "commit": "daedc3ba752743fdac021757809575e84fb775b5",
+      "corpus_hash": "e01003636dcdbbf8bb5eb531f29bc48eda2f7e7c2df34c1c6a9f8bc7f1ad0265",
+      "date": "2026-11-30",
+      "divergences": [],
+      "duration_s": 60,
+      "engine_hash": "02ceba08a9500edd7e9d7d99c9293bcbd57b987a0bc5371893637483b989f2ee",
+      "kind": "fuzz",
+      "run_id": "2026-11-30-daedc3ba7527-fuzz-001",
+      "seed": 4,
+      "soak": false
     }
   ],
   "schema_version": 1
