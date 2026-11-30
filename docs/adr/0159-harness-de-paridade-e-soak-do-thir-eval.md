@@ -203,6 +203,13 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   do início da janela e o merge leva só o ledger. A F4 pode começar em paralelo, desde que
   não toque `loxia_core/thir_eval/**`/`tests/cases/**`/manifesto (ou aceite o reset).
 
+- **2026-11-30 — runner local do soak.** O workflow agendado só é lido do branch default;
+  até a próxima release, o runner diário é `tools/soak_daily.sh` (worktree congelado da
+  branch `soak`, ledger append-only, push) com o timer de usuário
+  `tools/systemd/lox-thir-soak.timer` (`make soak-install`). O primeiro dia já está na branch
+  `soak` (commit `0f4ba4c`); quando o workflow chegar ao `main`, o timer local pode ser
+  desligado.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)

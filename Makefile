@@ -14,7 +14,7 @@ FUZZ_LEDGER ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -41,6 +41,8 @@ help:
 	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
+	@echo "make soak-daily                roda o soak de hoje na branch soak e faz push"
+	@echo "make soak-install              instala o timer systemd diário (06:17 local)"
 	@echo "make thir-parity               alias histórico de thir-eval"
 	@echo "make oracle                    confere o snapshot de AST/formatter/diagnósticos"
 	@echo "make oracle-update             regrava tests/oracle/frontend.json"
@@ -113,6 +115,16 @@ thir-eval-status:
 thir-eval-soak:
 	LOX_REQUIRE_LLVM=1 uv run python tests/thir_eval_parity.py \
 		--ledger tests/thir_eval/soak.json --soak
+
+soak-daily:
+	$(CURDIR)/tools/soak_daily.sh
+
+soak-install:
+	mkdir -p $(HOME)/.config/systemd/user
+	sed 's|@REPO@|$(CURDIR)|g' tools/systemd/lox-thir-soak.service > $(HOME)/.config/systemd/user/lox-thir-soak.service
+	cp tools/systemd/lox-thir-soak.timer $(HOME)/.config/systemd/user/
+	systemctl --user daemon-reload
+	systemctl --user enable --now lox-thir-soak.timer
 
 thir-eval-fuzz:
 	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) \

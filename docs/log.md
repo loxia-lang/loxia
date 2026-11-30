@@ -2099,3 +2099,15 @@ Intervalo: `2f1da95..0e92310` (smoke por PR, workflow diário na branch `soak`,
   mudaram; os novos alvos `thir-eval-smoke`/`thir-eval-status` não entram na cobertura.
 
 <!-- triaged: 0e92310 -->
+
+## 2026-11-30 — runner local do soak
+
+Intervalo: `4d5dcea..bbc9b3d` (script/timer local; o workflow agendado fica para a
+próxima release ao `main`).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve G2 contínuo e o
+  ledger na branch `soak`; o runner local é operacional, não muda a decisão.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` e os pisos não
+  mudaram; `soak-daily`/`soak-install` não entram na cobertura.
+
+<!-- triaged: bbc9b3d -->
