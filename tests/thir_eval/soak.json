@@ -205,6 +205,33 @@
       "run_id": "2026-11-30-5bf965379eab-fuzz-001",
       "seed": 3,
       "soak": false
+    },
+    {
+      "cases": 985,
+      "checked": 424,
+      "commit": "52072fde5487a96207c9afdb36ba35581e52be8b",
+      "corpus_hash": "e01003636dcdbbf8bb5eb531f29bc48eda2f7e7c2df34c1c6a9f8bc7f1ad0265",
+      "date": "2026-11-30",
+      "divergences": [
+        {
+          "base": "tests/cases/map_equality_depth.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/fuzz_c1e7786755a6.lx",
+          "mutations": [
+            "insert: line 2: val fuzz = 0",
+            "insert: line 4: val fuzz = 0",
+            "insert: line 1: val fuzz = 0"
+          ],
+          "outcome": "divergence",
+          "sha256": "c1e7786755a6"
+        }
+      ],
+      "duration_s": 654,
+      "engine_hash": "3551b080da00e5b40bdfb1ffff134d84d578cd9c5ca415e0784bd41c7521523d",
+      "kind": "fuzz",
+      "run_id": "2026-11-30-52072fde5487-fuzz-001",
+      "seed": 0,
+      "soak": false
     }
   ],
   "schema_version": 1
