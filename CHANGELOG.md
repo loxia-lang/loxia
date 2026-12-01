@@ -12,6 +12,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 > [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)). As quebras da 1.3.0 continuam
 > documentadas na seção dela.
 
+### Mudado
+
+- **Congelamento do interpretador Python na 1.4** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)): a linguagem
+  congela em **1.4** (`language ≤ 1.4`); `loxia_core/execution/interpreter.py`,
+  `loxia_core/semantics/resolver.py` e o checker que os alimenta **não recebem feature nova** —
+  só correção de regressão que mantenha o corpus byte a byte igual e endurecimento sem
+  mudança observável. O corpus congelado (`tests/cases/`, `tests/official/`, snapshots e a
+  suíte diferencial) passa a ser a especificação executável. O G3 (mover `--interpret` e
+  `loxia test` para o avaliador THIR) segue pendente e é a única mudança de comportamento
+  prevista; até ele, `--interpret` continua sendo o tree-walk.
+
 ### Adicionado
 
 - **Ciclos de import entre módulos** ([#284](https://github.com/loxia-lang/loxia/issues/284),

@@ -238,3 +238,5 @@ repo aninhado), nome normalizado/`--name` e `--json`; `loxia add`/`remove` entra
 editor escopado de manifest (sem TOML novo na stdlib, [ADR-0118](adr/0118-toml-na-toolchain-e-edicao-de-manifest.md)) e o registry segue a fase 3.
 
 `std.lists.sort` usa comparador de três vias e é estável, retornando lista nova; `sortNatural[T: Ord]` cobre a ordenação natural ([ADR-0081](adr/0081-constraints-generics.md)); `sortBy`/`groupBy` ficam pós-MVP ([ADR-0076](adr/0076-std-lists-sort.md)).
+
+O interpretador Python congela na **1.4** ([ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)): `language ≤ 1.4`, `interpreter.py`/`resolver.py`/checker sem feature nova (só regressão que mantenha o corpus byte a byte), o corpus congelado é a especificação executável e o G3 (mover `--interpret`/`loxia test` para o avaliador THIR) é a única mudança de comportamento pendente — o REPL fica no tree-walk até a F5.

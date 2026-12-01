@@ -21,6 +21,26 @@ The decisions behind these guarantees are in
 [ADR-0074](../adr/0074-gc-boehm-e-contrato-de-memoria.md) (memory; it replaces
 [ADR-0060](../adr/0060-orcamento-de-memoria.md)).
 
+## Freeze (1.4)
+
+The language is frozen at **1.4** — `language ≤ 1.4` is the coverage of this contract
+([ADR-0167](../adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). From 1.4 the
+Python **interpreter and resolver** (`loxia_core/execution/interpreter.py`,
+`loxia_core/semantics/resolver.py`, and the checker that feeds them) are **frozen**: no new
+features, only regression fixes that keep the corpus byte-identical (I1) and hardening with
+no observable change. New features are Loxia code (F5+), not changes to the oracle.
+
+The **frozen corpus** — `tests/cases/`, `tests/official/`, the snapshots (`thir`, `ll`,
+`ast`, `oracle`) and the differential suite — is the executable specification of that
+surface; the tree-walk is its reference implementation, not a place to grow.
+
+One behavioural change is still pending and it is **not** a feature: G3
+([ADR-0157](../adr/0157-invocacao-e-distribuicao-do-thir-eval.md)). When it lands,
+`--interpret` and `loxia test` run the THIR evaluator (`loxvm`) and `--engine=tree` becomes
+the explicit way to reach the frozen oracle; the interpreted surface then depends on the
+`llvm` extra (declared break in the CHANGELOG). Until then, `--interpret` still means the
+tree-walk.
+
 ## The four guarantees
 
 | # | Guarantee | Status |

@@ -2204,3 +2204,13 @@ Intervalo: `d18396e..` (mutador AST profundo, replay e raízes).
   mudam o portão nem o ledger como contrato.
 
 <!-- triaged: d18396e -->
+
+## 2026-12-01 — triagem do congelamento (G4)
+
+Intervalo: `b184edf..` (congelamento 1.4, ADR-0167).
+
+- `docs/tech/python-coverage.md` — **no-change**: a página cobre a medição de cobertura da
+  implementação; o congelamento não muda o que é medido nem o gate, e os alvos
+  `fuzz`/`fuzz-watch` que chegaram no #371 não tocam no `Makefile` de cobertura.
+
+<!-- triaged: b184edf -->
