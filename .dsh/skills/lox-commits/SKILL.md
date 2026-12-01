@@ -81,9 +81,10 @@ merging it. See [`lox-git-flow`](../lox-git-flow/SKILL.md) for the branch model.
 
 ```bash
 make check-fast                         # lint + format + mypy + tests + docs
-uv run python tools/check_commit_msg.py .git/COMMIT_EDITMSG
-uv run python tools/check_pr_title.py "feat(cli): add a flag"
 ```
+
+The commit-msg hook (Conventional Commits, from `loxia-lang/ci`) runs on `git commit` once
+`make hooks` installed it; the PR title is validated by the same shared check in CI.
 
 Never commit `NOTAS.local.md`, `__pycache__`, `.venv`, caches, `dist/` or secrets. Do not
 force-push `main` or `dev`, rewrite published history or bypass the syntax/feature gates in

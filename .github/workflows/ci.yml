@@ -211,24 +211,21 @@ jobs:
   commits:
     name: Commits and DCO
     if: github.event_name == 'pull_request'
+    # Checks compartilhados da org (loxia-lang/ci): título de PR e DCO em Loxia.
+    uses: loxia-lang/ci/.github/workflows/checks.yml@a558eff85e2586417b4547004a3735f49bc2fe4b # v1
+    with:
+      ref: a558eff85e2586417b4547004a3735f49bc2fe4b
+
+  dogfood:
+    name: Regex dogfood
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Conventional PR title
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python3 -m tools.check_pr_title
-      - name: Developer Certificate of Origin
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/check_dco.py
-      # Dogfood do `regex` (ADR-0131). O check em Python acima continua até este
-      # rodar verde por um release. O runner já traz Rust; o primeiro run compila
-      # o motor (~15 s, cacheado por conteúdo).
+      # Dogfood do `regex` (ADR-0131): este script só existe para exercitar o motor
+      # embutido; a validação de título do CI é a do `loxia-lang/ci`.
+      # O runner já traz Rust; o primeiro run compila o motor (~15 s, cacheado).
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
@@ -245,7 +242,8 @@ jobs:
   ci-success:
     name: CI success
     if: always()
-    needs: [lint, typecheck, unit, backend, thir-eval-smoke, docs, site, package, commits]
+    needs:
+      [lint, typecheck, unit, backend, thir-eval-smoke, docs, site, package, commits, dogfood]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs

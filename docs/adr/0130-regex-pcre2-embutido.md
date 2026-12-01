@@ -28,9 +28,12 @@
 
 Os checks de CI do projeto (Conventional Commits, título de PR, DCO, índice e links da
 documentação) são Python em `tools/` e são o primeiro programa real com que vale a pena
-dogfoodar a linguagem. Regex é o bloqueio concreto: [conventional.py](../../tools/conventional.py)
+dogfoodar a linguagem. Regex é o bloqueio concreto:
+[conventional.py](https://github.com/loxia-lang/loxia/blob/v1.3.0/tools/conventional.py)
 precisa de grupo nomeado, grupo não-capturante, classe com intervalo, `\S` e alternância;
-[docs_index.py](../../tools/docs_index.py) precisa de `{n,m}` e `+?` lazy.
+[docs_index.py](../../tools/docs_index.py) precisa de `{n,m}` e `+?` lazy. (O check de
+Conventional Commits foi extraído para `loxia-lang/ci` e hoje é Loxia puro, sem regex; a
+referência acima é a do arquivo no tag `v1.3.0`.)
 
 Três decisões já registradas delimitam o espaço:
 

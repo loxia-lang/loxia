@@ -38,7 +38,7 @@ gh pr create --base dev --head feat/minha-coisa \
 ```
 
 - Feature PR entra em `dev` com **squash**; o título do PR vira o commit e precisa passar
-  em `tools/check_pr_title.py`.
+  no check de título do `loxia-lang/ci` (o mesmo que roda no CI).
 - Espere `CI success`; só então `gh pr merge --squash --delete-branch`.
 - Se o PR for seu e não houver revisor, o ruleset permite 0 aprovações, mas os checks são
   obrigatórios.
@@ -69,9 +69,10 @@ gh pr merge --merge
 ```bash
 make check            # gate completo; CI roda o backend
 make docs-build       # se mexeu em docs/site
-uv run python tools/check_pr_title.py "feat(scope): ..."
 ```
 
+- Título de PR e DCO são validados pelo `loxia-lang/ci` no CI; o hook de commit-msg vem do
+  mesmo repo (`.pre-commit-config.yaml`).
 - Assine os commits (`git commit -s`); DCO é obrigatório.
 - Um PR = uma mudança lógica; teste de regressão no mesmo PR.
 - Não use bypass de admin para “resolver” check vermelho.

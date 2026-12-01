@@ -40,8 +40,8 @@ repos:
         always_run: true
         stages: [pre-push]
 
-      - id: conventional-commit
-        name: conventional commit message
-        entry: env UV_CACHE_DIR=.uv-cache uv run python tools/check_commit_msg.py
-        language: system
-        stages: [commit-msg]
+  # Checks compartilhados da org; o hook roda o validador em Loxia via uvx.
+  - repo: https://github.com/loxia-lang/ci
+    rev: a558eff85e2586417b4547004a3735f49bc2fe4b # v1
+    hooks:
+      - id: loxia-conventional-commit

@@ -132,6 +132,11 @@ follow the same convention. The CI check rejects titles that do not. Release PRs
 configure your client with `git commit -s` (or add the trailer when editing the commit
 message).
 
+Both checks live in [`loxia-lang/ci`](https://github.com/loxia-lang/ci) and are shared with
+the other repositories of the organization; the `commit-msg` hook in
+`.pre-commit-config.yaml` comes from the same repository, so `make hooks` installs the same
+validator that runs in CI.
+
 ## Branches
 
 | Branch | Role | Rules |
