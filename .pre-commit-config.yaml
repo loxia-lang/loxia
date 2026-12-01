@@ -42,6 +42,6 @@ repos:
 
   # Checks compartilhados da org; o hook roda o validador em Loxia via uvx.
   - repo: https://github.com/loxia-lang/ci
-    rev: a558eff85e2586417b4547004a3735f49bc2fe4b # v1
+    rev: f960b5a1b586bc9ad49ba201eab81faa0db7f534 # v1
     hooks:
       - id: loxia-conventional-commit

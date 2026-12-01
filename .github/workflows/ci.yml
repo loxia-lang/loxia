@@ -212,9 +212,9 @@ jobs:
     name: Commits and DCO
     if: github.event_name == 'pull_request'
     # Checks compartilhados da org (loxia-lang/ci): título de PR e DCO em Loxia.
-    uses: loxia-lang/ci/.github/workflows/checks.yml@a558eff85e2586417b4547004a3735f49bc2fe4b # v1
+    uses: loxia-lang/ci/.github/workflows/checks.yml@f960b5a1b586bc9ad49ba201eab81faa0db7f534 # v1
     with:
-      ref: a558eff85e2586417b4547004a3735f49bc2fe4b
+      ref: f960b5a1b586bc9ad49ba201eab81faa0db7f534
 
   dogfood:
     name: Regex dogfood
