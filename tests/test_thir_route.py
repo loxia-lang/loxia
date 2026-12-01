@@ -23,6 +23,7 @@ import loxia.thir_eval as thir_eval_module
 from loxia.cli_commands import _thir_payload
 from loxia.engine import Loxia
 from tests.inprocess import run_cli
+from tests.thir_support import missing_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = "tests/cases/int_division.lx"
@@ -160,6 +161,8 @@ def test_engine_tree_executa_o_tree_walk() -> None:
 
 def test_interpret_e_o_avaliador_thir() -> None:
     """G3: `--interpret` deixou de ser o tree-walk; é o avaliador THIR."""
+    if missing_toolchain() is not None:
+        pytest.skip("needs the native toolchain")
     interpret = _process("--interpret", CASE)
     thir = _process("run", "--engine=thir", CASE)
     tree = _process("--engine=tree", CASE)
