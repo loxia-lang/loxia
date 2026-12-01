@@ -68,7 +68,8 @@ toolchain into failure; rust cases are `skip` without cargo. `tools/thir_eval_pa
 The soak ledger is `tests/thir_eval/soak.json` (schema/`soak_days` validated by
 `tests/test_thir_eval_soak.py`). `make thir-eval-smoke` runs one case per level + one refusal +
 one deferred (the PR job); `make thir-eval-status` prints `soak_days`/`fuzz_seconds` for the
-continuous G2. The daily full run is `tools/soak_daily.sh` (`make soak-daily`), driven by the
+continuous G2 and reads the ledger from the `soak` worktree (`SOAK_LEDGER`/`SOAK_WORKTREE`
+override), printing which ledger it read. The daily full run is `tools/soak_daily.sh` (`make soak-daily`), driven by the
 user timer (`make soak-install`) while `.github/workflows/thir-eval-soak.yml` is not on the
 default branch; the workflow takes over once it reaches `main`. Both append to the `soak` branch
 (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
@@ -76,6 +77,9 @@ campaign; a 24 h block is no longer a gate. The campaign bounds the in-process o
 signal timeout (a hang becomes `skip`) and warms the evaluator once; `--timeout` is the
 per-case bound; a case that times out is re-run at `max(4x, 30 s)` before it becomes a
 finding (contention is not a divergence; a surviving hang is `internal` and is not minimized).
+The seed defaults to the clock (`--seed` pins it), bases carrying `# requires:` stay out of
+the fuzz (they pay the native build), and minimization has a wall-clock budget
+(`--minimize-seconds`, default 20 s; 0 = none).
 `--jobs N` roda N shards em processos separados (o oráculo in-process segura
 o GIL), com warm-up único, ledger agregado (`jobs` e `timeout` na entrada), dedupe dos achados
 por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
