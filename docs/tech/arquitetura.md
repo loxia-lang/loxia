@@ -22,7 +22,7 @@ Scanner ───────────────► list[Token]
    │                    Checker ─────────► type errors (`--check`; `run` AOT e `build` estritos)
    │                       │
    ▼                       ▼
-   └──────────────────► Interpreter ──────► effects (`--interpret`, REPL, oráculo)
+   └──────────────────► Interpreter ──────► effects (`--engine=tree`, REPL, oráculo)
 
    (path `run`/`--emit`)  Checker ─────────► Lowerer ──► Control IR ──► llvmlite.ir ──► .o ──► cc
                                      └─────► THIR (thir_build) ──► JSON v1 (`build --emit=thir`)
@@ -31,7 +31,7 @@ Scanner ───────────────► list[Token]
 
 Each phase depends only on the previous one. The **resolver** is mandatory: without it, the
 interpreter does not know the distance of local variables. The **checker** is strict under
-`--check`, `run` (AOT) and `build`; `run --interpret` keeps the gradual mode (a real type
+`--check`, `run` (AOT) and `build`; `run --engine=tree` keeps the gradual mode (a real type
 error blocks, missing annotations are silent). Types are erased before execution.
 
 On the backend path (`loxia run` by default and `--emit`,

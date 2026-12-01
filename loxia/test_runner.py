@@ -291,7 +291,9 @@ def _invoke(
     command = (
         [binary]
         if binary is not None
-        else [sys.executable, "-m", "loxia", "run", "--interpret", *deps, str(path), "--"]
+        # Test files are not required to pass the strict check (no annotations), so the
+        # runner stays on the frozen oracle; `--interpret` (THIR eval) refuses E3004.
+        else [sys.executable, "-m", "loxia", "run", "--engine=tree", *deps, str(path), "--"]
     )
     command = [*command, *script_args]
     process = subprocess.Popen(

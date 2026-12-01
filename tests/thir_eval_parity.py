@@ -222,10 +222,10 @@ def _oracle(case: Case, timeout: int) -> tuple[int, str, str]:
     source = (ROOT / case.path).read_text(encoding="utf-8")
     if "rust" in requirements(source):
         # O motor nativo de regex guarda handles no processo (#239): isola o oráculo.
-        return _run(["--interpret", case.path], timeout)
+        return _run(["--engine=tree", case.path], timeout)
     try:
         with _time_limit(timeout):
-            result = run_cli("--interpret", case.path)
+            result = run_cli("--engine=tree", case.path)
     except _OracleTimeout:
         return 124, "", "oracle timeout"
     return result.returncode, result.stdout, result.stderr

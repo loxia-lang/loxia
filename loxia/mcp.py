@@ -515,6 +515,9 @@ def _cli_argv(
     if command in {"run", "check"}:
         argv.extend(["--timeout", str(timeout_ms)])
     if command == "run":
+        # `--json` (diagnóstico estruturado) ainda não existe no avaliador THIR; até lá
+        # o MCP roda o oráculo congelado explicitamente (ADR-0157 §6/ADR-0167).
+        argv.insert(4, "--engine=tree")
         if sandbox:
             argv.append("--sandbox")
         argv.append("--")

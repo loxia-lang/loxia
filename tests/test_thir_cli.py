@@ -109,7 +109,7 @@ def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
 )
 def test_engine_thir_bate_com_o_oraculo_nos_tres_canais(case: str) -> None:
     thir = _cli("run", "--engine=thir", case)
-    oracle = run_cli("--interpret", case)
+    oracle = run_cli("--engine=tree", case)
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -122,7 +122,7 @@ def test_engine_thir_bate_com_o_oraculo_nos_tres_canais(case: str) -> None:
 def test_engine_thir_reproduz_erro_de_runtime_com_exit_70() -> None:
     case = "tests/cases/errors/division_by_zero.lx"
     thir = _cli("run", "--engine=thir", case)
-    oracle = run_cli("--interpret", case)
+    oracle = run_cli("--engine=tree", case)
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
@@ -141,7 +141,7 @@ def test_raise_nao_tratado_imprime_o_trace_como_o_oraculo(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     thir = _cli("run", "--engine=thir", str(case))
-    oracle = run_cli("--interpret", str(case))
+    oracle = run_cli("--engine=tree", str(case))
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
@@ -157,7 +157,7 @@ def test_field_nao_inicializado_sem_site_como_o_oraculo(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     thir = _cli("run", "--engine=thir", str(case))
-    oracle = run_cli("--interpret", str(case))
+    oracle = run_cli("--engine=tree", str(case))
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
@@ -171,7 +171,7 @@ def test_var_depois_de_val_redeclara_immutable(tmp_path: Path) -> None:
     case = tmp_path / "var_val_var.lx"
     case.write_text("var fuzz = 0\nval fuzz = 0\nvar fuzz = 0\n", encoding="utf-8")
     thir = _cli("run", "--engine=thir", str(case))
-    oracle = run_cli("--interpret", str(case))
+    oracle = run_cli("--engine=tree", str(case))
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
@@ -184,7 +184,7 @@ def test_val_redeclarado_aponta_a_segunda_declaracao(tmp_path: Path) -> None:
     case = tmp_path / "redeclare.lx"
     case.write_text("val x = 0\nval x = 1\nval x = 2\n", encoding="utf-8")
     thir = _cli("run", "--engine=thir", str(case))
-    oracle = run_cli("--interpret", str(case))
+    oracle = run_cli("--engine=tree", str(case))
 
     assert thir.returncode == 70
     assert (thir.stdout, thir.stderr) == (oracle.stdout, oracle.stderr)
@@ -200,7 +200,7 @@ def test_engine_thir_atribuicao_indefinida_e_r1003() -> None:
     """
     case = "tests/cases/errors/undefined_assignment.lx"
     thir = _cli("run", "--engine=thir", case)
-    oracle = run_cli("--interpret", case)
+    oracle = run_cli("--engine=tree", case)
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -226,7 +226,7 @@ def test_keep_thir_grava_o_payload_e_mantem_a_saida(tmp_path: Path) -> None:
     case = "tests/cases/int_division.lx"
     payload = tmp_path / "payload.json"
     thir = _cli("run", "--engine=thir", "--keep-thir", str(payload), case)
-    oracle = run_cli("--interpret", case)
+    oracle = run_cli("--engine=tree", case)
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -263,7 +263,7 @@ def test_bordas_numericas_e_identidade_batem_com_o_oraculo(tmp_path: Path) -> No
     )
 
     thir = _cli("run", "--engine=thir", str(source), "--", "a", "b")
-    oracle = _cli("--interpret", str(source), "--", "a", "b")
+    oracle = _cli("--engine=tree", str(source), "--", "a", "b")
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -318,7 +318,7 @@ def test_engine_thir_resolve_generica_local_pelo_decl(tmp_path: Path) -> None:
     )
 
     thir = _cli("run", "--engine=thir", str(source))
-    oracle = _cli("--interpret", str(source))
+    oracle = _cli("--engine=tree", str(source))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (0, "1\n2\n3\n105\n", "")
     assert (thir.returncode, thir.stdout, thir.stderr) == (
@@ -365,7 +365,7 @@ def test_engine_thir_containers_batem_com_o_oraculo(tmp_path: Path) -> None:
     )
 
     thir = _cli("run", "--engine=thir", str(source), "--", "a")
-    oracle = _cli("--interpret", str(source), "--", "a")
+    oracle = _cli("--engine=tree", str(source), "--", "a")
 
     expected = '[[...]]\ntrue\nnil\ntrue\n1\n{}\na\n1\n2\n6\n["a"]\n'
     assert thir.returncode == 70
@@ -426,7 +426,7 @@ def test_engine_thir_classes_e_excecoes_nativas(tmp_path: Path) -> None:
     )
 
     thir = _cli("run", "--engine=thir", str(source))
-    oracle = _cli("--interpret", str(source))
+    oracle = _cli("--engine=tree", str(source))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -499,7 +499,7 @@ def test_engine_thir_try_raise_match_e_entry(tmp_path: Path) -> None:
     )
 
     thir = _cli("run", "--engine=thir", str(source))
-    oracle = _cli("--interpret", str(source))
+    oracle = _cli("--engine=tree", str(source))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -536,7 +536,7 @@ def test_engine_thir_sandbox_nega_as_mesmas_primitivas(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    oracle = _cli("run", "--interpret", "--sandbox", str(program))
+    oracle = _cli("run", "--engine=tree", "--sandbox", str(program))
     thir = _cli("run", "--engine=thir", "--sandbox", str(program))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
@@ -557,7 +557,7 @@ def test_engine_thir_ignora_sandbox_do_ambiente(tmp_path: Path) -> None:
     environment = dict(os.environ, LOX_THIR_SANDBOX="1")
 
     oracle = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--interpret", str(program)],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", str(program)],
         capture_output=True,
         text=True,
         cwd=ROOT,
@@ -601,7 +601,7 @@ def test_engine_thir_renderiza_namespaces_nativos(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    oracle = _cli("run", "--interpret", str(program))
+    oracle = _cli("run", "--engine=tree", str(program))
     thir = _cli("run", "--engine=thir", str(program))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
@@ -659,7 +659,7 @@ def test_engine_thir_ciclo_de_modulos(tmp_path: Path) -> None:
     )
 
     thir = _cli("run", "--engine=thir", str(entry))
-    oracle = _cli("run", "--interpret", str(entry))
+    oracle = _cli("run", "--engine=tree", str(entry))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -702,7 +702,7 @@ def test_superclasse_indefinida_e_r1003_no_site_da_variavel(tmp_path: Path) -> N
         encoding="utf-8",
     )
     thir = _cli("run", "--engine=thir", str(case))
-    oracle = run_cli("--interpret", str(case))
+    oracle = run_cli("--engine=tree", str(case))
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,
@@ -723,7 +723,7 @@ def test_cast_para_classe_de_modulo_usa_o_nome_local() -> None:
     """
     case = "tests/cases/cast_module_class.lx"
     thir = _cli("run", "--engine=thir", case)
-    oracle = run_cli("--interpret", case)
+    oracle = run_cli("--engine=tree", case)
 
     assert (thir.returncode, thir.stdout, thir.stderr) == (
         oracle.returncode,

@@ -100,4 +100,4 @@ def run_interpreted(
     processo ele também funciona com `redirect_stdout`, o que um binário filho não
     respeita.
     """
-    return run_cli("--interpret", path, *args, stdin=stdin, cwd=cwd)
+    return run_cli("--engine=tree", path, *args, stdin=stdin, cwd=cwd)

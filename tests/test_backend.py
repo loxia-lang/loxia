@@ -121,12 +121,12 @@ def _write(tmp_path: Path, source: str, name: str = "caso.lx") -> Path:
 
 def _interpret(path: Path) -> Result:
     """Oráculo in-process: mesmo contrato do CLI (stdout, stderr, exit code)."""
-    return run_cli("--interpret", str(path), cwd=ROOT)
+    return run_cli("--engine=tree", str(path), cwd=ROOT)
 
 
 def _interpret_process(path: Path) -> subprocess.CompletedProcess[str]:
     """Oráculo em processo real; usado quando o objeto do teste é o processo."""
-    return _run([sys.executable, str(ENTRYPOINT), "--interpret", str(path)])
+    return _run([sys.executable, str(ENTRYPOINT), "--engine=tree", str(path)])
 
 
 def _as_result(done: subprocess.CompletedProcess[str]) -> Result:

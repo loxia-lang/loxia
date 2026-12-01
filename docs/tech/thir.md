@@ -38,7 +38,7 @@ AST ─────────────► ast_json (tooling/LSP/formatter)
    ▼
 THIR ────────────► JSON v1 (snapshot/contrato entre build-time e runtime)
    ├─ lowering   → control IR → LLVM → binário
-   └─ THIR eval  → efeitos (REPL, --interpret, oráculo)      [F3]
+   └─ THIR eval  → efeitos (--interpret, --engine=thir)       [F3]
 ```
 
 O THIR **não** é CFG nem SSA. Se um construto precisar de fluxo (phi, blocos, cleanup),

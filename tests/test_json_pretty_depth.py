@@ -20,7 +20,7 @@ TIMEOUT_SECONDS = 15
 
 def test_pretty_fails_fast_on_deep_values() -> None:
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "main.py"), "--interpret", str(CASE)],
+        [sys.executable, str(ROOT / "main.py"), "--engine=tree", str(CASE)],
         cwd=ROOT,
         capture_output=True,
         text=True,

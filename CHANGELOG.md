@@ -14,6 +14,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **G3: `--interpret` é o avaliador THIR** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)): `--interpret` virou alias
+  de `--engine=thir`; o tree-walk congelado só roda com `--engine=tree` (oráculo) e o REPL
+  fica nele até a F5. As flags que implicam interpretação passam pelo avaliador e são
+  **recusadas pelo nome** enquanto ele não as implementa — `--json`, `--json-lines`,
+  `--error-format` ≠ `human`, `--color=always` e `--debug` exigem `--engine=tree`; `--sandbox`
+  e `--stdin` funcionam no THIR. **Quebra:** a superfície interpretada passa a depender do
+  extra `llvm` (sem ele, `E4004` + dica `--engine=tree`) e um programa sem anotações que rodava
+  com `--interpret` agora sai 65 (anote ou use `--engine=tree`). `loxia test` e o `run` do MCP
+  ficam no oráculo congelado até a F5 (testes não exigem anotação; o MCP precisa de `--json`).
+
+
 - **Congelamento do interpretador Python na 1.4** ([#284](https://github.com/loxia-lang/loxia/issues/284),
   [ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)): a linguagem
   congela em **1.4** (`language ≤ 1.4`); `loxia_core/execution/interpreter.py`,
