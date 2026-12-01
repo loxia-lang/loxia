@@ -15,6 +15,7 @@ import pytest
 
 from tests import thir_eval_parity
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
+from tests.inprocess import run_cli
 from tests.thir_eval_parity import (
     BLOCK_EVALUATOR,
     BLOCK_REFUSALS,
@@ -303,3 +304,30 @@ def test_smoke_com_skip_sai_interno(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(thir_eval_parity, "run_case", _fake_skip)
 
     assert main(["--smoke"]) == EXIT_INTERNAL
+
+
+def test_stdin_do_oraculo_e_binario_e_vazio(tmp_path: Path) -> None:
+    """O oráculo in-process vê um stdin binário vazio, como o subprocesso do motor.
+
+    Sem `.buffer` (StringIO), `io.readUtf8` respondia "requires binary standard input"
+    enquanto o avaliador subprocesso herdava o tty e travava; um caso mutado do fuzz
+    que lê stdin virava `internal`/timeout sem nenhum canal divergir (fuzz 2026-12-01).
+    """
+    source = tmp_path / "stdin.lx"
+    source.write_text("print(io.readUtf8(1))\n", encoding="utf-8")
+
+    result = run_cli("--interpret", str(source))
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, "nil\n", "")
+
+
+@pytest.mark.slow
+def test_caso_que_le_stdin_compara_deterministico(tmp_path: Path) -> None:
+    if missing_toolchain() is not None:
+        pytest.skip("no native toolchain")
+    source = tmp_path / "stdin.lx"
+    source.write_text("print(io.readUtf8(1))\n", encoding="utf-8")
+
+    result = run_case(Case(path=str(source), block=BLOCK_EVALUATOR, level="fuzz"), timeout=30)
+
+    assert result.outcome is Outcome.PASS

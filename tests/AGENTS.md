@@ -74,8 +74,10 @@ user timer (`make soak-install`) while `.github/workflows/thir-eval-soak.yml` is
 default branch; the workflow takes over once it reaches `main`. Both append to the `soak` branch
 (the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
 campaign; a 24 h block is no longer a gate. The campaign bounds the in-process oracle with a
-signal timeout (a hang becomes `skip`) and warms the evaluator once; `--timeout` is the
-per-case bound; a case that times out is re-run at `max(4x, 30 s)` before it becomes a
+signal timeout (a hang becomes `skip`) and warms the evaluator once; the oracle and the engine
+both see an empty binary stdin (`run_cli` wraps `BytesIO`; the subprocess runs with `DEVNULL`),
+so a mutated program that reads stdin compares deterministically; `--timeout` is the per-case
+bound; a case that times out is re-run at `max(4x, 30 s)` before it becomes a
 finding (contention is not a divergence; a surviving hang is `internal` and is not minimized).
 The seed defaults to the clock (`--seed` pins it), bases carrying `# requires:` stay out of
 the fuzz (they pay the native build), and minimization has a wall-clock budget

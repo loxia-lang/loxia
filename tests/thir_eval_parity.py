@@ -182,6 +182,7 @@ def _run(argv: list[str], timeout: int) -> tuple[int, str, str]:
         done = subprocess.run(
             [sys.executable, str(ENTRYPOINT), *argv],
             cwd=ROOT,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             encoding="utf-8",
             errors="replace",

@@ -2159,3 +2159,15 @@ Intervalo: `d8c23ac..` (lote #343–#348 + #363; corpus 394).
   (`make docs-sync`), então fecham junto.
 
 <!-- triaged: d8c23ac -->
+
+## 2026-12-01 — stdin determinístico no harness do THIR eval
+
+Intervalo: `3131260..` (fuzz `2026-12-01` achou um caso que lê stdin).
+
+- `docs/tech/thir.md` — **no-change**: o caso novo só acrescenta uma entrada em
+  `tests/thir/manifest.json`; a página descreve o contrato/manifesto, não a lista de casos.
+- `docs/tech/python-coverage.md` — **no-change**: o #362 moveu os validadores de título/DCO
+  para o workflow compartilhado; `make coverage-ratchet`/`-backend` e os pisos seguem os
+  mesmos (CI Unit 3.13 e Native backend).
+
+<!-- triaged: 3131260 -->
