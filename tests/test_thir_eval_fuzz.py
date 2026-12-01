@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests import thir_eval_ast_mutator, thir_eval_fuzz
+from tests.corpus_manifest import PENDING
 from tests.thir_eval_fuzz import (
     _base_cases,
     _mutate,
@@ -107,7 +108,7 @@ def _stub(monkeypatch: pytest.MonkeyPatch, results: list[CaseResult]) -> list[in
     """Substitui o harness por resultados roteirizados e devolve os orçamentos usados."""
     budgets: list[int] = []
 
-    def fake(case: Case, *, timeout: int) -> CaseResult:
+    def fake(case: Case, *, timeout: int, engine: str = "thir") -> CaseResult:
         budgets.append(timeout)
         return results[len(budgets) - 1]
 
@@ -200,6 +201,8 @@ def test_jobs_agrega_shards_e_ledger(tmp_path: Path) -> None:
     assert entry["timeout"] == 5
     assert entry["mutator"] == "text"
     assert entry["roots"] == 0
+    assert entry["engine"] == "thir"
+    assert entry["gaps"] == 0
     assert isinstance(entry["ref"], str) and entry["ref"]
     assert entry["cases"] >= 2
     assert entry["divergences"] == []
@@ -403,7 +406,7 @@ def test_replay_roda_os_artefatos_sem_mutar(
     for name in ("bom.lx", "ruim.lx"):
         (tmp_path / name).write_text("print(1)\n", encoding="utf-8")
 
-    def fake(path: Path, *, timeout: int) -> tuple[CaseResult, bool]:
+    def fake(path: Path, *, timeout: int, engine: str = "thir") -> tuple[CaseResult, bool]:
         case = Case(path=str(path), block="avaliador", level="fuzz")
         if path.name == "ruim.lx":
             return (
@@ -418,7 +421,9 @@ def test_replay_roda_os_artefatos_sem_mutar(
         return CaseResult(case, Outcome.PASS), False
 
     monkeypatch.setattr(thir_eval_fuzz, "run_candidate", fake)
-    args = argparse.Namespace(replay=tmp_path, timeout=5, ledger=None, mutator="text")
+    args = argparse.Namespace(
+        replay=tmp_path, timeout=5, ledger=None, mutator="text", engine="thir"
+    )
 
     code = thir_eval_fuzz._replay(args)
 
@@ -427,6 +432,13 @@ def test_replay_roda_os_artefatos_sem_mutar(
 
 
 def test_replay_sem_arquivos_e_erro_de_uso(tmp_path: Path) -> None:
-    args = argparse.Namespace(replay=tmp_path, timeout=5, ledger=None, mutator="text")
+    args = argparse.Namespace(
+        replay=tmp_path, timeout=5, ledger=None, mutator="text", engine="thir"
+    )
 
     assert thir_eval_fuzz._replay(args) == 2
+
+
+def test_bases_nativas_excluem_as_pendentes() -> None:
+    assert not set(PENDING) & set(_base_cases("", engine="native"))
+    assert set(PENDING) <= set(_base_cases("", engine="thir"))

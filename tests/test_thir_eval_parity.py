@@ -286,7 +286,11 @@ def test_entrada_do_ledger_tem_ref() -> None:
 
 
 def _fake_skip(
-    case: Case, *, timeout: int = 0, toolchain_missing: bool | None = None
+    case: Case,
+    *,
+    timeout: int = 0,
+    toolchain_missing: bool | None = None,
+    engine: str = "thir",
 ) -> CaseResult:
     return CaseResult(case, Outcome.SKIP, detail="requires: rust")
 

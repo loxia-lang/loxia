@@ -90,6 +90,10 @@ existing `.lx` artifacts through the harness without mutating (a regression swee
 records `mutator: "replay"`. Each finding carries a `signature` and the entry a `roots` count,
 so 7 cases of one bug report as 1 root. `text` is the default and the ledger records the
 `mutator`.
+`--engine native|thir` escolhe o motor candidato no fuzz e no harness (`native` = `run` default);
+no nativo, `PENDING` fica fora das bases e uma lacuna declarada vira `gap` contado, não achado.
+`--status` funciona com `--jobs > 1`: cada shard escreve `status-<shard>.json` e o pai agrega
+`status.json`. `make fuzz`/`make fuzz-watch` são o lançador `tools/fuzz.py` (defaults + TUI).
 `--jobs N` roda N shards em processos separados (o oráculo in-process segura
 o GIL), com warm-up único, ledger agregado (`jobs` e `timeout` na entrada), dedupe dos achados
 por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
