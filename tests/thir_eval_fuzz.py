@@ -47,6 +47,7 @@ from tests.thir_eval_parity import (
     EXIT_INTERNAL,
     EXIT_OK,
     Case,
+    CaseResult,
     Outcome,
     _sanitize,
     append_ledger,
@@ -62,6 +63,12 @@ DEFAULT_DURATION = 60
 DEFAULT_SEED = 0
 DEFAULT_TIMEOUT = 120
 DEFAULT_JOBS = 1
+# Um timeout não é divergência por si: o harness gasta o oráculo, o payload e a
+# referência das recusas em cada caso e, sob `--jobs N`, um caso honesto estoura o
+# orçamento só por contenção (cache frio, shards no mesmo box). Antes de virar achado,
+# o caso é reexecutado com folga; só o travamento que sobrevive conta.
+TIMEOUT_RETRY_FACTOR = 4
+TIMEOUT_RETRY_MIN = 30
 MAX_MUTATIONS = 3
 SHARD_STRIDE = 100_003
 LITERALS = ("0", "1", "2", "-1", "3.5", '"x"', '"fuzz"', "true", "false", "nil")
@@ -240,6 +247,7 @@ def _fuzz_entry(
     checked: int,
     divergences: list[dict[str, object]],
     jobs: int = 1,
+    timeout: int = DEFAULT_TIMEOUT,
 ) -> dict[str, object]:
     return {
         "kind": "fuzz",
@@ -250,6 +258,7 @@ def _fuzz_entry(
         "soak": False,
         "seed": seed,
         "jobs": jobs,
+        "timeout": timeout,
         "duration_s": duration_s,
         "cases": cases,
         "checked": checked,
@@ -313,6 +322,7 @@ def _append_ledger(args: argparse.Namespace, result: CampaignResult, jobs: int) 
                 checked=result.checked,
                 divergences=result.divergences,
                 jobs=jobs,
+                timeout=args.timeout,
             ),
         )
     except (OSError, ValueError) as error:
@@ -364,6 +374,37 @@ def _write_status(
         print(f"fuzz: cannot write status: {error}", file=sys.stderr)
         return False
     return True
+
+
+def timeout_budget(timeout: int) -> int:
+    """Orçamento da reexecução que confirma um timeout."""
+    return max(timeout * TIMEOUT_RETRY_FACTOR, TIMEOUT_RETRY_MIN)
+
+
+def is_timeout(result: CaseResult) -> bool:
+    """O caso estourou o orçamento (e não divergiu nos canais)."""
+    return result.outcome is Outcome.INTERNAL and result.detail.startswith("timeout after")
+
+
+def run_candidate(candidate: Path, *, timeout: int) -> tuple[CaseResult, bool]:
+    """Roda o caso; um timeout só conta depois de confirmado com folga.
+
+    O achado honesto do avaliador é a divergência de canal ou o travamento que sobrevive
+    ao orçamento generoso. Um timeout que passa na segunda tentativa era a máquina, e
+    gravar isso no ledger inventa uma divergência que o próximo dia não reproduz.
+    Devolve `(resultado, houve_retry)`.
+    """
+    result = run_case(
+        Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
+        timeout=timeout,
+    )
+    if not is_timeout(result):
+        return result, False
+    result = run_case(
+        Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
+        timeout=timeout_budget(timeout),
+    )
+    return result, True
 
 
 def _campaign_once(
@@ -451,37 +492,49 @@ def _campaign_once(
             if not _check(candidate):
                 continue
             checked += 1
-            result = run_case(
-                Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
-                timeout=args.timeout,
-            )
+            result, retried = run_candidate(candidate, timeout=args.timeout)
             last_kind = result.outcome.value
             if result.outcome in (Outcome.PASS, Outcome.SKIP):
+                if retried:
+                    print(
+                        f"fuzz: {label}transient timeout on {base} "
+                        f"(passed at {timeout_budget(args.timeout)}s)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                 continue
 
-            def fails(candidate_text: str) -> bool:
-                candidate.write_text(candidate_text, encoding="utf-8")
-                if not _check(candidate):
-                    return False
-                outcome = run_case(
-                    Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
-                    timeout=args.timeout,
-                )
-                return outcome.outcome not in (Outcome.PASS, Outcome.SKIP)
+            hang = retried and is_timeout(result)
+            if hang:
+                # Minimizar um travamento não reduz a causa e cada tentativa custa o
+                # orçamento cheio: o caso vai inteiro para o artefato.
+                print(f"fuzz: {label}hang on {base} (not minimized)", file=sys.stderr, flush=True)
+                minimized = text
+            else:
 
-            print(f"fuzz: {label}minimizing {base}...", file=sys.stderr, flush=True)
-            minimized = minimize(
-                text,
-                fails,
-                max_attempts=args.minimize_attempts,
-                progress_seconds=args.progress,
-                progress=lambda attempt, total: print(
-                    f"fuzz: {label}minimizing... {attempt}/{total}",
-                    file=sys.stderr,
-                    flush=True,
-                ),
-            )
-            print(f"fuzz: {label}minimized {base}", file=sys.stderr, flush=True)
+                def fails(candidate_text: str) -> bool:
+                    candidate.write_text(candidate_text, encoding="utf-8")
+                    if not _check(candidate):
+                        return False
+                    outcome = run_case(
+                        Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
+                        timeout=args.timeout,
+                    )
+                    return outcome.outcome not in (Outcome.PASS, Outcome.SKIP)
+
+                print(f"fuzz: {label}minimizing {base}...", file=sys.stderr, flush=True)
+                minimized = minimize(
+                    text,
+                    fails,
+                    max_attempts=args.minimize_attempts,
+                    progress_seconds=args.progress,
+                    progress=lambda attempt, total: print(
+                        f"fuzz: {label}minimizing... {attempt}/{total}",
+                        file=sys.stderr,
+                        flush=True,
+                    ),
+                )
+                print(f"fuzz: {label}minimized {base}", file=sys.stderr, flush=True)
             digest = hashlib.sha256(minimized.encode("utf-8")).hexdigest()[:12]
             output = out / f"fuzz_{digest}.lx"
             output.parent.mkdir(parents=True, exist_ok=True)
