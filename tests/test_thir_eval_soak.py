@@ -112,6 +112,10 @@ def test_ledger_schema() -> None:
             assert isinstance(entry["duration_s"], int) and entry["duration_s"] > 0
             assert isinstance(entry["cases"], int) and entry["cases"] >= 0
             assert isinstance(entry["checked"], int) and entry["checked"] >= 0
+            # Aditivo (schema 1): entradas antigas não têm o orçamento por caso; das
+            # novas, o campo tem que bater com o `--timeout` da campanha.
+            if "timeout" in entry:
+                assert isinstance(entry["timeout"], int) and entry["timeout"] > 0
 
 
 def test_soak_days_consecutivos() -> None:

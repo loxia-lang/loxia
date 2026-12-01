@@ -210,6 +210,22 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   `soak` (commit `0f4ba4c`); quando o workflow chegar ao `main`, o timer local pode ser
   desligado.
 
+- **2026-11-30 — timeout do fuzz não é divergência.** A campanha de 10 min
+  (`2026-12-01-22f2af9a6711-fuzz-001`, `--jobs 8 --timeout 3`) gravou 18 achados e **todos**
+  eram `internal`/`timeout after 3s`: os 18 casos, reexecutados com folga, batem byte a byte.
+  A causa não é o avaliador, é o orçamento — cada caso gasta oráculo + payload + referência
+  das recusas (~1–4 s com cache quente, ~47 s no build frio do avaliador) e, com 8 shards no
+  mesmo box, um caso honesto passa de 3 s; `std_contracts_pilot` mutado leva 3,85 s quente e
+  portanto estoura 3 s de forma determinística. Duas consequências no harness de fuzz
+  (`tests/thir_eval_fuzz.py`): (i) um `timeout` é reexecutado com `max(4x, 30 s)` antes de
+  virar achado — se passar, era contenção e nada entra no ledger; se sobreviver, é travamento
+  real e é gravado como `internal` com o orçamento que o confirmou; (ii) travamento
+  confirmado **não** é minimizado (minimizar tempo não reduz a causa e cada tentativa custa o
+  orçamento cheio). A entrada `kind: "fuzz"` ganhou o campo aditivo `timeout` (o orçamento por
+  caso da campanha), porque sem ele não se audita se o achado é do avaliador ou da máquina. A
+  classificação não muda: divergência de canal continua sendo o achado do I1; o ajuste é de
+  robustez, não de expectativa.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)
