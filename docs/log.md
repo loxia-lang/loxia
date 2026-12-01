@@ -2194,3 +2194,13 @@ Intervalo: `a8e03ba..` (mutador AST, fix do `BoundMethod`, caso novo no corpus).
   mesmos nos jobs Unit 3.13 e Native backend.
 
 <!-- triaged: a8e03ba -->
+
+## 2026-12-01 — triagem pós-squash do #369
+
+Intervalo: `d18396e..` (mutador AST profundo, replay e raízes).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve o fuzz manual por
+  mutação de fonte; composição/replay/raízes são detalhe de ferramenta da mesma decisão, não
+  mudam o portão nem o ledger como contrato.
+
+<!-- triaged: d18396e -->
