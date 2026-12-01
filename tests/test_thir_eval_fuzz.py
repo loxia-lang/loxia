@@ -11,9 +11,11 @@ import pytest
 
 from tests import thir_eval_fuzz
 from tests.thir_eval_fuzz import (
+    _base_cases,
     _mutate,
     main,
     minimize,
+    resolve_seed,
     run_candidate,
     shard_seed,
     split_max_cases,
@@ -55,6 +57,36 @@ def test_shard_seed_e_divisao_de_max_cases() -> None:
 def test_jobs_zero_e_erro_de_uso() -> None:
     with pytest.raises(SystemExit):
         main(["--jobs", "0"])
+
+
+def test_seed_default_vem_do_relogio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sem `--seed`, cada campanha visita uma vizinhança diferente (#363/owner)."""
+    monkeypatch.setattr("tests.thir_eval_fuzz.time.time", lambda: 1_764_000_000.7)
+
+    assert resolve_seed(None) == 1_764_000_000
+    assert resolve_seed(0) == 0
+    assert resolve_seed(7) == 7
+
+
+def test_bases_do_fuzz_nao_incluem_casos_com_requirements() -> None:
+    """O base rust paga o build nativo e domina o orçamento: fora do fuzz (#363)."""
+    bases = _base_cases("")
+
+    assert bases
+    assert "tests/cases/std_regex/limits.lx" not in bases
+
+
+def test_minimize_respeita_o_orcamento_de_tempo() -> None:
+    calls: list[str] = []
+
+    def fails(text: str) -> bool:
+        calls.append(text)
+        return True
+
+    result = minimize("val a = 1\nval b = 2\n", fails, max_attempts=200, max_seconds=0.0)
+
+    assert calls == []
+    assert result == "val a = 1\nval b = 2\n"
 
 
 def test_orcamento_do_retry_do_timeout() -> None:
@@ -163,5 +195,6 @@ def test_jobs_agrega_shards_e_ledger(tmp_path: Path) -> None:
     entry = json.loads(ledger.read_text(encoding="utf-8"))["entries"][-1]
     assert entry["jobs"] == 2
     assert entry["timeout"] == 5
+    assert isinstance(entry["ref"], str) and entry["ref"]
     assert entry["cases"] >= 2
     assert entry["divergences"] == []

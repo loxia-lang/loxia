@@ -50,7 +50,7 @@ As janelas são ilustrativas (meses a partir do início). O que decide é o port
 | **F1** | 1–2 | IR de controle (blocos/phi/cleanup; [ADR-0153](adr/0153-ir-de-controle-desenho.md)) | ADR-0065 honrado; corpus verde; I4 | — | [#245](https://github.com/loxia-lang/loxia/issues/245) |
 | **F2** | 2–5 | THIR + serialização; lowering consome THIR | **concluída em 2026-11-28**: 100% do corpus via THIR; side tables removidas; snapshot | — | [#270](https://github.com/loxia-lang/loxia/issues/270) |
 | **F3** | 5–8 | THIR eval em Loxia (codename `loxvm`) | G1–G4 + soak contínuo + fuzz manual | interpretador (+resolver) | [#284](https://github.com/loxia-lang/loxia/issues/284) |
-| **F4** | 8–12 | compilador Loxia (THIR → `.ll` → `cc`) | G1–G4 + I4 + erros | lowering+driver | a abrir no fim de F3 |
+| **F4** | 8–12 | compilador Loxia (THIR → `.ll` → `cc`) | G1–G4 + I4 + erros | lowering+driver | [#338](https://github.com/loxia-lang/loxia/issues/338) |
 | **F5** | 12–15 | front Loxia + ponte AST JSON | AST/JSON/diagnósticos 100% | frontend (+loader) | a abrir no fim de F4 |
 | **F6** | 15–18+ | checker Loxia | paridade de `--check` + bootstrap | checker | a abrir no fim de F5 |
 
@@ -72,7 +72,8 @@ Dependências que não podem ser ignoradas:
   deferred** (erro *lowerable* rebaixado, compara com `--interpret`); `tools/thir_eval_parity.py`
   é shim. O ledger `tests/thir_eval/soak.json`, a robustez de payload
   (`tests/test_thir_eval_payload.py`) e o fuzz (`tests/thir_eval_fuzz.py`,
-  `make thir-eval-fuzz`) fecham o S7; a campanha de 24 h e o N=28 ficam para o S8.
+  `make thir-eval-fuzz`) fecham o S7; o S8 trocou a campanha de 24 h e o N=28 pelo sinal
+  contínuo (uma corrida diária + fuzz manual), como registra a emenda de 2026-11-30 da ADR-0159.
 - **Composição do avaliador** ([ADR-0164](adr/0164-composicao-do-thir-eval.md),
   [ADR-0165](adr/0165-ciclos-de-import.md)): **entregue (#321, 2026-11-30)**. O
   `loxia_core/thir_eval/main.lx` (4.516 linhas em 2026-11-29, `Evaluator` ~3.150) virou

@@ -2142,3 +2142,20 @@ Intervalo: `050109d..6596050` (squash do fix do R1009; conteúdo idêntico).
 - `docs/tech/thir.md` — **no-change**: a página lista classes, não campos; o schema é a fonte.
 
 <!-- triaged: 6596050 -->
+
+## 2026-12-01 — endurecimento do soak/fuzz (S8)
+
+Intervalo: `d8c23ac..` (lote #343–#348 + #363; corpus 394).
+
+- `docs/decisoes.md` — **updated**: o retrato vivo do G1 passa de 393/281 para 394/282
+  (caso novo de trace no corpus) e a guarda da composição para 282/282.
+- `docs/spec/erros.md` — **no-change**: o #358 acrescentou mensagens `R1000` de `term.*`, sem
+  código novo; a página documenta os códigos, e a tabela de `R1000` não muda.
+- `docs/tech/mcp.md` — **no-change**: a superfície MCP (`loxia/mcp.py`, `tests/test_mcp.py`,
+  `server.json`) não mudou desde a página; os demais sources mudaram por features alheias.
+- `docs/tech/python-coverage.md` — **no-change**: alvos e pisos de cobertura inalterados; os
+  alvos novos do soak/fuzz (`thir-eval*`, `soak-*`) não entram na cobertura.
+- `docs/spec/garantias.md` e `docs/tech/test-coverage.md` — regenerados no mesmo commit
+  (`make docs-sync`), então fecham junto.
+
+<!-- triaged: d8c23ac -->

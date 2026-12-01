@@ -179,6 +179,7 @@
     "tests/cases/optional_string_equality.lx": "595895e59edcb9f5191a01c53d6cff7aa5d62c329e8dff411dafa4052b0cae88",
     "tests/cases/precedence.lx": "8838df3f7d10a4bbbb34d3f213acd2125aff353bd36511db468d88e4251b7d65",
     "tests/cases/print_function.lx": "9ed9c6d933522a70bebd032424eac01bfe2a40d584bd255eb8a81cc85facd799",
+    "tests/cases/property_failure_trace.lx": "8229603083a9cbc4c1045e098e07aef37d8a1780424cedd40562e794689e4869",
     "tests/cases/range_inclusive.lx": "4ab65b8ec4dd5bab30f411012993287c383a4d149496a8edad3e38e6e7e779c8",
     "tests/cases/range_value.lx": "99544413636a29ca1382468831ec8512e154203a1068efcfbb8fb5366c29aaf7",
     "tests/cases/raw_strings.lx": "0c109fb868dec60021d5cd9561207b5583f10a9c6d3a6ddbbb8d728a38db6c97",

@@ -19,6 +19,11 @@ git fetch origin soak || true
 if git show-ref --verify --quiet refs/remotes/origin/soak; then
   if [ -e "$WORKTREE/.git" ]; then
     git -C "$WORKTREE" fetch origin
+    # Um push que falhou ontem não pode ser descartado pelo reset de hoje: recupera
+    # a entrada pendente antes de alinhar com origin/soak.
+    if [ "$(git -C "$WORKTREE" rev-list --count origin/soak..HEAD)" -gt 0 ]; then
+      git -C "$WORKTREE" push origin HEAD:soak || true
+    fi
     git -C "$WORKTREE" reset --hard origin/soak
   else
     git worktree add -f "$WORKTREE" -B soak origin/soak
@@ -40,12 +45,24 @@ LOX_REQUIRE_LLVM=1 make thir-eval-soak
 status=$?
 set -e
 
+# Identidade git: o timer não herda a identidade do usuário, e um commit sem
+# user.name/email falha depois de já ter anexado a entrada.
+if [ -z "$(git config user.email || true)" ]; then
+  git config user.name "${LOX_GIT_NAME:-lox soak}"
+  git config user.email "${LOX_GIT_EMAIL:-soak@loxia.invalid}"
+fi
+
 git add tests/thir_eval/soak.json
 if git diff --cached --quiet; then
   echo "soak: no ledger change"
 else
   git commit -s -m "chore(thir-eval): daily soak $(date -u +%F)"
-  git push origin HEAD:soak
+  # A `soak` é compartilhada com o merge semanal: se o push falhar, rebase e tenta
+  # de novo em vez de deixar a entrada só no worktree (e sumir no reset seguinte).
+  git push origin HEAD:soak || {
+    git pull --rebase --autostash origin soak
+    git push origin HEAD:soak
+  }
 fi
 
 exit "$status"

@@ -40,7 +40,7 @@ from pathlib import Path
 
 from tests.corpus_manifest import LEVELS, PENDING
 from tests.inprocess import run_cli
-from tests.runner import missing_requirements
+from tests.runner import requirements
 from tests.thir_eval_parity import (
     BLOCK_EVALUATOR,
     EXIT_DIVERGENCE,
@@ -54,13 +54,13 @@ from tests.thir_eval_parity import (
     corpus_hash,
     engine_hash,
     git_commit,
+    git_ref,
     run_case,
 )
 from tests.thir_support import missing_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DURATION = 60
-DEFAULT_SEED = 0
 DEFAULT_TIMEOUT = 120
 DEFAULT_JOBS = 1
 # Um timeout não é divergência por si: o harness gasta o oráculo, o payload e a
@@ -69,6 +69,8 @@ DEFAULT_JOBS = 1
 # o caso é reexecutado com folga; só o travamento que sobrevive conta.
 TIMEOUT_RETRY_FACTOR = 4
 TIMEOUT_RETRY_MIN = 30
+# Sem teto de relógio, um caso de ~2 s com 200 tentativas trava a campanha por minutos.
+DEFAULT_MINIMIZE_SECONDS = 20
 MAX_MUTATIONS = 3
 SHARD_STRIDE = 100_003
 LITERALS = ("0", "1", "2", "-1", "3.5", '"x"', '"fuzz"', "true", "false", "nil")
@@ -109,6 +111,11 @@ class CampaignResult:
     checked: int
     divergences: list[dict[str, object]]
     elapsed: int
+
+
+def resolve_seed(seed: int | None) -> int:
+    """Seed da campanha: a informada ou o relógio (não repetir a mesma vizinhança)."""
+    return int(time.time()) if seed is None else seed
 
 
 def shard_seed(seed: int, shard: int) -> int:
@@ -191,15 +198,23 @@ def minimize(
     fails: Callable[[str], bool],
     *,
     max_attempts: int = 200,
+    max_seconds: float | None = None,
     progress_seconds: int = 0,
     progress: Callable[[int, int], None] | None = None,
 ) -> str:
-    """Delta-debug por remoção de linhas: mantém a menor fonte que ainda falha."""
+    """Delta-debug por remoção de linhas: mantém a menor fonte que ainda falha.
+
+    `max_seconds` é o orçamento de relógio: sem ele, um caso lento transforma a
+    minimização num loop de minutos e a campanha não termina no `--duration`.
+    """
     lines = source.splitlines()
     attempts = 0
     changed = True
-    last_progress = time.monotonic()
+    started = time.monotonic()
+    last_progress = started
     while changed and attempts < max_attempts:
+        if max_seconds is not None and time.monotonic() - started >= max_seconds:
+            break
         changed = False
         for index in range(len(lines)):
             candidate = "\n".join(lines[:index] + lines[index + 1 :]) + "\n"
@@ -227,7 +242,9 @@ def _base_cases(filter_text: str) -> list[str]:
     for path in PENDING:
         if path not in seen and filter_text in path:
             seen.append(path)
-    return [path for path in seen if not missing_requirements(ROOT / path)]
+    # Casos com `# requires:` (rust) ficam na paridade/gate: no fuzz eles pagam o
+    # build nativo uma vez e dominam o orçamento, sem cobrir semântica nova (#363).
+    return [path for path in seen if not requirements((ROOT / path).read_text(encoding="utf-8"))]
 
 
 def _check(path: Path) -> bool:
@@ -253,6 +270,7 @@ def _fuzz_entry(
         "kind": "fuzz",
         "date": datetime.now(UTC).date().isoformat(),
         "commit": git_commit(),
+        "ref": git_ref(),
         "corpus_hash": corpus_hash(),
         "engine_hash": engine_hash(),
         "soak": False,
@@ -527,6 +545,7 @@ def _campaign_once(
                     text,
                     fails,
                     max_attempts=args.minimize_attempts,
+                    max_seconds=args.minimize_seconds or None,
                     progress_seconds=args.progress,
                     progress=lambda attempt, total: print(
                         f"fuzz: {label}minimizing... {attempt}/{total}",
@@ -672,7 +691,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Fuzz de mutação de fonte do THIR eval (ADR-0159).",
     )
     parser.add_argument("--duration", type=int, default=DEFAULT_DURATION, help="segundos")
-    parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="seed determinística")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="seed determinística (default: o relógio, para não repetir a mesma vizinhança)",
+    )
     parser.add_argument("--max-cases", type=int, default=0, help="0 = sem limite (por shard)")
     parser.add_argument("--filter", default="", help="substring do caminho do caso-base")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
@@ -698,6 +722,12 @@ def main(argv: list[str] | None = None) -> int:
         help="segundos entre linhas de progresso (0 desliga)",
     )
     parser.add_argument("--minimize-attempts", type=int, default=200, help="limite do delta-debug")
+    parser.add_argument(
+        "--minimize-seconds",
+        type=int,
+        default=DEFAULT_MINIMIZE_SECONDS,
+        help="orçamento de relógio da minimização (0 = sem limite)",
+    )
     args = parser.parse_args(argv)
     if args.duration < 0:
         parser.error("--duration must be >= 0")
@@ -707,6 +737,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--progress must be >= 0")
     if args.minimize_attempts < 1:
         parser.error("--minimize-attempts must be >= 1")
+    if args.minimize_seconds < 0:
+        parser.error("--minimize-seconds must be >= 0")
+    if args.seed is None:
+        args.seed = resolve_seed(None)
+        print(f"fuzz: seed {args.seed} (timestamp)", file=sys.stderr, flush=True)
     return _campaign(args)
 
 

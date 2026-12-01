@@ -17,7 +17,9 @@
 ## Contexto
 
 O [ADR-0149](0149-motores-primarios-thir-e-congelamento.md) coloca o THIR eval em Loxia como
-substituto do interpretador na F3, com G1 (paridade 100%) e G2 (soak 4 semanas + fuzz 24 h). O
+substituto do interpretador na F3, com G1 (paridade 100%) e G2 (soak 4 semanas + fuzz 24 h).
+*(Os números do G2 foram substituídos pela emenda de 2026-11-30: sinal contínuo e fuzz
+manual — ver Emendas.)* O
 harness atual (`tests/corpus_manifest.py`, `tests/inprocess.py`) é Python-in-process e não tem
 caminho para executar o avaliador Loxia. A #289 abriu as decisões que faltavam.
 
@@ -51,7 +53,8 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 3. **Processo por caso, sem lote na F3.** Cada caso é um `run --engine=thir` (o loxvm é o
    subprocesso; o oráculo e o build do payload ficam in-process). Isolamento total, crash
    contido, rust/ctypes sem herança de handle. Lote só com medição e ADR próprio: o gatilho é
-   a vazão do fuzz de 24 h não caber; ele exigiria reset de estado por programa e framing de
+   a vazão do fuzz (hoje manual, sem bloco de 24 h — ver Emendas) não caber; ele exigiria
+   reset de estado por programa e framing de
    saída (um ABI novo), e não evita o parse do payload, só o spawn.
 4. **Um harness, duas superfícies.** `tests/thir_eval_parity.py` é um módulo Python com CLI
    (`--level`, `--filter`, `--json`, `--report`) e exit não-zero em divergência/lacuna/interno;
@@ -75,7 +78,8 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
    nível/bloco/categoria e a lista de divergências. Uma corrida completa por dia, **N = 28**;
    `soak_days` é a sequência de dias limpos e o portão exige zero divergências abertas por 28
    dias. O runner do soak atualiza o ledger; um teste valida o schema.
-8. **Fuzz de 24 h por mutação de fonte, separado da robustez de THIR.** O mutador parte do
+8. **Fuzz por mutação de fonte, separado da robustez de THIR.** ~~24 h~~ (o bloco de 24 h foi
+   substituído pelo fuzz manual da emenda de 2026-11-30). O mutador parte do
    corpus, aplica mutações determinísticas (seed logado; troca de literal/operador, inserção/
    remoção de statement, aninhamento limitado), mantém só programas que passam no `--check` e
    compara os três canais pelo mesmo harness. Falha é minimizada e vira caso golden no commit
@@ -129,7 +133,7 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 | 383 como um número só | Mistura 111 recusas de compilação (front end) com 272 casos avaliados; um "383/383" pode esconder que o loxvm não rodou. |
 | Fechar G1 por nível (L0–L2/L3) | Adia closures, classes e `l6`, que são o risco real do avaliador. |
 | Lote desde o início | Exige reset/framing (ABI nova) e não evita o parse do payload; sem medição, é complexidade paga adiantada. |
-| Ledger só em artefato de CI | Não é auditável e some; o portão de 28 dias precisa de registro versionado. |
+| Ledger só em artefato de CI | Não é auditável e some; o G2 contínuo precisa de registro versionado. |
 | Fuzz de THIR no mesmo contador do I1 | Robustez de payload não é paridade semântica; misturar esconde as duas coisas. |
 | Golden de máquina já na F3 | Gerar golden do motor sob teste é proibido; o G4 define o golden pelo Python congelado. |
 
@@ -169,16 +173,18 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
 - **2026-11-30 — S7b: ledger, robustez de payload e fuzz smoke.** O ledger versionado
   `tests/thir_eval/soak.json` (schema 1) ganhou a entrada gênese da corrida 393/393 em
   `f0fbec8` (`soak: false`) e o harness passou a aceitar `--ledger`/`--soak` (append atômico,
-  `run_id` `data-commit12-kind-NNN`). A janela N=28 só começa no S8, quando o job diário
-  marcar `soak: true`; `--soak` exige o corpus completo e só grava `soak: true` se a corrida
+  `run_id` `data-commit12-kind-NNN`). ~~A janela N=28 só começa no S8~~ (substituído pela
+  emenda de 2026-11-30: G2 contínuo), quando o job diário marcar `soak: true`; `--soak` exige
+  o corpus completo e só grava `soak: true` se a corrida
   estiver limpa. `tests/test_thir_eval_soak.py` valida o schema, a consistência das contagens
   e os dias consecutivos. A robustez de payload saiu para `tests/test_thir_eval_payload.py`
   (k/schema desconhecido, JSON truncado, tipos errados e nó desconhecido → `E4001`/`E4002`,
   exit 65, nunca traceback nem `R1008`). O fuzz por mutação de fonte está em
   `tests/thir_eval_fuzz.py` (seed, `--duration`, `--max-cases`, `--ledger`, filtro
   `--check`, minimização por remoção de linhas, entrada `kind: "fuzz"`); o smoke de 60 s
-  rodou 207 casos, 96 check-clean e 0 divergências, e virou a entrada `fuzz-001`. A campanha
-  de 24 h fica para depois do congelamento (S8/G2). O fuzz achou um crash do loader
+  rodou 207 casos, 96 check-clean e 0 divergências, e virou a entrada `fuzz-001`. ~~A campanha
+  de 24 h fica para depois do congelamento~~ (substituído pela emenda de 2026-11-30: fuzz
+  manual). O fuzz achou um crash do loader
   (`import` depois de statement virava traceback); o `ModuleError` agora é capturado e vira
   diagnóstico exit 65, com regressão em `tests/test_loader_errors.py`.
 
@@ -225,6 +231,36 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   caso da campanha), porque sem ele não se audita se o achado é do avaliador ou da máquina. A
   classificação não muda: divergência de canal continua sendo o achado do I1; o ajuste é de
   robustez, não de expectativa.
+
+- **2026-12-01 — endurecimento do soak/fuzz (S8).** Lote de lacunas de ferramenta, sem
+  mudar a classificação (divergência de canal continua sendo o achado do I1). Decisão do
+  owner: lacuna de S8/fuzz não vira issue, corrige-se no mesmo ciclo.
+  - **Seed do fuzz pelo relógio.** Sem `--seed`, a campanha usa `int(time.time())`, loga
+    `seed N (timestamp)` e grava o número na entrada. Repetir a mesma seed revisita a mesma
+    sequência de casos; era o que fazia 29 min de campanhas parecerem cobertura nova.
+  - **Bases com `# requires:` fora do fuzz (#363).** `std_regex/limits.lx` paga o build do
+    crate Rust (~49–115 s frio, ~1,4 s quente) e dominava o orçamento sem cobrir semântica
+    nova; esses casos continuam na paridade/gate.
+  - **Minimização com orçamento de relógio.** `--minimize-seconds` (default 20 s; 0 = sem
+    limite) e `minimize(max_seconds=...)`: um achado de ~2 s não trava mais a campanha em
+    200 tentativas.
+  - **Status lê a `soak` (#343).** `make thir-eval-status` usa o ledger do worktree da
+    `soak` (`SOAK_LEDGER`/`SOAK_WORKTREE` para apontar outro) e imprime qual leu; o `dev`
+    só vê a corrida no merge semanal.
+  - **Corrida parcial não é dia verde (#344).** `--soak`/`--smoke` com skip sai 4;
+    `append_ledger` recusa um segundo `soak: true` no mesmo dia; o runner diário define
+    identidade git e recupera entrada não empurrada (push antes do `reset --hard`, rebase
+    no retry).
+  - **Ledger sem corrida órfã (#345).** `pass_equals_total` exige `total > 0` e as entradas
+    ganham `ref` (a branch que rodou), porque um `commit` de ref morta não é reproduzível.
+  - **Teste do gate alinhado à produção (#348).** O teste importa `soak_days`/`pass_equals_total`
+    (a cópia local devolvia a maior streak e mascarava a regra real) e o smoke passa a exigir
+    1 `refusal` + 1 `deferred`.
+  - **Trace no corpus (#347).** `tests/cases/property_failure_trace.lx` (LEVELS, R1010 de
+    `forAll` com a linha `at`) faz o soak diário pegar regressão de stack trace. Retrato
+    atual: **394** casos = 282 no bloco avaliador (`LEVELS` 279 + `PENDING` 3) + 112 recusas.
+  - **Prosa alinhada (#346).** 28 dias/24 h marcados como substituídos no corpo da ADR e no
+    plano; a linha da F4 aponta para a #338.
 
 ## Referências
 
