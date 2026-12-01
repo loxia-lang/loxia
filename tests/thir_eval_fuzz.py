@@ -37,6 +37,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event, Thread
 
 from tests import thir_eval_ast_mutator
 from tests.corpus_manifest import LEVELS, PENDING
@@ -112,6 +113,7 @@ class CampaignResult:
     checked: int
     divergences: list[dict[str, object]]
     elapsed: int
+    gaps: int = 0
 
 
 def resolve_seed(seed: int | None) -> int:
@@ -262,15 +264,17 @@ def _mutate(
     return _mutate_text(source, rng)
 
 
-def _base_cases(filter_text: str) -> list[str]:
+def _base_cases(filter_text: str, *, engine: str = "thir") -> list[str]:
     seen: list[str] = []
     for paths in LEVELS.values():
         for path in paths:
             if path not in seen and filter_text in path:
                 seen.append(path)
-    for path in PENDING:
-        if path not in seen and filter_text in path:
-            seen.append(path)
+    if engine == "thir":
+        # `PENDING` é lacuna declarada do backend: no motor nativo o caso é recusado.
+        for path in PENDING:
+            if path not in seen and filter_text in path:
+                seen.append(path)
     # Casos com `# requires:` (rust) ficam na paridade/gate: no fuzz eles pagam o
     # build nativo uma vez e dominam o orçamento, sem cobrir semântica nova (#363).
     return [path for path in seen if not requirements((ROOT / path).read_text(encoding="utf-8"))]
@@ -295,6 +299,8 @@ def _fuzz_entry(
     jobs: int = 1,
     timeout: int = DEFAULT_TIMEOUT,
     mutator: str = "text",
+    engine: str = "thir",
+    gaps: int = 0,
 ) -> dict[str, object]:
     return {
         "kind": "fuzz",
@@ -308,6 +314,8 @@ def _fuzz_entry(
         "jobs": jobs,
         "timeout": timeout,
         "mutator": mutator,
+        "engine": engine,
+        "gaps": gaps,
         "duration_s": duration_s,
         "cases": cases,
         "checked": checked,
@@ -388,7 +396,7 @@ def _summary(result: CampaignResult, jobs: int) -> None:
     print(
         f"fuzz: cases={result.cases} checked={result.checked} "
         f"divergences={len(result.divergences)} roots={_roots(result.divergences)} "
-        f"duration={result.elapsed}s jobs={jobs}"
+        f"gaps={result.gaps} duration={result.elapsed}s jobs={jobs}"
     )
 
 
@@ -407,6 +415,8 @@ def _append_ledger(args: argparse.Namespace, result: CampaignResult, jobs: int) 
                 jobs=jobs,
                 timeout=args.timeout,
                 mutator=args.mutator,
+                engine=args.engine,
+                gaps=result.gaps,
             ),
         )
     except (OSError, ValueError) as error:
@@ -428,6 +438,7 @@ def _write_status(
     divergences: int,
     last_case: str,
     last_kind: str,
+    gaps: int = 0,
 ) -> bool:
     """Writes the dashboard snapshot atomically; False when the path is unusable."""
     elapsed = max(0, int(time.monotonic() - start))
@@ -442,6 +453,7 @@ def _write_status(
         "cases": cases,
         "checked": checked,
         "divergences": divergences,
+        "gaps": gaps,
         "last_case": last_case,
         "last_kind": last_kind,
         "rate": rate,
@@ -470,7 +482,9 @@ def is_timeout(result: CaseResult) -> bool:
     return result.outcome is Outcome.INTERNAL and result.detail.startswith("timeout after")
 
 
-def run_candidate(candidate: Path, *, timeout: int) -> tuple[CaseResult, bool]:
+def run_candidate(
+    candidate: Path, *, timeout: int, engine: str = "thir"
+) -> tuple[CaseResult, bool]:
     """Roda o caso; um timeout só conta depois de confirmado com folga.
 
     O achado honesto do avaliador é a divergência de canal ou o travamento que sobrevive
@@ -481,12 +495,14 @@ def run_candidate(candidate: Path, *, timeout: int) -> tuple[CaseResult, bool]:
     result = run_case(
         Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
         timeout=timeout,
+        engine=engine,
     )
     if not is_timeout(result):
         return result, False
     result = run_case(
         Case(path=str(candidate), block=BLOCK_EVALUATOR, level="fuzz"),
         timeout=timeout_budget(timeout),
+        engine=engine,
     )
     return result, True
 
@@ -500,10 +516,10 @@ def _campaign_once(
     status_path: Path | None = None,
 ) -> CampaignResult:
     """Roda uma campanha/shard; o ledger é responsabilidade do chamador."""
-    bases = _base_cases(args.filter)
+    bases = _base_cases(args.filter, engine=args.engine)
     if not bases:
         print(f"fuzz: {label}no base case for filter {args.filter!r}", file=sys.stderr)
-        return CampaignResult(0, 0, [], 1)
+        return CampaignResult(0, 0, [], 1, 0)
 
     print(
         f"fuzz: {label}start seed={seed} duration={args.duration}s bases={len(bases)} out={out}",
@@ -516,6 +532,7 @@ def _campaign_once(
     deadline = start + args.duration
     cases = 0
     checked = 0
+    gaps = 0
     divergences: list[dict[str, object]] = []
     status_last = 0.0
     last_case = ""
@@ -576,8 +593,13 @@ def _campaign_once(
             if not _check(candidate):
                 continue
             checked += 1
-            result, retried = run_candidate(candidate, timeout=args.timeout)
+            result, retried = run_candidate(candidate, timeout=args.timeout, engine=args.engine)
             last_kind = result.outcome.value
+            if result.outcome is Outcome.GAP:
+                # Lacuna declarada do motor (`not supported by the backend yet`): não é
+                # divergência do I1; conta e segue.
+                gaps += 1
+                continue
             if result.outcome in (Outcome.PASS, Outcome.SKIP):
                 if retried:
                     print(
@@ -650,6 +672,7 @@ def _campaign_once(
                 divergences=len(divergences),
                 last_case=last_case,
                 last_kind=last_kind,
+                gaps=gaps,
             ):
                 status_path = None
             if args.stop_on_failure:
@@ -669,18 +692,103 @@ def _campaign_once(
             last_case=last_case,
             last_kind=last_kind,
         )
-    return CampaignResult(cases, checked, divergences, elapsed)
+    return CampaignResult(cases, checked, divergences, elapsed, gaps)
+
+
+def _as_int(value: object) -> int:
+    return value if isinstance(value, int) else 0
+
+
+def _read_status(path: Path) -> dict[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _aggregate_status(
+    path: Path,
+    shards: list[Path],
+    *,
+    duration: int,
+    seed: int,
+    state: str,
+) -> None:
+    """Soma os snapshots dos shards num arquivo só; é o que o dashboard lê."""
+    cases = checked = divergences = gaps = elapsed = 0
+    last_case = ""
+    last_kind = ""
+    for shard in shards:
+        data = _read_status(shard)
+        cases += _as_int(data.get("cases"))
+        checked += _as_int(data.get("checked"))
+        divergences += _as_int(data.get("divergences"))
+        gaps += _as_int(data.get("gaps"))
+        shard_elapsed = _as_int(data.get("elapsed_s"))
+        if shard_elapsed >= elapsed and data.get("last_case"):
+            last_case = str(data["last_case"])
+            last_kind = str(data.get("last_kind", ""))
+        elapsed = max(elapsed, shard_elapsed)
+    payload = {
+        "schema": 1,
+        "campaign": "thir-eval-fuzz",
+        "state": state,
+        "duration_s": duration,
+        "elapsed_s": elapsed,
+        "seed": seed,
+        "cases": cases,
+        "checked": checked,
+        "divergences": divergences,
+        "gaps": gaps,
+        "last_case": last_case,
+        "last_kind": last_kind,
+        "rate": round(cases / elapsed, 2) if elapsed > 0 else 0.0,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    except OSError as error:
+        print(f"fuzz: cannot write status: {error}", file=sys.stderr)
 
 
 def _shard_job(args: argparse.Namespace, shard: int) -> CampaignResult:
     """Worker do ProcessPoolExecutor: um shard, sem ledger (o pai agrega)."""
-    return _campaign_once(args, seed=args.seed, out=args.out, label=f"[shard {shard}] ")
+    return _campaign_once(
+        args, seed=args.seed, out=args.out, label=f"[shard {shard}] ", status_path=args.status
+    )
 
 
 def _campaign_parallel(args: argparse.Namespace) -> int:
     start = time.monotonic()
     per_shard = split_max_cases(args.max_cases, args.jobs)
     results: list[CampaignResult] = []
+    status_path = args.status
+    shard_statuses: list[Path] = []
+    stop = Event()
+    ticker: Thread | None = None
+    if status_path is not None:
+        shard_statuses = [
+            status_path.with_name(f"{status_path.stem}-{shard}.json") for shard in range(args.jobs)
+        ]
+
+        def tick() -> None:
+            while not stop.wait(1.0):
+                _aggregate_status(
+                    status_path,
+                    shard_statuses,
+                    duration=args.duration,
+                    seed=args.seed,
+                    state="running",
+                )
+
+        ticker = Thread(target=tick, daemon=True)
+        ticker.start()
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
         futures = {}
         for shard in range(args.jobs):
@@ -689,6 +797,7 @@ def _campaign_parallel(args: argparse.Namespace) -> int:
             shard_args.max_cases = per_shard
             shard_args.out = args.out / f"shard-{shard}"
             shard_args.ledger = None
+            shard_args.status = shard_statuses[shard] if shard_statuses else None
             futures[pool.submit(_shard_job, shard_args, shard)] = shard
         for future in as_completed(futures):
             shard = futures[future]
@@ -709,11 +818,23 @@ def _campaign_parallel(args: argparse.Namespace) -> int:
                     other.cancel()
                 break
 
+    if ticker is not None:
+        stop.set()
+        ticker.join(timeout=2)
     elapsed = max(1, int(time.monotonic() - start))
     cases = sum(result.cases for result in results)
     checked = sum(result.checked for result in results)
+    gaps = sum(result.gaps for result in results)
     divergences = _dedupe([item for result in results for item in result.divergences])
-    aggregate = CampaignResult(cases, checked, divergences, elapsed)
+    aggregate = CampaignResult(cases, checked, divergences, elapsed, gaps)
+    if status_path is not None:
+        _aggregate_status(
+            status_path,
+            shard_statuses,
+            duration=args.duration,
+            seed=args.seed,
+            state="failed" if divergences else "done",
+        )
     ok = _append_ledger(args, aggregate, args.jobs)
     _summary(aggregate, args.jobs)
     if not ok:
@@ -731,7 +852,7 @@ def _replay(args: argparse.Namespace) -> int:
     divergences: list[dict[str, object]] = []
     checked = 0
     for path in files:
-        result, retried = run_candidate(path, timeout=args.timeout)
+        result, retried = run_candidate(path, timeout=args.timeout, engine=args.engine)
         checked += 1
         if retried and result.outcome in (Outcome.PASS, Outcome.SKIP):
             print(
@@ -756,7 +877,7 @@ def _replay(args: argparse.Namespace) -> int:
         )
         print(f"replay: {path} ({result.outcome.value})", file=sys.stderr, flush=True)
     elapsed = max(1, int(time.monotonic() - start))
-    campaign = CampaignResult(len(files), checked, divergences, elapsed)
+    campaign = CampaignResult(len(files), checked, divergences, elapsed, 0)
     if args.ledger is not None:
         args.mutator = "replay"
         if not _append_ledger(args, campaign, 1):
@@ -773,13 +894,9 @@ def _campaign(args: argparse.Namespace) -> int:
         return 2
     if args.replay is not None:
         return _replay(args)
-    bases = _base_cases(args.filter)
+    bases = _base_cases(args.filter, engine=args.engine)
     if not bases:
         print(f"no base case for filter {args.filter!r}", file=sys.stderr)
-        return 2
-
-    if args.status is not None and args.jobs > 1:
-        print("fuzz: --status requires --jobs 1", file=sys.stderr)
         return 2
 
     _warm_evaluator()
@@ -816,6 +933,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--filter", default="", help="substring do caminho do caso-base")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
+    parser.add_argument(
+        "--engine",
+        choices=("thir", "native"),
+        default="thir",
+        help="motor candidato: thir (avaliador em Loxia) ou native (backend compilado)",
+    )
     parser.add_argument(
         "--replay",
         type=Path,

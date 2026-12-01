@@ -231,7 +231,13 @@ def _oracle(case: Case, timeout: int) -> tuple[int, str, str]:
     return result.returncode, result.stdout, result.stderr
 
 
-def _engine(case: Case, timeout: int) -> tuple[int, str, str]:
+ENGINES = ("thir", "native")
+
+
+def _engine(case: Case, timeout: int, engine: str = "thir") -> tuple[int, str, str]:
+    """Roda o motor candidato; `native` é o `run` default (sem `--engine`)."""
+    if engine == "native":
+        return _run(["run", case.path], timeout)
     return _run(["run", "--engine=thir", case.path], timeout)
 
 
@@ -317,6 +323,7 @@ def run_case(
     *,
     timeout: int = DEFAULT_TIMEOUT,
     toolchain_missing: bool | None = None,
+    engine: str = "thir",
 ) -> CaseResult:
     """Roda um caso e devolve o resultado; nunca levanta por divergência."""
     path = ROOT / case.path
@@ -348,7 +355,7 @@ def run_case(
                 subkind=case.subkind,
                 detail="oracle timeout",
             )
-        actual = _engine(case, case_timeout)
+        actual = _engine(case, case_timeout, engine)
         return _classify(case, actual, expected, reference="oracle", subkind=case.subkind)
 
     reference = _thir_reference(case, case_timeout)
@@ -911,6 +918,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="relatório JSON no stdout")
     parser.add_argument("--report", type=Path, default=None, help="grava o relatório Markdown")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
+    parser.add_argument(
+        "--engine",
+        choices=ENGINES,
+        default="thir",
+        help="motor candidato no bloco avaliador (native = `run` default)",
+    )
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a corrida ao ledger")
     parser.add_argument("--soak", action="store_true", help="marca a entrada do ledger como soak")
     parser.add_argument(
@@ -946,6 +959,10 @@ def main(argv: list[str] | None = None) -> int:
         cases = select_cases(args.level, args.filter, smoke=args.smoke)
     except ValueError as error:
         parser.error(str(error))
+    if args.engine != "thir":
+        # O bloco de recusas prova que o CLI recusa **antes** do avaliador THIR; com outro
+        # motor ele não diz nada, então só o bloco avaliador entra.
+        cases = [case for case in cases if case.block == BLOCK_EVALUATOR]
     if not cases:
         print(f"no case for filter {args.filter!r}.", file=sys.stderr)
         return EXIT_USAGE
@@ -958,7 +975,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{REQUIRE_LLVM_ENV}=1: {missing_toolchain()}", file=sys.stderr)
 
     results = [
-        run_case(case, timeout=args.timeout, toolchain_missing=toolchain_missing) for case in cases
+        run_case(
+            case, timeout=args.timeout, toolchain_missing=toolchain_missing, engine=args.engine
+        )
+        for case in cases
     ]
     report = Report(
         commit=_git_output("rev-parse", "HEAD") or "unknown",
