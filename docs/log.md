@@ -2181,3 +2181,16 @@ Intervalo: `718c91e..` (mutador estrutural + achado do fuzz).
   não mudaram; o caso novo só acrescenta uma entrada em `tests/thir/manifest.json`.
 
 <!-- triaged: 718c91e -->
+
+## 2026-12-01 — triagem pós-squash do #367
+
+Intervalo: `a8e03ba..` (mutador AST, fix do `BoundMethod`, caso novo no corpus).
+
+- `docs/tech/thir.md` — **no-change**: o commit acrescentou `print_bound_method.lx` ao
+  manifesto (entrada gerada por caso) e ajustou o `values.lx`; o contrato/modelo do THIR e
+  o formato do manifesto não mudaram.
+- `docs/tech/python-coverage.md` — **no-change**: o `Makefile` ganhou só o passthrough
+  `FUZZ_MUTATOR`; alvos e pisos de cobertura (`make coverage-ratchet`/`-backend`) seguem os
+  mesmos nos jobs Unit 3.13 e Native backend.
+
+<!-- triaged: a8e03ba -->
