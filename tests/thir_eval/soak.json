@@ -232,6 +232,22 @@
       "run_id": "2026-11-30-52072fde5487-fuzz-001",
       "seed": 0,
       "soak": false
+    },
+    {
+      "cases": 2012,
+      "checked": 937,
+      "commit": "5dcf7976af435f1bd07f2e7b5541d89fde419989",
+      "corpus_hash": "e01003636dcdbbf8bb5eb531f29bc48eda2f7e7c2df34c1c6a9f8bc7f1ad0265",
+      "date": "2026-12-01",
+      "divergences": [],
+      "duration_s": 182,
+      "engine_hash": "12451f7d5ffb88f3d76ec89d6186a2e36bc13b7edb6146c8c869207136fcc882",
+      "jobs": 8,
+      "kind": "fuzz",
+      "run_id": "2026-12-01-5dcf7976af43-fuzz-001",
+      "seed": 0,
+      "soak": false,
+      "timeout": 5
     }
   ],
   "schema_version": 1
