@@ -61,7 +61,10 @@ def run_cli(
         if env is not None:
             os.environ.update(env)
         sys.argv = [str(ENTRYPOINT), *args]
-        sys.stdin = io.StringIO(stdin)
+        # stdin binário: o contrato do CLI lê `sys.stdin.buffer` (`io.readUtf8`),
+        # e o `StringIO` não tem buffer. Bytes vazios dão EOF determinístico — o
+        # mesmo que o `stdin=DEVNULL` do subprocesso do avaliador.
+        sys.stdin = io.TextIOWrapper(io.BytesIO(stdin.encode("utf-8")), encoding="utf-8")
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 main()

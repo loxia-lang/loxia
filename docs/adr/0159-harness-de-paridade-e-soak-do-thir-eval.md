@@ -261,6 +261,13 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     atual: **394** casos = 282 no bloco avaliador (`LEVELS` 279 + `PENDING` 3) + 112 recusas.
   - **Prosa alinhada (#346).** 28 dias/24 h marcados como substituídos no corpo da ADR e no
     plano; a linha da F4 aponta para a #338.
+  - **stdin determinístico no harness.** O oráculo in-process montava `sys.stdin` como
+    `StringIO` (sem `.buffer`) e o motor em subprocesso herdava o stdin do fuzzer: um caso
+    mutado que lê stdin (`io.readUtf8(--1)` → `io.readUtf8(1)`) respondia
+    `io.readUtf8() requires binary standard input.` no oráculo e travava no avaliador,
+    virando `internal`/timeout sem nenhum canal divergir. Agora `run_cli` usa um stdin
+    binário vazio (`TextIOWrapper(BytesIO)`) e o subprocesso roda com `stdin=DEVNULL`: os
+    dois veem EOF e o caso compara determinístico.
 
 ## Referências
 
