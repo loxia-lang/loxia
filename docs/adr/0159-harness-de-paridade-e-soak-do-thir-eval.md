@@ -282,6 +282,18 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     `tests/cases/cast_module_class.lx` em `LEVELS/l6`; o de superclasse fica fora do
     corpus porque o backend recusa herança não resolvida (`E4001`, lacuna declarada).
 
+- **2026-12-01 — motor configurável e lançador de um comando.** O mesmo fuzz passa a mirar o
+  **backend compilado** e o dashboard deixa de exigir flags:
+  - `--engine native|thir` no harness e no fuzz: `native` roda `run` (default) e compara com o
+    oráculo; lacuna declarada (`not supported by the backend yet`) vira `gap` contado, não
+    achado, e `PENDING` fica fora das bases; a entrada do ledger ganha `engine` e `gaps`.
+  - `--status` funciona com `--jobs > 1`: cada shard escreve `status-<shard>.json` e o pai
+    agrega `status.json` a cada segundo (o dashboard lê um arquivo só).
+  - `tools/fuzz.py` (e `make fuzz`/`make fuzz-watch`): defaults do projeto (1 h, 8 shards, AST
+    depth 2, `fuzz-out/status.json`), stderr em log e `--watch` abrindo o dashboard
+    `fuzz_watch` do pacote `tui`; sem o pacote, imprime uma linha de status. O motor continua
+    sendo `tests/thir_eval_fuzz.py` — o lançador não duplica lógica.
+
 - **2026-12-01 — fuzz profundo: composição, replay e raízes.** Depois do #367, uma campanha
   de 37 min com o mutador AST (8 shards, ~2 300 check-clean por shard) deu **zero** achados: o
   espaço de uma edição estava coberto. Três mudanças:
