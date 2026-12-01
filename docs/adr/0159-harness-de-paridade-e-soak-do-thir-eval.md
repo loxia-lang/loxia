@@ -258,7 +258,7 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     1 `refusal` + 1 `deferred`.
   - **Trace no corpus (#347).** `tests/cases/property_failure_trace.lx` (LEVELS, R1010 de
     `forAll` com a linha `at`) faz o soak diário pegar regressão de stack trace. Retrato
-    atual: **394** casos = 282 no bloco avaliador (`LEVELS` 279 + `PENDING` 3) + 112 recusas.
+    atual: **395** casos = 283 no bloco avaliador (`LEVELS` 280 + `PENDING` 3) + 112 recusas.
   - **Prosa alinhada (#346).** 28 dias/24 h marcados como substituídos no corpo da ADR e no
     plano; a linha da F4 aponta para a #338.
   - **stdin determinístico no harness.** O oráculo in-process montava `sys.stdin` como
@@ -268,6 +268,19 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     virando `internal`/timeout sem nenhum canal divergir. Agora `run_cli` usa um stdin
     binário vazio (`TextIOWrapper(BytesIO)`) e o subprocesso roda com `stdin=DEVNULL`: os
     dois veem EOF e o caso compara determinístico.
+  - **Nomes locais no R1011 e R1003 na superclasse (fuzz, 2 h).** A campanha de 2 h
+    (`2026-12-01-2f3a5b02cefd-fuzz-001`, seed `1796126436`) achou 7 divergências em
+    dois sites: (a) o `tyDisplay` do avaliador lia o nome mangled do tipo
+    (`std$jsonrpc$RpcFailure`), enquanto o `ty.display` do checker usa o nome local
+    (`_short_name`, `rsplit('$')`) — o R1011 imprimia o nome interno; (b) o
+    `declareClass` consultava o registro de classes e dobrava "nome não ligado" em
+    `nil`, respondendo R1014 "Superclass must be a class." quando o tree-walk
+    avalia a variável e dá R1003. Os dois foram corrigidos no avaliador
+    (`values.lx::shortName`, `exec.lx::declareClass`), com regressão de CLI
+    (`test_superclasse_indefinida_e_r1003_no_site_da_variavel`,
+    `test_cast_para_classe_de_modulo_usa_o_nome_local`) e o caso
+    `tests/cases/cast_module_class.lx` em `LEVELS/l6`; o de superclasse fica fora do
+    corpus porque o backend recusa herança não resolvida (`E4001`, lacuna declarada).
 
 ## Referências
 

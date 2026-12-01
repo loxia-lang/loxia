@@ -685,3 +685,50 @@ def test_engine_thir_term_size_is_a_list(tmp_path: Path) -> None:
     result = _cli("run", "--engine=thir", str(program))
     assert result.returncode == 0, result.stderr
     assert result.stdout == "2\n0\n0\n"
+
+
+@requires_toolchain
+def test_superclasse_indefinida_e_r1003_no_site_da_variavel(tmp_path: Path) -> None:
+    """Fuzz 2026-12-01: `class B(A)` com `A` fora de escopo é R1003, não R1014.
+
+    O `declareClass` consultava o registro de classes por nome e dobrava "nome não
+    ligado" em `nil`, respondendo R1014 "Superclass must be a class."; o tree-walk
+    avalia a variável (R1003) e só depois exige que seja classe. O caso não entra no
+    corpus: o backend recusa herança de superclasse não resolvida (E4001, lacuna).
+    """
+    case = tmp_path / "undefined_superclass.lx"
+    case.write_text(
+        "if true {\n  class Doughnut {\n  }\n}\nclass BostonCream(Doughnut) {\n}\n",
+        encoding="utf-8",
+    )
+    thir = _cli("run", "--engine=thir", str(case))
+    oracle = run_cli("--interpret", str(case))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "R1003" in thir.stderr
+    assert "Undefined variable 'Doughnut'." in thir.stderr
+    assert "R1014" not in thir.stderr
+
+
+@requires_toolchain
+def test_cast_para_classe_de_modulo_usa_o_nome_local() -> None:
+    """Fuzz 2026-12-01: o R1011 vazava `std$jsonrpc$RpcFailure` no lugar de `RpcFailure`.
+
+    O `tyDisplay` do avaliador lia o nome do tipo cru; o `ty.display` do checker usa o
+    nome local (`_short_name`), que é o que o programa escreveu.
+    """
+    case = "tests/cases/cast_module_class.lx"
+    thir = _cli("run", "--engine=thir", case)
+    oracle = run_cli("--interpret", case)
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert "Can't cast value to RpcFailure." in thir.stdout
+    assert "$" not in thir.stdout
