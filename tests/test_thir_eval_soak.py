@@ -93,7 +93,12 @@ def test_ledger_schema() -> None:
         if "ref" in entry:
             assert isinstance(entry["ref"], str) and entry["ref"]
         if "mutator" in entry:
-            assert entry["mutator"] in {"text", "ast", "both"}
+            assert entry["mutator"] in {"text", "ast", "both", "replay"}
+        if "roots" in entry:
+            assert isinstance(entry["roots"], int) and entry["roots"] >= 0
+        for item in entry["divergences"]:
+            if "signature" in item:
+                assert isinstance(item["signature"], str) and item["signature"]
 
 
 def _entry(

@@ -83,8 +83,13 @@ The seed defaults to the clock (`--seed` pins it), bases carrying `# requires:` 
 the fuzz (they pay the native build), and minimization has a wall-clock budget
 (`--minimize-seconds`, default 20 s; 0 = none). `--mutator ast` (or `both`) switches to
 `tests/thir_eval_ast_mutator.py`: AST-guided edits at token spans (`not (C)`, unwrap `try`,
-`raise <binding>` in a handler, `is`/`as` swap), aimed at the error path; `text` is the default
-and the ledger records the `mutator`.
+`raise <binding>` in a handler, `is`/`as` swap, handler-type swap, member rename, statement
+duplication, type-annotation widening), aimed at the error path; it composes 1..`--ast-depth`
+edits (default 2) and retries other kinds when one has no target. `--replay DIR` runs the
+existing `.lx` artifacts through the harness without mutating (a regression sweep) and
+records `mutator: "replay"`. Each finding carries a `signature` and the entry a `roots` count,
+so 7 cases of one bug report as 1 root. `text` is the default and the ledger records the
+`mutator`.
 `--jobs N` roda N shards em processos separados (o oráculo in-process segura
 o GIL), com warm-up único, ledger agregado (`jobs` e `timeout` na entrada), dedupe dos achados
 por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
