@@ -81,7 +81,10 @@ bound; a case that times out is re-run at `max(4x, 30 s)` before it becomes a
 finding (contention is not a divergence; a surviving hang is `internal` and is not minimized).
 The seed defaults to the clock (`--seed` pins it), bases carrying `# requires:` stay out of
 the fuzz (they pay the native build), and minimization has a wall-clock budget
-(`--minimize-seconds`, default 20 s; 0 = none).
+(`--minimize-seconds`, default 20 s; 0 = none). `--mutator ast` (or `both`) switches to
+`tests/thir_eval_ast_mutator.py`: AST-guided edits at token spans (`not (C)`, unwrap `try`,
+`raise <binding>` in a handler, `is`/`as` swap), aimed at the error path; `text` is the default
+and the ledger records the `mutator`.
 `--jobs N` roda N shards em processos separados (o oráculo in-process segura
 o GIL), com warm-up único, ledger agregado (`jobs` e `timeout` na entrada), dedupe dos achados
 por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`

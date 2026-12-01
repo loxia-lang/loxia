@@ -2171,3 +2171,13 @@ Intervalo: `3131260..` (fuzz `2026-12-01` achou um caso que lê stdin).
   mesmos (CI Unit 3.13 e Native backend).
 
 <!-- triaged: 3131260 -->
+
+## 2026-12-01 — mutador AST e stringify de método ligado
+
+Intervalo: `718c91e..` (mutador estrutural + achado do fuzz).
+
+- `docs/tech/thir.md` — **no-change**: o #366 mexeu no avaliador (R1011/R1003) e este
+  commit no `BoundMethod`, mas a página descreve o modelo/serialização e o manifesto, que
+  não mudaram; o caso novo só acrescenta uma entrada em `tests/thir/manifest.json`.
+
+<!-- triaged: 718c91e -->

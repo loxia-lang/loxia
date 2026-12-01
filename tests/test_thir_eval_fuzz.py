@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import thir_eval_fuzz
+from tests import thir_eval_ast_mutator, thir_eval_fuzz
 from tests.thir_eval_fuzz import (
     _base_cases,
     _mutate,
@@ -195,6 +195,91 @@ def test_jobs_agrega_shards_e_ledger(tmp_path: Path) -> None:
     entry = json.loads(ledger.read_text(encoding="utf-8"))["entries"][-1]
     assert entry["jobs"] == 2
     assert entry["timeout"] == 5
+    assert entry["mutator"] == "text"
     assert isinstance(entry["ref"], str) and entry["ref"]
     assert entry["cases"] >= 2
     assert entry["divergences"] == []
+
+
+# --- mutador estrutural (AST) ------------------------------------------------
+
+_SNIPPET = """if true {
+  print(1)
+}
+try {
+  raise RuntimeError("x")
+} except RuntimeError as error {
+  print(error.message)
+}
+val x: Any = 1
+if x is Int {
+  print("int")
+}
+"""
+
+
+def test_mutacao_ast_nega_a_condicao() -> None:
+    picked = thir_eval_ast_mutator.negate_condition("if true {\n  print(1)\n}\n", random.Random(0))
+
+    assert picked is not None
+    text, detail = picked
+    assert text == "if not (true) {\n  print(1)\n}\n"
+    assert detail.startswith("if line 1: not (true)")
+
+
+def test_mutacao_ast_desmonta_o_try() -> None:
+    picked = thir_eval_ast_mutator.unwrap_try(_SNIPPET, random.Random(0))
+
+    assert picked is not None
+    text, _detail = picked
+    assert "except" not in text
+    assert 'raise RuntimeError("x")' in text
+    assert "{\n  raise RuntimeError" in text
+
+
+def test_mutacao_ast_faz_rethrow_no_handler() -> None:
+    picked = thir_eval_ast_mutator.rethrow_handler(_SNIPPET, random.Random(0))
+
+    assert picked is not None
+    text, detail = picked
+    assert "except RuntimeError as error { raise error;" in text
+    assert "raise error" in detail
+
+
+def test_mutacao_ast_troca_is_por_as() -> None:
+    picked = thir_eval_ast_mutator.swap_is_as(_SNIPPET, random.Random(0))
+
+    assert picked is not None
+    text, detail = picked
+    assert "if x as Int {" in text
+    assert "is -> as" in detail
+
+
+def test_mutacao_ast_preserva_o_resto_e_parseia() -> None:
+    rng = random.Random(11)
+
+    for kind in thir_eval_ast_mutator.KINDS:
+        picked = thir_eval_ast_mutator._MUTATORS[kind](_SNIPPET, random.Random(rng.randrange(1000)))
+        assert picked is not None, kind
+        text, _detail = picked
+        assert text != _SNIPPET, kind
+        assert "val x: Any = 1" in text, kind
+        assert thir_eval_ast_mutator._statements(text) is not None, kind
+
+
+def test_mutador_ast_entra_na_campanha() -> None:
+    mutated = _mutate(_SNIPPET, random.Random(5), mutator="ast")
+
+    assert mutated is not None
+    text, mutations = mutated
+    assert text != _SNIPPET
+    assert len(mutations) == 1
+    assert mutations[0].kind == "ast"
+
+
+def test_mutador_texto_continua_o_default() -> None:
+    mutated = _mutate("val a = 1\nprint(a + 2)\n", random.Random(7))
+
+    assert mutated is not None
+    _text, mutations = mutated
+    assert mutations[0].kind != "ast"

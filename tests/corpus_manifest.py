@@ -237,6 +237,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/closure_static_scope.lx",
         "tests/cases/closures.lx",
         "tests/cases/function_values.lx",
+        "tests/cases/print_bound_method.lx",
         "tests/cases/functions.lx",
         "tests/cases/lambda_closures.lx",
         "tests/cases/local_function.lx",

@@ -51,6 +51,7 @@ help:
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
 	@echo "                               FUZZ_JOBS=N paraleliza em N shards (default 1)"
+	@echo "                               FUZZ_MUTATOR=ast|both liga o mutador estrutural"
 	@echo "make thir-eval-fuzz-shards     fuzz em FUZZ_SHARDS processos via shell (default 8)"
 	@echo "make soak-daily                roda o soak de hoje na branch soak e faz push"
 	@echo "make soak-install              instala o timer systemd diário (06:17 local)"
@@ -140,6 +141,7 @@ soak-install:
 thir-eval-fuzz:
 	uv run python tests/thir_eval_fuzz.py --duration $(FUZZ_SECONDS) --jobs $(FUZZ_JOBS) \
 		$(if $(FUZZ_SEED),--seed $(FUZZ_SEED),) \
+		$(if $(FUZZ_MUTATOR),--mutator $(FUZZ_MUTATOR),) \
 		$(if $(FUZZ_TIMEOUT),--timeout $(FUZZ_TIMEOUT),) \
 		$(if $(FUZZ_FILTER),--filter $(FUZZ_FILTER),) \
 		$(if $(FUZZ_OUT),--out $(FUZZ_OUT),) \
