@@ -916,7 +916,18 @@ fn renderSeen(value: Any, seen: Map[Int, Bool]) -> String {
     return "<native fn>"
   }
   if value is BoundMethod {
-    return "<native fn>"
+    val bound = value as BoundMethod
+    if bound.func == nil {
+      # Método nativo de lista/mapa/bytes: o oráculo também devolve `<native fn>`.
+      return "<native fn>"
+    }
+    # Método de classe: o oráculo liga a declaração e imprime `<fn nome>` (LoxFunction);
+    # o payload carrega o nome declarado em `display_name`, com o nome do get como fallback.
+    var name = textField(field((bound.func as Func).function, "display_name"))
+    if name == "" {
+      name = bound.name
+    }
+    return "<fn ${name}>"
   }
   if value is RangeValue {
     val range = value as RangeValue

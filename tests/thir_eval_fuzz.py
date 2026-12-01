@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tests import thir_eval_ast_mutator
 from tests.corpus_manifest import LEVELS, PENDING
 from tests.inprocess import run_cli
 from tests.runner import requirements
@@ -130,8 +131,8 @@ def split_max_cases(max_cases: int, jobs: int) -> int:
     return max(1, math.ceil(max_cases / jobs))
 
 
-def _mutate(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
-    """Aplica 1..MAX_MUTATIONS mutações; `None` se não encontrou alvo."""
+def _mutate_text(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
+    """Mutações de texto: aplica 1..MAX_MUTATIONS; `None` se não encontrou alvo."""
     mutations: list[Mutation] = []
     for _ in range(rng.randint(1, MAX_MUTATIONS)):
         kind = rng.choice(("literal", "operator", "insert", "delete", "wrap"))
@@ -233,6 +234,28 @@ def minimize(
     return "\n".join(lines) + "\n"
 
 
+def _mutate_ast(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
+    """Mutação estrutural guiada por AST (uma por programa, alvo em caminho de erro)."""
+    picked = thir_eval_ast_mutator.mutate(source, rng)
+    if picked is None:
+        return None
+    text, detail = picked
+    return text, [Mutation("ast", detail)]
+
+
+def _mutate(
+    source: str, rng: random.Random, *, mutator: str = "text"
+) -> tuple[str, list[Mutation]] | None:
+    """Escolhe o mutador: texto (default), AST ou os dois por sorteio."""
+    if mutator == "ast" or (mutator == "both" and rng.random() < 0.5):
+        picked = _mutate_ast(source, rng)
+        if picked is not None:
+            return picked
+        if mutator == "ast":
+            return None
+    return _mutate_text(source, rng)
+
+
 def _base_cases(filter_text: str) -> list[str]:
     seen: list[str] = []
     for paths in LEVELS.values():
@@ -265,6 +288,7 @@ def _fuzz_entry(
     divergences: list[dict[str, object]],
     jobs: int = 1,
     timeout: int = DEFAULT_TIMEOUT,
+    mutator: str = "text",
 ) -> dict[str, object]:
     return {
         "kind": "fuzz",
@@ -277,6 +301,7 @@ def _fuzz_entry(
         "seed": seed,
         "jobs": jobs,
         "timeout": timeout,
+        "mutator": mutator,
         "duration_s": duration_s,
         "cases": cases,
         "checked": checked,
@@ -341,6 +366,7 @@ def _append_ledger(args: argparse.Namespace, result: CampaignResult, jobs: int) 
                 divergences=result.divergences,
                 jobs=jobs,
                 timeout=args.timeout,
+                mutator=args.mutator,
             ),
         )
     except (OSError, ValueError) as error:
@@ -501,7 +527,7 @@ def _campaign_once(
             last_case = base
             last_kind = "unchecked"
             source = (ROOT / base).read_text(encoding="utf-8")
-            mutated = _mutate(source, rng)
+            mutated = _mutate(source, rng, mutator=args.mutator)
             if mutated is None:
                 continue
             text, mutations = mutated
@@ -701,6 +727,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--filter", default="", help="substring do caminho do caso-base")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
+    parser.add_argument(
+        "--mutator",
+        choices=("text", "ast", "both"),
+        default="text",
+        help="text: literal/operador/linha; ast: if/try/except/is-as; both: sorteia",
+    )
     parser.add_argument("--ledger", type=Path, default=None, help="anexa a campanha ao ledger")
     parser.add_argument(
         "--status",
