@@ -282,6 +282,22 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     `tests/cases/cast_module_class.lx` em `LEVELS/l6`; o de superclasse fica fora do
     corpus porque o backend recusa herança não resolvida (`E4001`, lacuna declarada).
 
+- **2026-12-01 — fuzz profundo: composição, replay e raízes.** Depois do #367, uma campanha
+  de 37 min com o mutador AST (8 shards, ~2 300 check-clean por shard) deu **zero** achados: o
+  espaço de uma edição estava coberto. Três mudanças:
+  - **Composição e tipos novos.** `mutate` aplica **1..depth** edições (default 2) e, quando um
+    tipo não acha alvo, tenta os outros antes de desistir. Entraram `change_handler_type`
+    (`except A` → `except B`, muda **qual** erro é capturado), `rename_member` (`.a` → `.b`,
+    caminho de propriedade), `duplicate_statement` (redeclaração R1009/R1013) e
+    `swap_type_annotation` (`Int` → `Any`/`Float`, promoção/narrowing). `--ast-depth` controla
+    a composição.
+  - **Replay.** `--replay DIR` roda os `.lx` de um diretório pelo harness **sem mutar**, com a
+    mesma confirmação de timeout; o artefato histórico (antes só em `fuzz-out/`, gitignored)
+    vira regressão e pode ser anexado ao ledger (`mutator: "replay"`).
+  - **Raízes por assinatura.** Cada achado ganha `signature` (canal + primeira linha que difere,
+    caminho normalizado para `<case>`) e a entrada do ledger ganha `roots`; a campanha de 2 h
+    tinha 7 achados para 2 raízes, e o número agora reflete raízes.
+
 - **2026-12-01 — mutador estrutural (AST).** O mutador de texto (literal/operador/linha,
   1–3 mutações) saturou: a campanha de 2 h fez 70 k casos check-clean e achou 7 divergências
   em 2 raízes, todas a uma mutação de distância. Entra `tests/thir_eval_ast_mutator.py`, que

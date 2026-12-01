@@ -234,9 +234,11 @@ def minimize(
     return "\n".join(lines) + "\n"
 
 
-def _mutate_ast(source: str, rng: random.Random) -> tuple[str, list[Mutation]] | None:
-    """Mutação estrutural guiada por AST (uma por programa, alvo em caminho de erro)."""
-    picked = thir_eval_ast_mutator.mutate(source, rng)
+def _mutate_ast(
+    source: str, rng: random.Random, *, depth: int = thir_eval_ast_mutator.DEFAULT_DEPTH
+) -> tuple[str, list[Mutation]] | None:
+    """Mutação estrutural guiada por AST (1..depth edições, alvo em caminho de erro)."""
+    picked = thir_eval_ast_mutator.mutate(source, rng, depth=depth)
     if picked is None:
         return None
     text, detail = picked
@@ -244,11 +246,15 @@ def _mutate_ast(source: str, rng: random.Random) -> tuple[str, list[Mutation]] |
 
 
 def _mutate(
-    source: str, rng: random.Random, *, mutator: str = "text"
+    source: str,
+    rng: random.Random,
+    *,
+    mutator: str = "text",
+    ast_depth: int = thir_eval_ast_mutator.DEFAULT_DEPTH,
 ) -> tuple[str, list[Mutation]] | None:
     """Escolhe o mutador: texto (default), AST ou os dois por sorteio."""
     if mutator == "ast" or (mutator == "both" and rng.random() < 0.5):
-        picked = _mutate_ast(source, rng)
+        picked = _mutate_ast(source, rng, depth=ast_depth)
         if picked is not None:
             return picked
         if mutator == "ast":
@@ -305,6 +311,7 @@ def _fuzz_entry(
         "duration_s": duration_s,
         "cases": cases,
         "checked": checked,
+        "roots": _roots(divergences),
         "divergences": divergences,
     }
 
@@ -345,10 +352,43 @@ def _dedupe(divergences: list[dict[str, object]]) -> list[dict[str, object]]:
     return merged
 
 
+def _roots(divergences: list[dict[str, object]]) -> int:
+    """Achados únicos por assinatura: 5 casos do mesmo bug são 1 raiz, não 5."""
+    return len({str(item.get("signature", item.get("sha256"))) for item in divergences})
+
+
+def _signature(result: CaseResult, case_path: str) -> str:
+    """Assinatura estável do achado: canal + primeira linha que difere (sem o caminho)."""
+
+    def clean(text: str) -> str:
+        return _sanitize(text).replace(_sanitize(case_path), "<case>")
+
+    if result.outcome is not Outcome.DIVERGENCE:
+        return f"{result.outcome.value}: {clean(result.detail)}"
+    expected, actual = result.expected, result.actual
+    if expected is None or actual is None:
+        return f"{result.outcome.value}: {clean(result.detail)}"
+    if expected[0] != actual[0]:
+        return f"exit: {expected[0]} != {actual[0]}"
+    for name, left, right in (
+        ("stdout", expected[1], actual[1]),
+        ("stderr", expected[2], actual[2]),
+    ):
+        left_lines = left.splitlines()
+        right_lines = right.splitlines()
+        for index in range(max(len(left_lines), len(right_lines))):
+            first = left_lines[index] if index < len(left_lines) else "<missing>"
+            second = right_lines[index] if index < len(right_lines) else "<missing>"
+            if first != second:
+                return f"{name}: {clean(first)} != {clean(second)}"
+    return f"{result.outcome.value}: <sem diferenca>"
+
+
 def _summary(result: CampaignResult, jobs: int) -> None:
     print(
         f"fuzz: cases={result.cases} checked={result.checked} "
-        f"divergences={len(result.divergences)} duration={result.elapsed}s jobs={jobs}"
+        f"divergences={len(result.divergences)} roots={_roots(result.divergences)} "
+        f"duration={result.elapsed}s jobs={jobs}"
     )
 
 
@@ -527,7 +567,7 @@ def _campaign_once(
             last_case = base
             last_kind = "unchecked"
             source = (ROOT / base).read_text(encoding="utf-8")
-            mutated = _mutate(source, rng, mutator=args.mutator)
+            mutated = _mutate(source, rng, mutator=args.mutator, ast_depth=args.ast_depth)
             if mutated is None:
                 continue
             text, mutations = mutated
@@ -592,6 +632,7 @@ def _campaign_once(
                     "detail": _sanitize(result.detail),
                     "minimized": _sanitize(str(output)),
                     "sha256": digest,
+                    "signature": _signature(result, str(candidate)),
                 }
             )
             print(
@@ -680,10 +721,58 @@ def _campaign_parallel(args: argparse.Namespace) -> int:
     return EXIT_OK if not divergences else EXIT_DIVERGENCE
 
 
+def _replay(args: argparse.Namespace) -> int:
+    """Roda os `.lx` de um diretório pelo harness, sem mutar: artefato vira regressão."""
+    start = time.monotonic()
+    files = sorted(path for path in args.replay.glob("**/*.lx") if path.is_file())
+    if not files:
+        print(f"replay: no .lx under {args.replay}", file=sys.stderr)
+        return 2
+    divergences: list[dict[str, object]] = []
+    checked = 0
+    for path in files:
+        result, retried = run_candidate(path, timeout=args.timeout)
+        checked += 1
+        if retried and result.outcome in (Outcome.PASS, Outcome.SKIP):
+            print(
+                f"replay: transient timeout on {path} (passed at {timeout_budget(args.timeout)}s)",
+                file=sys.stderr,
+                flush=True,
+            )
+        if result.outcome in (Outcome.PASS, Outcome.SKIP):
+            continue
+        text = path.read_text(encoding="utf-8")
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+        divergences.append(
+            {
+                "base": "replay",
+                "mutations": [],
+                "outcome": result.outcome.value,
+                "detail": _sanitize(result.detail),
+                "minimized": _sanitize(str(path)),
+                "sha256": digest,
+                "signature": _signature(result, str(path)),
+            }
+        )
+        print(f"replay: {path} ({result.outcome.value})", file=sys.stderr, flush=True)
+    elapsed = max(1, int(time.monotonic() - start))
+    campaign = CampaignResult(len(files), checked, divergences, elapsed)
+    if args.ledger is not None:
+        args.mutator = "replay"
+        if not _append_ledger(args, campaign, 1):
+            return EXIT_INTERNAL
+    _summary(campaign, 1)
+    if any(item["outcome"] == Outcome.INTERNAL.value for item in divergences):
+        return EXIT_INTERNAL
+    return EXIT_OK if not divergences else EXIT_DIVERGENCE
+
+
 def _campaign(args: argparse.Namespace) -> int:
     if missing_toolchain() is not None:
         print("fuzz needs the native toolchain (llvmlite, cc, libgc)", file=sys.stderr)
         return 2
+    if args.replay is not None:
+        return _replay(args)
     bases = _base_cases(args.filter)
     if not bases:
         print(f"no base case for filter {args.filter!r}", file=sys.stderr)
@@ -728,6 +817,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="segundos por caso")
     parser.add_argument("--out", type=Path, default=Path("fuzz-out"), help="diretório da falha")
     parser.add_argument(
+        "--replay",
+        type=Path,
+        default=None,
+        help="roda os .lx de um diretório, sem mutar (artefato vira regressão)",
+    )
+    parser.add_argument(
+        "--ast-depth",
+        type=int,
+        default=thir_eval_ast_mutator.DEFAULT_DEPTH,
+        help="edições AST por programa (default 2)",
+    )
+    parser.add_argument(
         "--mutator",
         choices=("text", "ast", "both"),
         default="text",
@@ -771,6 +872,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--minimize-attempts must be >= 1")
     if args.minimize_seconds < 0:
         parser.error("--minimize-seconds must be >= 0")
+    if args.ast_depth < 1:
+        parser.error("--ast-depth must be >= 1")
+    if args.replay is not None and (args.filter or args.max_cases or args.status):
+        parser.error("--replay cannot be combined with --filter/--max-cases/--status")
     if args.seed is None:
         args.seed = resolve_seed(None)
         print(f"fuzz: seed {args.seed} (timestamp)", file=sys.stderr, flush=True)
