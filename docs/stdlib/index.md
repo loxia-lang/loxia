@@ -40,6 +40,7 @@ Reference generated from `///` in `std/*.lx` and the builtins registry.
 | [`std.results`](results.md) | Combinators for `Result[T, E]`. |
 | [`std.sets`](sets.md) | `Set[T]` backed by `Map[Any, Bool]`, preserving insertion order. |
 | [`std.strings`](strings.md) | UTF-8 text operations over code points, not bytes or UTF-16 units. |
+| [`std.term`](term.md) | Terminal size, raw mode and raw byte reads (POSIX, ambient). |
 | [`std.test`](test.md) | Mini test harness with TAP output, hooks, matchers and a recorder. |
 | [`std.timex`](timex.md) | UTC date/time helpers over integer epoch milliseconds; no timezones. |
 | [`std.utf8`](utf8.md) | UTF-8 and UTF-16 widths (bytes, code units, columns). |

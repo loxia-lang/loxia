@@ -42,6 +42,7 @@
 - [std.results](https://loxia-lang.github.io/loxia/stdlib/results/): Combinators for Result[T, E].
 - [std.sets](https://loxia-lang.github.io/loxia/stdlib/sets/): Set[T] backed by Map[Any, Bool], preserving insertion order.
 - [std.strings](https://loxia-lang.github.io/loxia/stdlib/strings/): UTF-8 text operations over code points, not bytes or UTF-16 units.
+- [std.term](https://loxia-lang.github.io/loxia/stdlib/term/): Terminal size, raw mode and raw byte reads (POSIX, ambient).
 - [std.test](https://loxia-lang.github.io/loxia/stdlib/test/): Mini test harness with TAP output, hooks, matchers and a recorder.
 - [std.timex](https://loxia-lang.github.io/loxia/stdlib/timex/): UTC date/time helpers over integer epoch milliseconds; no timezones.
 - [std.utf8](https://loxia-lang.github.io/loxia/stdlib/utf8/): UTF-8 and UTF-16 widths (bytes, code units, columns).

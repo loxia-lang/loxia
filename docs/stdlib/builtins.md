@@ -389,6 +389,30 @@ Suspends the current process for at least `milliseconds`.
 
 Ambient. A negative duration raises `RuntimeError`.
 
+### `term`
+
+Terminal namespace (ambient).
+
+Talks to the controlling terminal; outside the I1/I3 corpus and denied by `--sandbox`. Prefer `std.term` in application code.
+
+#### `term.size() -> List[Int]`
+
+Returns `[columns, rows]` for the terminal attached to stdout.
+
+Ambient. Returns `[0, 0]` when stdout is not a terminal; the app chooses its fallback and compares the size each frame (no `SIGWINCH` in v1).
+
+#### `term.raw(enabled: Bool) -> Nil`
+
+Enters or leaves raw mode.
+
+Ambient and idempotent. The runtime restores termios on exit, panic and SIGTERM/SIGHUP/SIGQUIT; `enabled = false` restores immediately. Failure raises `RuntimeError`.
+
+#### `term.read(timeoutMs: Int, maxBytes: Int) -> Bytes?`
+
+Reads raw terminal bytes.
+
+Ambient. `nil` is a timeout, an empty `Bytes` is EOF and non-empty `Bytes` is data (possibly a partial escape sequence or UTF-8 code point). The caller buffers and parses; this function never decodes UTF-8. `timeoutMs >= 0` and `maxBytes > 0`.
+
 ### `Bytes`
 
 Immutable sequence of bytes (0..255).

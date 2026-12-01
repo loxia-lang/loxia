@@ -199,7 +199,7 @@ address, PID, timestamp, absolute path, `set`/`dict` order, locale and directory
 The 1.0 prelude does not read the clock or other ambient inputs: `clock` was removed
 ([ADR-0026](../adr/0026-freeze-1.0.md)). The **ambient functions** declared in
 [ADR-0072](../adr/0072-stdlib-batteries.md) §5 — `args`, `os.getenv`, `time.now`,
-`time.sleep`, `std.fs`, `std.io` reads, `std.proc`/`process.*` and kernel
+`time.sleep`, `std.fs`, `std.io` reads, `std.proc`/`process.*`, `term.*` and kernel
 file opening — are explicitly **outside** this guarantee and the differential corpus; they
 have their own test with fixed input. `std.fs.listDir` sorts entries by byte precisely so as
 not to leak the directory order.

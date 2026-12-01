@@ -135,6 +135,7 @@ Packages by phase (dependency only downward):
 | [`runtime/containers.c`](../../runtime/containers.c) | `Range`, `List`, `Map`, tuple, enum and equality |
 | [`runtime/numeric.c`](../../runtime/numeric.c) | guards for `//`/`%`/division, `**`, shifts, `math.*` and parse |
 | [`runtime/kernel.c`](../../runtime/kernel.c) | kernel 13.2 (ADR-0071): `args`, `io.*`, `fs.*`, `os.*`, `time.*` |
+| [`runtime/term.c`](../../runtime/term.c) | terminal capability (ADR-0166): size, raw mode, byte reads and restore |
 | [`runtime/proc.c`](../../runtime/proc.c) | processes/streams (ADR-0095): `posix_spawnp`, pipes, `poll(2)` and handles |
 | [`runtime/regex.c`](../../runtime/regex.c) | `regex_engine.*` adapters over the Rust ABI (ADR-0131); compiled and linked only when the program uses the primitive |
 | [`native/regex/`](../../native/regex) | Rust engine (ADR-0131): `regex` + `fancy-regex`, C ABI in `include/lox_regex.h`, vendored crates and offline builds |
@@ -616,9 +617,9 @@ The table also carries the **budget**
 ([ADR-0123](../adr/0123-orcamento-do-kernel-por-grupo.md)): a primitive's group is its
 namespace (`io.*`, `fs.*`, `process.*` → `proc`) or `core` when there is no prefix.
 `GROUP_BUDGET` caps each group and `KERNEL_BUDGET` caps the total (core 5, io 8, fs 11,
-os 2, proc 10, time 2, digest 2; total 40). `tests/test_primitives.py` fails when a group
+os 2, proc 10, term 3, time 2, digest 2; total 43). `tests/test_primitives.py` fails when a group
 or the total overflows, and `loxia capabilities --json` publishes the table with the group
-and the budget. Native modules keep their own `NATIVE_MODULE_BUDGET`, outside the 40
+and the budget. Native modules keep their own `NATIVE_MODULE_BUDGET`, outside the 43
 ([ADR-0126](../adr/0126-modulo-nativo-embutido-sqlite.md)).
 
 Each primitive also carries its **layer** ([ADR-0128](../adr/0128-contrato-de-motores.md)),

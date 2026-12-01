@@ -566,6 +566,12 @@ start of the next line begins another statement. A `return` alone on the line re
   position. Mixing `io.readUtf8` with `io.readLine`/`io.readAll` in the interpreter is
   undefined (distinct buffer layers); use a single style
   ([ADR-0094](../adr/0094-kernel-io-flush-e-read-utf8.md)).
+- `term.*` (POSIX, ambient, [ADR-0166](../adr/0166-term-kernel-capability.md)):
+  `term.size() -> List[Int]` returns `[columns, rows]`, or `[0, 0]` when stdout is not a
+  terminal; `term.raw(enabled: Bool) -> Nil` enters/leaves raw mode idempotently and restores
+  on exit/panic/SIGTERM; `term.read(timeoutMs: Int, maxBytes: Int) -> Bytes?` returns `nil`
+  on timeout, an empty `Bytes` at EOF and non-empty raw bytes otherwise (possibly partial).
+  The three are denied by `--sandbox` and are outside I1/I3.
 - `io.readLine`/`io.readAll` decode UTF-8 **strictly**, regardless of locale:
   invalid bytes are a `RuntimeError` with `expects UTF-8 input.`, never echoed.
 - `str(x)` returns the display form (a top-level string without quotes); `repr(x)` returns the
