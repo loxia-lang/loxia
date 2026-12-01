@@ -19,7 +19,7 @@ Host failure of a terminal operation.
 
 #### `val kind: String`
 
-Stable token; currently `io` or `notTty`.
+Stable token: `invalidArgument`, `notTty` or `io`.
 
 #### `val message: String`
 

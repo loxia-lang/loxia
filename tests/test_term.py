@@ -12,6 +12,7 @@ import fcntl
 import os
 import pty
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -80,7 +81,7 @@ def _run_pty(
     source: str,
     *,
     native: bool,
-    action: Callable[[int, subprocess.Popen[bytes]], None] | None = None,
+    action: Callable[[int, int, subprocess.Popen[bytes]], None] | None = None,
     window: tuple[int, int] = (42, 7),
 ) -> tuple[int, bytes, bytes, list[object], list[object]]:
     path = tmp_path / "term.lx"
@@ -92,7 +93,7 @@ def _run_pty(
     process = _spawn(path, args, master=master, slave=slave, cache=tmp_path / "cache")
     try:
         if action is not None:
-            action(master, process)
+            action(master, slave, process)
         process.wait(timeout=TIMEOUT)
         output = _read_master(master, 2.0)
         errors = process.stderr.read() if process.stderr is not None else b""
@@ -143,20 +144,24 @@ fn main() -> Result[Nil, String] {
 """
 
 
+@pytest.mark.parametrize("signal_number", [signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT])
 @pytest.mark.parametrize(
     "native",
     [False, pytest.param(True, marks=pytest.mark.backend)],
     ids=["tree", "native"],
 )
-def test_term_raw_is_active_until_sigterm_and_restored(tmp_path: Path, native: bool) -> None:
+def test_term_raw_is_active_until_signal_and_restored(
+    tmp_path: Path, native: bool, signal_number: int
+) -> None:
     if native:
         pytest.importorskip("llvmlite")
 
-    def terminate(master: int, process: subprocess.Popen[bytes]) -> None:
+    def terminate(master: int, slave: int, process: subprocess.Popen[bytes]) -> None:
         _wait_for(master, b"ready")
-        active = termios.tcgetattr(process.stdin.fileno()) if process.stdin else None
-        assert active is None or not (active[3] & termios.ECHO)
-        process.terminate()
+        active = termios.tcgetattr(slave)
+        assert not (active[3] & termios.ECHO)
+        assert not (active[3] & termios.ICANON)
+        process.send_signal(signal_number)
 
     code, _output, errors, before, after = _run_pty(
         tmp_path, RAW_SLEEP, native=native, action=terminate
@@ -215,7 +220,7 @@ def test_term_read_timeout_data_and_eof(tmp_path: Path, native: bool) -> None:
     if native:
         pytest.importorskip("llvmlite")
 
-    def send_data(master: int, process: subprocess.Popen[bytes]) -> None:
+    def send_data(master: int, _slave: int, process: subprocess.Popen[bytes]) -> None:
         _wait_for(master, b"ready")
         os.write(master, b"abc")
 
@@ -229,6 +234,143 @@ def test_term_read_timeout_data_and_eof(tmp_path: Path, native: bool) -> None:
     code, output, errors, _before, _after = _run_pty(tmp_path, READ, native=native)
     assert code == 0, errors.decode(errors="replace")
     assert b"timeout" in output
+
+
+SIZE_PIPE = """\
+fn main() -> Result[Nil, String] {
+  val dimensions = term.size()
+  io.write("${dimensions[0]},${dimensions[1]}\\n")
+  return Result.Ok(nil)
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "native",
+    [False, pytest.param(True, marks=pytest.mark.backend)],
+    ids=["tree", "native"],
+)
+def test_term_size_is_zero_on_a_pipe(tmp_path: Path, native: bool) -> None:
+    if native:
+        pytest.importorskip("llvmlite")
+    path = tmp_path / "size.lx"
+    path.write_text(SIZE_PIPE, encoding="utf-8")
+    environment = dict(os.environ)
+    environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
+    args = ["run"] if native else ["run", "--interpret"]
+    result = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), *args, str(path)],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+        env=environment,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0,0"
+
+
+READ_INVALID = """\
+fn main() -> Result[Nil, String] {
+  try {
+    term.read(-1, 8)
+  } except RuntimeError as error {
+    io.write("timeout: ${error.message}\\n")
+  }
+  try {
+    term.read(100, 0)
+  } except RuntimeError as error {
+    io.write("bytes: ${error.message}\\n")
+  }
+  return Result.Ok(nil)
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "native",
+    [False, pytest.param(True, marks=pytest.mark.backend)],
+    ids=["tree", "native"],
+)
+def test_term_read_validates_arguments(tmp_path: Path, native: bool) -> None:
+    if native:
+        pytest.importorskip("llvmlite")
+    path = tmp_path / "read_invalid.lx"
+    path.write_text(READ_INVALID, encoding="utf-8")
+    environment = dict(os.environ)
+    environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
+    args = ["run"] if native else ["run", "--interpret"]
+    result = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), *args, str(path)],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+        env=environment,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "non-negative timeout" in result.stdout
+    assert "positive maxBytes" in result.stdout
+
+
+STD_TERM_INVALID = """\
+import std.term as host
+
+fn main() -> Result[Nil, String] {
+  val result = host.read(-1, 8)
+  val line = match result {
+    Result.Ok(_) => "ok"
+    Result.Err(error) => "${error.kind}|${error.message}"
+  }
+  io.write(line + "\\n")
+  return Result.Ok(nil)
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "native",
+    [False, pytest.param(True, marks=pytest.mark.backend)],
+    ids=["tree", "native"],
+)
+def test_std_term_maps_invalid_argument_kind(tmp_path: Path, native: bool) -> None:
+    if native:
+        pytest.importorskip("llvmlite")
+    path = tmp_path / "std_term.lx"
+    path.write_text(STD_TERM_INVALID, encoding="utf-8")
+    environment = dict(os.environ)
+    environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
+    args = ["run"] if native else ["run", "--interpret"]
+    result = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), *args, str(path)],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+        env=environment,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "invalidArgument|term.read() expects a non-negative timeout." in result.stdout
+
+
+def test_python_oracle_treats_eagain_as_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxia_core.execution import term_runtime
+
+    monkeypatch.setattr(
+        "loxia_core.execution.term_runtime.select.select", lambda *_args: ([0], [], [])
+    )
+
+    def blocked(_fd: int, _count: int) -> bytes:
+        raise BlockingIOError
+
+    monkeypatch.setattr("loxia_core.execution.term_runtime.os.read", blocked)
+    assert term_runtime.read(10, 8) is None
 
 
 READ_EOF = """\

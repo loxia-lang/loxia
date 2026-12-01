@@ -6,7 +6,7 @@
 
 /// Host failure of a terminal operation.
 class TermError {
-  /// Stable token; currently `io` or `notTty`.
+  /// Stable token: `invalidArgument`, `notTty` or `io`.
   val kind: String
   /// Human-readable detail; never contains a path, PID or timestamp.
   val message: String
@@ -35,7 +35,7 @@ fn raw(enabled: Bool) -> Result[Nil, TermError] {
     term.raw(enabled)
     out = Result.Ok(nil)
   } except RuntimeError as error {
-    out = Result.Err(TermError("notTty", error.message))
+    out = Result.Err(TermError(_kind(error.message), error.message))
   }
   return out
 }
@@ -50,7 +50,18 @@ fn read(timeoutMs: Int, maxBytes: Int) -> Result[Bytes?, TermError] {
   try {
     out = Result.Ok(term.read(timeoutMs, maxBytes))
   } except RuntimeError as error {
-    out = Result.Err(TermError("io", error.message))
+    out = Result.Err(TermError(_kind(error.message), error.message))
   }
   return out
+}
+
+fn _kind(message: String) -> String {
+  if message == "term.raw() requires a terminal." {
+    return "notTty"
+  }
+  if message == "term.read() expects a non-negative timeout." or
+    message == "term.read() expects a positive maxBytes." {
+    return "invalidArgument"
+  }
+  return "io"
 }

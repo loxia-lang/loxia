@@ -7358,7 +7358,7 @@
           "line_start": 14,
           "line_end": 32,
           "url": "https://loxia-lang.github.io/loxia/stdlib/term/#classes",
-          "text": "## Classes\n\n### `class TermError`\n\nHost failure of a terminal operation.\n\n#### `val kind: String`\n\nStable token; currently `io` or `notTty`.\n\n#### `val message: String`\n\nHuman-readable detail; never contains a path, PID or timestamp.\n\n#### `fn init(kind: String, message: String)`\n\nBuilds a failure from a stable kind and a message.\n"
+          "text": "## Classes\n\n### `class TermError`\n\nHost failure of a terminal operation.\n\n#### `val kind: String`\n\nStable token: `invalidArgument`, `notTty` or `io`.\n\n#### `val message: String`\n\nHuman-readable detail; never contains a path, PID or timestamp.\n\n#### `fn init(kind: String, message: String)`\n\nBuilds a failure from a stable kind and a message.\n"
         },
         {
           "id": "stdlib/term#class-termerror",
@@ -7368,7 +7368,7 @@
           "line_start": 16,
           "line_end": 32,
           "url": "https://loxia-lang.github.io/loxia/stdlib/term/#class-termerror",
-          "text": "### `class TermError`\n\nHost failure of a terminal operation.\n\n#### `val kind: String`\n\nStable token; currently `io` or `notTty`.\n\n#### `val message: String`\n\nHuman-readable detail; never contains a path, PID or timestamp.\n\n#### `fn init(kind: String, message: String)`\n\nBuilds a failure from a stable kind and a message.\n"
+          "text": "### `class TermError`\n\nHost failure of a terminal operation.\n\n#### `val kind: String`\n\nStable token: `invalidArgument`, `notTty` or `io`.\n\n#### `val message: String`\n\nHuman-readable detail; never contains a path, PID or timestamp.\n\n#### `fn init(kind: String, message: String)`\n\nBuilds a failure from a stable kind and a message.\n"
         },
         {
           "id": "stdlib/term#val-kind-string",
@@ -7378,7 +7378,7 @@
           "line_start": 20,
           "line_end": 24,
           "url": "https://loxia-lang.github.io/loxia/stdlib/term/#val-kind-string",
-          "text": "#### `val kind: String`\n\nStable token; currently `io` or `notTty`.\n"
+          "text": "#### `val kind: String`\n\nStable token: `invalidArgument`, `notTty` or `io`.\n"
         },
         {
           "id": "stdlib/term#val-message-string",

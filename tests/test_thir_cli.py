@@ -667,3 +667,21 @@ def test_engine_thir_ciclo_de_modulos(tmp_path: Path) -> None:
         oracle.stderr,
     )
     assert thir.stdout == "10\n"
+
+
+@requires_toolchain
+def test_engine_thir_term_size_is_a_list(tmp_path: Path) -> None:
+    program = tmp_path / "term_size.lx"
+    program.write_text(
+        "fn main() -> Result[Nil, String] {\n"
+        "  val dimensions = term.size()\n"
+        "  print(len(dimensions))\n"
+        "  print(dimensions[0])\n"
+        "  print(dimensions[1])\n"
+        "  return Result.Ok(nil)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    result = _cli("run", "--engine=thir", str(program))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n0\n0\n"

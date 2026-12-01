@@ -129,5 +129,9 @@ def read(timeout_ms: int, max_bytes: int) -> bytes | None:
         return None
     try:
         return os.read(0, max_bytes)
+    except BlockingIOError:
+        # `select` said readable but another reader won the race; the C runtime
+        # treats EAGAIN/EWOULDBLOCK as timeout, so the oracle must too.
+        return None
     except OSError:
         raise NativeError("term.read() failed.") from None
