@@ -235,9 +235,10 @@ jobs:
       - name: Conventional PR title (Loxia, dogfood)
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        # `--interpret`: este job não instala libgc/llvmlite; o codegen já é
-        # exercitado no job `backend`. O dogfood aqui é o módulo `regex`.
-        run: uv run main.py --interpret tools/check_pr_title.lx
+        # `--engine=tree`: este job não instala libgc/llvmlite (o G3 fez `--interpret`
+        # ser o avaliador THIR, que exige o extra `llvm`); o codegen já é exercitado no
+        # job `backend`. O dogfood aqui é o módulo `regex`.
+        run: uv run main.py --engine=tree tools/check_pr_title.lx
 
   ci-success:
     name: CI success
