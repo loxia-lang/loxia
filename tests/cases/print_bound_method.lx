@@ -1,0 +1,16 @@
+class Contador {
+  val base: Int
+
+  fn init(base: Int) {
+    this.base = base
+  }
+
+  fn soma(x: Int) -> Int {
+    return this.base + x
+  }
+}
+
+val c = Contador(10)
+val m: Any = c.soma
+print(m)
+# expect: <fn soma>

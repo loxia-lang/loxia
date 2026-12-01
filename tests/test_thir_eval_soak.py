@@ -92,6 +92,8 @@ def test_ledger_schema() -> None:
                 assert isinstance(entry["timeout"], int) and entry["timeout"] > 0
         if "ref" in entry:
             assert isinstance(entry["ref"], str) and entry["ref"]
+        if "mutator" in entry:
+            assert entry["mutator"] in {"text", "ast", "both"}
 
 
 def _entry(

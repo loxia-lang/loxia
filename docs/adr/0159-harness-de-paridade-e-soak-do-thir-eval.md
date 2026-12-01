@@ -282,6 +282,23 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
     `tests/cases/cast_module_class.lx` em `LEVELS/l6`; o de superclasse fica fora do
     corpus porque o backend recusa herança não resolvida (`E4001`, lacuna declarada).
 
+- **2026-12-01 — mutador estrutural (AST).** O mutador de texto (literal/operador/linha,
+  1–3 mutações) saturou: a campanha de 2 h fez 70 k casos check-clean e achou 7 divergências
+  em 2 raízes, todas a uma mutação de distância. Entra `tests/thir_eval_ast_mutator.py`, que
+  usa o parser para localizar nós e **edita a fonte no span dos tokens** (não reemite o
+  programa): `negate_condition` (`not (C)`), `unwrap_try` (o erro deixa de ser tratado),
+  `rethrow_handler` (`raise <binding>` no handler) e `swap_is_as`. O alvo é o caminho de
+  erro, onde todos os achados reais moraram (trace/site/mensagem). A escolha é por campanha
+  (`--mutator text|ast|both`, default `text`; `FUZZ_MUTATOR` no make) e a entrada do ledger
+  grava `mutator`, para comparar vazão. O filtro `--check` continua: só entra o que o checker
+  aceita, então a mutação estrutural precisa produzir programa válido. Medição de 5 min com
+  a mesma seed e 4 shards: texto 3541 casos/1612 check-clean/0 achados; AST 1678 casos/1376
+  check-clean (82% vs 46%)/**2 achados** — os dois no stringify de método ligado. O
+  `swap_is_as` trocou `print(m is fn(...))` por `as`, e imprimir o método expôs `<fn soma>`
+  no tree-walk/backend contra `<native fn>` no avaliador; `BoundMethod` com `func != nil`
+  agora renderiza `<fn display_name>` (o nativo de lista/mapa/bytes segue `<native fn>`,
+  como o oráculo). Regressão: `tests/cases/print_bound_method.lx` em `LEVELS/l5`.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)
