@@ -84,6 +84,13 @@ collector). The **stack** has a separate contract
 `Stack overflow.` catchable. The interpreter has no ceiling — the asymmetry is declared, and
 I1 holds **inside** the budget.
 
+**Freeze (1.4)** ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)):
+the Python interpreter and resolver are frozen — no new features, only regression fixes that
+keep the corpus byte-identical and hardening with no observable change. New features are
+Loxia code (F5+); the frozen corpus is the executable specification. The only pending
+behavioural change is G3 (`--interpret`/`loxia test` moving to the THIR evaluator, with
+`--engine=tree` as the explicit oracle).
+
 **Admission gate** (needs all four): does not violate I1–I4 · fits semantics the LLVM backend
 can reproduce (or comes with a verifiable plan) · the absence genuinely hurts (not symmetry
 with another language) · ships with a test that polices it. A feature that only buys surface
