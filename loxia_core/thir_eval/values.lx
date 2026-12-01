@@ -434,17 +434,40 @@ fn isValidKey(key: Any) -> Bool {
   return key is Int
 }
 
+# Nome local de uma declaração: o loader separa módulos com `$` (ADR-0073) e o
+# `ty.display` do checker usa só a última parte (`_short_name`). Sem isso o R1011
+# vaza o nome mangled (`std$jsonrpc$RpcFailure`) que o programa nunca escreveu.
+fn shortName(name: String) -> String {
+  val letters = chars(name)
+  var start = 0
+  var index = 0
+  for letter in letters {
+    if letter == "$" {
+      start = index + 1
+    }
+    index = index + 1
+  }
+  if start == 0 {
+    return name
+  }
+  var kept = ""
+  for position in start..len(letters) {
+    kept = kept + letters[position]
+  }
+  return kept
+}
+
 # `display(Ty)` do checker para a mensagem de `as` (`Can't cast value to List[Int].`).
 fn tyDisplay(ty: Any) -> String {
   val kind = textField(field(ty, "k"))
   if kind == "prim" or kind == "class_object" or kind == "interface" or kind == "native_module" {
-    return textField(field(ty, "name"))
+    return shortName(textField(field(ty, "name")))
   }
   if kind == "enum_object" {
-    return textField(field(ty, "name"))
+    return shortName(textField(field(ty, "name")))
   }
   if kind == "class" or kind == "enum" {
-    val name = textField(field(ty, "name"))
+    val name = shortName(textField(field(ty, "name")))
     val args = asList(field(ty, "args"))
     if len(args) == 0 {
       return name

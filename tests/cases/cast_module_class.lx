@@ -1,0 +1,10 @@
+# `as` falhando num tipo de módulo: a mensagem usa o nome local, não o mangled (fuzz).
+from std.jsonrpc import RpcFailure
+
+val valor: Any = 1
+try {
+  print(valor as RpcFailure)
+} except RuntimeError as error {
+  print(error.message)
+}
+# expect: Can't cast value to RpcFailure.
