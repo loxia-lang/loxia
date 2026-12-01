@@ -478,7 +478,7 @@ def test_capabilities_publishes_primitives_and_budget() -> None:
     payload = json.loads(run_cli("capabilities", "--json").stdout)
     primitives = payload["primitives"]
 
-    assert len(primitives) == 40
+    assert len(primitives) == 43
     assert primitives[0] == {
         "name": "substr",
         "group": "core",
@@ -487,14 +487,14 @@ def test_capabilities_publishes_primitives_and_budget() -> None:
         "native_only": False,
         "site": True,
     }
-    assert payload["kernel_budget"]["total"] == 40
+    assert payload["kernel_budget"]["total"] == 43
     assert payload["kernel_budget"]["groups"]["fs"] == 11
     assert payload["native_modules"] == [
         {"name": "regex_engine", "budget": 4, "used": 4},
         {"name": "sqlite3", "budget": 20, "used": 0},
     ]
     human = run_cli("capabilities").stdout
-    assert "primitives: 40 (" in human
+    assert "primitives: 43 (" in human
     assert "layers: " in human
     assert "native modules: regex_engine 4/4" in human
 
@@ -631,6 +631,7 @@ def test_sandbox_denies_filesystem_and_process_primitives() -> None:
         'io.readFile("README.md")\n': "io.readFile() is not available in sandbox mode.",
         'fs.exists("README.md")\n': "fs.exists() is not available in sandbox mode.",
         'process.spawn(["true"])\n': "process.spawn() is not available in sandbox mode.",
+        "term.size()\n": "term.size() is not available in sandbox mode.",
     }
     for source, message in cases.items():
         result = _run_sandbox(source)

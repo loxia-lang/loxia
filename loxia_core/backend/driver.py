@@ -51,6 +51,7 @@ RUNTIME_NAMES = (
     "containers.c",
     "numeric.c",
     "kernel.c",
+    "term.c",
     "proc.c",
     "digest.c",
     "bytes.c",

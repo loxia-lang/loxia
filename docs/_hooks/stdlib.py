@@ -53,6 +53,7 @@ MODULES = {
     "utf8": "UTF-8 and UTF-16 widths (bytes, code units, columns).",
     "strings": "UTF-8 text operations over code points, not bytes or UTF-16 units.",
     "test": "Mini test harness with TAP output, hooks, matchers and a recorder.",
+    "term": "Terminal size, raw mode and raw byte reads (POSIX, ambient).",
 }
 
 # Módulos nativos embutidos (ADR-0126/0131): documentados junto da stdlib, mas

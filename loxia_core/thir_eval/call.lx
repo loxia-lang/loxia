@@ -601,6 +601,9 @@ fn callNative(
   if namespace == "digest" {
     return callDigest(state, member, arguments, span)
   }
+  if namespace == "term" {
+    return callTerm(state, member, arguments, span)
+  }
   if namespace == "fs" {
     return callFs(state, member, arguments, span)
   }
@@ -611,9 +614,35 @@ fn callNative(
   return nil
 }
 
+fn callTerm(state: EvalState, member: String, arguments: List[Any], span: Any) -> Any {
+  if member == "size" {
+    checkFixedArity(state, 0, len(arguments), span)
+    return intListValue(state, term.size())
+  }
+  if member == "raw" {
+    checkFixedArity(state, 1, len(arguments), span)
+    if not (arguments[0] is Bool) {
+      state.fail("R1000", "term.raw() expects a Bool.", span)
+    }
+    return term.raw(arguments[0] as Bool)
+  }
+  if member == "read" {
+    checkFixedArity(state, 2, len(arguments), span)
+    if not (arguments[0] is Int) or not (arguments[1] is Int) {
+      state.fail("R1000", "term.read() expects two Ints.", span)
+    }
+    return term.read(arguments[0] as Int, arguments[1] as Int)
+  }
+  gap("TNative/term.${member}", span)
+  return nil
+}
+
 fn sandboxDenied(state: EvalState, namespace: String, member: String) -> Bool {
   if not state.sandbox {
     return false
+  }
+  if namespace == "term" {
+    return true
   }
   if namespace == "fs" {
     return true

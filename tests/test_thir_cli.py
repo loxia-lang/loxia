@@ -527,6 +527,11 @@ def test_engine_thir_sandbox_nega_as_mesmas_primitivas(tmp_path: Path) -> None:
         "} except RuntimeError as error {\n"
         "  print(error.message)\n"
         "}\n"
+        "try {\n"
+        "  print(term.size())\n"
+        "} except RuntimeError as error {\n"
+        "  print(error.message)\n"
+        "}\n"
         'io.write("fim\\n")\n',
         encoding="utf-8",
     )
@@ -541,6 +546,7 @@ def test_engine_thir_sandbox_nega_as_mesmas_primitivas(tmp_path: Path) -> None:
     )
     assert "fs.exists() is not available in sandbox mode." in thir.stdout
     assert "io.readFile() is not available in sandbox mode." in thir.stdout
+    assert "term.size() is not available in sandbox mode." in thir.stdout
     assert "nil" in thir.stdout
 
 

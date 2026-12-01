@@ -64,6 +64,9 @@ def test_tabela_tem_ordem_e_assinaturas_estaveis() -> None:
         "process.read",
         "process.write",
         "process.poll",
+        "term.size",
+        "term.raw",
+        "term.read",
         "time.now",
         "time.sleep",
         "digest.sha256",
@@ -138,13 +141,22 @@ def test_grupo_e_o_namespace_da_primitiva() -> None:
 
 
 def test_orcamento_do_kernel_por_grupo() -> None:
-    # O kernel fechou nos 40 (ADR-0123); módulos nativos têm orçamento separado.
+    # O kernel fechou nos 43 (ADR-0166); módulos nativos têm orçamento separado.
     kernel = kernel_primitives()
     assert budget_violations(kernel, GROUP_BUDGET, KERNEL_BUDGET) == []
 
     counts = Counter(primitive.group for primitive in kernel)
-    assert counts == {"core": 5, "io": 8, "fs": 11, "os": 2, "proc": 10, "time": 2, "digest": 2}
-    assert sum(counts.values()) == len(kernel) == 40
+    assert counts == {
+        "core": 5,
+        "io": 8,
+        "fs": 11,
+        "os": 2,
+        "proc": 10,
+        "term": 3,
+        "time": 2,
+        "digest": 2,
+    }
+    assert sum(counts.values()) == len(kernel) == 43
     assert sum(GROUP_BUDGET.values()) == KERNEL_BUDGET
 
 
@@ -199,6 +211,7 @@ def test_sandbox_nega_native_only(monkeypatch: pytest.MonkeyPatch) -> None:
     assert is_sandbox_denied("fs.mkdir")
     assert is_sandbox_denied("fs.stat")
     assert is_sandbox_denied("fs.readBytes")
+    assert is_sandbox_denied("term.raw")
     assert not is_sandbox_denied("io.write")
     assert not is_sandbox_denied("digest.sha256")
 
