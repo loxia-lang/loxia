@@ -450,6 +450,11 @@ def _git_output(*args: str) -> str | None:
     return done.stdout.strip()
 
 
+def git_ref() -> str:
+    """Nome do ref que rodou a campanha/corrida (a entrada deixa de ser órfã)."""
+    return _git_output("rev-parse", "--abbrev-ref", "HEAD") or "detached"
+
+
 def git_commit() -> str:
     """Commit atual, ou `unknown` fora de um checkout git."""
     return _git_output("rev-parse", "HEAD") or "unknown"
@@ -690,6 +695,7 @@ def parity_ledger_entry(report: Report, *, soak: bool) -> dict[str, object]:
         "kind": "parity",
         "date": _utc_date(),
         "commit": report.commit,
+        "ref": git_ref(),
         "corpus_hash": report.corpus_hash,
         "engine_hash": report.engine_hash,
         "soak": soak,
@@ -735,11 +741,17 @@ def append_ledger(path: Path, entry: dict[str, object]) -> str:
     if entry.get("soak") is True:
         # Defesa em profundidade: um dia de soak com skip não pode entrar no ledger
         # append-only, mesmo que o chamador tenha calculado o flag errado.
-        counts = entry.get("counts")
-        by_outcome = counts.get("by_outcome") if isinstance(counts, dict) else None
-        total = counts.get("total") if isinstance(counts, dict) else None
-        if not isinstance(by_outcome, dict) or by_outcome.get("pass") != total:
-            raise ValueError("a soak entry must have pass == total")
+        if not pass_equals_total(entry):
+            raise ValueError("a soak entry must have pass == total and total > 0")
+        same_day = [
+            item
+            for item in entries
+            if isinstance(item, dict)
+            and item.get("soak") is True
+            and item.get("date") == entry.get("date")
+        ]
+        if same_day:
+            raise ValueError(f"a soak entry for {entry.get('date')} already exists")
 
     date = str(entry["date"])
     commit = str(entry["commit"])
@@ -792,15 +804,19 @@ class LedgerStatus:
         return "\n".join(lines)
 
 
-def _pass_equals_total(entry: dict[str, Any]) -> bool:
+def pass_equals_total(entry: dict[str, Any]) -> bool:
+    """Dia só conta se o corpus inteiro passou: `total` positivo e `pass == total`."""
     counts = entry.get("counts")
     if not isinstance(counts, dict):
         return False
+    total = counts.get("total")
     by_outcome = counts.get("by_outcome")
-    return isinstance(by_outcome, dict) and by_outcome.get("pass") == counts.get("total")
+    if not isinstance(total, int) or total <= 0:
+        return False
+    return isinstance(by_outcome, dict) and by_outcome.get("pass") == total
 
 
-def _soak_days(entries: list[dict[str, Any]]) -> int:
+def soak_days(entries: list[dict[str, Any]]) -> int:
     """Dias limpos consecutivos com os mesmos hashes da última entrada de soak."""
     soaks = [
         entry
@@ -808,7 +824,7 @@ def _soak_days(entries: list[dict[str, Any]]) -> int:
         if entry.get("kind") == "parity"
         and entry.get("soak") is True
         and not entry.get("divergences")
-        and _pass_equals_total(entry)
+        and pass_equals_total(entry)
     ]
     if not soaks:
         return 0
@@ -849,7 +865,7 @@ def summarize_entries(entries: list[dict[str, Any]]) -> LedgerStatus:
         entries=len(entries),
         parity=len(parity),
         fuzz=len(fuzz),
-        soak_days=_soak_days(entries),
+        soak_days=soak_days(entries),
         fuzz_seconds=fuzz_seconds,
         last_parity=last_parity,
         last_hashes=last_hashes,
@@ -864,6 +880,20 @@ def ledger_summary(path: Path) -> LedgerStatus:
     if not isinstance(entries, list):
         raise ValueError(f"{path}: ledger has no 'entries' list")
     return summarize_entries([entry for entry in entries if isinstance(entry, dict)])
+
+
+def status_ledger_path() -> Path:
+    """Ledger que o status lê: o da branch `soak` (worktree) antes do `dev`.
+
+    O soak diário anexa na `soak`; o `dev` só vê no merge semanal. Sem worktree,
+    cai no ledger versionado ao lado (útil em CI e em clone limpo).
+    """
+    explicit = os.environ.get("SOAK_LEDGER")
+    if explicit:
+        return Path(explicit)
+    worktree = Path(os.environ.get("SOAK_WORKTREE", str(ROOT / ".soak-worktree")))
+    candidate = worktree / "tests/thir_eval/soak.json"
+    return candidate if candidate.exists() else ROOT / "tests/thir_eval/soak.json"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -891,8 +921,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         if args.level or args.filter or args.smoke or args.soak:
             parser.error("--status cannot be combined with corpus selection")
-        ledger_path = args.ledger or (ROOT / "tests/thir_eval/soak.json")
+        ledger_path = args.ledger or status_ledger_path()
         try:
+            shown = (
+                ledger_path.relative_to(ROOT) if ledger_path.is_relative_to(ROOT) else ledger_path
+            )
+            print(f"ledger: {shown}")
             print(ledger_summary(ledger_path).text())
         except (OSError, ValueError) as error:
             print(f"cannot read the ledger: {error}", file=sys.stderr)
@@ -956,7 +990,15 @@ def main(argv: list[str] | None = None) -> int:
         print(report.summary_text())
         if args.report is not None:
             print(f"report: {args.report}", file=sys.stderr)
-    return report.exit_code()
+    exit_code = report.exit_code()
+    if (args.soak or args.smoke) and report.skips() and exit_code == EXIT_OK:
+        # Um dia de soak (ou o smoke) com skip é corrida parcial: verde de mentira.
+        print(
+            f"{len(report.skips())} skip(s): a soak/smoke run needs the full corpus",
+            file=sys.stderr,
+        )
+        return EXIT_INTERNAL
+    return exit_code
 
 
 if __name__ == "__main__":

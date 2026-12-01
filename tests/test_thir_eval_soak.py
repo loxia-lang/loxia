@@ -8,16 +8,20 @@ de fuzz), com commit/hashes e contagens por bloco/categoria. O portão G2 conta 
 
 from __future__ import annotations
 
-import itertools
 import json
 import re
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.thir_eval_parity import LEDGER_SCHEMA_VERSION, append_ledger
+from tests.thir_eval_parity import (
+    LEDGER_SCHEMA_VERSION,
+    append_ledger,
+    pass_equals_total,
+    soak_days,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "tests/thir_eval/soak.json"
@@ -42,36 +46,6 @@ def _entries() -> list[dict[str, Any]]:
     entries = document["entries"]
     assert isinstance(entries, list) and entries
     return entries
-
-
-def _pass_equals_total(entry: dict[str, Any]) -> bool:
-    """Um dia de soak só vale se o corpus inteiro passou (sem skip)."""
-    counts = entry.get("counts")
-    if not isinstance(counts, dict):
-        return True
-    by_outcome = counts.get("by_outcome")
-    return isinstance(by_outcome, dict) and by_outcome.get("pass") == counts.get("total")
-
-
-def _soak_days(entries: list[dict[str, Any]]) -> int:
-    """Maior sequência de dias `soak` limpos e consecutivos."""
-    days = sorted(
-        {
-            date.fromisoformat(str(entry["date"]))
-            for entry in entries
-            if entry.get("kind") == "parity"
-            and entry.get("soak") is True
-            and not entry.get("divergences")
-            and _pass_equals_total(entry)
-        }
-    )
-    if not days:
-        return 0
-    longest = current = 1
-    for previous, following in itertools.pairwise(days):
-        current = current + 1 if following - previous == timedelta(days=1) else 1
-        longest = max(longest, current)
-    return longest
 
 
 def test_ledger_schema() -> None:
@@ -116,29 +90,59 @@ def test_ledger_schema() -> None:
             # novas, o campo tem que bater com o `--timeout` da campanha.
             if "timeout" in entry:
                 assert isinstance(entry["timeout"], int) and entry["timeout"] > 0
+        if "ref" in entry:
+            assert isinstance(entry["ref"], str) and entry["ref"]
+
+
+def _entry(
+    day: str,
+    *,
+    soak: bool = True,
+    total: int = 2,
+    passed: int = 2,
+    corpus: str = "a" * 64,
+    engine: str = "b" * 64,
+    divergences: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "kind": "parity",
+        "date": day,
+        "soak": soak,
+        "corpus_hash": corpus,
+        "engine_hash": engine,
+        "counts": {"total": total, "by_outcome": {"pass": passed, "skip": total - passed}},
+        "divergences": divergences or [],
+    }
 
 
 def test_soak_days_consecutivos() -> None:
-    def item(
-        day: str,
-        *,
-        soak: bool = True,
-        divergences: list[dict[str, str]] | None = None,
-    ) -> dict[str, Any]:
-        return {
-            "kind": "parity",
-            "date": day,
-            "soak": soak,
-            "divergences": divergences or [],
-        }
+    """A produção conta a streak final dos mesmos hashes (não a maior streak)."""
+    assert soak_days([_entry("2026-01-01"), _entry("2026-01-02")]) == 2
+    assert soak_days([_entry("2026-01-01"), _entry("2026-01-03")]) == 1
+    assert soak_days([_entry("2026-01-01", soak=False)]) == 0
+    assert soak_days([_entry("2026-01-01"), _entry("2026-01-02", divergences=[{"case": "x"}])]) == 1
+    # buraco no meio: a streak final recomeça no último dia
+    assert soak_days([_entry("2026-01-01"), _entry("2026-01-02"), _entry("2026-01-04")]) == 1
+    # hash novo no dia 3: só a corrida do hash mais recente conta
+    assert (
+        soak_days(
+            [
+                _entry("2026-01-01"),
+                _entry("2026-01-02"),
+                _entry("2026-01-03", engine="c" * 64),
+            ]
+        )
+        == 1
+    )
+    assert soak_days([_entry("2026-01-01", total=2, passed=1)]) == 0
 
-    assert _soak_days([item("2026-01-01"), item("2026-01-02")]) == 2
-    assert _soak_days([item("2026-01-01"), item("2026-01-03")]) == 1
-    assert _soak_days([item("2026-01-01", soak=False)]) == 0
-    assert _soak_days([item("2026-01-01"), item("2026-01-02", divergences=[{"case": "x"}])]) == 1
-    skipped = item("2026-01-01")
-    skipped["counts"] = {"total": 2, "by_outcome": {"pass": 1, "skip": 1}}
-    assert _soak_days([skipped]) == 0
+
+def test_pass_equals_total_exige_total_positivo() -> None:
+    """Um dia vazio (`total: 0, pass: 0`) não é dia limpo (#345)."""
+    assert not pass_equals_total({"counts": {"total": 0, "by_outcome": {"pass": 0}}})
+    assert not pass_equals_total({"counts": {"total": 0}})
+    assert not pass_equals_total({"counts": {"total": 2, "by_outcome": {"pass": 1}}})
+    assert pass_equals_total({"counts": {"total": 2, "by_outcome": {"pass": 2}}})
 
 
 def test_append_ledger_atomico(tmp_path: Path) -> None:
@@ -188,3 +192,26 @@ def test_append_ledger_recusa_soak_com_skip(tmp_path: Path) -> None:
         append_ledger(path, entry)
 
     assert not path.exists()
+
+
+def test_append_ledger_recusa_segundo_soak_no_mesmo_dia(tmp_path: Path) -> None:
+    path = tmp_path / "soak.json"
+    entry: dict[str, Any] = {
+        "kind": "parity",
+        "date": "2026-11-30",
+        "commit": "a" * 40,
+        "ref": "soak",
+        "corpus_hash": "b" * 64,
+        "engine_hash": "c" * 64,
+        "soak": True,
+        "counts": {"total": 1, "by_outcome": {"pass": 1, "skip": 0}},
+        "divergences": [],
+    }
+
+    append_ledger(path, dict(entry))
+
+    with pytest.raises(ValueError, match="already exists"):
+        append_ledger(path, {**entry, "commit": "d" * 40})
+
+    # um dia limpo diferente continua aceito
+    append_ledger(path, {**entry, "date": "2026-12-01", "commit": "e" * 40})

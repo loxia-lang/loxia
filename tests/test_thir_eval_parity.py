@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import thir_eval_parity
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
 from tests.thir_eval_parity import (
     BLOCK_EVALUATOR,
@@ -28,11 +29,15 @@ from tests.thir_eval_parity import (
     Report,
     _classify,
     all_cases,
+    main,
+    parity_ledger_entry,
     run_case,
     select_cases,
     smoke_cases,
+    status_ledger_path,
     summarize_entries,
 )
+from tests.thir_support import missing_toolchain
 
 CASES = all_cases()
 
@@ -98,6 +103,55 @@ def test_smoke_cobre_um_caso_por_nivel() -> None:
     assert levels == set(LEVELS)
     assert sum(1 for case in cases if case.block == BLOCK_REFUSALS) == 2
     assert len({case.path for case in cases}) == len(cases)
+
+
+@pytest.mark.slow
+def test_smoke_tem_um_refusal_e_um_deferred() -> None:
+    """O smoke do PR tem que exercitar os dois sub-blocos das recusas (#348)."""
+    if missing_toolchain() is not None:
+        pytest.skip("no native toolchain")
+    refusals = [case for case in smoke_cases() if case.block == BLOCK_REFUSALS]
+
+    results = [run_case(case, toolchain_missing=False) for case in refusals]
+
+    assert {result.subkind for result in results} == {"refusal", "deferred"}
+
+
+def test_status_ledger_path_prefere_a_branch_soak(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """O status lê o ledger da soak antes do dev (#343)."""
+    worktree = tmp_path / "soak-worktree"
+    ledger = worktree / "tests/thir_eval/soak.json"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text('{"schema_version": 1, "entries": []}', encoding="utf-8")
+
+    monkeypatch.delenv("SOAK_LEDGER", raising=False)
+    monkeypatch.setenv("SOAK_WORKTREE", str(worktree))
+    assert status_ledger_path() == ledger
+
+    explicit = tmp_path / "explicit.json"
+    monkeypatch.setenv("SOAK_LEDGER", str(explicit))
+    assert status_ledger_path() == explicit
+
+
+def test_status_ledger_path_cai_no_ledger_do_repo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SOAK_LEDGER", raising=False)
+    monkeypatch.setenv("SOAK_WORKTREE", str(tmp_path / "sem-worktree"))
+
+    assert status_ledger_path() == ROOT / "tests/thir_eval/soak.json"
+
+
+def test_status_imprime_o_ledger_lido(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = tmp_path / "soak.json"
+    ledger.write_text('{"schema_version": 1, "entries": []}', encoding="utf-8")
+
+    assert main(["--status", "--ledger", str(ledger)]) == EXIT_OK
+    assert f"ledger: {ledger}" in capsys.readouterr().out
 
 
 def test_status_do_ledger_conta_soak_e_fuzz() -> None:
@@ -219,3 +273,33 @@ def test_paridade_do_caso(case: Case) -> None:
     if result.outcome is Outcome.SKIP:
         pytest.skip(result.detail)
     assert result.outcome is Outcome.PASS, result.message()
+
+
+def test_entrada_do_ledger_tem_ref() -> None:
+    """A entrada deixa de ser órfã: grava o ref que rodou a corrida (#345)."""
+    report = _report(Outcome.PASS)
+
+    entry = parity_ledger_entry(report, soak=False)
+
+    assert isinstance(entry["ref"], str) and entry["ref"]
+
+
+def _fake_skip(
+    case: Case, *, timeout: int = 0, toolchain_missing: bool | None = None
+) -> CaseResult:
+    return CaseResult(case, Outcome.SKIP, detail="requires: rust")
+
+
+def test_soak_com_skip_sai_interno(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Dia de soak com skip não é dia verde (#344)."""
+    monkeypatch.setattr(thir_eval_parity, "run_case", _fake_skip)
+
+    code = main(["--soak", "--ledger", str(tmp_path / "soak.json")])
+
+    assert code == EXIT_INTERNAL
+
+
+def test_smoke_com_skip_sai_interno(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(thir_eval_parity, "run_case", _fake_skip)
+
+    assert main(["--smoke"]) == EXIT_INTERNAL
