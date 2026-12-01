@@ -291,6 +291,97 @@
       "ref": "soak",
       "run_id": "2026-12-01-e46e10a6fab3-parity-001",
       "soak": true
+    },
+    {
+      "cases": 153677,
+      "checked": 70296,
+      "commit": "2f3a5b02cefdeb4f0efece5b356da64e49b98203",
+      "corpus_hash": "887f224889ea2e8584227475ebca08c23e7b78f599a8a741b5ba11b655cc06ca",
+      "date": "2026-12-01",
+      "divergences": [
+        {
+          "base": "tests/cases/std_jsonrpc_data.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-6/fuzz_b38c506830af.lx",
+          "mutations": [
+            "literal: nil -> \"fuzz\""
+          ],
+          "outcome": "divergence",
+          "sha256": "b38c506830af"
+        },
+        {
+          "base": "tests/cases/std_jsonrpc_data.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-0/fuzz_9d713d30836b.lx",
+          "mutations": [
+            "literal: nil -> 2"
+          ],
+          "outcome": "divergence",
+          "sha256": "9d713d30836b"
+        },
+        {
+          "base": "tests/cases/std_jsonrpc_data.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-0/fuzz_dc049f59f3ee.lx",
+          "mutations": [
+            "literal: nil -> -1"
+          ],
+          "outcome": "divergence",
+          "sha256": "dc049f59f3ee"
+        },
+        {
+          "base": "tests/cases/interfaces.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-1/fuzz_ab6f5e536628.lx",
+          "mutations": [
+            "wrap: line 28"
+          ],
+          "outcome": "divergence",
+          "sha256": "ab6f5e536628"
+        },
+        {
+          "base": "tests/cases/std_jsonrpc_data.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-2/fuzz_fa0617d75b96.lx",
+          "mutations": [
+            "literal: nil -> \"fuzz\""
+          ],
+          "outcome": "divergence",
+          "sha256": "fa0617d75b96"
+        },
+        {
+          "base": "tests/cases/inheritance.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-2/fuzz_dde9eb1dfbb9.lx",
+          "mutations": [
+            "delete: line 8: BostonCream().cook() # expect: Fry until golden brown.",
+            "wrap: line 0"
+          ],
+          "outcome": "divergence",
+          "sha256": "dde9eb1dfbb9"
+        },
+        {
+          "base": "tests/cases/std_jsonrpc_data.lx",
+          "detail": "three channels differ",
+          "minimized": "fuzz-out/shard-2/fuzz_e6101b8160dd.lx",
+          "mutations": [
+            "literal: nil -> 1",
+            "wrap: line 13",
+            "literal: nil -> 3.5"
+          ],
+          "outcome": "divergence",
+          "sha256": "e6101b8160dd"
+        }
+      ],
+      "duration_s": 7200,
+      "engine_hash": "12451f7d5ffb88f3d76ec89d6186a2e36bc13b7edb6146c8c869207136fcc882",
+      "jobs": 8,
+      "kind": "fuzz",
+      "ref": "soak",
+      "run_id": "2026-12-01-2f3a5b02cefd-fuzz-001",
+      "seed": 1796126436,
+      "soak": false,
+      "timeout": 5
     }
   ],
   "schema_version": 1
