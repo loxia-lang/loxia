@@ -89,7 +89,7 @@ def _run_pty(
     master, slave = pty.openpty()
     _set_size(slave, *window)
     before = termios.tcgetattr(slave)
-    args = ["run"] if native else ["run", "--interpret"]
+    args = ["run"] if native else ["run", "--engine=tree"]
     process = _spawn(path, args, master=master, slave=slave, cache=tmp_path / "cache")
     try:
         if action is not None:
@@ -257,7 +257,7 @@ def test_term_size_is_zero_on_a_pipe(tmp_path: Path, native: bool) -> None:
     path.write_text(SIZE_PIPE, encoding="utf-8")
     environment = dict(os.environ)
     environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
-    args = ["run"] if native else ["run", "--interpret"]
+    args = ["run"] if native else ["run", "--engine=tree"]
     result = subprocess.run(
         [sys.executable, str(ENTRYPOINT), *args, str(path)],
         cwd=ROOT,
@@ -301,7 +301,7 @@ def test_term_read_validates_arguments(tmp_path: Path, native: bool) -> None:
     path.write_text(READ_INVALID, encoding="utf-8")
     environment = dict(os.environ)
     environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
-    args = ["run"] if native else ["run", "--interpret"]
+    args = ["run"] if native else ["run", "--engine=tree"]
     result = subprocess.run(
         [sys.executable, str(ENTRYPOINT), *args, str(path)],
         cwd=ROOT,
@@ -344,7 +344,7 @@ def test_std_term_maps_invalid_argument_kind(tmp_path: Path, native: bool) -> No
     path.write_text(STD_TERM_INVALID, encoding="utf-8")
     environment = dict(os.environ)
     environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
-    args = ["run"] if native else ["run", "--interpret"]
+    args = ["run"] if native else ["run", "--engine=tree"]
     result = subprocess.run(
         [sys.executable, str(ENTRYPOINT), *args, str(path)],
         cwd=ROOT,
@@ -400,7 +400,7 @@ def test_term_read_empty_bytes_is_eof_on_a_pipe(tmp_path: Path, native: bool) ->
     path.write_text(READ_EOF, encoding="utf-8")
     environment = dict(os.environ)
     environment["LOX_BUILD_CACHE"] = str(tmp_path / "cache")
-    args = ["run"] if native else ["run", "--interpret"]
+    args = ["run"] if native else ["run", "--engine=tree"]
     result = subprocess.run(
         [sys.executable, str(ENTRYPOINT), *args, str(path)],
         cwd=ROOT,

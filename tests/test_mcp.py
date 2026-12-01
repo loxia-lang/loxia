@@ -171,6 +171,7 @@ def test_run_result_and_args_are_byte_identical_to_cli() -> None:
         )["result"]
         cli = run_cli(
             "run",
+            "--engine=tree",
             "--stdin",
             "--json",
             "--sandbox",

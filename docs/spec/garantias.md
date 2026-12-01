@@ -34,12 +34,11 @@ The **frozen corpus** — `tests/cases/`, `tests/official/`, the snapshots (`thi
 `ast`, `oracle`) and the differential suite — is the executable specification of that
 surface; the tree-walk is its reference implementation, not a place to grow.
 
-One behavioural change is still pending and it is **not** a feature: G3
-([ADR-0157](../adr/0157-invocacao-e-distribuicao-do-thir-eval.md)). When it lands,
-`--interpret` and `loxia test` run the THIR evaluator (`loxvm`) and `--engine=tree` becomes
-the explicit way to reach the frozen oracle; the interpreted surface then depends on the
-`llvm` extra (declared break in the CHANGELOG). Until then, `--interpret` still means the
-tree-walk.
+The behavioural change of the freeze is **G3**, landed with
+[ADR-0168](../adr/0168-g3-interpretar-e-o-avaliador-thir.md): `--interpret` and
+`--engine=thir` run the THIR evaluator (`loxvm`), and `--engine=tree` is the explicit way to
+reach the frozen oracle. The interpreted surface depends on the `llvm` extra (declared break
+in the CHANGELOG); `loxia test` and the MCP `run` stay on `--engine=tree` until F5.
 
 ## The four guarantees
 
@@ -58,7 +57,7 @@ in both engines; if they diverge, the bug is in the backend.
 
 `loxia run` compiles by default ([ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md),
 [ADR-0152](../adr/0152-run-aot-aceitacao-flags-e-cache.md)); the normative oracle is the engine
-behind `--interpret` (and the REPL), and that is the engine the golden suite, the official suite
+behind `--engine=tree` (and the REPL until F5), and that is the engine the golden suite, the official suite
 and the differential oracle invoke. The AOT path accepts a **subset** of what the oracle accepts
 (strict check: no missing annotations; declared backend gaps) and refuses the rest explicitly —
 never silently falls back.
@@ -129,7 +128,7 @@ error[E3021]: `sqlite.createFunction` is not supported by the interpreter; build
 ```
 
 The refusal is a compilation error (exit 65), points at the call site and happens before any
-execution. `loxia check` is engine-agnostic and accepts every layer; `--interpret`/REPL
+execution. `loxia check` is engine-agnostic and accepts every layer; `--engine=tree`/REPL
 refuse native-only, `run` (AOT) compiles them, and `build` only refuses the declared backend
 gap (`E4001`, I4). The layer of every public primitive is published by
 `loxia capabilities --json`.
@@ -293,7 +292,7 @@ and stdlib decisions. What is still aspirational is marked.
    inference already exists and parameters/return remain signed. Inferring a parameter without
    an annotation was postponed; see [ADR-0020](../adr/0020-assinaturas-explicitas.md).
    `--gradual` — and the `loxia test` pre-check — makes a missing annotation a warning with
-   `Any`, so unannotated programs are still checked for everything else. `run --interpret`
+   `Any`, so unannotated programs are still checked for everything else. `run --engine=tree`
    checks gradually and blocks a real type error before executing; missing annotations stay
    silent there. `run` (AOT) uses the strict check, because the binary needs concrete types
    ([ADR-0142](../adr/0142-check-por-fases.md), [ADR-0152](../adr/0152-run-aot-aceitacao-flags-e-cache.md)).

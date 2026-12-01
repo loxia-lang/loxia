@@ -213,10 +213,10 @@ def run_source(
 
 _INTERPRET_HINT = (
     "hint: `loxia run` compiles by default; this program needs a type annotation "
-    "to compile. Run it with `--interpret`, or annotate it."
+    "to compile. Run it with `--engine=tree` (the frozen oracle), or annotate it."
 )
 _TOOLCHAIN_HINT = (
-    "hint: the native backend is unavailable; `--interpret` runs the tree-walk instead."
+    "hint: the native backend is unavailable; `--engine=tree` runs the frozen tree-walk instead."
 )
 _THIR_TOOLCHAIN_HINT = (
     "hint: the THIR evaluator needs the native toolchain; `--engine=tree` runs the "
@@ -225,11 +225,20 @@ _THIR_TOOLCHAIN_HINT = (
 
 
 def _engine_for(args: argparse.Namespace) -> str:
-    """Motor explícito (`--engine`) ou o contrato compatível de hoje (ADR-0157 §1)."""
+    """Motor explícito (`--engine`) ou o contrato do G3 (ADR-0157 §1/§7).
+
+    G3: "interpretar" é o avaliador THIR. O tree-walk só roda quando pedido
+    explicitamente (`--engine=tree`) — ele é o oráculo congelado (ADR-0167). O REPL
+    fica no tree-walk até a F5 (exceção declarada, ADR-0157 §7).
+    """
     engine = getattr(args, "engine", None)
     if engine is not None:
         return str(engine)
-    return "native" if _native_requested(args) else "tree"
+    if getattr(args, "script", None) is None:
+        return "tree"
+    if getattr(args, "interpret", False):
+        return "thir"
+    return "native" if _native_requested(args) else "thir"
 
 
 def _native_requested(args: argparse.Namespace) -> bool:

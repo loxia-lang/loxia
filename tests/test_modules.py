@@ -27,7 +27,7 @@ def _run(path: Path, *flags: str) -> subprocess.CompletedProcess[str]:
     engine = (
         ()
         if any(flag in {"--check", "--dump-ast"} or flag.startswith("--emit") for flag in flags)
-        else ("--interpret",)
+        else ("--engine=tree",)
     )
     return subprocess.run(
         [sys.executable, str(ENTRYPOINT), *engine, *flags, str(path)],

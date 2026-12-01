@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -65,6 +66,17 @@ def _fake_binary(tmp_path: Path) -> Path:
     return script
 
 
+def _process(*argv: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "main.py"), *argv],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
 def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
     keep = str(tmp_path / "p.json")
     cases = [
@@ -74,7 +86,6 @@ def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
             "--engine=thir does not support --json-lines",
         ),
         (("run", "--engine=thir", "--debug", CASE), "--engine=thir does not support --debug"),
-        (("run", "--engine=thir", "--stdin", CASE), "--engine=thir does not support --stdin"),
         (
             ("run", "--engine=thir", "--error-format", "short", CASE),
             "--engine=thir does not support --error-format",
@@ -137,16 +148,28 @@ def test_engine_thir_recusa_antes_da_toolchain() -> None:
 
 
 def test_engine_tree_executa_o_tree_walk() -> None:
-    oracle = run_cli("--interpret", CASE)
+    oracle = run_cli("--engine=tree", CASE)
     subcommand = run_cli("run", "--engine=tree", CASE)
-    legacy = run_cli("--engine=tree", CASE)
 
-    for result in (subcommand, legacy):
-        assert (result.returncode, result.stdout, result.stderr) == (
-            oracle.returncode,
-            oracle.stdout,
-            oracle.stderr,
-        )
+    assert (subcommand.returncode, subcommand.stdout, subcommand.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+
+
+def test_interpret_e_o_avaliador_thir() -> None:
+    """G3: `--interpret` deixou de ser o tree-walk; é o avaliador THIR."""
+    interpret = _process("--interpret", CASE)
+    thir = _process("run", "--engine=thir", CASE)
+    tree = _process("--engine=tree", CASE)
+
+    assert (interpret.returncode, interpret.stdout, interpret.stderr) == (
+        thir.returncode,
+        thir.stdout,
+        thir.stderr,
+    )
+    assert interpret.stdout == tree.stdout
 
 
 def test_run_thir_com_avaliador_falso(tmp_path: Path, monkeypatch: Any) -> None:

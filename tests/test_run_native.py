@@ -214,20 +214,25 @@ def test_sem_anotacao_recusa_com_dica(tmp_path: Path, cache: Path) -> None:
 
     assert strict.returncode == 65
     assert "E3004" in strict.stderr
-    assert "--interpret" in strict.stderr
+    assert "--engine=tree" in strict.stderr
 
-    interpreted = _run(["run", "--interpret", str(script)], cache=cache)
+    interpreted = _run(["run", "--engine=tree", str(script)], cache=cache)
     assert interpreted.returncode == 0
     assert interpreted.stdout == "3\n"
 
 
-def test_json_implica_interpret(tmp_path: Path, cache: Path) -> None:
+def test_json_implica_thir_e_e_recusado_por_flag(tmp_path: Path, cache: Path) -> None:
+    """G3: as flags que implicam interpretação caem no avaliador THIR, que as recusa
+    por nome (ADR-0157 §6) — nunca redireciona em silêncio."""
     script = _write(tmp_path, "fn soma(a, b) {\n  return a + b\n}\nprint(soma(1, 2))\n")
 
     result = _run(["run", "--json", str(script)], cache=cache)
+    explicit = _run(["run", "--engine=tree", "--json", str(script)], cache=cache)
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == "3\n"
+    assert result.returncode == 2
+    assert "--engine=thir does not support --json" in result.stderr
+    assert explicit.returncode == 0
+    assert explicit.stdout == "3\n"
     assert not _binaries(cache)
 
 
@@ -288,7 +293,7 @@ def test_paridade_de_canais_com_o_interpretador(name: str, tmp_path: Path, cache
     arguments = ["run", str(script)]
     if script_args:
         arguments.extend(["--", script_args])
-    interpreted = ["run", "--interpret", str(script)]
+    interpreted = ["run", "--engine=tree", str(script)]
     if script_args:
         interpreted.extend(["--", script_args])
 
@@ -308,7 +313,7 @@ def test_warnings_nao_vazam_no_aot(tmp_path: Path, cache: Path) -> None:
     )
 
     compiled = _run(["run", str(script)], cache=cache)
-    oracle = _run(["run", "--interpret", str(script)], cache=cache)
+    oracle = _run(["run", "--engine=tree", str(script)], cache=cache)
     strict = _run(["run", "-Werror", str(script)], cache=cache)
 
     assert compiled.returncode == oracle.returncode == 0
@@ -322,7 +327,7 @@ def test_debug_muda_a_aceitacao_e_a_chave(tmp_path: Path, cache: Path) -> None:
 
     wrapped = _run(["run", str(script)], cache=cache)
     checked = _run(["run", "--debug", str(script)], cache=cache)
-    oracle = _run(["run", "--interpret", "--debug", str(script)], cache=cache)
+    oracle = _run(["run", "--engine=tree", "--debug", str(script)], cache=cache)
 
     assert wrapped.returncode == 0
     assert wrapped.stdout.strip() == "-9223372036854775808"
@@ -361,7 +366,7 @@ def test_sigint_sai_130_nos_dois_motores(tmp_path: Path, cache: Path) -> None:
     script = _write(tmp_path, 'io.writeErr("ready\\n")\nwhile (true) {\n}\n')
     environment = _environment(cache)
 
-    for arguments in (["run", str(script)], ["run", "--interpret", str(script)]):
+    for arguments in (["run", str(script)], ["run", "--engine=tree", str(script)]):
         process = _spawn(arguments, environment)
         assert process.stderr is not None
         ready, _, _ = select.select([process.stderr], [], [], 240)
@@ -416,7 +421,7 @@ def test_default_de_interface_com_corpo_vazio(tmp_path: Path, cache: Path) -> No
         'print("ok")\n',
     )
 
-    interpreted = _run(["run", "--interpret", str(script)], cache=cache)
+    interpreted = _run(["run", "--engine=tree", str(script)], cache=cache)
     compiled = _run(["run", str(script)], cache=cache)
 
     assert compiled.returncode == 0, compiled.stderr
@@ -444,7 +449,7 @@ def test_sem_toolchain_recusa_com_dica(tmp_path: Path, cache: Path) -> None:
     # nunca um traceback nem "internal lowering error".
     assert result.returncode == 65
     assert "E4004" in result.stderr
-    assert "--interpret" in result.stderr
+    assert "--engine=tree" in result.stderr
     assert "Traceback" not in result.stderr
     assert "internal lowering error" not in result.stderr
 

@@ -78,8 +78,12 @@ issue.
 ## Próximo (Next)
 
 - **F3 — THIR eval em Loxia (codename `loxvm`)** ([#284](https://github.com/loxia-lang/loxia/issues/284)):
-  o segundo motor consome o THIR serializado (sem parser) e reproduz o oráculo; portão
-  G1–G4 + soak. As decisões de abertura estão fechadas: o THIR mantém os nós de açúcar
+  **entregue em 2026-12-01** — G1 396/396, G2 declarado pelo dono (6,75 h de fuzz, ~127,5 mil
+  casos check-clean pós-correção), G4 congelou a linguagem em 1.4
+  ([ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)) e o G3 fez
+  `--interpret` ser o avaliador THIR, com o tree-walk congelado em `--engine=tree`
+  ([ADR-0168](adr/0168-g3-interpretar-e-o-avaliador-thir.md)). O segundo motor consome o THIR
+  serializado (sem parser) e reproduz o oráculo. As decisões de abertura estão fechadas: o THIR mantém os nós de açúcar
   ([ADR-0156](adr/0156-sem-desugaring-no-thir.md)), a invocação é
   `run --interpret`/`--engine=thir` com payload em arquivo temporário
   ([ADR-0157](adr/0157-invocacao-e-distribuicao-do-thir-eval.md)), o `std.json` perdeu o

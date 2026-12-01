@@ -320,7 +320,7 @@ def test_stdin_do_oraculo_e_binario_e_vazio(tmp_path: Path) -> None:
     source = tmp_path / "stdin.lx"
     source.write_text("print(io.readUtf8(1))\n", encoding="utf-8")
 
-    result = run_cli("--interpret", str(source))
+    result = run_cli("--engine=tree", str(source))
 
     assert (result.returncode, result.stdout, result.stderr) == (0, "nil\n", "")
 

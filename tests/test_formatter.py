@@ -95,9 +95,9 @@ def test_fmt_hardlines_a_non_block_body(tmp_path: Path) -> None:
 
     path = tmp_path / "caso.lx"
     path.write_text(source, encoding="utf-8")
-    before = run_cli("--interpret", str(path))
+    before = run_cli("--engine=tree", str(path))
     path.write_text(result.text, encoding="utf-8")
-    after = run_cli("--interpret", str(path))
+    after = run_cli("--engine=tree", str(path))
 
     assert before.returncode == after.returncode == 0
     assert before.stdout == after.stdout == "2\n"

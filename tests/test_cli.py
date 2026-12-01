@@ -170,8 +170,8 @@ def test_debug_flag_checks_overflow(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    debug = run_cli("run", "--interpret", "--debug", str(script))
-    release = run_cli("--interpret", str(script))
+    debug = run_cli("run", "--engine=tree", "--debug", str(script))
+    release = run_cli("--engine=tree", str(script))
 
     assert debug.returncode == 70
     assert "Integer overflow." in debug.stderr
@@ -190,7 +190,7 @@ def test_error_format_short_is_one_line_per_diagnostic(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--error-format=short", str(script))
+    result = run_cli("--engine=tree", "--error-format=short", str(script))
 
     assert result.returncode == 65
     lines = result.stderr.strip().splitlines()
@@ -261,7 +261,7 @@ def test_error_format_json_goes_to_stderr_on_run(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--interpret", "--error-format=json", str(script))
+    result = run_cli("--engine=tree", "--error-format=json", str(script))
 
     assert result.returncode == 70
     assert result.stdout == ""
@@ -279,7 +279,7 @@ def test_runtime_human_uses_the_same_header_as_compilation(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    result = run_cli("--interpret", str(script))
+    result = run_cli("--engine=tree", str(script))
 
     assert result.returncode == 70
     assert result.stderr == ("boom.lx:1:9: error[R1002]: Division by zero not allowed\n")
@@ -293,8 +293,8 @@ def test_color_always_emits_ansi_and_never_does_not(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    colored = run_cli("--color=always", str(script))
-    plain = run_cli("--color=never", str(script))
+    colored = run_cli("--engine=tree", "--color=always", str(script))
+    plain = run_cli("--engine=tree", "--color=never", str(script))
 
     assert "\x1b[" in colored.stderr
     assert "\x1b[" not in plain.stderr
@@ -339,7 +339,7 @@ def test_diagnostics_use_basename_for_files_outside_cwd(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--error-format=short", str(script))
+    result = run_cli("--engine=tree", "--error-format=short", str(script))
 
     assert str(tmp_path) not in result.stderr
     assert result.stderr.startswith("fora.lx:1:11: ")
@@ -359,20 +359,20 @@ def test_max_heap_requires_native_path_on_run(tmp_path: Path) -> None:
     script = tmp_path / "ok.lx"
     script.write_text("print(1);\n", encoding="utf-8")
 
-    result = run_cli("run", "--interpret", "--max-heap=64M", str(script))
+    result = run_cli("run", "--engine=tree", "--max-heap=64M", str(script))
 
     assert result.returncode == 2
-    assert "--max-heap requires the native path" in result.stderr
+    assert "--max-heap requires --engine=native" in result.stderr
 
 
 def test_no_cache_requires_native_path_on_run(tmp_path: Path) -> None:
     script = tmp_path / "ok.lx"
     script.write_text("print(1);\n", encoding="utf-8")
 
-    result = run_cli("run", "--json", "--no-cache", str(script))
+    result = run_cli("run", "--engine=tree", "--json", "--no-cache", str(script))
 
     assert result.returncode == 2
-    assert "--no-cache requires the native path" in result.stderr
+    assert "--no-cache requires --engine=native" in result.stderr
 
 
 def test_keyboard_interrupt_sai_130(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -412,7 +412,7 @@ def test_subcommand_run_executes(tmp_path: Path) -> None:
     script = tmp_path / "run.lx"
     script.write_text("print(1 + 2)\n", encoding="utf-8")
 
-    result = run_cli("run", "--interpret", str(script))
+    result = run_cli("run", "--engine=tree", str(script))
 
     assert result.returncode == 0
     assert result.stdout.strip() == "3"
@@ -669,7 +669,7 @@ def test_timeout_exits_124_with_c0001(tmp_path: Path) -> None:
     script = tmp_path / "loop.lx"
     script.write_text("while (true) {\n}\n", encoding="utf-8")
 
-    result = run_cli("run", "--interpret", str(script), "--timeout=50", "--json")
+    result = run_cli("run", "--engine=tree", str(script), "--timeout=50", "--json")
 
     assert result.returncode == 124
     payload = json.loads(result.stderr)
@@ -681,7 +681,7 @@ def test_timeout_json_lines_emits_c0001(tmp_path: Path) -> None:
     script = tmp_path / "loop.lx"
     script.write_text("while (true) {\n}\n", encoding="utf-8")
 
-    result = run_cli("run", "--interpret", str(script), "--timeout=50", "--json-lines")
+    result = run_cli("run", "--engine=tree", str(script), "--timeout=50", "--json-lines")
 
     assert result.returncode == 124
     events = [json.loads(line) for line in result.stderr.splitlines()]
@@ -737,7 +737,7 @@ def test_run_never_emits_warnings(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("run", "--interpret", str(script))
+    result = run_cli("run", "--engine=tree", str(script))
 
     assert result.returncode == 0
     assert "W1001" not in result.stderr

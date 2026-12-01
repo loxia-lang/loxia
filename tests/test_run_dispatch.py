@@ -96,7 +96,7 @@ def _reporter_with(code: Code) -> Loxia:
 def test_hint_de_anotacao(capsys: pytest.CaptureFixture[str]) -> None:
     _run_failure_hint(_reporter_with(Code.MISSING_ANNOTATION))
 
-    assert "--interpret" in capsys.readouterr().err
+    assert "--engine=tree" in capsys.readouterr().err
 
 
 def test_hint_de_toolchain(capsys: pytest.CaptureFixture[str]) -> None:
@@ -207,7 +207,7 @@ def test_run_native_recusa_sem_anotacao_com_dica(
         _run_native(lox, _args(), source="fn soma(a, b) {\n  return a + b\n}\n")
 
     assert excinfo.value.code == 65
-    assert "--interpret" in capsys.readouterr().err
+    assert "--engine=tree" in capsys.readouterr().err
 
 
 def test_cache_da_run_fica_na_raiz_configurada(

@@ -114,7 +114,7 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
     )
     assert blocked.returncode == 65
     assert "E4004" in blocked.stderr
-    assert "--interpret" in blocked.stderr
+    assert "--engine=tree" in blocked.stderr
 
     # A rota THIR também recusa sem toolchain e aponta a saída explícita; nunca cai
     # no tree-walk em silêncio (ADR-0157 §4).
@@ -132,7 +132,7 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
     assert "--engine=tree" in thir_blocked.stderr
 
     result = subprocess.run(
-        [str(venv / "bin" / "loxia"), "run", "--interpret", str(work / "programa.lx")],
+        [str(venv / "bin" / "loxia"), "run", "--engine=tree", str(work / "programa.lx")],
         cwd=work,
         capture_output=True,
         text=True,

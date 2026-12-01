@@ -88,8 +88,8 @@ I1 holds **inside** the budget.
 the Python interpreter and resolver are frozen — no new features, only regression fixes that
 keep the corpus byte-identical and hardening with no observable change. New features are
 Loxia code (F5+); the frozen corpus is the executable specification. The only pending
-behavioural change is G3 (`--interpret`/`loxia test` moving to the THIR evaluator, with
-`--engine=tree` as the explicit oracle).
+behavioural change — G3 — landed (`--interpret` is the THIR evaluator, `--engine=tree` the
+explicit oracle; [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)).
 
 **Admission gate** (needs all four): does not violate I1–I4 · fits semantics the LLVM backend
 can reproduce (or comes with a verifiable plan) · the absence genuinely hurts (not symmetry
@@ -196,7 +196,8 @@ cause bugs when forgotten:
 Python **3.13** (`.python-version`, `pyproject.toml`). The code uses PEP 695 generics.
 
 `loxia run` compiles with the native backend by default (ADR-0149/ADR-0152); the
-tree-walk is the oracle and runs under `--interpret`. Programs that do not pass the strict
+tree-walk is the oracle and runs under `--engine=tree` (G3: `--interpret` is the THIR
+evaluator, [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). Programs that do not pass the strict
 check (missing annotations, declared backend gaps) are refused by `run` with a hint, never
 silently interpreted. `--engine=native|thir|tree` selects the engine during the transition
 (ADR-0157): `thir` serializes the THIR to the Loxia evaluator (`loxia_core/thir_eval/`) and
@@ -204,7 +205,7 @@ refuses, per flag, what the evaluator does not implement yet — it never falls 
 
 ```bash
 uv run main.py                  # REPL
-uv run main.py script.lx        # run a script (compiles; --interpret = tree-walk)
+uv run main.py script.lx        # run a script (compiles; --interpret = THIR eval)
 uv run python -m loxia          # same, via package
 uv run main.py --version        # loxia 1.3.0
 uv run main.py --dump-ast s.lx  # AST as S-expression, no execution

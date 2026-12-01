@@ -517,7 +517,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--interpret",
         action="store_true",
-        help="executa no tree-walk em vez de compilar (equivalente a 'run --interpret')",
+        help="executa no avaliador THIR em vez de compilar (alias de --engine=thir)",
     )
     parser.add_argument(
         "--engine",
@@ -579,10 +579,10 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
             "--interpret",
             action="store_true",
             help=(
-                "executa no tree-walk (oráculo/legado) em vez de compilar; "
-                "--json, --json-lines, --error-format diferente de human, "
-                "--stdin e --color=always já implicam isto; --sandbox roda no "
-                "tree-walk ou no avaliador com --engine=thir"
+                "executa no avaliador THIR (loxvm) em vez de compilar; "
+                "--json, --json-lines, --error-format diferente de human e "
+                "--color=always já implicam isto; --sandbox roda no avaliador; "
+                "--engine=tree usa o tree-walk congelado (oráculo)"
             ),
         )
         groups.execution.add_argument(
@@ -591,7 +591,8 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
             default=None,
             help=(
                 "motor de execução: native (padrão) compila; thir avalia o THIR do "
-                "checker Python; tree é a árvore congelada (equivalente a --interpret)"
+                "checker Python (padrão de --interpret); tree é a árvore congelada "
+                "(oráculo)"
             ),
         )
         groups.execution.add_argument(
@@ -953,7 +954,12 @@ def _validate_engine(
     *,
     command: str,
 ) -> None:
-    """Regras do `--engine` (e do `--keep-thir`), iguais nos dois parsers do `run`."""
+    """Regras do `--engine` (e do `--keep-thir`), iguais nos dois parsers do `run`.
+
+    G3: `--interpret` e as flags que implicam interpretação caem no avaliador THIR; cada
+    flag que ele não implementa é **recusada pelo nome** (ADR-0157 §6), nunca redirecionada
+    em silêncio. `--engine=tree` é a saída explícita para o oráculo congelado.
+    """
     engine = getattr(args, "engine", None)
     keep = getattr(args, "keep_thir", None)
     if command != "run":
@@ -962,12 +968,15 @@ def _validate_engine(
         if keep is not None:
             parser.error("--keep-thir is only supported by run")
         return
-    if getattr(args, "interpret", False) and engine is not None:
-        parser.error("--interpret is the tree-walk alias and cannot be combined with --engine")
+    interpret = getattr(args, "interpret", False)
+    if interpret and engine is not None:
+        parser.error("--interpret is the THIR-eval alias and cannot be combined with --engine")
     if engine is None:
-        if keep is not None:
+        if keep is not None and not interpret:
             parser.error("--keep-thir requires --engine=thir")
-        return
+        if not interpret and not _tree_only_flags(args):
+            return
+        engine = "thir"
     if keep is not None and engine != "thir":
         parser.error(f"--keep-thir requires --engine=thir (got --engine={engine})")
     if engine == "native":
@@ -984,9 +993,10 @@ def _validate_engine(
             parser.error("--no-cache requires --engine=native")
         return
     # `thir`: o avaliador ainda não implementa estas flags; recusa por flag. `--sandbox`
-    # é aplicado pelo próprio avaliador (via LOX_THIR_SANDBOX), não pelo CLI.
+    # é aplicado pelo próprio avaliador (via LOX_THIR_SANDBOX) e `--stdin` é do front end
+    # (a fonte entra por stdin, o payload vai no arquivo temporário), não do motor.
     for flag in _tree_only_flags(args):
-        if flag == "--sandbox":
+        if flag in ("--sandbox", "--stdin"):
             continue
         parser.error(f"--engine=thir does not support {flag} yet; use --engine=tree")
     if getattr(args, "debug", False):

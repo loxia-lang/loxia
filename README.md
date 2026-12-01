@@ -126,7 +126,7 @@ command's flags (grouped by purpose) and examples. The legacy invocation
 
 | Command | Purpose | Main flags |
 | --- | --- | --- |
-| `loxia run FILE` | Compile with the native backend and run the binary (content-addressed cache); `--engine=thir` runs the THIR eval, `--engine=tree` (or `--interpret`) runs the tree-walk | `--engine=native\|thir\|tree`, `--keep-thir`, `--interpret`, `--no-cache`, `--max-heap`, `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
+| `loxia run FILE` | Compile with the native backend and run the binary (content-addressed cache); `--engine=thir` (or `--interpret`) runs the THIR eval, `--engine=tree` runs the frozen tree-walk (oracle) | `--engine=native\|thir\|tree`, `--keep-thir`, `--interpret`, `--no-cache`, `--max-heap`, `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia repl` | Interactive session (`loxia` alone does the same) | `--debug`, `--module-path`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia new NAME` | Create a project (`loxia.toml`, `.gitignore`, `src/main.lx`, `loxia.lock`) | `--name`, `--no-git`, `--lib`, `--json` |
 | `loxia init [DIR]` | Initialize a project in an existing directory | `--name`, `--no-git`, `--lib`, `--json` |
@@ -263,16 +263,16 @@ source .lx
    ├─ resolver → lexical depths
    ├─ checker (--check) → type errors before execution
    ├─ backend (run; --emit) → LLVM IR → object → cc → native binary
-   └─ interpreter (--interpret, REPL) → effects
+   └─ THIR eval (--interpret) / tree-walk (--engine=tree, REPL) → effects
 ```
 
 `loxia run` compiles by default (ADR-0149); the interpreter is the normative
-specification (`--interpret`, REPL and the differential oracle) and the backend consumes
+specification (`--engine=tree`, REPL and the differential oracle) and the backend consumes
 the same checker types. This is what makes the differential corpus meaningful instead of
 cosmetic.
 
 The engines are selectable for the transition: `--engine=native` (default) compiles,
-`--engine=tree` is the frozen tree-walk (the old `--interpret`) and `--engine=thir` feeds
+`--engine=tree` is the frozen tree-walk (the oracle) and `--engine=thir`/`--interpret` feeds
 the serialized THIR to the evaluator written in Loxia ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),
 [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)); `--keep-thir PATH`
 writes the payload for debugging. The THIR route still refuses, per flag, what the

@@ -516,9 +516,9 @@ diagnostic suggests the explicit `as` cast. The `loxia test` pre-check always ru
 `loxia run` compiles with the backend by default ([ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md),
 [ADR-0152](../adr/0152-run-aot-aceitacao-flags-e-cache.md)): the AOT path uses the **strict**
 check of `build`, so a missing annotation (`E3004`) is exit 65 with a hint pointing at
-`--interpret`; a real type error blocks the same way; an error the interpreter would raise
+`--engine=tree`; a real type error blocks the same way; an error the interpreter would raise
 anyway (`lowerable`, e.g. `1 + true`) is deferred and becomes the same `Rxxxx`/exit 70 in the
-binary. `run --interpret` keeps the gradual check: a missing annotation stays silent (`Any`),
+binary. `run --engine=tree` keeps the gradual check: a missing annotation stays silent (`Any`),
 and the same deferral applies. There is no silent fallback between engines.
 
 `--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
@@ -527,7 +527,7 @@ ones); the `--help` of `run` says so. `--sandbox` is honored by the tree-walk an
 `--engine=thir` the evaluator applies the profile to the program before executing the
 primitive (the CLI does not execute the program, so it cannot enforce it); the denial message
 and exit are the same as the tree-walk's. Without `llvmlite`/`libgc`/`cc` the AOT path refuses
-with `E4004` and an install hint, and `--interpret` still runs; a **cache hit does not consult
+with `E4004` and an install hint, and `--engine=tree` still runs; a **cache hit does not consult
 the toolchain** (the stored binary is standalone), so that refusal applies to a cold build and
 to `--no-cache`. `run` does not print warnings in either engine (I1 compares stderr); `-Werror`
 therefore does not change `run` acceptance, only `check`/`build`. The REPL checks each
