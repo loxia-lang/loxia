@@ -269,6 +269,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/std_json_pretty_depth.lx",
         "tests/cases/std_paths.lx",
         "tests/cases/std_property.lx",
+        "tests/cases/property_failure_trace.lx",
         "tests/cases/std_contracts.lx",
         "tests/cases/std_contracts_property.lx",
         "tests/cases/std_contracts_pilot.lx",
