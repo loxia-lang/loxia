@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# check_pr_title — valida o título de PR (Conventional Commits) em Loxia.
+# check_pr_title — dogfood do módulo `regex` (ADR-0131), não é o check do CI.
 #
-# Dogfood do módulo `regex` (ADR-0131). Lê o título de `args()[0]` ou de `PR_TITLE`;
-# exit 0 quando válido, 1 com a razão no stderr. O check em Python (`tools/
-# check_pr_title.py`) continua no CI até este rodar verde por um release.
+# A validação de título do CI e do pre-commit vive em `loxia-lang/ci`
+# (`checks/pr_title.lx`, em Loxia puro). Este arquivo fica como exercício do motor
+# `regex` e é coberto por `tests/test_regex_dogfood.py`; lê `args()[0]` ou
+# `PR_TITLE`, exit 0 quando válido e 1 com a razão no stderr.
 
 import regex
 
@@ -11,7 +12,7 @@ import std.strings as strings
 
 val PATTERN = "^([a-z]+)(\\([a-z0-9][a-z0-9-]*\\))?!?: (\\S.*)$"
 
-# Mesma ordem de `tools/conventional.py` (sorted(TYPES)) para a mensagem bater.
+# Mesma ordem de `TYPES` do check compartilhado (`loxia-lang/ci`) para a mensagem bater.
 val TYPES = [
   "build",
   "chore",
