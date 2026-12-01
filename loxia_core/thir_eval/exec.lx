@@ -364,6 +364,11 @@ fn declareClass(state: EvalState, node: Any) -> Nil {
   var superclass: ClassValue? = nil
   if field(node, "superclass") != nil {
     val superName = textField(field(node, "superclass"))
+    # A superclasse é sempre um identificador: o tree-walk avalia a variável (R1003
+    # quando o nome não está ligado) e só depois exige que seja classe (R1014).
+    if not state.hasName(superName) and not state.nativeClasses.has(superName) {
+      state.fail("R1003", "Undefined variable '${superName}'.", field(node, "superclass_span"))
+    }
     superclass = state.classForName(superName)
     if superclass == nil {
       state.fail("R1014", "Superclass must be a class.", field(node, "superclass_span"))

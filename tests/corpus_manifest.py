@@ -181,6 +181,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/errors/pow_overflow.lx",
         "tests/cases/errors/shift_count.lx",
         "tests/cases/std_jsonrpc_data.lx",
+        "tests/cases/cast_module_class.lx",
         "tests/cases/std_test_any.lx",
         "tests/cases/selfhost_ast_enum.lx",
         "tests/cases/selfhost_ast_generic_enum.lx",
