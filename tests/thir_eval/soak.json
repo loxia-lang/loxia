@@ -417,6 +417,24 @@
       "seed": 1796146932,
       "soak": false,
       "timeout": 5
+    },
+    {
+      "cases": 106145,
+      "checked": 87632,
+      "commit": "23878765ccc9a614286e89f6fdf07969f5568822",
+      "corpus_hash": "b09e6fb6ec2c745e514e70af070787dd8d2360fc5778efbc6b8ca89fdcd945f3",
+      "date": "2026-12-01",
+      "divergences": [],
+      "duration_s": 10802,
+      "engine_hash": "222e39f4e643eeb8b32542229d68220511f7878516856857cfe05be4b39cb188",
+      "jobs": 8,
+      "kind": "fuzz",
+      "mutator": "ast",
+      "ref": "soak",
+      "run_id": "2026-12-01-23878765ccc9-fuzz-001",
+      "seed": 1796147609,
+      "soak": false,
+      "timeout": 5
     }
   ],
   "schema_version": 1
