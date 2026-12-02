@@ -129,6 +129,18 @@ def test_executa_e_propaga_o_exit_code(tmp_path: Path) -> None:
     assert _execute_native(lox, _args(), Path("/bin/false")) == 1
 
 
+def test_executa_falha_do_popen_vira_e4002(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lox, _entry = _lox(tmp_path)
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise OSError(13, "EACCES")
+
+    monkeypatch.setattr("loxia.cli_commands.subprocess.Popen", boom)
+
+    assert _execute_native(lox, _args(), Path("/bin/true")) == 65
+    assert any(item.code is Code.BACKEND_INTERNAL for item in lox.reporter.batch().diagnostics)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="usa /bin/sleep")
 def test_timeout_mata_o_processo_com_124(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

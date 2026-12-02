@@ -597,6 +597,7 @@ def test_json_lines_nativo_emite_start_diagnostico_e_summary(tmp_path: Path, cac
     events = [json.loads(line) for line in result.stderr.splitlines()]
     assert [event["event"] for event in events] == ["start", "diagnostic", "summary"]
     assert events[1]["code"] == "R1002"
+    assert events[2]["engine"] == "native"
 
 
 @pytest.mark.parametrize("flag", ["--error-format=short", "--color=always"])
@@ -618,6 +619,7 @@ def test_short_e_cor_nativos_batem_com_tree_e_thir(flag: str, tmp_path: Path, ca
     [
         ('fn f() -> Nil {\n  raise Exception("boom")\n}\nf()\n', "R1010"),
         ('fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n', "R1016"),
+        ('fn main() -> Result[Int, String] {\n  return Result.Err("")\n}\n', "R1016"),
     ],
 )
 def test_json_nativo_r1010_r1016_batem_com_o_tree(
@@ -676,3 +678,58 @@ def test_stdin_nativo_usa_o_display_path(
     assert native_span["file"] == tree_span["file"] == (file_name or "<stdin>")
     assert native_span["start"]["line"] == tree_span["start"]["line"] == 1
     assert native_span["start"]["column"] == tree_span["start"]["column"]
+
+
+def test_json_nativo_oom_emite_r1000(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "var xs: List[Int] = []\nwhile (true) {\n  xs.push(1)\n}\n")
+
+    result = _run(["run", "--json", "--max-heap", "32M", str(script)], cache=cache, timeout=120)
+
+    assert result.returncode == 70
+    payload = json.loads(result.stderr)
+    diagnostic = payload["diagnostics"][0]
+    assert diagnostic["code"] == "R1000"
+    assert diagnostic["message"] == "Out of memory."
+    assert payload["engine"] == "native"
+
+
+def test_json_nativo_r1015_bate_com_o_tree(cache: Path) -> None:
+    case = ROOT / "tests" / "cases" / "stack_overflow.lx"
+
+    native = _run(["run", "--json", str(case)], cache=cache, timeout=120)
+    tree = _run(["run", "--engine=tree", "--json", str(case)], cache=cache, timeout=120)
+
+    assert native.returncode == tree.returncode == 70
+    native_diagnostic = json.loads(native.stderr)["diagnostics"][0]
+    tree_diagnostic = json.loads(tree.stderr)["diagnostics"][0]
+    assert native_diagnostic["code"] == tree_diagnostic["code"] == "R1015"
+    assert native_diagnostic["message"] == tree_diagnostic["message"] == "Stack overflow."
+    assert native_diagnostic["trace"] == tree_diagnostic["trace"]
+    assert native_diagnostic["span"]["start"]["line"] == tree_diagnostic["span"]["start"]["line"]
+
+
+def test_json_nativo_escapa_aspas_newline_e_barra(tmp_path: Path, cache: Path) -> None:
+    script = _write(
+        tmp_path,
+        'fn f() -> Nil {\n  raise Exception("a\\"b\\nc\\td\\\\e")\n}\nf()\n',
+    )
+
+    native = _run(["run", "--json", str(script)], cache=cache, timeout=120)
+    tree = _run(["run", "--engine=tree", "--json", str(script)], cache=cache, timeout=120)
+
+    assert native.returncode == tree.returncode == 70
+    native_message = json.loads(native.stderr)["diagnostics"][0]["message"]
+    tree_message = json.loads(tree.stderr)["diagnostics"][0]["message"]
+    assert native_message == tree_message
+    assert '"' in native_message and "\n" in native_message and "\t" in native_message
+
+
+def test_json_nativo_timeout_emite_c0001(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "while (true) {}\n")
+
+    result = _run(["run", "--json", "--timeout=50", str(script)], cache=cache, timeout=60)
+
+    assert result.returncode == 124
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "native"
+    assert payload["diagnostics"][0]["code"] == "C0001"

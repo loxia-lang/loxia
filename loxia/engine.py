@@ -1046,6 +1046,7 @@ class Loxia:
                 success=success,
                 batch=batch,
                 revision=self._revision if revision is None else revision,
+                engine=engine,
                 extra=extra,
             )
             return
@@ -1106,6 +1107,7 @@ class Loxia:
         success: bool,
         batch: DiagnosticBatch,
         revision: int,
+        engine: str | None = None,
         extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
         diagnostics = self._envelope_diagnostics(batch, extra)
@@ -1122,21 +1124,20 @@ class Loxia:
             lines.append(self._jsonl(payload))
 
         errors, warnings = self._count_severities(diagnostics)
-        lines.append(
-            self._jsonl(
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "event": "summary",
-                    "command": command,
-                    "success": success,
-                    "exit_code": exit_code,
-                    "errors": errors,
-                    "warnings": warnings,
-                    "suppressed": batch.suppressed,
-                    "revision": revision,
-                }
-            )
-        )
+        summary: dict[str, object] = {
+            "schema_version": SCHEMA_VERSION,
+            "event": "summary",
+            "command": command,
+            "success": success,
+            "exit_code": exit_code,
+            "errors": errors,
+            "warnings": warnings,
+            "suppressed": batch.suppressed,
+            "revision": revision,
+        }
+        if engine is not None:
+            summary["engine"] = engine
+        lines.append(self._jsonl(summary))
         stream = self._json_stream(command)
         stream.write("\n".join(lines) + "\n")
         stream.flush()

@@ -37,6 +37,14 @@ def _text(record: Mapping[str, object], key: str) -> str:
     return value
 
 
+def _message(record: Mapping[str, object]) -> str:
+    """A mensagem pode ser vazia (`main -> Err("")`); o schema aceita `""`."""
+    value = record.get("message")
+    if not isinstance(value, str):
+        raise RecordError("missing or invalid 'message'.")
+    return value
+
+
 def _positive_int(record: Mapping[str, object], key: str) -> int:
     value = record.get(key)
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -126,7 +134,7 @@ def record_to_diagnostic(record: Mapping[str, object]) -> dict[str, object]:
     code = _text(record, "code")
     if _CODE.match(code) is None:
         raise RecordError("invalid 'code'.")
-    message = _text(record, "message")
+    message = _message(record)
     help_value = record.get("help")
     if help_value is not None and not isinstance(help_value, str):
         raise RecordError("invalid 'help'.")

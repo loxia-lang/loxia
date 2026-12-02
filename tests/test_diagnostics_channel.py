@@ -86,6 +86,12 @@ def test_record_to_diagnostic_keeps_help_and_hides_an_absolute_file() -> None:
     assert not Path(cast(str, frames[0]["file"])).is_absolute()
 
 
+def test_record_to_diagnostic_accepts_an_empty_message() -> None:
+    diagnostic = record_to_diagnostic(_record(message=""))
+
+    assert diagnostic["message"] == ""
+
+
 def test_record_to_diagnostic_accepts_exit_records_without_a_span() -> None:
     diagnostic = record_to_diagnostic({"kind": "exit", "code": "R1016", "message": "boom"})
 

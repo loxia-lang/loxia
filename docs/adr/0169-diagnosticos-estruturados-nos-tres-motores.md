@@ -32,11 +32,12 @@ declarou que `--json`, `--json-lines`, `--error-format` ≠ `human`, `--sandbox`
 o avaliador THIR e passou a **recusar as flags pelo nome**, deixando `loxia test` e o
 `loxia_run` do MCP explicitamente no oráculo congelado.
 
-O que existe hoje, verificado no checkout:
+O que existia **no início da decisão** (histórico; a implementação está em §9 e nas
+emendas abaixo):
 
 1. O THIR **já** aplica `--sandbox` e recebe `--stdin`; a dívida é `--json`,
    `--json-lines`, `--error-format`, `--color=always` e `--debug`
-   ([`_tree_only_flags`](../../loxia/cli_args.py)).
+   (o roteamento de flags que existia em `cli_args.py`).
 2. O envelope do `run` só é emitido quando há diagnóstico e sempre no **stderr**
    ([`JSON_ON_STDOUT = {"check"}`](../../loxia/engine.py)); um `run --json` que termina com
    sucesso não emite envelope nenhum. O MCP, por consequência, não tem

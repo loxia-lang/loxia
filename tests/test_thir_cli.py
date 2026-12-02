@@ -854,6 +854,23 @@ def test_engine_thir_trace_has_no_ansi_and_matches_the_tree(tmp_path: Path) -> N
     assert "\x1b[" not in payload.stderr
 
 
+@requires_toolchain
+def test_engine_thir_json_main_err_aceita_mensagem_vazia(tmp_path: Path) -> None:
+    case = tmp_path / "main_empty.lx"
+    case.write_text(
+        'fn main() -> Result[Int, String] {\n  return Result.Err("")\n}\n', encoding="utf-8"
+    )
+    tree = _cli("run", "--engine=tree", "--json", str(case))
+
+    result = _cli("run", "--engine=thir", "--json", str(case))
+
+    assert result.returncode == tree.returncode == 70
+    thir = json.loads(result.stderr)["diagnostics"][0]
+    expected = json.loads(tree.stderr)["diagnostics"][0]
+    assert thir["code"] == expected["code"] == "R1016"
+    assert thir["message"] == expected["message"] == ""
+
+
 def test_engine_thir_json_out_keeps_program_channels(tmp_path: Path) -> None:
     case = tmp_path / "io.lx"
     case.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")

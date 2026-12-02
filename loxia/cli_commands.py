@@ -343,9 +343,15 @@ def _execute_native(
             start_new_session=os.name == "posix",
             env=child_env,
         )
-    except OSError as error:  # pragma: no cover - defensivo (binário do cache)
-        print(f"error: cannot execute '{binary.name}': {error}", file=sys.stderr)
-        sys.exit(65)
+    except OSError:
+        # Caminho defensivo (binário do cache removido entre locate e exec): vira
+        # diagnóstico no envelope, nunca texto humano misturado ao canal JSON.
+        lox.reporter.backend_error(
+            None,
+            "internal error: cannot execute the native binary.",
+            code=Code.BACKEND_INTERNAL,
+        )
+        return 65
     try:
         code = process.wait(timeout=milliseconds / 1000 if milliseconds else None)
     except subprocess.TimeoutExpired:
@@ -449,7 +455,12 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
                     extra = sink.diagnostics()
                 except RecordError as error:
                     extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
-                if code == 65 and not extra and _empty_sink(sink.path):
+                if (
+                    code == 65
+                    and not extra
+                    and _empty_sink(sink.path)
+                    and not lox.reporter.batch().diagnostics
+                ):
                     extra = [
                         internal_diagnostic(
                             "the native runtime failed without a diagnostic record."
