@@ -89,7 +89,9 @@ the Python interpreter and resolver are frozen — no new features, only regress
 keep the corpus byte-identical and hardening with no observable change. New features are
 Loxia code (F5+); the frozen corpus is the executable specification. The only pending
 behavioural change — G3 — landed (`--interpret` is the THIR evaluator, `--engine=tree` the
-explicit oracle; [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)).
+explicit oracle; [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). An issue that
+asks for a feature on the frozen surface is triaged as regression/hardening, F5–F6 rescope, or
+closed with a justification (ADR-0167 amendment, 2026-12-02).
 
 **Admission gate** (needs all four): does not violate I1–I4 · fits semantics the LLVM backend
 can reproduce (or comes with a verifiable plan) · the absence genuinely hurts (not symmetry

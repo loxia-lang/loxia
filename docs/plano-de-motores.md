@@ -103,6 +103,19 @@ Dependências que não podem ser ignoradas:
 - **F6 é o maior risco.** Se escorregar, o Nível 1 do self-host já está entregue e o Python
   só não foi totalmente aposentado.
 
+### Triagem de issues vs freeze (2026-12-02)
+
+O [ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela a superfície
+na 1.4; issue que peça feature nela não entra no Python. A disposição de cada uma fica
+registrada aqui para a fila não prometer o que a fase não entrega:
+
+| Issue | Pedido | Disposição | Fase |
+| --- | --- | --- | --- |
+| [#320](https://github.com/loxia-lang/loxia/issues/320) | `mod.Type` em posição de tipo | aberta; gramática no front, resolução no checker | F5 + F6 |
+| [#322](https://github.com/loxia-lang/loxia/issues/322) | pré-declaração de campos e assinaturas | aberta; só depois da paridade (mudança de aceitação) | pós-F6 |
+| [#353](https://github.com/loxia-lang/loxia/issues/353) | import do módulo raiz | B (docs/scaffold) agora; A/C no loader | pós-F5 |
+| [#378](https://github.com/loxia-lang/loxia/issues/378) | `loxia test` no THIR | espera a exceção declarada do ADR-0168 §4 | F5 |
+
 ## Medição F0 (2026-11-27)
 
 `run` AOT com cache ([#244](https://github.com/loxia-lang/loxia/issues/244),

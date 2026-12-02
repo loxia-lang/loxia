@@ -2214,3 +2214,16 @@ Intervalo: `b184edf..` (congelamento 1.4, ADR-0167).
   `fuzz`/`fuzz-watch` que chegaram no #371 não tocam no `Makefile` de cobertura.
 
 <!-- triaged: b184edf -->
+
+## 2026-12-02 — triagem de issues vs congelamento
+
+Sem intervalo de código: emenda do ADR-0167, tabela no plano de motores e campo novo no
+template de feature. As issues foram comentadas no GitHub com a disposição.
+
+- `docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md` — **updated**: emenda com
+  as três disposições e o princípio "exceção só para soundness".
+- `docs/plano-de-motores.md` — **updated**: seção "Triagem de issues vs freeze" com #320,
+  #322, #353 e #378.
+- `docs/decisoes.md` — **updated**: o G3 deixou de ser "pendente" e a triagem entrou no
+  resumo.
+- `.github/ISSUE_TEMPLATE/feature.yml` — **updated**: campo obrigatório "Where does it live?".

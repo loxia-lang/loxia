@@ -110,6 +110,10 @@ issue.
 - **F3–F6**: THIR eval em Loxia, compilador Loxia, front Loxia com ponte AST JSON e checker
   Loxia, cada uma com os seus portões. O self-host do `loxia fmt`
   ([ADR-0124](adr/0124-fmt-self-host-e-pacotes-por-repo.md)) anda junto do front.
+- **`mod.Type` e pré-declaração pós-freeze**: nomes de tipo qualificados (#320) depois da
+  paridade de F5/F6 — gramática no front (F5) e resolução no checker (F6), não no Python; a
+  pré-declaração de campos/assinaturas (#322) vem depois da paridade do F6
+  ([ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md), emenda 2026-12-02).
 - **2.0 no LTS** ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)): a 2.0 fica
   adiada para o modo LTS; as quebras da 1.3.0 já saíram e a 1.4 leva a #291. O escopo da 2.0
   será decidido quando a linguagem e o toolchain estiverem prontos.
