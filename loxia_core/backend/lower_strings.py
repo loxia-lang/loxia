@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from loxia_core.backend import llvm_ir
 from loxia_core.backend.lower_base import LoweringBase
@@ -81,9 +81,6 @@ class StringLowering(LoweringBase):
                 function = self._function("lox_str_from_function", _I8_PTR, [_I8_PTR])
                 return Value(ValueType.STRING, self.builder.call(function, [value.llvm]))
             case ValueType.INSTANCE:
-                exception = self._exception_text(value)
-                if exception is not None:
-                    return cast(Value, exception)
                 function = self._function("lox_str_from_instance", _I8_PTR, [_I8_PTR])
                 return Value(ValueType.STRING, self.builder.call(function, [value.llvm]))
             case ValueType.CLASS:

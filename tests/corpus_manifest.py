@@ -111,6 +111,8 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/result_call_arg_inference.lx",
         "tests/cases/match_arm_local.lx",
         "tests/cases/exceptions.lx",
+        "tests/cases/exception_string.lx",
+        "tests/cases/exception_message_unset.lx",
         "tests/cases/exception_site.lx",
         "tests/cases/try_nested_fn_raise.lx",
         "tests/cases/try_handler_raise_finally.lx",
