@@ -115,6 +115,7 @@ registrada aqui para a fila não prometer o que a fase não entrega:
 | [#322](https://github.com/loxia-lang/loxia/issues/322) | pré-declaração de campos e assinaturas | aberta; só depois da paridade (mudança de aceitação) | pós-F6 |
 | [#353](https://github.com/loxia-lang/loxia/issues/353) | import do módulo raiz | B (docs/scaffold) agora; A/C no loader | pós-F5 |
 | [#378](https://github.com/loxia-lang/loxia/issues/378) | `loxia test` no THIR | espera a exceção declarada do ADR-0168 §4 | F5 |
+| [#386](https://github.com/loxia-lang/loxia/issues/386) | cast `Any` → container parametrizado confia no tipo estático (I1/I3) | adiada; witness de elementos nos três motores ([ADR-0170](adr/0170-witness-de-containers-adiado.md)) | pós-F5/F6 |
 
 ## Medição F0 (2026-11-27)
 
