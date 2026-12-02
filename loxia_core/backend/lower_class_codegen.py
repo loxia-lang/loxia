@@ -634,10 +634,30 @@ class ClassCodegenLowering(LoweringBase):
             # global; o init interno do ctor continua sendo o call site da classe.
             self._restore_call_site()
             offset = 1 if layout.local else 0
+            env = llvm_ir.null_pointer()
+            if layout.local and layout.init_node is not None and layout.init_node.captures:
+                # O `init` de uma classe local pode capturar variáveis externas; o
+                # descritor guarda a closure já construída com o env correto (campo 5).
+                # Passar `null` aqui fazia o `init` carregar capturas de um env nulo.
+                assert descriptor is not None
+                desc_struct = self.builder.bitcast(descriptor, _CLASS_DESC.as_pointer())
+                init_closure = self.builder.load(
+                    self.builder.gep(
+                        desc_struct,
+                        [llvm_ir.constant(_I32, 0), llvm_ir.constant(_I32, 5)],
+                    )
+                )
+                closure = self.builder.bitcast(init_closure, _CLOSURE.as_pointer())
+                env = self.builder.load(
+                    self.builder.gep(
+                        closure,
+                        [llvm_ir.constant(_I32, 0), llvm_ir.constant(_I32, 1)],
+                    )
+                )
             self.builder.call(
                 effective.ir,
                 [
-                    llvm_ir.null_pointer(),
+                    env,
                     instance.llvm,
                     *[ctor.args[index] for index in range(offset, len(ctor.args))],
                 ],
@@ -1379,7 +1399,15 @@ class ClassCodegenLowering(LoweringBase):
         if name == "init":
             method = base.init_method
             if method is None:
-                raise BackendError("Superclass has no initializer.", line)
+                # `Exception`/`RuntimeError` são sintéticas e não têm `init`;
+                # o tree-walk falha em runtime, então o lowering não pode
+                # recusar no compile (I4). Mesmo ponto e mensagem do oráculo.
+                self._poison(
+                    expr.method_span,
+                    "Undefined property 'init'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             closure = self.builder.load(
                 self.builder.gep(
                     desc_struct,
@@ -1389,7 +1417,12 @@ class ClassCodegenLowering(LoweringBase):
         else:
             method = base.method(name)
             if method is None:
-                raise BackendError(f"Undefined property '{name}'.", self._line(expr.method_span))
+                self._poison(
+                    expr.method_span,
+                    f"Undefined property '{name}'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             vtable = self.builder.bitcast(
                 self.builder.load(
                     self.builder.gep(

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `raise;` dentro de fn aninhada no `except` relança a exceção do handler.
+fn f() -> Int {
+  try {
+    raise RuntimeError("boom")
+  } except RuntimeError as e {
+    fn g() -> Int {
+      raise;
+      return 0
+    }
+    print(e.message)
+    try {
+      raise;
+    } except RuntimeError as direct {
+      print(direct.site)
+    }
+    try {
+      return g()
+    } except RuntimeError as caught {
+      print(caught.message)
+      print(caught.site)
+    }
+    return 1
+  }
+  return 0
+}
+
+print(f())
+
+# expect: boom
+# expect: tests/cases/try_nested_fn_raise.lx:28:9
+# expect: boom
+# expect: tests/cases/try_nested_fn_raise.lx:18:16
+# expect: 1

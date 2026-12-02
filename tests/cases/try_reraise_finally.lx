@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `raise;` dentro do finally de um try no handler ainda roda o finally externo.
+fn f() -> Int {
+  try {
+    raise RuntimeError("a")
+  } except RuntimeError as e {
+    try {
+      print(e.message)
+    } finally {
+      raise;
+    }
+  } finally {
+    print("outer finally")
+  }
+  return 0
+}
+
+print(f())
+
+# expect: a
+# expect: outer finally
+# expect runtime error: Unhandled exception: RuntimeError: a

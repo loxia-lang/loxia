@@ -81,8 +81,8 @@ missing, not a secret.
 | `l2.5` | 5 |
 | `l3` | 15 |
 | `l4` | 13 |
-| `l5` | 32 |
-| `l6` | 138 |
+| `l5` | 33 |
+| `l6` | 144 |
 | `k0` | 2 |
 | `t1` | 6 |
 | `t2` | 24 |
@@ -90,7 +90,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 5 |
 
-**281 cases** across 14 levels compile and agree; **3 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
+**288 cases** across 14 levels compile and agree; **3 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `local_generic_class` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**

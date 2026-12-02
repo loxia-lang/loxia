@@ -51,9 +51,9 @@ golden case and, for backend features, one case in the differential corpus
 | `l1` | 7 |
 | `l3` | 15 |
 | `l2.5` | 5 |
-| `l6` | 138 |
+| `l6` | 144 |
 | `t7` | 5 |
-| `l5` | 32 |
+| `l5` | 33 |
 | `l4` | 13 |
 | `t1` | 6 |
 | `t2` | 24 |

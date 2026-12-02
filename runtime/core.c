@@ -29,6 +29,16 @@ LoxFrame lox_frames[LOX_MAX_CALL_DEPTH];
 int64_t lox_call_depth = 0;
 LoxTryFrame *lox_current_try = NULL;
 
+/* Handler stack for `raise;`. Unlike `lox_current_try`, it must survive the try
+ * frame pop that runs before the handler body: a nested function called from
+ * `except` still re-raises the exception of the handler that is executing. */
+typedef struct LoxHandlerFrame {
+    LoxException exception;
+    struct LoxHandlerFrame *previous;
+} LoxHandlerFrame;
+
+static LoxHandlerFrame *lox_handler_stack = NULL;
+
 /* Private diagnostics channel (ADR-0169): set by the CLI through the environment. */
 static void lox_diag_begin(void);
 static void lox_diag_emit(const char *file, int32_t line, int32_t column,
@@ -473,6 +483,7 @@ void *lox_try_push(void) {
     frame->previous = lox_current_try;
     frame->active = 1;
     frame->depth = lox_call_depth;
+    frame->handler_stack = lox_handler_stack;
     frame->exception.type_name = NULL;
     frame->exception.instance = NULL;
     frame->exception.message = NULL;
@@ -481,6 +492,7 @@ void *lox_try_push(void) {
     frame->exception.line = 0;
     frame->exception.column = 0;
     frame->exception.trace_depth = 0;
+    frame->exception.site = NULL;
     lox_current_try = frame;
     return frame;
 }
@@ -507,6 +519,24 @@ void lox_try_pop(void *pointer) {
 /* Exception captured by the frame (valid after the longjmp). */
 void *lox_try_exception(void *pointer) {
     return &((LoxTryFrame *)pointer)->exception;
+}
+
+/* Enters an `except` body: `raise;` (also from a nested function) re-raises
+ * this exception. The token returned is passed back to `lox_handler_pop`. */
+void *lox_handler_push(void *exception) {
+    LoxHandlerFrame *frame = lox_alloc(sizeof(LoxHandlerFrame));
+    frame->exception = *(const LoxException *)exception;
+    frame->previous = lox_handler_stack;
+    lox_handler_stack = frame;
+    return frame;
+}
+
+/* Leaves the handler; tolerant of a stack already unwound by a longjmp. */
+void lox_handler_pop(void *pointer) {
+    LoxHandlerFrame *frame = pointer;
+    if (lox_handler_stack == frame) {
+        lox_handler_stack = frame->previous;
+    }
 }
 
 /* User exception instance, or NULL for runtime panics. */
@@ -585,7 +615,16 @@ void *lox_exception_site(int32_t line, int32_t column) {
  * as a `RuntimeError` for `except`. */
 void *lox_exception_site_at(const void *pointer) {
     const LoxException *exception = pointer;
+    if (exception->site != NULL) {
+        return exception->site;
+    }
     return site_string(exception->file, exception->line, exception->column);
+}
+
+/* Non-NULL only for `raise;`: the lowering rewrites the instance `site` with it
+ * when the re-raised exception is caught (ADR-0120). */
+void *lox_exception_rethrow_site(const void *pointer) {
+    return ((const LoxException *)pointer)->site;
 }
 
 /* ---------------------------------------------------------------------------
@@ -614,10 +653,10 @@ void lox_print_prefix_at(const char *file, int32_t line, int32_t column,
  * `file`/`trace_depth` are from the throw point: the longjmp unwinds frames, but
  * the ones in the array remain valid for the trace (ADR-0089).
  */
-void lox_throw_internal_at(const char *file, const char *code,
-                                  void *instance, const char *type_name,
-                                  const char *message, int32_t line,
-                                  int32_t column, int64_t trace_depth) {
+static void lox_throw_at(const char *file, const char *code,
+                         void *instance, const char *type_name,
+                         const char *message, int32_t line,
+                         int32_t column, int64_t trace_depth, void *site) {
     LoxTryFrame *frame = lox_current_try;
     if (frame == NULL) {
         fflush(stdout);
@@ -638,7 +677,20 @@ void lox_throw_internal_at(const char *file, const char *code,
     frame->exception.line = line;
     frame->exception.column = column;
     frame->exception.trace_depth = trace_depth;
+    frame->exception.site = site;
+    /* Um longjmp abandona o corpo do handler em execução: restaura a pilha de
+     * handlers ao estado da entrada do frame de destino. Os `lox_handler_pop`
+     * gerados nesse caminho nunca rodam. */
+    lox_handler_stack = frame->handler_stack;
     longjmp(frame->env, 1);
+}
+
+void lox_throw_internal_at(const char *file, const char *code,
+                                  void *instance, const char *type_name,
+                                  const char *message, int32_t line,
+                                  int32_t column, int64_t trace_depth) {
+    lox_throw_at(file, code, instance, type_name, message, line, column,
+                 trace_depth, NULL);
 }
 
 void lox_throw_internal(const char *code, void *instance,
@@ -655,38 +707,35 @@ void lox_throw(void *instance, const char *type_name, const char *message,
 
 void lox_rethrow(void *exception_pointer, int32_t line, int32_t column) {
     LoxException *exception = exception_pointer;
-    const char *file = lox_current_file();
-    int64_t trace_depth = lox_call_depth;
-    if (exception->code != NULL) {
-        line = exception->line;
-        column = exception->column;
-        file = exception->file;
-        trace_depth = exception->trace_depth;
-    }
+    const char *file = exception->file != NULL ? exception->file : lox_current_file();
+    int32_t use_line = exception->line > 0 ? exception->line : line;
+    int32_t use_column = exception->line > 0 ? exception->column : column;
     lox_throw_internal_at(file, exception->code, exception->instance,
-                          exception->type_name, exception->message, line,
-                          column, trace_depth);
+                          exception->type_name, exception->message, use_line,
+                          use_column, exception->trace_depth);
 }
 
 /* `raise;` dentro de `except`: reemite a exceção como valor de usuário
- * (R1010), não como o panic original (R1002/R1014 etc.). */
+ * (R1010), não como o panic original (R1002/R1014 etc.). O site acompanha o
+ * ponto do `raise;` (o call site do frame atual), como no tree-walk (ADR-0120). */
 void lox_raise_value(void *pointer, int32_t line, int32_t column) {
     LoxException *exception = pointer;
-    lox_throw_internal_at(lox_current_file(), NULL, exception->instance,
-                          exception->type_name, exception->message, line,
-                          column, lox_call_depth);
+    void *site = lox_exception_site(line, column);
+    lox_throw_at(lox_current_file(), NULL, exception->instance,
+                 exception->type_name, exception->message, line, column,
+                 lox_call_depth, site);
 }
 
 void lox_raise_current(int32_t line, int32_t column) {
-    LoxTryFrame *frame = lox_current_try;
-    if (frame == NULL) {
+    LoxHandlerFrame *handler = lox_handler_stack;
+    if (handler == NULL) {
         lox_panic(line, column, "R1014", "No exception to re-raise.");
     }
     /* `raise;` re-emits as a user exception; the panic code does not survive. */
-    lox_throw_internal_at(lox_current_file(), NULL, frame->exception.instance,
-                          frame->exception.type_name,
-                          frame->exception.message, line, column,
-                          lox_call_depth);
+    void *site = lox_exception_site(line, column);
+    lox_throw_at(lox_current_file(), NULL, handler->exception.instance,
+                 handler->exception.type_name, handler->exception.message,
+                 line, column, lox_call_depth, site);
 }
 
 /* Entry point: `Err` returned by `main` (ADR-0148). The message is the `String`

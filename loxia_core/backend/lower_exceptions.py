@@ -33,8 +33,6 @@ from loxia_core.thir import (
 
 
 class ExceptionLowering(LoweringBase):
-    _handler_exception: Any | None
-
     def _prepare_exception_classes(self) -> None:
         if "Exception" in self._classes:
             return
@@ -223,20 +221,47 @@ class ExceptionLowering(LoweringBase):
             self.builder.cbranch(matched, body, next_block)
             handler_blocks.append(body)
             self.builder = llvm_ir.builder(body)
+            handler_frame: Any | None = None
+            handler_caught: Any | None = None
+            if stmt.finally_body is not None:
+                # Uma exceção que escapa do handler também precisa rodar o
+                # `finally` deste `try`; o frame principal já foi desempilhado
+                # antes do despacho, então o corpo do handler ganha o seu.
+                handler_frame = self.builder.call(self._function("lox_try_push", _I8_PTR, []), [])
+                handler_buffer = self.builder.call(
+                    self._function("lox_try_buffer", _I8_PTR, [_I8_PTR]),
+                    [handler_frame],
+                )
+                handler_setjmp = self._function("_setjmp", _I32, [_I8_PTR])
+                handler_setjmp.attributes.add("returns_twice")
+                handler_status = self.builder.call(handler_setjmp, [handler_buffer])
+                handler_normal = self._control.new_block(self._function_ir, "except.normal")
+                handler_caught = self._control.new_block(self._function_ir, "except.finally")
+                handler_ok = self.builder.icmp_signed(
+                    "==", handler_status, llvm_ir.constant(_I32, 0)
+                )
+                self.builder.cbranch(handler_ok, handler_normal, handler_caught)
+                self.builder = llvm_ir.builder(handler_normal)
             self._scopes.append({})
             handler_context = self._push_cleanup(
-                None,
+                handler_frame,
                 stmt.finally_body,
                 scopes_depth=len(self._scopes) - 1,
             )
             previous_handler = self._handler_exception
             self._handler_exception = exception
+            handler_token = self.builder.call(
+                self._function("lox_handler_push", _I8_PTR, [_I8_PTR]), [exception]
+            )
+            handler_context.handler = handler_token
             try:
                 binding_desc = TypeDesc(ValueType.INSTANCE, class_name=clause.type_name)
                 handler_name = self._decl_name(clause.decl)
                 if self._decl(clause.decl).cell:
                     cell = self._alloc_cell()
-                    self._bind_handler_exception(exception, self._cell_pointer(cell, binding_desc))
+                    self._bind_handler_exception(
+                        exception, self._cell_pointer(cell, binding_desc), binding_desc
+                    )
                     handler_binding = Binding(
                         cell,
                         ValueType.INSTANCE,
@@ -245,7 +270,7 @@ class ExceptionLowering(LoweringBase):
                     )
                 else:
                     slot = self.builder.alloca(_I8_PTR, name=handler_name)
-                    self._bind_handler_exception(exception, slot)
+                    self._bind_handler_exception(exception, slot, binding_desc)
                     handler_binding = Binding(
                         slot,
                         ValueType.INSTANCE,
@@ -262,6 +287,15 @@ class ExceptionLowering(LoweringBase):
                     # região do handler também já saiu quando o finally roda (o
                     # caminho continua em `end`, na profundidade de fora).
                     self._scopes.pop()
+                    if handler_frame is not None:
+                        self.builder.call(
+                            self._function("lox_try_pop", _VOID, [_I8_PTR]),
+                            [handler_frame],
+                        )
+                    self.builder.call(
+                        self._function("lox_handler_pop", _VOID, [_I8_PTR]),
+                        [handler_token],
+                    )
                     self._pop_cleanup(handler_context)
                     popped = True
                     self._emit_finally(stmt, end, None)
@@ -270,6 +304,19 @@ class ExceptionLowering(LoweringBase):
                 if not popped:
                     self._scopes.pop()
                     self._pop_cleanup(handler_context)
+            if handler_frame is not None:
+                assert handler_caught is not None
+                self.builder = llvm_ir.builder(handler_caught)
+                self.builder.call(
+                    self._function("lox_try_pop", _VOID, [_I8_PTR]),
+                    [handler_frame],
+                )
+                handler_error = self.builder.call(
+                    self._function("lox_try_exception", _I8_PTR, [_I8_PTR]),
+                    [handler_frame],
+                )
+                self._pop_cleanup(handler_context)
+                self._emit_finally(stmt, end, handler_error)
             self.builder = llvm_ir.builder(next_block)
 
         # Nenhum handler: finally e rethrow.
@@ -287,11 +334,13 @@ class ExceptionLowering(LoweringBase):
             self.builder.unreachable()
         self.builder = llvm_ir.builder(end)
 
-    def _bind_handler_exception(self, exception: Any, binding: Any) -> None:
+    def _bind_handler_exception(self, exception: Any, binding: Any, desc: TypeDesc) -> None:
         """Liga `except Tipo as e`: instância do usuário ou `RuntimeError` novo.
 
         `lox_panic` (divisão por zero etc.) não tem instância, só `type_name` e
-        `message`; sem esta materialização, `e.message` desreferenciava NULL.
+        `message`; sem esta materialização, `e.message` desreferenciava NULL. Um
+        `raise;` também reescreve o `site` da instância com o call site atual
+        (ADR-0120), que o tree-walk já faz ao recriar o valor.
         """
         raw = self.builder.call(
             self._function("lox_exception_instance", _I8_PTR, [_I8_PTR]),
@@ -333,6 +382,25 @@ class ExceptionLowering(LoweringBase):
         instance = self.builder.phi(_I8_PTR, "except.value")
         instance.add_incoming(raw, instance_end)
         instance.add_incoming(constructed, runtime_end)
+        handler_layout = self._classes.get(desc.class_name or "")
+        handler_site = handler_layout.field("site") if handler_layout is not None else None
+        if handler_site is not None:
+            override = self.builder.call(
+                self._function("lox_exception_rethrow_site", _I8_PTR, [_I8_PTR]),
+                [exception],
+            )
+            has_override = self.builder.icmp_signed("!=", override, llvm_ir.null_pointer())
+            update = self._control.new_block(self._function_ir, "except.site")
+            after = self._control.new_block(self._function_ir, "except.site.end")
+            self.builder.cbranch(has_override, update, after)
+            self.builder = llvm_ir.builder(update)
+            self._store_field(
+                Value(ValueType.INSTANCE, instance, class_name=desc.class_name),
+                handler_site,
+                Value(ValueType.STRING, override),
+            )
+            self.builder.branch(after)
+            self.builder = llvm_ir.builder(after)
         self.builder.store(instance, binding)
 
     def _emit_finally(

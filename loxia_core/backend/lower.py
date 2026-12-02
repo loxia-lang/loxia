@@ -477,6 +477,11 @@ class Lowerer(
                     self._function("lox_try_pop", _VOID, [_I8_PTR]),
                     [cleanup.frame],
                 )
+            if cleanup.handler is not None:
+                self.builder.call(
+                    self._function("lox_handler_pop", _VOID, [_I8_PTR]),
+                    [cleanup.handler],
+                )
             if cleanup.finally_body is not None:
                 # O `finally` é léxico: o corpo do `try` já saiu de escopo. Sem
                 # truncar, o `depth` gravado pelo resolver aponta para o slot errado.

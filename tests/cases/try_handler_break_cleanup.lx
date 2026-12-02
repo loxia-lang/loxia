@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `break` no handler desempilha o handler; um `raise;` posterior usa o externo.
+fn f() -> String {
+  var g: fn() -> String = fn() -> String {
+    return ""
+  }
+  try {
+    raise RuntimeError("outer")
+  } except RuntimeError as outer {
+    for i in 0..1 {
+      try {
+        raise RuntimeError("inner")
+      } except RuntimeError as inner {
+        g = fn() -> String {
+          raise;
+          return outer.message + inner.message + str(i)
+        }
+        break
+      } finally {
+        print("inner finally")
+      }
+    }
+    try {
+      return g()
+    } except RuntimeError as caught {
+      return caught.message
+    }
+  }
+  return ""
+}
+
+print(f())
+
+# expect: inner finally
+# expect: outer
