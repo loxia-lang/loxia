@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -63,6 +63,7 @@ help:
 	@echo "make coverage-ratchet          mede e falha abaixo dos pisos por arquivo"
 	@echo "make coverage-update           sobe os pisos até a cobertura medida"
 	@echo "make coverage-ratchet-backend  piso do backend Python (exige libgc)"
+	@echo "make regen                     regrava todo artefato gerado (comando único)"
 	@echo "make docs-sync                 regenera níveis, catálogo, stdlib e índice"
 	@echo "make docs-index                regenera loxia/_spec/index.json e site/public/llms.txt"
 	@echo "make docs-build                build do site Starlight em site/dist"
@@ -73,6 +74,7 @@ help:
 	@echo "make stdlib-docs               regenera docs/stdlib/"
 	@echo "make features                  regenera a matriz/snapshot de cobertura de features"
 	@echo "make codes                     regenera o catálogo em docs/spec/erros.md"
+	@echo "make levels                    regenera docs/spec/garantias.md (níveis do corpus)"
 	@echo "make primitives                regenera runtime/kernel_gen.h da tabela"
 	@echo "make grammar                   regenera a grammar TextMate de editors/grammar/"
 	@echo "make grammar-assets            empacota a grammar + SHA256SUMS em dist/ (release)"
@@ -216,12 +218,35 @@ coverage-update-backend: coverage-backend
 	COVERAGE_FILE=.coverage.backend uv run coverage json -o .coverage.backend.json
 	uv run python tools/coverage_ratchet.py --baseline coverage-baseline-backend.toml --report .coverage.backend.json --update
 
-docs-sync:
+# Artefatos gerados: um alvo por arquivo derivado, e `regen` encadeia todos. Sem isso,
+# cada `make` de geração repetia a receita de outro alvo e a lista de comandos que o
+# contribuidor precisa lembrar crescia a cada artefato novo — quem seguia CONTRIBUTING.md
+# deixava a árvore vermelha. A ordem importa (o índice lê o catálogo, o catálogo lê os
+# níveis), então a sequência usa sub-make: `make -j` paralelizaria pré-requisitos.
+# Ficam de fora, por não serem derivação: `baseline`, `coverage-update*` e `grammar-assets`
+# (empacota em dist/, que não é versionado).
+levels:
 	uv run python docs/_hooks/levels.py --write
-	uv run python docs/_hooks/codes.py --write
-	uv run python docs/_hooks/stdlib.py --write
-	uv run python tools/feature_coverage.py --write
-	uv run python tools/docs_index.py --write
+
+docs-sync:
+	@$(MAKE) --no-print-directory levels
+	@$(MAKE) --no-print-directory codes
+	@$(MAKE) --no-print-directory stdlib-docs
+	@$(MAKE) --no-print-directory features
+	@$(MAKE) --no-print-directory docs-index
+
+regen:
+	@uv run python -c "import llvmlite" 2>/dev/null || { \
+		echo "regen: falta o extra llvm (ll-snapshot); rode 'uv sync --extra llvm'"; exit 1; }
+	@$(MAKE) --no-print-directory thir-snapshot
+	@$(MAKE) --no-print-directory ll-snapshot
+	@$(MAKE) --no-print-directory oracle-update
+	@$(MAKE) --no-print-directory primitives
+	@$(MAKE) --no-print-directory grammar
+	@$(MAKE) --no-print-directory ast-schema
+	@$(MAKE) --no-print-directory thir-schema
+	@$(MAKE) --no-print-directory docs-sync
+	@echo "regen: artefatos regravados; revise o diff com git status"
 
 features:
 	uv run python tools/feature_coverage.py --write
