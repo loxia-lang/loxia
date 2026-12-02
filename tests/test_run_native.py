@@ -222,10 +222,11 @@ def test_sem_anotacao_recusa_com_dica(tmp_path: Path, cache: Path) -> None:
     assert interpreted.stdout == "3\n"
 
 
-def test_json_roda_no_avaliador_thir(tmp_path: Path, cache: Path) -> None:
-    """`--json` implica o avaliador THIR (G3/ADR-0168), que agora o implementa
-    (ADR-0169); o pacote nativo não é tocado."""
-    script = _write(tmp_path, "fn soma(a, b) {\n  return a + b\n}\nprint(soma(1, 2))\n")
+def test_json_roda_no_nativo(tmp_path: Path, cache: Path) -> None:
+    """`--json` agora compila no nativo (ADR-0169); o THIR fica no `--engine=thir`."""
+    script = _write(
+        tmp_path, "fn soma(a: Int, b: Int) -> Int {\n  return a + b\n}\nprint(soma(1, 2))\n"
+    )
 
     result = _run(["run", "--json", str(script)], cache=cache)
     tree = _run(["run", "--engine=tree", "--json", str(script)], cache=cache)
@@ -233,32 +234,106 @@ def test_json_roda_no_avaliador_thir(tmp_path: Path, cache: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert tree.returncode == 0, tree.stderr
     assert result.stdout == "3\n"
-    thir_payload = json.loads(result.stderr)
+    native_payload = json.loads(result.stderr)
     tree_payload = json.loads(tree.stderr)
-    assert thir_payload["schema_version"] == 2
-    assert thir_payload["engine"] == "thir"
+    assert native_payload["schema_version"] == 2
+    assert native_payload["engine"] == "native"
     assert tree_payload["engine"] == "tree"
-    assert thir_payload["success"] is True
-    assert not _binaries(cache)
+    assert native_payload["success"] is True
+    assert _binaries(cache)
 
 
-def test_sandbox_implica_interpret(tmp_path: Path, cache: Path) -> None:
+def test_sandbox_no_nativo_usa_a_mesma_mensagem(tmp_path: Path, cache: Path) -> None:
     script = _write(tmp_path, 'print(fs.exists("."))\n')
 
-    result = _run(["run", "--sandbox", str(script)], cache=cache)
+    plain = _run(["run", str(script)], cache=cache)
+    sandboxed = _run(["run", "--sandbox", str(script)], cache=cache)
+    tree = _run(["run", "--engine=tree", "--sandbox", str(script)], cache=cache)
 
-    assert result.returncode == 70
-    assert "not available in sandbox mode" in result.stderr
+    assert plain.returncode == 0
+    assert plain.stdout == "true\n"
+    assert sandboxed.returncode == tree.returncode == 70
+    assert sandboxed.stderr == tree.stderr
+    assert "not available in sandbox mode" in sandboxed.stderr
+    # O perfil de build entra na chave: os dois binários convivem no cache.
+    assert len(_binaries(cache)) >= 2
 
 
-def test_stdin_implica_interpret(cache: Path) -> None:
-    source = "fn soma(a, b) {\n  return a + b\n}\nprint(soma(1, 2))\n"
+def test_stdin_no_nativo(tmp_path: Path, cache: Path) -> None:
+    source = "fn soma(a: Int, b: Int) -> Int {\n  return a + b\n}\nprint(soma(1, 2))\n"
 
     result = _run(["run", "--stdin", "--file-name", "demo.lx"], cache=cache, stdin=source)
+    tree = _run(
+        ["run", "--engine=tree", "--stdin", "--file-name", "demo.lx"],
+        cache=cache,
+        stdin=source,
+    )
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == "3\n"
-    assert not _binaries(cache)
+    second = _run(["run", "--stdin", "--file-name", "demo.lx"], cache=cache, stdin="print(4)\n")
+
+    assert result.returncode == tree.returncode == 0
+    assert result.stdout == tree.stdout == "3\n"
+    assert second.returncode == 0
+    assert second.stdout == "4\n"
+    assert _binaries(cache)
+
+
+def test_json_nativo_paridade_de_nucleo_com_tree_e_thir(tmp_path: Path, cache: Path) -> None:
+    script = _write(
+        tmp_path,
+        "fn f(n: Int) -> Float {\n"
+        "  if n == 0 { return 1 / 0 }\n"
+        "  return g(n - 1)\n"
+        "}\n"
+        "fn g(n: Int) -> Float {\n"
+        "  return f(n)\n"
+        "}\n"
+        "print(f(3))\n",
+    )
+
+    runs = {
+        engine: _run(["run", f"--engine={engine}", "--json", str(script)], cache=cache)
+        for engine in ("tree", "thir", "native")
+    }
+
+    def core(payload: dict[str, object]) -> list[tuple[object, ...]]:
+        diagnostics = payload["diagnostics"]
+        assert isinstance(diagnostics, list)
+        result: list[tuple[object, ...]] = []
+        for item in diagnostics:
+            assert isinstance(item, dict)
+            span = item["span"] or {}
+            start = span.get("start") or {}
+            result.append(
+                (
+                    item["code"],
+                    item["phase"],
+                    item["message"],
+                    span.get("file"),
+                    start.get("line"),
+                    start.get("column"),
+                    item["trace"],
+                )
+            )
+        return result
+
+    payloads = {engine: json.loads(run.stderr) for engine, run in runs.items()}
+    assert {payload["engine"] for payload in payloads.values()} == {"tree", "thir", "native"}
+    assert core(payloads["native"]) == core(payloads["tree"]) == core(payloads["thir"])
+
+
+def test_json_nativo_com_json_out_e_erro_de_runtime(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "print(1 / 0)\n")
+    envelope = tmp_path / "envelope.json"
+
+    result = _run(["run", "--json", "--json-out", str(envelope), str(script)], cache=cache)
+
+    assert result.returncode == 70
+    assert result.stdout == ""
+    assert result.stderr == ""
+    payload = json.loads(envelope.read_text(encoding="utf-8"))
+    assert payload["engine"] == "native"
+    assert payload["diagnostics"][0]["code"] == "R1002"
 
 
 def test_lacuna_pending_recusa_declarada(cache: Path) -> None:
@@ -469,3 +544,135 @@ def test_determinismo_do_run_aot(tmp_path: Path, cache: Path) -> None:
     assert first.returncode == second.returncode == 0
     assert first.stdout == second.stdout == "3\n"
     assert str(cache) not in first.stdout + first.stderr
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'print(fs.exists("."))',
+        'io.readFile("README.md")',
+        'io.writeFile("x", "y")',
+        'process.spawn(["true"])',
+        "term.size()",
+    ],
+)
+def test_sandbox_no_nativo_nega_as_mesmas_primitivas(
+    source: str, tmp_path: Path, cache: Path
+) -> None:
+    script = _write(tmp_path, source + "\n")
+    name = source.removeprefix("print(").split("(")[0]
+
+    runs = {
+        engine: _run(["run", f"--engine={engine}", "--sandbox", str(script)], cache=cache)
+        for engine in ("tree", "thir", "native")
+    }
+
+    assert {run.returncode for run in runs.values()} == {70}
+    assert runs["native"].stderr == runs["tree"].stderr == runs["thir"].stderr
+    assert f"{name}() is not available in sandbox mode." in runs["native"].stderr
+
+
+def test_sem_toolchain_json_emite_e4004(tmp_path: Path, cache: Path) -> None:
+    script = _annotated(tmp_path)
+    empty = tmp_path / "sem-cc-json"
+    empty.mkdir()
+
+    result = _run(
+        ["run", "--no-cache", "--json", str(script)], cache=cache, env={"PATH": str(empty)}
+    )
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "native"
+    assert payload["diagnostics"][0]["code"] == "E4004"
+    assert "--engine=tree" not in result.stderr
+
+
+def test_json_lines_nativo_emite_start_diagnostico_e_summary(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "print(1 / 0)\n")
+
+    result = _run(["run", "--json-lines", str(script)], cache=cache)
+
+    assert result.returncode == 70
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    assert [event["event"] for event in events] == ["start", "diagnostic", "summary"]
+    assert events[1]["code"] == "R1002"
+
+
+@pytest.mark.parametrize("flag", ["--error-format=short", "--color=always"])
+def test_short_e_cor_nativos_batem_com_tree_e_thir(flag: str, tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "print(1 / 0)\n")
+
+    runs = {
+        engine: _run(["run", f"--engine={engine}", flag, str(script)], cache=cache)
+        for engine in ("tree", "thir", "native")
+    }
+
+    assert {run.returncode for run in runs.values()} == {70}
+    assert runs["native"].stderr == runs["tree"].stderr == runs["thir"].stderr
+    assert "\x1b[" not in runs["native"].stderr
+
+
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        ('fn f() -> Nil {\n  raise Exception("boom")\n}\nf()\n', "R1010"),
+        ('fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n', "R1016"),
+    ],
+)
+def test_json_nativo_r1010_r1016_batem_com_o_tree(
+    source: str, code: str, tmp_path: Path, cache: Path
+) -> None:
+    script = _write(tmp_path, source)
+
+    native = _run(["run", "--json", str(script)], cache=cache)
+    tree = _run(["run", "--engine=tree", "--json", str(script)], cache=cache)
+
+    assert native.returncode == tree.returncode == 70
+    native_payload = json.loads(native.stderr)
+    tree_payload = json.loads(tree.stderr)
+    native_diagnostic = native_payload["diagnostics"][0]
+    tree_diagnostic = tree_payload["diagnostics"][0]
+
+    def span_core(span: object) -> tuple[object, object, object] | None:
+        if not isinstance(span, dict):
+            return None
+        start = span.get("start") or {}
+        assert isinstance(start, dict)
+        return (span.get("file"), start.get("line"), start.get("column"))
+
+    assert native_diagnostic["code"] == tree_diagnostic["code"] == code
+    assert native_diagnostic["message"] == tree_diagnostic["message"]
+    assert span_core(native_diagnostic["span"]) == span_core(tree_diagnostic["span"])
+    assert native_diagnostic["trace"] == tree_diagnostic["trace"]
+
+
+def test_json_nativo_os_exit_emite_envelope_vazio(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "os.exit(65)\n")
+
+    result = _run(["run", "--json", str(script)], cache=cache)
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "native"
+    assert payload["diagnostics"] == []
+
+
+@pytest.mark.parametrize("file_name", ["demo.lx", None])
+def test_stdin_nativo_usa_o_display_path(
+    file_name: str | None, tmp_path: Path, cache: Path
+) -> None:
+    source = "print(1 / 0)\n"
+    arguments = ["run", "--stdin", "--json"]
+    if file_name is not None:
+        arguments += ["--file-name", file_name]
+
+    native = _run([*arguments], cache=cache, stdin=source)
+    tree = _run(["run", "--engine=tree", *arguments[1:]], cache=cache, stdin=source)
+
+    assert native.returncode == tree.returncode == 70
+    native_span = json.loads(native.stderr)["diagnostics"][0]["span"]
+    tree_span = json.loads(tree.stderr)["diagnostics"][0]["span"]
+    assert native_span["file"] == tree_span["file"] == (file_name or "<stdin>")
+    assert native_span["start"]["line"] == tree_span["start"]["line"] == 1
+    assert native_span["start"]["column"] == tree_span["start"]["column"]
