@@ -18,11 +18,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o envelope JSON
   passa a `schema_version: 2`, com `engine` em `run` e `end`/`offset` **opcionais** para
   diagnóstico de runtime produzido pelo motor (que só conhece a posição inicial). `run
-  --json`/`--json-lines` passam a emitir **sempre** (sucesso incluso) e o `run` ganha
+  --json`/`--json-lines` passam a emitir **sempre** (sucesso incluso) — hoje com
+  `--engine=tree`; as fatias #375/#376 liberam THIR/nativo — e o `run` ganha
   `--json-out=PATH`, que grava o envelope num arquivo e deixa o stdout/stderr do programa
   intactos; em `--json-lines`, o evento `start` sai **antes** de executar (sobrevive a
-  timeout/kill). O canal privado de registros do motor (arquivo lateral) entra com as fatias
-  do THIR (#375) e do nativo (#376).
+  timeout/kill). O `loxia_run` do MCP passa a consumir o envelope por `--json-out` e a
+  devolvê-lo em `structuredContent.result` (o conteúdo da tool fica só com o
+  stdout/stderr do programa). O canal privado de registros do motor (arquivo lateral) entra
+  com as fatias do THIR (#375) e do nativo (#376).
 - **G3: `--interpret` é o avaliador THIR** ([#284](https://github.com/loxia-lang/loxia/issues/284),
   [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)): `--interpret` virou alias
   de `--engine=thir`; o tree-walk congelado só roda com `--engine=tree` (oráculo) e o REPL

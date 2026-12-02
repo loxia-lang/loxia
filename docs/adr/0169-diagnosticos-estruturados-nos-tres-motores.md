@@ -134,7 +134,9 @@ aberta.
   programa.
 - `--json-lines`: `start` antes de executar (para sobreviver a um kill), `diagnostic` por
   registro e `summary` no fim.
-- `check`/`ast`/`fmt` continuam no stdout (não há saída de programa).
+- `check` continua no stdout; os demais comandos mantêm o stream atual (o diagnóstico de
+  `run`, `fmt` e `ast` vai ao stderr, porque o stdout pode ser do programa, do IR ou do
+  texto formatado).
 
 ### 4. Matriz de flags: uma semântica por motor, sem "ainda não"
 
@@ -218,11 +220,12 @@ matriz (até lá, `--stdin` continua no THIR, declarado).
 
 ### 9. Sequência: três fatias
 
-1. **CLI/envelope** ([#374](https://github.com/loxia-lang/loxia/issues/374)): canal lateral
-   (parser e `DiagnosticsSink` exercitados por um produtor de teste), `--json-out`, envelope
-   sempre, `engine`, schema v2. Valida no tree; o produtor THIR entra na fatia 2.
-2. **THIR/MCP** ([#375](https://github.com/loxia-lang/loxia/issues/375)): registros no
-   avaliador, flags liberadas, THIR gradual, `loxia_run` no motor novo.
+1. **CLI/envelope** ([#374](https://github.com/loxia-lang/loxia/issues/374)): `--json-out`,
+   envelope sempre, `engine`, schema v2; o MCP passa a consumir o envelope pelo `--json-out`
+   (sem trocar o motor). Valida no tree; o canal lateral e o produtor THIR entram na fatia 2.
+2. **THIR/MCP** ([#375](https://github.com/loxia-lang/loxia/issues/375)): canal lateral
+   (`DiagnosticsSink`/parser, `RecordError` → `E4002`), registros no avaliador, flags
+   liberadas, THIR gradual, `loxia_run` no motor novo.
 3. **Nativo** ([#376](https://github.com/loxia-lang/loxia/issues/376)): perfil de
    diagnóstico no runtime C, sandbox de build, `--stdin`, remoção dos fallbacks de
    `_native_requested`.

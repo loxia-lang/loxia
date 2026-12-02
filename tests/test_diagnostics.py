@@ -22,6 +22,7 @@ from loxia_core.diagnostics.diagnostic import (
     Trace,
 )
 from loxia_core.diagnostics.render import (
+    build_envelope,
     render_batch,
     render_human,
     render_json,
@@ -385,6 +386,54 @@ def test_render_json_omits_an_unknown_offset() -> None:
     )
 
     assert payload["diagnostics"][0]["span"]["start"] == {"line": 1, "column": None}
+
+
+def test_envelope_without_end_matches_the_v2_schema() -> None:
+    path = Path(__file__).resolve().parent.parent / "schema" / "diagnostics-v2.json"
+    validator = jsonschema.Draft202012Validator(json.loads(path.read_text(encoding="utf-8")))
+    payload = build_envelope(
+        command="run",
+        success=False,
+        exit_code=70,
+        engine="thir",
+        diagnostics=[
+            {
+                "code": "R1002",
+                "phase": "runtime",
+                "severity": "error",
+                "message": "Division by zero not allowed",
+                "span": {"file": "x.lx", "start": {"line": 1, "column": 8}},
+                "labels": [],
+                "notes": [],
+                "help": None,
+                "trace": None,
+                "fixes": [],
+            }
+        ],
+        errors=1,
+        warnings=0,
+        suppressed=0,
+    )
+
+    validator.validate(payload)
+
+
+def test_v2_schema_rejects_extra_keys_and_v1() -> None:
+    path = Path(__file__).resolve().parent.parent / "schema" / "diagnostics-v2.json"
+    validator = jsonschema.Draft202012Validator(json.loads(path.read_text(encoding="utf-8")))
+    payload = build_envelope(
+        command="check",
+        success=True,
+        exit_code=0,
+        diagnostics=[],
+        errors=0,
+        warnings=0,
+        suppressed=0,
+    )
+
+    assert validator.is_valid(payload)
+    assert not validator.is_valid({**payload, "extra": 1})
+    assert not validator.is_valid({**payload, "schema_version": 1})
 
 
 def test_render_json_trace_is_structured() -> None:

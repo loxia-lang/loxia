@@ -219,11 +219,12 @@ def _position_json(position: Position) -> dict[str, int | None]:
     return payload
 
 
-def _span_json(span: Span, *, include_end: bool = True) -> dict[str, object]:
-    payload: dict[str, object] = {"file": span.file, "start": _position_json(span.start)}
-    if include_end:
-        payload["end"] = _position_json(span.end)
-    return payload
+def _span_json(span: Span) -> dict[str, object]:
+    return {
+        "file": span.file,
+        "start": _position_json(span.start),
+        "end": _position_json(span.end),
+    }
 
 
 def _trace_json(trace: Trace | None) -> dict[str, object] | None:
