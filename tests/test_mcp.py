@@ -730,6 +730,38 @@ def test_notifications_are_ignored_and_eof_exits_cleanly() -> None:
         closed(process)
 
 
+def test_child_env_forwards_the_build_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = (
+        "LOX_BUILD_CACHE",
+        "LOX_BUILD_CACHE_MAX",
+        "LOX_CARGO",
+        "XDG_CACHE_HOME",
+        "CC",
+        "CPATH",
+        "LIBRARY_PATH",
+    )
+    for name in names:
+        monkeypatch.setenv(name, f"/tmp/{name}")
+
+    env = mcp_module._child_env()
+
+    for name in names:
+        assert env[name] == f"/tmp/{name}"
+
+
+def test_warm_evaluator_swallows_an_ensure_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Boom:
+        def ensure(self) -> None:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(mcp_module, "_EVALUATOR_WARMED", False)
+    monkeypatch.setattr("loxia.thir_eval.Evaluator", lambda: Boom())
+
+    mcp_module._warm_evaluator()
+
+    assert mcp_module._EVALUATOR_WARMED is True
+
+
 def test_run_without_toolchain_returns_the_e4004_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
     envelope = {
         "schema_version": 2,
