@@ -249,6 +249,14 @@ def _thir_reference(case: Case, timeout: int) -> tuple[int, str, str]:
         return _run(["build", "--emit=thir", "-o", str(output), case.path], timeout)
 
 
+_DIAGNOSTIC_CODE = re.compile(r"error\[([A-Z][0-9]{4})\]")
+
+
+def _diagnostic_codes(stderr: str) -> set[str]:
+    """Códigos do build estrito, para separar uma recusa real de só E3004."""
+    return set(_DIAGNOSTIC_CODE.findall(stderr))
+
+
 def _first_line(text: str) -> str:
     stripped = text.strip()
     return stripped.splitlines()[0] if stripped else ""
@@ -376,7 +384,11 @@ def run_case(
                 detail="oracle timeout",
             )
         actual = _engine(case, case_timeout)
-        if actual[0] == 65 and "E4004" in actual[2]:
+        if (
+            actual[0] == 65
+            and "E4004" in actual[2]
+            and _diagnostic_codes(reference[2]) == {"E3004"}
+        ):
             if toolchain_missing is None:
                 toolchain_missing = _toolchain_missing()
             if toolchain_missing:

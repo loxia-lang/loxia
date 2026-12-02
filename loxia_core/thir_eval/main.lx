@@ -45,6 +45,7 @@ fn start() -> Nil {
     }
   }
   val diagnostics = Diagnostics(diagnosticsFormat, diagnosticsFile)
+  diagnostics.begin()
   if len(argv) <= payloadIndex {
     abort(diagnostics, "E4002", "the THIR evaluator needs a payload path.")
     return

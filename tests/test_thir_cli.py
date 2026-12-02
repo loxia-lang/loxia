@@ -825,6 +825,35 @@ def test_engine_thir_json_main_err_is_r1016(tmp_path: Path) -> None:
 
 
 @requires_toolchain
+@requires_toolchain
+def test_engine_thir_trace_has_no_ansi_and_matches_the_tree(tmp_path: Path) -> None:
+    case = tmp_path / "trace.lx"
+    case.write_text(
+        "fn f(n: Int) -> Float {\n"
+        "  if n == 0 { return 1 / 0 }\n"
+        "  return g(n - 1)\n"
+        "}\n"
+        "fn g(n: Int) -> Float {\n"
+        "  return f(n)\n"
+        "}\n"
+        "print(f(3))\n",
+        encoding="utf-8",
+    )
+
+    thir = _cli("run", "--engine=thir", "--color=always", str(case))
+    tree = _cli("run", "--engine=tree", "--color=always", str(case))
+    payload = _cli("run", "--engine=thir", "--json", str(case))
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        tree.returncode,
+        tree.stdout,
+        tree.stderr,
+    )
+    assert "  at " in thir.stderr
+    assert "\x1b[" not in thir.stderr
+    assert "\x1b[" not in payload.stderr
+
+
 def test_engine_thir_json_out_keeps_program_channels(tmp_path: Path) -> None:
     case = tmp_path / "io.lx"
     case.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
@@ -839,6 +868,20 @@ def test_engine_thir_json_out_keeps_program_channels(tmp_path: Path) -> None:
 
 
 @requires_toolchain
+@requires_toolchain
+def test_engine_thir_json_os_exit_emits_an_empty_envelope(tmp_path: Path) -> None:
+    case = tmp_path / "exit.lx"
+    case.write_text("os.exit(65)\n", encoding="utf-8")
+
+    result = _cli("run", "--engine=thir", "--json", str(case))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "thir"
+    assert payload["exit_code"] == 65
+    assert payload["diagnostics"] == []
+
+
 def test_engine_thir_json_lines_has_start_and_summary() -> None:
     case = "tests/cases/errors/division_by_zero.lx"
 

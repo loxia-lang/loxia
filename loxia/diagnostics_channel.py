@@ -20,7 +20,7 @@ from pathlib import Path
 from loxia_core.diagnostics.diagnostic import Phase, Severity
 from loxia_core.diagnostics.source import display_path
 
-RECORD_KINDS = frozenset({"diagnostic", "exit"})
+RECORD_KINDS = frozenset({"diagnostic", "exit", "start"})
 _PHASES = frozenset(phase.value for phase in Phase)
 _SEVERITIES = frozenset(severity.value for severity in Severity)
 _CODE = re.compile(r"^[A-Z][0-9]{4}$")
@@ -194,6 +194,8 @@ def read_diagnostics(path: Path) -> list[dict[str, object]]:
             raise RecordError(f"line {number}: invalid JSON.") from None
         if not isinstance(record, dict):
             raise RecordError(f"line {number}: record is not an object.")
+        if record.get("kind") == "start":
+            continue
         diagnostics.append(record_to_diagnostic(record))
     return diagnostics
 

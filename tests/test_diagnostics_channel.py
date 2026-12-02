@@ -157,6 +157,13 @@ def test_read_diagnostics_reports_invalid_utf8_without_the_path(tmp_path: Path) 
     assert "UTF-8" in str(error.value)
 
 
+def test_read_diagnostics_skips_the_start_marker(tmp_path: Path) -> None:
+    path = tmp_path / "diag.jsonl"
+    path.write_text('{"kind":"start"}\n' + json.dumps(_record()) + "\n", encoding="utf-8")
+
+    assert [item["code"] for item in read_diagnostics(path)] == ["R1002"]
+
+
 def test_read_diagnostics_missing_file_is_empty(tmp_path: Path) -> None:
     assert read_diagnostics(tmp_path / "absent.jsonl") == []
 

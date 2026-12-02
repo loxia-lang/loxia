@@ -102,6 +102,22 @@ class Diagnostics {
     this.file = file
   }
 
+  # Marca que o avaliador chegou a rodar. Sem ela, um exit 65 com o arquivo vazio é
+  # falha do canal (E4002); com ela, um `os.exit(65)` do programa é um exit normal.
+  fn begin() -> Nil {
+    if this.format != "json" {
+      return
+    }
+    val record: Map[String, Any] = { "kind": "start" }
+    val failed = match fs.appendText(this.file, json.stringify(record) + "\n") {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      os.exit(65)
+    }
+  }
+
   fn report(
     code: String,
     phase: String,
