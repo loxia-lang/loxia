@@ -327,6 +327,13 @@ CLI recusar antes de chamar o avaliador. Uma decisão precisa dizer o que é "o 
   agora renderiza `<fn display_name>` (o nativo de lista/mapa/bytes segue `<native fn>`,
   como o oráculo). Regressão: `tests/cases/print_bound_method.lx` em `LEVELS/l5`.
 
+- **2026-12-02 — E3004 deixa de ser recusa do `run` (fatia #375, ADR-0169).** O `run
+  --engine=thir` passou a ser gradual: o `build --emit=thir` estrito continua classificando o
+  bloco de recusas, mas a execução compara com o oráculo `--interpret` (o tree-walk), porque
+  um caso recusado só por E3004 agora roda. Uma recusa real (E1001, E3001, ...) continua
+  saindo 65 no oráculo e o avaliador tem que bater. Regressão:
+  `test_recusa_estrita_por_e3004_compara_com_o_oraculo`.
+
 ## Referências
 
 - #289 (a decisão), #284 (F3), #288 (invocação), #270 (F2)
