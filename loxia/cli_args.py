@@ -1056,7 +1056,9 @@ def _validate(
     if args.json_out is not None and not (
         args.json or args.json_lines or args.error_format == "json"
     ):
-        parser.error("--json-out requires --json or --json-lines")
+        parser.error(
+            "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        )
     if args.max_errors < 0:
         parser.error("--max-errors must be non-negative")
     if args.timeout is not None and args.timeout < 0:
@@ -1171,7 +1173,9 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         if legacy_command != "run":
             parser.error("--json-out is only supported by run")
         if not (args.json or args.json_lines or args.error_format == "json"):
-            parser.error("--json-out requires --json or --json-lines")
+            parser.error(
+                "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+            )
     _validate_engine(args, parser, command=legacy_command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")

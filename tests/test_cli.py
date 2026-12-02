@@ -311,7 +311,10 @@ def test_json_out_requires_a_json_format(tmp_path: Path) -> None:
     result = run_cli("run", "--engine=tree", "--json-out", str(tmp_path / "d.json"), str(script))
 
     assert result.returncode == 2
-    assert "--json-out requires --json or --json-lines" in result.stderr
+    assert (
+        "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        in result.stderr
+    )
 
 
 def test_json_out_write_failure_is_internal_and_hides_the_path(tmp_path: Path) -> None:

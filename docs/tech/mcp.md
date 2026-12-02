@@ -55,7 +55,7 @@ stdout; diagnostics and internal errors go to stderr.
 | Tool | Input | Output |
 | --- | --- | --- |
 | `loxia_check` | `source`, optional `file_name`, `timeout_ms` | exact `check --stdin --json` stdout; parsed envelope in `structuredContent.result` |
-| `loxia_run` | `source`, optional `args`, `file_name`, `timeout_ms` | exact stdout/stderr/exit code from `run --stdin --json --sandbox -- ...` |
+| `loxia_run` | `source`, optional `args`, `file_name`, `timeout_ms` | exact program stdout/stderr/exit code from `run --stdin --json --json-out <tmp> --sandbox -- ...`, plus the v2 envelope in `structuredContent.result` and `engine` |
 | `loxia_ast` | `source`, optional `file_name` | exact S-expression from `ast --stdin --json` |
 | `loxia_format` | `source` or `path`, optional `range`/`lines`, `check`, `diff`, `max_width`, `timeout_ms` | formatted text + `TextEdit[]`; range expands to whole hunks; never writes |
 | `loxia_spec` | optional `query`, `limit` | section id/page id/free text searched over `loxia/_spec/index.json` (ADR-0111) |
@@ -64,7 +64,9 @@ stdout; diagnostics and internal errors go to stderr.
 
 For `loxia_check`, `loxia_run` and `loxia_ast`, `structuredContent` preserves the exact
 CLI bytes and the process exit code; the tests compare them with the CLI invocation. The
-server never reimplements parsing, checking or diagnostics.
+server never reimplements parsing, checking or diagnostics. For `loxia_run` the envelope
+goes through `--json-out`, so `content` carries only the program's stdout/stderr and the
+diagnostics (success or error) live in `structuredContent.result`.
 
 `loxia_explain` reads the diagnostic catalog from `loxia/_spec/index.json` on every call
 (there is no process cache), falling back to the in-process enum when the index predates

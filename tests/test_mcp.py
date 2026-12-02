@@ -159,8 +159,9 @@ def test_check_result_is_byte_identical_to_cli() -> None:
             process.wait(timeout=5)
 
 
-def test_run_result_and_args_are_byte_identical_to_cli() -> None:
+def test_run_result_and_args_are_byte_identical_to_cli(tmp_path: Path) -> None:
     source = "print(args())\n"
+    envelope = tmp_path / "envelope.json"
     process = start()
     try:
         result = call(
@@ -174,6 +175,8 @@ def test_run_result_and_args_are_byte_identical_to_cli() -> None:
             "--engine=tree",
             "--stdin",
             "--json",
+            "--json-out",
+            str(envelope),
             "--sandbox",
             "--timeout",
             "10000",
@@ -182,11 +185,30 @@ def test_run_result_and_args_are_byte_identical_to_cli() -> None:
             "beta",
             source=source,
         )
+        cli_envelope = json.loads(envelope.read_text(encoding="utf-8"))
         assert result["isError"] is False
         assert result["structuredContent"]["stdout"] == cli.stdout
         assert result["structuredContent"]["stderr"] == cli.stderr
         assert result["structuredContent"]["exit_code"] == cli.returncode
+        assert result["structuredContent"]["result"] == cli_envelope
+        assert result["structuredContent"]["engine"] == "tree"
         assert result["content"][0]["text"] == cli.stdout
+        assert "schema_version" not in result["content"][0]["text"]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def test_run_error_envelope_is_structured_not_content(tmp_path: Path) -> None:
+    process = start()
+    try:
+        result = call(process, 1, "loxia_run", {"source": "print(1 / 0)\n"})["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"]["result"]["success"] is False
+        assert result["structuredContent"]["result"]["diagnostics"][0]["code"] == "R1002"
+        assert result["structuredContent"]["engine"] == "tree"
+        assert "schema_version" not in result["content"][0]["text"]
     finally:
         if process.poll() is None:
             process.kill()
@@ -222,7 +244,9 @@ def test_run_sandbox_denies_filesystem_and_process() -> None:
             result = call(process, request_id, "loxia_run", {"source": source})["result"]
             assert result["isError"] is True
             assert result["structuredContent"]["exit_code"] == 70
-            assert message in result["structuredContent"]["stderr"]
+            diagnostics = result["structuredContent"]["result"]["diagnostics"]
+            assert message in diagnostics[0]["message"]
+            assert result["structuredContent"]["stderr"] == ""
         assert not (ROOT / "mcp-denied.txt").exists()
     finally:
         if process.poll() is None:
@@ -242,7 +266,8 @@ def test_run_timeout_returns_exit_124() -> None:
         assert result["isError"] is True
         assert result["structuredContent"]["exit_code"] == 124
         assert result["structuredContent"]["timed_out"] is True
-        assert "C0001" in result["structuredContent"]["stderr"]
+        diagnostics = result["structuredContent"]["result"]["diagnostics"]
+        assert diagnostics[0]["code"] == "C0001"
     finally:
         if process.poll() is None:
             process.kill()
@@ -556,7 +581,8 @@ def test_run_stderr_json_is_not_parsed_as_diagnostics() -> None:
         )["result"]
         assert result["isError"] is False
         assert result["structuredContent"]["exit_code"] == 0
-        assert "result" not in result["structuredContent"]
+        assert result["structuredContent"]["stderr"] == '{"x":1}'
+        assert result["structuredContent"]["result"]["diagnostics"] == []
     finally:
         if process.poll() is None:
             process.kill()
