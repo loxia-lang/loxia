@@ -175,8 +175,8 @@ on an uncaught runtime error.
 MCP `2026-07-28` on stdio and exposes:
 
 - `loxia_check` — type-check a source and return the CLI JSON diagnostics;
-- `loxia_run` — run a source in the sandbox profile (no filesystem/process primitives,
-  timeout and resource limits);
+- `loxia_run` — run a source on the THIR evaluator (gradual, like `--engine=tree`) in the
+  sandbox profile (no filesystem/process primitives, timeout and resource limits);
 - `loxia_ast` — parse and return the S-expression AST;
 - `loxia_format` — format a source or a read-only `.lx` path, returning the text and
   exact `TextEdit[]` (optional line range and diff; never writes);
@@ -209,7 +209,9 @@ Or let the client fetch the package from PyPI:
 The MCP Registry manifest is [`server.json`](https://github.com/loxia-lang/loxia/blob/main/server.json); the PyPI package
 `loxia` carries the `loxia-mcp` console script and the packaged docs index.
 
-The server is zero-dependency; check/run/ast results are byte-identical to the CLI. See
+The server itself is zero-dependency; `loxia_run` builds and runs the THIR evaluator, so it
+needs the `llvm` extra (llvmlite, libgc and `cc`) and returns `E4004` without it.
+Check/run/ast results are byte-identical to the CLI. See
 [`docs/tech/mcp.md`](docs/tech/mcp.md) for the protocol, sandbox and limits (ADR-0112).
 
 ## Packages
@@ -275,10 +277,12 @@ The engines are selectable for the transition: `--engine=native` (default) compi
 `--engine=tree` is the frozen tree-walk (the oracle) and `--engine=thir`/`--interpret` feeds
 the serialized THIR to the evaluator written in Loxia ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),
 [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)); `--keep-thir PATH`
-writes the payload for debugging. The THIR route still refuses, per flag, what the
-evaluator does not implement yet (`--json`, `--json-lines`, `--sandbox`, `--stdin`,
-`--debug`, non-human `--error-format` and `--color=always`) and never falls back to another
-engine silently.
+writes the payload for debugging. The THIR route implements `--json`/`--json-lines`,
+`--error-format`, `--color`, `--sandbox` and `--stdin`, and accepts the same gradual
+programs as the tree-walk; `--debug` is the one flag it refuses by meaning (checked
+arithmetic belongs to the compiled engines). It never falls back to another engine
+silently. `--engine=native` still refuses the JSON formats until the native diagnostics
+slice ([#376](https://github.com/loxia-lang/loxia/issues/376)).
 
 ## Documentation
 

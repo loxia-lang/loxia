@@ -59,10 +59,11 @@ the backend yet.`). C compiler failures are sanitized so temporary paths are not
   `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
   `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
   so a killed program still has it. `run --json` always emits the envelope, success
-  included, once the source is read; today that works with `--engine=tree` (the THIR and
-  native engines refuse the JSON formats until they implement them). `--json-out=PATH`
-  writes it to a file and leaves the program's stdout/stderr untouched. Em `fmt` com
-  vários alvos, `--json` agrega num único envelope (com o total no `summary`) e `--json-lines` num único `start` + um único `summary`. Flags:
+  included, once the source is read; the tree-walk and the THIR evaluator emit it (the
+  native engine refuses the JSON formats until the native diagnostics slice, #376).
+  `--json-out=PATH` writes it to a file and leaves the program's stdout/stderr untouched.
+  In `fmt` with multiple targets, `--json` aggregates into one envelope (with the total in
+  `summary`) and `--json-lines` into one `start` + one `summary`. Flags:
   `--error-format=human|short|json`, `--json`, `--json-out`, `--color=auto|always|never`
   (respects `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
 - **Warnings** (`W1xxx`, today `W1001` local never read) have `severity: warning`, exit 0 and

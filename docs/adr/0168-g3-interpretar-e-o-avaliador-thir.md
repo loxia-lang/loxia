@@ -59,3 +59,12 @@ thir × thir (o risco real: um teste que perde o oráculo sem ninguém notar).
 - Os testes diferenciais ficam mais explícitos: cada um nomeia o motor que quer, o que impede
   um "oráculo" acidental em thir.
 - Fecha o G3; a #284 só fecha com o G4 (já entregue) e este ADR.
+
+## Emendas
+
+- **2026-12-02 — fatia #375 (ADR-0169).** As decisões 3 e 4 são substituídas: o avaliador
+  implementa `--json`/`--json-lines`/`--error-format`/`--color` e o `--debug` passa a ser
+  recusado por significado (aritmética checada é dos motores compilados); `--engine=thir`
+  aceita programas graduais como o tree-walk. O `loxia_run` do MCP deixa de fixar
+  `--engine=tree` e passa a rodar no THIR (`--engine=thir`), com o envelope v2; `loxia test`
+  continua no oráculo até a issue de follow-up (a instalação do runner é o que segura).

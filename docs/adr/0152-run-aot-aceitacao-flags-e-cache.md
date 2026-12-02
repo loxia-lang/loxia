@@ -168,6 +168,13 @@ em processo real (`tests/test_run_native.py`).
   runtime; o hit ficar acima de ~150 ms; ou a issue #261 entregar JSON/sandbox no binário (a
   tabela de flags volta a mudar).
 
+## Emendas
+
+- **2026-12-02 — #375/ADR-0169.** A linha de `--json`/`--json-lines`/`--error-format`/
+  `--color` da tabela deixa de cair no tree-walk: sem `--engine`, o `run` as executa no
+  avaliador THIR; o `--engine=tree` explícito continua o oráculo e o nativo segue recusando
+  até #376. `--sandbox`/`--stdin` idem.
+
 ## Referências
 
 - [ADR-0149](0149-motores-primarios-thir-e-congelamento.md) — a decisão de produto.

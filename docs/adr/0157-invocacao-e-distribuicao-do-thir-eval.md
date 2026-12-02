@@ -162,6 +162,12 @@ novo que a F5 tende a apagar, porque o front end em Loxia permite uma REPL intei
   a ser recusa por flag (`--max-heap requires --engine=native`), na mesma matriz de
   `--json`/`--debug`. `--stdin` e `--timeout` seguem naturais.
 
+- **2026-12-02 — as flags de diagnóstico no THIR (fatia #375, ADR-0169).** A decisão 6 e a
+  emenda de `--max-heap` listavam `--json`/`--json-lines`/`--error-format`/`--color` entre as
+  recusas; o avaliador passou a implementá-las (registros por arquivo privado lido pelo CLI).
+  `run --engine=thir` aceita programas graduais como o tree-walk; `--debug` continua recusado
+  por significado. O `--sandbox` continua aplicado pelo avaliador.
+
 ## Referências
 
 - #288 (a decisão), #284 (F3), #289 (harness), #244 (F0)

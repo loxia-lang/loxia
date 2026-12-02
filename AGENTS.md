@@ -198,10 +198,13 @@ Python **3.13** (`.python-version`, `pyproject.toml`). The code uses PEP 695 gen
 `loxia run` compiles with the native backend by default (ADR-0149/ADR-0152); the
 tree-walk is the oracle and runs under `--engine=tree` (G3: `--interpret` is the THIR
 evaluator, [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). Programs that do not pass the strict
-check (missing annotations, declared backend gaps) are refused by `run` with a hint, never
-silently interpreted. `--engine=native|thir|tree` selects the engine during the transition
-(ADR-0157): `thir` serializes the THIR to the Loxia evaluator (`loxia_core/thir_eval/`) and
-refuses, per flag, what the evaluator does not implement yet — it never falls back.
+check (missing annotations, declared backend gaps) are refused by the **native** `run` with
+a hint, never silently interpreted; `--engine=thir`/`--engine=tree` accept the same gradual
+programs as the oracle (ADR-0169). `--engine=native|thir|tree` selects the engine during the
+transition (ADR-0157): `thir` serializes the THIR to the Loxia evaluator
+(`loxia_core/thir_eval/`), implements the diagnostics flags (`--json`, `--json-lines`,
+`--error-format`, `--color`, `--sandbox`, `--stdin`) and refuses only `--debug` by meaning;
+it never falls back.
 
 ```bash
 uv run main.py                  # REPL
