@@ -47,10 +47,12 @@ def discover_cases() -> list[Path]:
 
 
 def run_once(path: Path) -> float:
-    # Desde o #244 o `run` compila; o baseline é do interpretador (o modo
-    # `--native` mede o binário separadamente).
+    # Desde o #244 o `run` compila; o baseline é do interpretador congelado (o
+    # tree-walk, ADR-0167). O G3/ADR-0168 tornou `--interpret` o avaliador THIR,
+    # então o alvo explícito é `--engine=tree` (o `--native` mede o binário
+    # separadamente; o THIR ainda não tem baseline próprio).
     return _run_timed(
-        [sys.executable, str(ENTRYPOINT), "--interpret", str(path)],
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", str(path)],
         f"caso {path.name}",
     )
 
