@@ -102,7 +102,7 @@ fallback), never absolute.
 
 ## Sandbox and limits
 
-`loxia_run` always adds `--sandbox`:
+`loxia_run` always adds `--sandbox` and `--engine=thir`:
 
 - `io.readFile`, `io.writeFile`, `fs.exists`, `fs.listDir` and every `process.*` call
   raise a runtime error (`R1000`);
@@ -125,6 +125,12 @@ The server ships in the `loxia` wheel; there is no separate MCP download:
 uvx --from loxia loxia-mcp     # fetch from PyPI and run
 pip install loxia               # then use `loxia mcp` or `loxia-mcp`
 ```
+
+`loxia_run` builds and runs the THIR evaluator, so it needs the `llvm` extra (`llvmlite`,
+`libgc` and `cc`) and returns `E4004` with an install hint without it. The server builds the
+evaluator once, outside the child's resource limits; the program itself still runs under the
+sandbox limits. `loxia_check`, `loxia_ast` and `loxia_format` stay on the tree-walk and need
+no extra.
 
 `server.json` at the repository root is the MCP Registry manifest:
 
