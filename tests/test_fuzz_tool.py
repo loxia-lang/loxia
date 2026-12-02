@@ -48,6 +48,9 @@ def test_tui_directory_acha_o_exemplo(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_tui_directory_sem_pacote_e_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv(fuzz.TUI_ENV, str(tmp_path / "nao-existe"))
+    # O fallback procura `ROOT.parent/loxia-tui`; isola o teste de um checkout
+    # irmão que exista na máquina (a suíte não pode depender dele).
+    monkeypatch.setattr(fuzz, "ROOT", tmp_path / "repo")
 
     assert fuzz.tui_directory(None) is None
 
