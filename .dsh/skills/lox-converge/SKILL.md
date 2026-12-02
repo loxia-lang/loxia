@@ -101,11 +101,29 @@ uv run main.py --emit=exe -o /tmp/app caso.lx   # se o bug for de lowering
 
 ## 5. Feche o gate do raio
 
+Rode os gates **baratos cedo**: antes de abrir/atualizar o PR e antes de congelar o HEAD
+para o converge. O converge não substitui CI; CI não substitui a matriz.
+
 ```bash
-make check-fast                    # lint + fmt-check + mypy + pytest (sem nativo)
-uv run pytest -m backend -q        # se tocou backend/runtime
-make bench                         # se tocou caminho quente (opcional, local)
+make check-fast                    # lint + fmt-check + mypy + fast tests + backend smoke
+# O job Unit do CI não tem o link nativo (libgc); o .venv local tem, e esconde
+# teste fora de `-m backend` que compila o binário:
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+uv run pytest -m backend -q        # se tocou backend/runtime (ou make test)
+make coverage-ratchet              # o job Unit 3.13 roda isto
+make bench                         # se tocou CLI/engine/diagnóstico/roteamento
 ```
+
+- **Teste fora de `-m backend` que compila o binário é bug de teste**: force
+  `--engine=tree`/`--engine=thir` para semântica do interpretador ou marque
+  `backend`/`requires_toolchain`. O `CC=/bin/false` é o detector barato.
+- **Flags que interagem** (`--color` × `--error-format`, `--json`/`--json-lines`, motores)
+  pedem matriz combinada; testar cada flag isolada deixa passar divergência (o tree
+  colorindo runtime em `short` foi isso).
+- **`make bench` mede o interpretador congelado** (`--engine=tree` desde G3/ADR-0168);
+  `--interpret` é o THIR e não tem baseline próprio. Rode antes do PR, não depois.
+- **HEAD final**: merge/rebuild de branch empilhada pode deixar o commit final sem check
+  suite; confirme com `gh workflow run ci.yml --ref <branch>` e espere o `CI success`.
 
 Faltou teste? Escreva agora, no mesmo commit (skill `lox-testing`). Comportamento novo sem
 caso golden é lacuna de DoD, não "ressalva".
