@@ -49,7 +49,7 @@ class EvalState {
     this.scriptArgs = scriptArgs
     this.builtins = {}
     this.sandbox = false
-    this.diagnostics = Diagnostics("human", "", false)
+    this.diagnostics = Diagnostics("human", "")
     this.decls = {}
     this.genericDecls = {}
     collectGenericFns(module, this.genericDecls)

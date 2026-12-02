@@ -557,8 +557,6 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             engine_args.extend(sink.argv())
         elif lox.error_format == "short":
             engine_args.extend(("--diagnostics", "short"))
-        if lox.color == "always":
-            engine_args.extend(("--diagnostics-color", "always"))
         if getattr(args, "sandbox", False):
             engine_args.append("--sandbox")
         engine_args.append(str(payload))
@@ -569,6 +567,12 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
                 extra = sink.diagnostics()
             except RecordError as error:
                 extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+            if code == 65 and not extra:
+                # O avaliador sai 65 sempre que emite E4002/E4001; zero registros é
+                # falha do canal (por exemplo, escrita no arquivo negada).
+                extra = [
+                    internal_diagnostic("the THIR evaluator failed without a diagnostic record.")
+                ]
         lox.flush_batch(
             lox.reporter.batch(),
             "run",

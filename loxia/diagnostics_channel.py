@@ -71,9 +71,11 @@ def _span(record: Mapping[str, object]) -> dict[str, object] | None:
 def _frame(raw: object) -> dict[str, object]:
     if not isinstance(raw, dict):
         raise RecordError("invalid trace frame.")
+    file = _text(raw, "file")
+    display = display_path(file) if os.path.isabs(file) else file
     return {
         "name": _text(raw, "name"),
-        "file": _text(raw, "file"),
+        "file": display,
         "line": _positive_int(raw, "line"),
         "column": _positive_int(raw, "column"),
     }
@@ -175,8 +177,15 @@ def read_diagnostics(path: Path) -> list[dict[str, object]]:
     except (OSError, UnicodeDecodeError) as error:
         reason = getattr(error, "strerror", None) or "invalid UTF-8"
         raise RecordError(f"cannot read diagnostics ({reason}).") from None
+    lines = text.splitlines()
+    # Um kill pode cortar a última escrita no meio; um registro completo sem \n fica.
+    if text and not text.endswith("\n") and lines:
+        try:
+            json.loads(lines[-1])
+        except json.JSONDecodeError:
+            lines = lines[:-1]
     diagnostics: list[dict[str, object]] = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:

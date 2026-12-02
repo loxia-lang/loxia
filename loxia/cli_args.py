@@ -943,10 +943,10 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
 
 
 def _tree_only_flags(args: argparse.Namespace) -> list[str]:
-    """Flags cujo contrato hoje é o do tree-walk (ADR-0157 §6).
+    """Flags cujo contrato é o dos perfis interpretados (THIR/tree; ADR-0157 §6).
 
-    Enquanto o avaliador não as implementa, cada uma é **recusada** com o próprio
-    nome — nunca redirecionada em silêncio para outro motor.
+    O THIR as implementa (ADR-0169) e o nativo as recusa **pelo nome** até a fatia #376 —
+    nunca as redireciona em silêncio para outro motor.
     """
     found: list[str] = []
     if getattr(args, "stdin", False):
@@ -999,7 +999,8 @@ def _validate_engine(
         blockers = _tree_only_flags(args)
         if blockers:
             parser.error(
-                f"--engine=native cannot be combined with {blockers[0]}; use --engine=tree"
+                f"--engine=native cannot be combined with {blockers[0]}; "
+                "use --engine=thir (or --engine=tree)"
             )
         return
     if engine == "tree":
@@ -1008,8 +1009,9 @@ def _validate_engine(
         if getattr(args, "no_cache", False):
             parser.error("--no-cache requires --engine=native")
         return
-    # `thir`: o avaliador implementa json/json-lines/error-format/color e aplica
-    # `--sandbox`; `--stdin` é do front end (ADR-0169). `--debug` é do motor compilado
+    # `thir`: o avaliador implementa json/json-lines/error-format e aplica `--sandbox`;
+    # `--stdin` é do front end e o `--color` colore só o front end (ADR-0169). `--debug`
+    # é do motor compilado
     # por significado (aritmética checada), não "ainda não".
     if getattr(args, "debug", False):
         parser.error(
@@ -1110,7 +1112,8 @@ def _validate(
         if native_blockers:
             reason = (
                 "--interpret, --json, --json-lines, --error-format other than human, "
-                "--sandbox, --stdin and --color=always run on the tree-walk"
+                "--sandbox, --stdin and --color=always run on the interpreted profiles "
+                "(THIR or tree)"
             )
             if getattr(args, "max_heap", None) is not None:
                 parser.error(f"--max-heap requires the native path ({reason})")

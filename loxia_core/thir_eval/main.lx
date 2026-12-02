@@ -27,7 +27,6 @@ fn start() -> Nil {
   var sandbox = false
   var diagnosticsFormat = "human"
   var diagnosticsFile = ""
-  var diagnosticsColor = false
   var payloadIndex = 0
   var parsing = true
   while parsing and payloadIndex < len(argv) {
@@ -41,14 +40,11 @@ fn start() -> Nil {
     } elif argument == "--diagnostics-file" and payloadIndex + 1 < len(argv) {
       diagnosticsFile = textField(argv[payloadIndex + 1])
       payloadIndex = payloadIndex + 2
-    } elif argument == "--diagnostics-color" and payloadIndex + 1 < len(argv) {
-      diagnosticsColor = textField(argv[payloadIndex + 1]) == "always"
-      payloadIndex = payloadIndex + 2
     } else {
       parsing = false
     }
   }
-  val diagnostics = Diagnostics(diagnosticsFormat, diagnosticsFile, diagnosticsColor)
+  val diagnostics = Diagnostics(diagnosticsFormat, diagnosticsFile)
   if len(argv) <= payloadIndex {
     abort(diagnostics, "E4002", "the THIR evaluator needs a payload path.")
     return

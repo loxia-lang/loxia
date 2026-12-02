@@ -64,12 +64,26 @@ def test_record_to_diagnostic_maps_start_only_span_and_trace() -> None:
 
 def test_record_to_diagnostic_keeps_help_and_hides_an_absolute_file() -> None:
     diagnostic = record_to_diagnostic(
-        _record(file=str(ROOT / "examples" / "demo.lx"), help="run with --engine=tree.")
+        _record(
+            file=str(ROOT / "examples" / "demo.lx"),
+            help="run with --engine=tree.",
+            trace=[
+                {
+                    "name": "main",
+                    "file": str(ROOT / "examples" / "demo.lx"),
+                    "line": 1,
+                    "column": 1,
+                }
+            ],
+        )
     )
 
     assert diagnostic["help"] == "run with --engine=tree."
     span = cast(dict[str, object], diagnostic["span"])
     assert not Path(cast(str, span["file"])).is_absolute()
+    trace = cast(dict[str, object], diagnostic["trace"])
+    frames = cast(list[dict[str, object]], trace["frames"])
+    assert not Path(cast(str, frames[0]["file"])).is_absolute()
 
 
 def test_record_to_diagnostic_accepts_exit_records_without_a_span() -> None:
@@ -145,6 +159,20 @@ def test_read_diagnostics_reports_invalid_utf8_without_the_path(tmp_path: Path) 
 
 def test_read_diagnostics_missing_file_is_empty(tmp_path: Path) -> None:
     assert read_diagnostics(tmp_path / "absent.jsonl") == []
+
+
+def test_read_diagnostics_drops_a_truncated_last_line(tmp_path: Path) -> None:
+    path = tmp_path / "diag.jsonl"
+    path.write_text(json.dumps(_record()) + "\n" + '{"kind":"diagnostic",', encoding="utf-8")
+
+    assert [item["code"] for item in read_diagnostics(path)] == ["R1002"]
+
+
+def test_read_diagnostics_only_a_truncated_line_is_empty(tmp_path: Path) -> None:
+    path = tmp_path / "diag.jsonl"
+    path.write_text('{"kind":"diagnostic",', encoding="utf-8")
+
+    assert read_diagnostics(path) == []
 
 
 def test_internal_diagnostic_is_e4002() -> None:

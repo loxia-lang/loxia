@@ -791,15 +791,37 @@ def test_engine_thir_is_gradual_like_the_tree(tmp_path: Path) -> None:
 
 
 @requires_toolchain
-def test_engine_thir_short_has_no_trace_and_color_is_ansi() -> None:
+def test_engine_thir_short_and_runtime_bytes_match_the_tree() -> None:
+    """O tree não colore runtime nem com `--color=always`; o THIR também não (I1)."""
     case = "tests/cases/errors/division_by_zero.lx"
 
-    short = _cli("run", "--engine=thir", "--error-format=short", case)
-    colored = _cli("run", "--engine=thir", "--color=always", case)
+    for flag in ("--error-format=short", "--color=always"):
+        thir = _cli("run", "--engine=thir", flag, case)
+        tree = _cli("run", "--engine=tree", flag, case)
 
-    assert short.returncode == 70
-    assert "  at " not in short.stderr
-    assert "\x1b[1;31m" in colored.stderr
+        assert (thir.returncode, thir.stdout, thir.stderr) == (
+            tree.returncode,
+            tree.stdout,
+            tree.stderr,
+        )
+        assert "\x1b[" not in thir.stderr
+        if flag == "--error-format=short":
+            assert "  at " not in thir.stderr
+
+
+@requires_toolchain
+def test_engine_thir_json_main_err_is_r1016(tmp_path: Path) -> None:
+    case = tmp_path / "main_err.lx"
+    case.write_text(
+        'fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n', encoding="utf-8"
+    )
+
+    result = _cli("run", "--engine=thir", "--json", str(case))
+
+    assert result.returncode == 70
+    diagnostic = json.loads(result.stderr)["diagnostics"][0]
+    assert diagnostic["code"] == "R1016"
+    assert diagnostic["span"] is None
 
 
 @requires_toolchain

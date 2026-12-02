@@ -96,12 +96,10 @@ class RaiseSignal(Exception) {
 class Diagnostics {
   val format: String
   val file: String
-  val color: Bool
 
-  fn init(format: String, file: String, color: Bool) {
+  fn init(format: String, file: String) {
     this.format = format
     this.file = file
-    this.color = color
   }
 
   fn report(
@@ -118,11 +116,7 @@ class Diagnostics {
       this.reportJson(code, phase, message, file, line, column, trace, help)
       return
     }
-    var label = "error[${code}]"
-    if this.color {
-      label = "\u{1b}[1;31merror[${code}]\u{1b}[0m"
-    }
-    io.writeErr("${sitePrefix(file, line, column)}${label}: ${message}\n")
+    io.writeErr("${sitePrefix(file, line, column)}error[${code}]: ${message}\n")
     if this.format == "short" {
       return
     }
@@ -170,7 +164,7 @@ class Diagnostics {
       Result.Err(_error) => true
     }
     if failed {
-      io.writeErr("error[E4002]: cannot write the diagnostic record.\n")
+      # Em `json` o stderr é o canal do envelope; o CLI já emite o E4002 interno.
       os.exit(65)
     }
   }

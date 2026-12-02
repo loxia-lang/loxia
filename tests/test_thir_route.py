@@ -277,3 +277,29 @@ def test_payload_interrompido_nao_deixa_temporario(tmp_path: Path, monkeypatch: 
         _thir_payload(lox, argparse.Namespace(keep_thir=None), Path(CASE).read_text())
 
     assert list(tmp_path.glob("lox-thir-*")) == []
+
+
+def test_run_thir_sem_toolchain_json_tem_e4004(monkeypatch: Any) -> None:
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(None, missing=True))
+
+    result = run_cli("run", "--engine=thir", "--json", CASE)
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "thir"
+    assert payload["diagnostics"][0]["code"] == "E4004"
+    assert "--engine=tree" not in result.stderr
+
+
+def test_run_thir_sem_registro_com_exit_65_vira_e4002(tmp_path: Path, monkeypatch: Any) -> None:
+    binary = tmp_path / "silent-eval"
+    binary.write_text("#!" + sys.executable + "\nimport sys\nsys.exit(65)\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", "--json", CASE)
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["diagnostics"][0]["code"] == "E4002"
+    assert "without a diagnostic record" in payload["diagnostics"][0]["message"]
