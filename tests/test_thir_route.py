@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 import loxia.thir_eval as thir_eval_module
+from loxia.cli_args import _build_subcommand_parser, _validate_engine
 from loxia.cli_commands import _thir_payload
 from loxia.engine import Loxia
 from tests.inprocess import run_cli
@@ -96,6 +97,14 @@ def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
         (
             ("run", "--engine=tree", "--no-cache", CASE),
             "--no-cache requires --engine=native",
+        ),
+        (
+            ("run", "--engine=tree", "--max-heap", "64M", CASE),
+            "--max-heap requires --engine=native",
+        ),
+        (
+            ("build", "--emit=thir", "--max-heap", "64M", CASE),
+            "--max-heap requires --emit=exe",
         ),
         (
             ("run", "--interpret", "--engine=tree", CASE),
@@ -303,3 +312,22 @@ def test_run_thir_sem_registro_com_exit_65_vira_e4002(tmp_path: Path, monkeypatc
     payload = json.loads(result.stderr)
     assert payload["diagnostics"][0]["code"] == "E4002"
     assert "without a diagnostic record" in payload["diagnostics"][0]["message"]
+
+
+def test_validate_engine_aceita_native_sem_flags_interpretadas() -> None:
+    args = argparse.Namespace(
+        engine="native",
+        keep_thir=None,
+        interpret=False,
+        debug=False,
+        stdin=False,
+        sandbox=False,
+        json=False,
+        json_lines=False,
+        error_format="human",
+        color="auto",
+        max_heap=None,
+        no_cache=False,
+    )
+
+    _validate_engine(args, _build_subcommand_parser("run"), command="run")
