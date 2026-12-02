@@ -203,8 +203,9 @@ a hint, never silently interpreted; `--engine=thir`/`--engine=tree` accept the s
 programs as the oracle (ADR-0169). `--engine=native|thir|tree` selects the engine during the
 transition (ADR-0157): `thir` serializes the THIR to the Loxia evaluator
 (`loxia_core/thir_eval/`), implements the diagnostics flags (`--json`, `--json-lines`,
-`--error-format`, `--color`, `--sandbox`, `--stdin`) and refuses only `--debug` by meaning;
-it never falls back.
+`--error-format`, `--sandbox`, `--stdin`) and refuses only `--debug` by meaning; `--color`
+colors the CLI's front-end diagnostics and runtime diagnostics are not colored (the tree is
+the oracle). It never falls back.
 
 ```bash
 uv run main.py                  # REPL

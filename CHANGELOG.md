@@ -26,7 +26,8 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `structuredContent.result` (o conteúdo da tool fica só com o stdout/stderr do programa).
 - **THIR com diagnósticos estruturados e MCP no avaliador** ([#375](https://github.com/loxia-lang/loxia/issues/375),
   [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o avaliador
-  implementa `--json`/`--json-lines`, `--error-format` e `--color` (os registros vão por um
+  implementa `--json`/`--json-lines` e `--error-format`; o `--color` segue sendo do front
+  end e o runtime não colore, como no tree (I1). Os registros vão por um
   arquivo privado `0600`, lido e validado pelo CLI; registro inválido vira `E4002`, nunca
   silêncio) e `--sandbox`/`--stdin` continuam valendo. `run --engine=thir` aceita os mesmos
   programas graduais do tree-walk (o `build --emit=thir` continua estrito) e recusa só

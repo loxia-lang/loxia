@@ -55,7 +55,7 @@ stdout; diagnostics and internal errors go to stderr.
 | Tool | Input | Output |
 | --- | --- | --- |
 | `loxia_check` | `source`, optional `file_name`, `timeout_ms` | exact `check --stdin --json` stdout; parsed envelope in `structuredContent.result` |
-| `loxia_run` | `source`, optional `args`, `file_name`, `timeout_ms` | exact program stdout/stderr/exit code from `run --stdin --json --json-out <tmp> --sandbox -- ...`, plus the v2 envelope in `structuredContent.result` and `engine` |
+| `loxia_run` | `source`, optional `args`, `file_name`, `timeout_ms` | exact program stdout/stderr/exit code from `run --stdin --json --json-out <tmp> --engine=thir --sandbox -- ...`, plus the v2 envelope in `structuredContent.result` and `engine` |
 | `loxia_ast` | `source`, optional `file_name` | exact S-expression from `ast --stdin --json` |
 | `loxia_format` | `source` or `path`, optional `range`/`lines`, `check`, `diff`, `max_width`, `timeout_ms` | formatted text + `TextEdit[]`; range expands to whole hunks; never writes |
 | `loxia_spec` | optional `query`, `limit` | section id/page id/free text searched over `loxia/_spec/index.json` (ADR-0111) |
@@ -111,7 +111,8 @@ fallback), never absolute.
 - module imports are resolved by the loader from the project directory, not by the
   program;
 - the CLI runs in a subprocess with `cwd` at the server directory, a process group,
-  timeout (default 10 s, max 60 s), `RLIMIT_AS` 512 MiB, `RLIMIT_CPU`, `RLIMIT_FSIZE`
+  timeout (default 10 s, max 60 s), `RLIMIT_AS` 512 MiB (shared by the THIR evaluator and
+  the program), `RLIMIT_CPU`, `RLIMIT_FSIZE`
   and an 8 MiB cap per stream. `build`/`--emit=exe` are not exposed.
 
 This is a capability profile, not an OS jail: without bwrap/namespaces the host can still
