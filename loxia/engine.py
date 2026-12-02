@@ -110,6 +110,7 @@ class Loxia:
     ) -> None:
         self.reporter = ErrorReporter(max_errors=max_errors, werror=werror)
         self.debug = debug
+        self.sandbox = sandbox
         self.interpreter = Interpreter(
             self.reporter,
             checked_overflow=debug,
@@ -708,6 +709,8 @@ class Loxia:
         max_call_depth: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
         statements = self.prepare(source)
         if statements is None:
@@ -807,6 +810,8 @@ class Loxia:
         max_call_depth: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
         """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`.
 
@@ -892,13 +897,15 @@ class Loxia:
                 max_heap=max_heap,
                 max_call_depth=max_call_depth,
                 debug=self.debug,
+                sandbox=sandbox,
             )
         except BackendError as error:
             self.reporter.backend_error(error.line, error.message, code=error.code)
             self.flush(command, exit_code=65, always=True)
             return False
 
-        self.flush(command, exit_code=0, always=True)
+        if emit_success:
+            self.flush(command, exit_code=0, always=True)
         return True
 
     def run_prompt(self) -> None:

@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
@@ -273,7 +273,7 @@ def _engine_for(args: argparse.Namespace) -> str:
     engine = getattr(args, "engine", None)
     if engine is not None:
         return str(engine)
-    if getattr(args, "script", None) is None:
+    if getattr(args, "script", None) is None and not getattr(args, "stdin", False):
         return "tree"
     if getattr(args, "interpret", False):
         return "thir"
@@ -281,19 +281,10 @@ def _engine_for(args: argparse.Namespace) -> str:
 
 
 def _native_requested(args: argparse.Namespace) -> bool:
-    """`run` compila? (ADR-0149). O oráculo e as flags de tooling ficam no tree-walk."""
+    """`run` compila? (ADR-0149). Só `--interpret` é o avaliador THIR."""
     if getattr(args, "interpret", False):
         return False
-    # Flags sem equivalente no binário: o contrato delas é o do interpretador.
-    if getattr(args, "stdin", False) or getattr(args, "sandbox", False):
-        return False
-    if getattr(args, "json", False) or getattr(args, "json_lines", False):
-        return False
-    if getattr(args, "error_format", "human") != "human":
-        return False
-    if getattr(args, "color", "auto") == "always":
-        return False
-    return getattr(args, "script", None) is not None
+    return getattr(args, "script", None) is not None or getattr(args, "stdin", False)
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
@@ -330,6 +321,7 @@ def _execute_native(
     binary: Path,
     *,
     extra_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
 ) -> int:
     """Executa o binário com o stdio herdado; exit code e timeout são os do CLI.
 
@@ -338,6 +330,10 @@ def _execute_native(
     """
     milliseconds = getattr(args, "timeout", None)
     script_args = list(getattr(args, "script_args", None) or ())
+    child_env = None
+    if extra_env:
+        child_env = dict(os.environ)
+        child_env.update(extra_env)
     try:
         process = subprocess.Popen(
             [str(binary), *extra_args, *script_args],
@@ -345,6 +341,7 @@ def _execute_native(
             # CLI junto (o Ctrl-C do terminal continua chegando no CLI, que
             # termina o filho no `KeyboardInterrupt`).
             start_new_session=os.name == "posix",
+            env=child_env,
         )
     except OSError as error:  # pragma: no cover - defensivo (binário do cache)
         print(f"error: cannot execute '{binary.name}': {error}", file=sys.stderr)
@@ -364,80 +361,140 @@ def _execute_native(
 
 
 def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
-    """Compila (ou reusa do cache) e executa o binário — o `run` padrão (ADR-0149)."""
+    """Compila (ou reusa do cache) e executa o binário — o `run` padrão (ADR-0149).
+
+    Em `--json`/`--json-lines` o runtime escreve registros no canal privado via
+    `LOX_DIAGNOSTICS*`; o CLI lê, valida e monta o envelope v2 (ADR-0169).
+    """
     from loxia import native_cache
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
 
-    assert args.script is not None
-    entry = Path(args.script).resolve()
-    statements = lox.prepare(source)
-    if statements is None:
-        lox.flush("run", exit_code=65, always=True)
-        sys.exit(65)
-
-    max_heap = getattr(args, "max_heap", None)
-    flags = [
-        "emit=exe",
-        f"debug={int(lox.debug)}",
-        f"heap={max_heap or 0}",
-        f"werror={int(getattr(args, 'werror', False))}",
-    ]
-    for name in ("frozen", "offline"):
-        if getattr(args, name, False):
-            flags.append(name)
-    cache_dir_arg = getattr(args, "cache_dir", None)
-    if cache_dir_arg:
-        flags.append(f"cache-dir={cache_dir_arg}")
-    for path in getattr(args, "module_path", None) or ():
-        flags.append(f"module-path={path}")
-    request = native_cache.BuildRequest(
-        entry=entry,
-        flags=tuple(flags),
-        stamp=native_cache.toolchain_stamp(),
-    )
-    key = native_cache.build_key(
-        request,
-        lox.closure_texts(),
-        watched=lox.watched_files,
-    )
-    name = native_cache.entry_name(entry)
-    no_cache = bool(getattr(args, "no_cache", False))
-    cache_dir = None if no_cache else native_cache.directory("run")
-
-    def build(target: Path) -> str | None:
-        ok = lox.compile_prepared(
-            statements,
-            emit="exe",
-            output=target,
-            stem=entry.stem,
-            max_heap=max_heap,
-            command="run",
-            # `run` não emite warnings (o binário também não; I1 compara stderr).
-            warn_unused=False,
-        )
-        return None if ok else "native build failed"
-
-    with tempfile.TemporaryDirectory(prefix="lox-run-") as scratch:
-        fallback = Path(scratch) / name
-        if cache_dir is None:
-            if build(fallback) is not None:
-                _run_failure_hint(lox)
-                sys.exit(65)
-            sys.exit(_execute_native(lox, args, fallback))
-        cached = native_cache.locate(cache_dir, key, name)
-        if cached is not None:
-            sys.exit(_execute_native(lox, args, cached))
-        built, _error = native_cache.store(
-            cache_dir,
-            key,
-            name,
-            build,
-            fallback=fallback,
-        )
-        if built is None:
-            _run_failure_hint(lox)
+    lox.set_diagnostic_engine("native")
+    stream = _open_json_out(lox, args, engine="native")
+    sink: DiagnosticsSink | None = None
+    try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        if getattr(args, "stdin", False):
+            # O entry é só a identidade do cache/nome; o display é `lox._file`.
+            entry = Path(args.file_name) if args.file_name else Path("stdin.lx")
+        else:
+            assert args.script is not None
+            entry = Path(args.script).resolve()
+        statements = lox.prepare(source)
+        if statements is None:
+            lox.flush("run", exit_code=65, always=True, engine="native")
             sys.exit(65)
-        native_cache.enforce_limit(protect=[Path(built)])
-        sys.exit(_execute_native(lox, args, Path(built)))
+
+        max_heap = getattr(args, "max_heap", None)
+        sandbox = bool(getattr(args, "sandbox", False))
+        flags = [
+            "emit=exe",
+            f"debug={int(lox.debug)}",
+            f"heap={max_heap or 0}",
+            f"werror={int(getattr(args, 'werror', False))}",
+            f"sandbox={int(sandbox)}",
+        ]
+        for name in ("frozen", "offline"):
+            if getattr(args, name, False):
+                flags.append(name)
+        cache_dir_arg = getattr(args, "cache_dir", None)
+        if cache_dir_arg:
+            flags.append(f"cache-dir={cache_dir_arg}")
+        for path in getattr(args, "module_path", None) or ():
+            flags.append(f"module-path={path}")
+        request = native_cache.BuildRequest(
+            entry=entry,
+            flags=tuple(flags),
+            stamp=native_cache.toolchain_stamp(),
+        )
+        key = native_cache.build_key(
+            request,
+            lox.closure_texts(),
+            watched=lox.watched_files,
+        )
+        name = native_cache.entry_name(entry)
+        no_cache = bool(getattr(args, "no_cache", False))
+        cache_dir = None if no_cache else native_cache.directory("run")
+
+        def build(target: Path) -> str | None:
+            ok = lox.compile_prepared(
+                statements,
+                emit="exe",
+                output=target,
+                stem=entry.stem,
+                max_heap=max_heap,
+                command="run",
+                # `run` não emite warnings (o binário também não; I1 compara stderr).
+                warn_unused=False,
+                sandbox=sandbox,
+                emit_success=False,
+            )
+            return None if ok else "native build failed"
+
+        def execute(binary: Path) -> NoReturn:
+            diagnostic_env = None
+            if sink is not None:
+                diagnostic_env = sink.env()
+            elif lox.error_format == "short":
+                diagnostic_env = {"LOX_DIAGNOSTICS": "short"}
+            code = _execute_native(lox, args, binary, extra_env=diagnostic_env)
+            extra: list[dict[str, object]] = []
+            if sink is not None:
+                try:
+                    extra = sink.diagnostics()
+                except RecordError as error:
+                    extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+                if code == 65 and not extra and _empty_sink(sink.path):
+                    extra = [
+                        internal_diagnostic(
+                            "the native runtime failed without a diagnostic record."
+                        )
+                    ]
+            lox.flush_batch(
+                lox.reporter.batch(),
+                "run",
+                exit_code=code,
+                always=True,
+                engine="native",
+                extra=extra,
+            )
+            sys.exit(code)
+
+        with tempfile.TemporaryDirectory(prefix="lox-run-") as scratch:
+            fallback = Path(scratch) / name
+            if cache_dir is None:
+                if build(fallback) is not None:
+                    if lox.error_format != "json":
+                        _run_failure_hint(lox)
+                    sys.exit(65)
+                execute(fallback)
+            cached = native_cache.locate(cache_dir, key, name)
+            if cached is not None:
+                execute(cached)
+            built, _error = native_cache.store(
+                cache_dir,
+                key,
+                name,
+                build,
+                fallback=fallback,
+            )
+            if built is None:
+                if lox.error_format != "json":
+                    _run_failure_hint(lox)
+                sys.exit(65)
+            native_cache.enforce_limit(protect=[Path(built)])
+            execute(Path(built))
+    finally:
+        if sink is not None:
+            sink.close()
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
 
 
 def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | None:

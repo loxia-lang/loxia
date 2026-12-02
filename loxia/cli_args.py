@@ -942,28 +942,6 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
     return parser
 
 
-def _tree_only_flags(args: argparse.Namespace) -> list[str]:
-    """Flags cujo contrato é o dos perfis interpretados (THIR/tree; ADR-0157 §6).
-
-    O THIR as implementa (ADR-0169) e o nativo as recusa **pelo nome** até a fatia #376 —
-    nunca as redireciona em silêncio para outro motor.
-    """
-    found: list[str] = []
-    if getattr(args, "stdin", False):
-        found.append("--stdin")
-    if getattr(args, "sandbox", False):
-        found.append("--sandbox")
-    if getattr(args, "json", False):
-        found.append("--json")
-    if getattr(args, "json_lines", False):
-        found.append("--json-lines")
-    if getattr(args, "error_format", "human") != "human":
-        found.append("--error-format")
-    if getattr(args, "color", "auto") == "always":
-        found.append("--color=always")
-    return found
-
-
 def _validate_engine(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
@@ -990,18 +968,12 @@ def _validate_engine(
     if engine is None:
         if keep is not None and not interpret:
             parser.error("--keep-thir requires --engine=thir")
-        if not interpret and not _tree_only_flags(args):
+        if not interpret:
             return
         engine = "thir"
     if keep is not None and engine != "thir":
         parser.error(f"--keep-thir requires --engine=thir (got --engine={engine})")
     if engine == "native":
-        blockers = _tree_only_flags(args)
-        if blockers:
-            parser.error(
-                f"--engine=native cannot be combined with {blockers[0]}; "
-                "use --engine=thir (or --engine=tree)"
-            )
         return
     if engine == "tree":
         if getattr(args, "max_heap", None) is not None:
@@ -1099,26 +1071,6 @@ def _validate(
         parser.error("--file-only/--format are only supported by ast")
     if command in {"run", "check", "ast"} and not args.stdin and not args.script:
         parser.error(f"{command} requires a script (or --stdin)")
-    if command == "run":
-        native_blockers = (
-            getattr(args, "interpret", False)
-            or args.stdin
-            or getattr(args, "sandbox", False)
-            or getattr(args, "json", False)
-            or getattr(args, "json_lines", False)
-            or args.error_format != "human"
-            or getattr(args, "color", "auto") == "always"
-        )
-        if native_blockers:
-            reason = (
-                "--interpret, --json, --json-lines, --error-format other than human, "
-                "--sandbox, --stdin and --color=always run on the interpreted profiles "
-                "(THIR or tree)"
-            )
-            if getattr(args, "max_heap", None) is not None:
-                parser.error(f"--max-heap requires the native path ({reason})")
-            if getattr(args, "no_cache", False):
-                parser.error(f"--no-cache requires the native path ({reason})")
     if command == "build":
         if args.stdin:
             parser.error("build does not support --stdin yet")

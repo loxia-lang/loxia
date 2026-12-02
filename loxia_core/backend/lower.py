@@ -226,6 +226,7 @@ class Lowerer(
         thir: TModule,
         source_path: str = "<lox>",
         debug: bool = False,
+        sandbox: bool = False,
     ) -> None:
         # `module` é o módulo llvmlite; `thir` é a árvore de entrada tipada.
         self.module: Any = module
@@ -233,6 +234,7 @@ class Lowerer(
         self.decls: dict[DeclId, Decl] = decl_table(thir)
         self.source_path: str = source_path
         self.debug = debug
+        self.sandbox: bool = sandbox
         self.type_aliases: dict[str, Ty] = dict(thir.type_aliases)
         self.main: Any = None
         self._control = ControlIR()
@@ -2002,6 +2004,7 @@ def lower_program(
     *,
     source_path: str = "<lox>",
     debug: bool = False,
+    sandbox: bool = False,
 ) -> Any:
     ir_module = llvm_ir.new_module()
     Lowerer(
@@ -2009,5 +2012,6 @@ def lower_program(
         thir=module,
         source_path=source_path,
         debug=debug,
+        sandbox=sandbox,
     ).lower()
     return ir_module

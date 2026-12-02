@@ -101,6 +101,7 @@ def build(
     max_heap: int | None = None,
     max_call_depth: int | None = None,
     debug: bool = False,
+    sandbox: bool = False,
 ) -> Path | None:
     """Gera a saída pedida. Devolve o arquivo criado (ou `None` quando foi o stdout)."""
     try:
@@ -108,6 +109,7 @@ def build(
             module,
             source_path=source_path,
             debug=debug,
+            sandbox=sandbox,
         )
         _verify(ir_module)
 
