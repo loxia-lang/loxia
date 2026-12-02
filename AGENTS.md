@@ -344,6 +344,32 @@ uv run python bench/run.py --repeat 7       # more samples
 make baseline                               # rewrite (only when intentional)
 ```
 
+**Before opening or updating a PR, run the cheap gates in this order.** The converge does not
+replace CI, and CI does not replace the matrix:
+
+```bash
+make check-fast
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+make test-backend            # or make test when the corpus is touched
+make coverage-ratchet
+uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q
+make bench                   # when CLI/engine/diagnostics/routing is touched
+```
+
+- The local `.venv` has `libgc`; the CI **Unit** job does not have the native link. A green
+  `make test-fast` does **not** prove that an untagged test may compile a binary. The
+  `CC=/bin/false` run simulates the Unit job; a test of interpreter semantics must force
+  `--engine=tree`/`--engine=thir`, and a test of the native engine must be
+  `-m backend`/`requires_toolchain`.
+- Flags that interact (`--color` x `--error-format`, `--json`/`--json-lines`, engines) need a
+  combined matrix; testing each flag alone lets a divergence pass (the tree coloring runtime
+  in `short` was exactly that).
+- `make bench` measures the frozen interpreter (`--engine=tree` since G3/ADR-0168);
+  `--interpret` is the THIR and has no baseline of its own. Run it before the PR, not after.
+- After a merge/rebuild in a stack, confirm the **final HEAD** has a check suite. If the PR's
+  `statusCheckRollup` is empty, run `gh workflow run ci.yml --ref <branch>` and wait for
+  `CI success`.
+
 Benchmarks measure the whole process (including ~40 ms Python boot), so cases should last
 >100 ms. Median of N runs; regression is >1.35× baseline. Benchmarks do **not** run on CI
 (runner noise). Updating the baseline to "make it green" is forbidden.
@@ -371,6 +397,10 @@ Benchmarks measure the whole process (including ~40 ms Python boot), so cases sh
 - [ ] `make grammar` run if a keyword, operator or builtin name changed.
 - [ ] Went through `lox-converge` (claim × delivery matrix) or declared in the PR what was
       left out.
+- [ ] Cheap gates run before the push: `check-fast`, fast without the native link
+      (`CC=/bin/false`), backend, coverage, docs, and `bench` when applicable; CI green on
+      the final HEAD.
+- [ ] Interacting CLI flags covered by a combined matrix when the change touches them.
 
 ---
 
