@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Exceção que escapa do handler ainda roda o finally do try.
+fn f() -> Int {
+  try {
+    raise RuntimeError("a")
+  } except RuntimeError as e {
+    print(e.message)
+    raise RuntimeError("b")
+  } finally {
+    print("fin")
+  }
+  return 0
+}
+
+print(f())
+
+# expect: a
+# expect: fin
+# expect runtime error: Unhandled exception: RuntimeError: b

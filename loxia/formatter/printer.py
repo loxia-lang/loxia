@@ -1355,7 +1355,9 @@ class Printer:
     def _raise(self, stmt: Raise) -> Doc:
         keyword = self._token(stmt.keyword)
         if stmt.value is None:
-            return keyword
+            # O `;` é obrigatório aqui: sem ele o parser consome o statement
+            # seguinte como expressão do `raise` e o fmt deixa de ser idempotente.
+            return concat(keyword, text(";"))
         return concat(
             keyword,
             self._value_after(self._start(stmt.value), self._expr(stmt.value)),

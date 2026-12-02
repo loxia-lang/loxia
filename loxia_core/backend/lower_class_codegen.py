@@ -1399,7 +1399,15 @@ class ClassCodegenLowering(LoweringBase):
         if name == "init":
             method = base.init_method
             if method is None:
-                raise BackendError("Superclass has no initializer.", line)
+                # `Exception`/`RuntimeError` são sintéticas e não têm `init`;
+                # o tree-walk falha em runtime, então o lowering não pode
+                # recusar no compile (I4). Mesmo ponto e mensagem do oráculo.
+                self._poison(
+                    expr.method_span,
+                    "Undefined property 'init'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             closure = self.builder.load(
                 self.builder.gep(
                     desc_struct,
@@ -1409,7 +1417,12 @@ class ClassCodegenLowering(LoweringBase):
         else:
             method = base.method(name)
             if method is None:
-                raise BackendError(f"Undefined property '{name}'.", self._line(expr.method_span))
+                self._poison(
+                    expr.method_span,
+                    f"Undefined property '{name}'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             vtable = self.builder.bitcast(
                 self.builder.load(
                     self.builder.gep(

@@ -261,6 +261,7 @@ typedef struct {
     int32_t line;
     int32_t column;
     int64_t trace_depth; /* live frames at throw time: unwinding does not erase them */
+    void *site; /* ADR-0120: re-raise override; NULL for a normal throw */
 } LoxException;
 
 typedef struct LoxTryFrame {
@@ -461,6 +462,8 @@ extern int32_t lox_exception_matches (const void *pointer, const void *expected,
 /* ADR-0120: `file:line:column` strings for caught exceptions. */
 extern void *lox_exception_site (int32_t line, int32_t column);
 extern void *lox_exception_site_at (const void *pointer);
+/* Non-NULL only for `raise;`: the site to write on a re-raised instance. */
+extern void *lox_exception_rethrow_site (const void *pointer);
 /* ---------------------------------------------------------------------------
  * Runtime diagnostics and panic
  * --------------------------------------------------------------------------- */
