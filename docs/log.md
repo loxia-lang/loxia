@@ -2227,3 +2227,12 @@ template de feature. As issues foram comentadas no GitHub com a disposição.
 - `docs/decisoes.md` — **updated**: o G3 deixou de ser "pendente" e a triagem entrou no
   resumo.
 - `.github/ISSUE_TEMPLATE/feature.yml` — **updated**: campo obrigatório "Where does it live?".
+
+## 2026-12-02 — disposição da #386 (witness adiado)
+
+Sem intervalo de código: ADR-0170, linha na triagem do plano e resumo em `decisoes.md`.
+
+- `docs/adr/0170-witness-de-containers-adiado.md` — **new**: #386 adiada para o pós-freeze;
+  witness de elementos nos três motores, B descartado para a 1.4.
+- `docs/plano-de-motores.md` — **updated**: linha da #386 na triagem.
+- `docs/decisoes.md` — **updated**: resumo da disposição.
