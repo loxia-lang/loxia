@@ -46,6 +46,20 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where does it live?
+      description: ADR-0167 froze the Python interpreter, resolver and checker at 1.4. New features are Loxia code (F5+).
+      options:
+        - "Outside the freeze (docs, CLI, stdlib, runtime C)"
+        - "Tooling that stays in Python (LSP, formatter, MCP)"
+        - "Frozen surface 1.4 (interpreter, resolver, checker) — regression or hardening only"
+        - "Loxia front end or checker (F5/F6)"
+        - "Not sure"
+    validations:
+      required: true
+
   - type: checkboxes
     id: gate
     attributes:

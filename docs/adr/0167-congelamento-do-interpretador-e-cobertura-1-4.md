@@ -59,3 +59,33 @@ congelamento agora, o G4 não fecha e a F5 (front end em Loxia) fica sem base ex
 - O `--engine=tree` deixa de ser "o motor de hoje" e passa a ser o oráculo congelado; a
   documentação e os testes precisam dizer o motor que querem, nunca herdar o default.
 - A F5 (front end em Loxia) pode começar sem renegociar o que é "linguagem congelada".
+
+## Emenda 2026-12-02 — triagem de issues contra o congelamento
+
+O congelamento precisa valer para a fila, não só para o código: uma issue aberta que peça
+feature na superfície congelada é uma promessa que a 1.4 não pode cumprir. Toda issue que
+toque `interpreter.py`, `resolver.py`, o checker ou a gramática 1.4 passa a ter uma de três
+disposições, e só a primeira entra no Python:
+
+| Disposição | Critério | Onde |
+| --- | --- | --- |
+| **Regressão / hardening** | o corpus continua byte a byte igual (I1) e não há mudança observável; ou é um `--check` limpo que morre em runtime (soundness) | no módulo congelado, com teste |
+| **Reescopo** | feature nova ou mudança de aceitação; implementada em Loxia depois da paridade | F5 (front/gramática) ou F6 (checker), com `post-freeze` e milestone |
+| **Fechar** | a premissa caiu ou a ausência não dói (gate do [ADR-0014](0014-identidade-e-invariantes.md)); a análise fica em Discussions › Ideas | `wontfix`, com justificativa |
+
+Regras:
+
+1. **Exceção só para soundness.** Programa com `--check` limpo que morre em runtime é o único
+   caso que justifica mexer no congelado fora de regressão; ergonomia nunca justifica. Foi o
+   caso do `E3028` ([ADR-0165](0165-ciclos-de-import.md)), fechado antes do congelamento.
+2. **F6 é paridade, não melhoria.** Mudança de aceitação do checker durante o port quebraria o
+   portão de paridade; ela vem depois, no checker Loxia.
+3. **Sintaxe nova não entra em Python.** A gramática é do F5; qualquer forma nova passa pelo
+   [ADR-0066](0066-orcamento-e-gate-sintatico.md) e é implementada no front Loxia.
+
+Disposições em 2026-12-02: a #320 (`mod.Type`) fica aberta como F5+F6, sem implementação em
+Python; a #322 (pré-declaração de campos/assinaturas) fica para depois da paridade do F6; a
+#353 (import do módulo raiz) divide docs agora e loader depois do F5; a #378 (`loxia test` no
+THIR) espera o F5, conforme a exceção declarada no
+[ADR-0168](0168-g3-interpretar-e-o-avaliador-thir.md) §4. O G3, a única mudança de
+comportamento prevista neste ADR, fechou no ADR-0168.
