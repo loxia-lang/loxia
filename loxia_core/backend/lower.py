@@ -558,13 +558,6 @@ class Lowerer(
                 )
             case ValueType.CLASS | ValueType.INSTANCE:
                 if value.ty is ValueType.INSTANCE:
-                    exception = self._exception_text(value)
-                    if exception is not None:
-                        self.builder.call(
-                            self._function("lox_print_str", _VOID, [_I8_PTR]),
-                            [exception.llvm],
-                        )
-                        return
                     # O nome concreto vem do descritor: um valor de interface não
                     # carrega `class_name` estático.
                     self.builder.call(

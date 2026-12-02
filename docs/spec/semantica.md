@@ -79,6 +79,11 @@ A pure expression such as `1 + 1` is wrapped in `print(1 + 1)` and shows `2`; de
 | class | `class` | class name |
 | instance | class call | `Name instance` |
 
+Instances of `Exception` (and subclasses) are the exception to `Name instance`: once
+`message` is initialized they print `Name: message` (the concrete runtime class, not the
+static type), and before that (e.g. inside `init`) they print `Name instance`. The same rule
+applies to `print`, `str`, `repr`, interpolation and containers.
+
 Numbers are **`Int` (i64) or `Float` (f64)** — [ADR-0006](../adr/0006-int-float-separados.md).
 `print(3)` shows `3` and `print(3.0)` shows `3.0`: the type comes from the literal. The
 complete rules are in this document and in
@@ -1069,6 +1074,9 @@ try {
   `site: String` — `arquivo:linha:coluna` of the throw's caller (for `t.expect(...).toBe(...)`
   this is the `expect` line) or `""` when there is no position
   ([ADR-0120](../adr/0120-localizacao-de-falha-em-excecoes.md)).
+- `print(e)`, `str(e)`, `repr(e)`, interpolation and containers render an exception as
+  `Name: message` (the concrete runtime class, not the static type); before `message` is
+  set (e.g. inside `init`), as `Name instance`.
 - `raise Expr` requires an `Exception` instance; `raise;` inside `except` re-raises the
   current exception. Outside `except`, `raise;` is an error.
 - `try` is a statement; `except Type as e` is typed, multiple and evaluated in order;

@@ -56,20 +56,36 @@ void *lox_str_from_function(const void *pointer) {
     return result;
 }
 
+/* Instances of `Exception` and its subclasses print `Name: message`; every
+ * other instance prints `Name instance`. The synthetic `Exception` base owns
+ * class id 900 (`lower_exceptions.py`), bitmap bit 0 and word slot 2 for
+ * `message`. The bitmap may be clear while `init` runs, and then the tree-walk
+ * prints `Name instance`, so the fallback is the same. This is the single rule
+ * for `print`, `str`, `repr`, interpolation and containers. */
+static void *instance_display(const void *pointer) {
+    void *descriptor = ((void **)pointer)[0];
+    const LoxStr *name = ((void **)descriptor)[2];
+    if (lox_class_id_matches(descriptor, 900)) {
+        int64_t bitmap = ((const int64_t *)pointer)[1];
+        const LoxStr *message =
+            (const LoxStr *)(intptr_t)((const int64_t *)pointer)[2];
+        if ((bitmap & 1) != 0 && message != NULL) {
+            void *prefix = lox_str_concat(name, lox_str_from_cstr(": "));
+            return lox_str_concat(prefix, message);
+        }
+    }
+    return lox_str_concat(name, lox_str_from_cstr(" instance"));
+}
+
 /* `print(instance)`: the concrete class name comes from the descriptor, not from
  * the static type (an interface value has no class name in the lowering). */
 void lox_print_instance(const void *pointer) {
-    const void *descriptor = ((void **)pointer)[0];
-    const LoxStr *name = ((void **)descriptor)[2];
-    fwrite(lox_str_bytes(name), 1, (size_t)name->byte_len, stdout);
-    fputs(" instance\n", stdout);
+    lox_print_str(instance_display(pointer));
 }
 
-/* `str(instance)`/interpolation: same concrete name from the descriptor. */
+/* `str(instance)`/interpolation: same rule as `print`/`repr`. */
 void *lox_str_from_instance(const void *pointer) {
-    const void *descriptor = ((void **)pointer)[0];
-    const LoxStr *name = ((void **)descriptor)[2];
-    return lox_str_concat(name, lox_str_from_cstr(" instance"));
+    return instance_display(pointer);
 }
 
 /* ---------------------------------------------------------------------------
@@ -746,11 +762,9 @@ void format_value(LoxBuffer *buffer, LoxValue value) {
             break;
         }
         case 6: {
-            void *instance = (void *)value.payload;
-            void *descriptor = ((void **)instance)[0];
-            const LoxStr *name = ((void **)descriptor)[2];
-            buffer_bytes(buffer, lox_str_bytes(name), (size_t)name->byte_len);
-            buffer_text(buffer, " instance");
+            void *text = instance_display((const void *)value.payload);
+            const LoxStr *string = text;
+            buffer_bytes(buffer, lox_str_bytes(string), (size_t)string->byte_len);
             break;
         }
         case 7: {
@@ -929,11 +943,7 @@ void lox_print_any(int64_t tag, int64_t payload) {
             break;
         }
         case 6: {
-            void *instance = (void *)payload;
-            void *descriptor = ((void **)instance)[0];
-            const LoxStr *name = ((void **)descriptor)[2];
-            fwrite(lox_str_bytes(name), 1, (size_t)name->byte_len, stdout);
-            fputs(" instance\n", stdout);
+            lox_print_instance((const void *)payload);
             break;
         }
         case 7:

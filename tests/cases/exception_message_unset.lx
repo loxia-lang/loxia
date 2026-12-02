@@ -1,0 +1,17 @@
+# An exception prints as `Name instance` until `message` is initialized.
+class Late(Exception) {
+  init() {
+    print(this)
+    this.message = "ok"
+    print(this)
+  }
+}
+
+try {
+  raise Late()
+} except Exception as e {
+  print(e)
+}
+# expect: Late instance
+# expect: Late: ok
+# expect: Late: ok

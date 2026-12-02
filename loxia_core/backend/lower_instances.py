@@ -245,28 +245,6 @@ class InstanceLowering(LoweringBase):
             result.class_name,
         )
 
-    def _exception_text(self, value: Value, line: int = 0) -> Value | None:
-        """`Tipo: mensagem` para instância de `Exception` (paridade com o tree-walk)."""
-        name = value.class_name
-        if name is None:
-            return None
-        layout = self._classes.get(name)
-        if layout is None:
-            return None
-        cursor: ClassLayout | None = layout
-        while cursor is not None:
-            if cursor.name == "Exception":
-                break
-            cursor = cursor.super_layout
-        if cursor is None:
-            return None
-        field = layout.field("message")
-        if field is None:
-            return None
-        message = self._load_field(value, field, line, 0)
-        prefix = self._string_literal(f"{layout.display}: ")
-        return cast(Value, self._concat(prefix, message))
-
     def _get_instance(self, obj: Value, expr: Get) -> Value:
         return self._get_instance_name(obj, expr.name, expr.name_span)
 
