@@ -34,7 +34,9 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `--debug` por significado (aritmética checada é dos motores compilados). O `loxia_run` do
   MCP passa a rodar no THIR (`--engine=thir`), constrói o avaliador fora dos rlimits do
   filho e exige o extra `llvm` (`E4004` sem ele); o `structuredContent.result` é o envelope
-  v2 com `engine: "thir"`.
+  v2 com `engine: "thir"`. `run --json` passa a cobrir também `os.exit` nos dois
+  motores: o tree captura o `SystemExit` (sem duplicar o envelope do timeout) e o avaliador
+  grava um marcador `start`, então `os.exit(65)` é um envelope vazio e não um `E4002`.
 - **G3: `--interpret` é o avaliador THIR** ([#284](https://github.com/loxia-lang/loxia/issues/284),
   [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)): `--interpret` virou alias
   de `--engine=thir`; o tree-walk congelado só roda com `--engine=tree` (oráculo) e o REPL

@@ -338,6 +338,12 @@ unitários. O diferencial não fica para o fim.
   privado `--diagnostics-color` foi removido; `--color` continua sendo um perfil do CLI.
   O runtime nativo (#376) segue a mesma regra.
 
+- **2026-12-02 — `os.exit` também emite o envelope.** O CLI captura o `SystemExit` do
+  tree-walk e emite o envelope com o código do programa (sem duplicar o do timeout, via um
+  flag de "já emitido"). O avaliador grava um marcador privado `start` no canal JSON; assim
+  um `os.exit(65)` normal é um envelope vazio e só um arquivo realmente vazio vira `E4002`.
+  O "sempre" do §3 vale também para `os.exit` nos dois motores.
+
 ## Referências
 
 - [#261](https://github.com/loxia-lang/loxia/issues/261) — a decisão; fatias
