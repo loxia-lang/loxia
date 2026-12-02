@@ -59,8 +59,9 @@ the backend yet.`). C compiler failures are sanitized so temporary paths are not
   `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
   `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
   so a killed program still has it. `run --json` always emits the envelope, success
-  included, once the source is read; the tree-walk and the THIR evaluator emit it (the
-  native engine refuses the JSON formats until the native diagnostics slice, #376).
+  included, once the source is read; all three engines emit it (the native runtime writes
+  private JSONL records that the CLI validates, like the THIR evaluator, and may omit
+  `span.end`/`offset` as well).
   `--json-out=PATH` writes it to a file and leaves the program's stdout/stderr untouched.
   In `fmt` with multiple targets, `--json` aggregates into one envelope (with the total in
   `summary`) and `--json-lines` into one `start` + one `summary`. Flags:
@@ -539,13 +540,13 @@ binary. `run --engine=tree` keeps the gradual check: a missing annotation stays 
 and the same deferral applies. There is no silent fallback between engines.
 
 `--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
-`--color` execute on the interpreted profiles: the THIR evaluator (when no engine is forced)
-or the tree-walk explicitly. The native binary refuses them until the native diagnostics
-slice (#376). `--color` colors the CLI's front-end diagnostics; runtime diagnostics are not
-colored in either engine — the tree-walk is the oracle for I1. `--sandbox` is honored by the
-tree-walk and the THIR evaluator: with `--engine=thir` the evaluator applies the profile to
-the program before executing the primitive (the CLI does not execute the program, so it
-cannot enforce it); the denial message and exit are the same as the tree-walk's. Without
+`--color` work on all three engines (native is the default). `--color` colors the CLI's
+front-end diagnostics; runtime diagnostics are not colored in any engine — the tree-walk is
+the oracle for I1. `--sandbox` is a build profile in the native engine (the binary is
+compiled with the denied primitives replaced by the same `R1000`, and `sandbox=1` enters the
+cache key) and an argv profile in the THIR evaluator (it applies the profile before the
+primitive); the denial message and exit are the same as the tree-walk's. `--stdin` builds a
+native entry from the text, with `--file-name`/`<stdin>` as the display path. Without
 `llvmlite`/`libgc`/`cc` the AOT path and the THIR evaluator refuse with `E4004` and an
 install hint, and `--engine=tree` still runs; a **cache hit does not consult
 the toolchain** (the stored binary is standalone), so that refusal applies to a cold build and

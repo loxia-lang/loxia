@@ -87,10 +87,6 @@ def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
             "--debug requires the compiled engine",
         ),
         (
-            ("run", "--engine=native", "--json", CASE),
-            "--engine=native cannot be combined",
-        ),
-        (
             ("run", "--engine=thir", "--max-heap", "64M", CASE),
             "--max-heap requires --engine=native",
         ),

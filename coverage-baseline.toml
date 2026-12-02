@@ -6,6 +6,7 @@ schema_version = 1
 "loxia/cli.py" = 95
 "loxia/cli_args.py" = 87
 "loxia/cli_commands.py" = 81
+"loxia/diagnostics_channel.py" = 90
 "loxia/engine.py" = 91
 "loxia/test_runner.py" = 71
 "loxia_core/execution/interpreter.py" = 92

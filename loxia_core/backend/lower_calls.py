@@ -23,7 +23,7 @@ from loxia_core.backend.lower_model import (
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Span
-from loxia_core.execution.primitives import PRIMITIVE_BY_LOX
+from loxia_core.execution.primitives import PRIMITIVE_BY_LOX, is_sandbox_denied
 from loxia_core.thir import (
     Ref,
     Storage,
@@ -55,6 +55,13 @@ class CallLowering(LoweringBase):
             for argument, desc in zip(expr.arguments, params, strict=True)
         ]
         result = self._type_desc(primitive.result, self._line(expr.paren_span))
+        if self.sandbox and is_sandbox_denied(primitive.lox):
+            self._poison(
+                expr.paren_span,
+                f"{primitive.lox}() is not available in sandbox mode.",
+                code=Code.RUNTIME_ERROR,
+            )
+            return self._zero_desc(result)
         param_types = [self._param_llvm_type(desc) for desc in params]
         call_arguments = [
             self._arg_llvm(argument, desc) for argument, desc in zip(arguments, params, strict=True)

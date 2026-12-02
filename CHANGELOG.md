@@ -14,6 +14,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **Diagnósticos no runtime nativo, sandbox de build e `--stdin`** ([#376](https://github.com/loxia-lang/loxia/issues/376),
+  [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o runtime C
+  implementa `--json`/`--json-lines` e `--error-format` (registros JSONL no arquivo privado
+  via `LOX_DIAGNOSTICS*`, envelope montado pelo CLI), com trace `head`/`omitted` e `R1010`/
+  `R1016`/`R1000`/`R1015`. `run --json`/`--sandbox`/`--stdin` passam a compilar no motor
+  nativo (default); o sandbox vira perfil de build (`sandbox=1` na chave; as primitivas
+  negadas viram o mesmo `R1000` no sítio da chamada) e o `--stdin` cria um entry virtual com
+  `--file-name`/`<stdin>`. `_native_requested` não desvia mais para o THIR. O runtime não
+  colore (I1); o `--color` segue no front end. Restam recusados por significado só
+  `--max-heap`/`--no-cache` fora do nativo e `--keep-thir` fora do THIR.
 - **Envelope de diagnóstico v2 e `run --json` sempre** ([#374](https://github.com/loxia-lang/loxia/issues/374),
   [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o envelope JSON
   passa a `schema_version: 2`, com `engine` em `run` e `end`/`offset` **opcionais** para

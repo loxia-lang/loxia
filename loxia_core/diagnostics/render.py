@@ -201,7 +201,12 @@ def render_batch(
 ) -> str:
     """Renderiza um lote em `human` ou `short` (o JSON tem envelope próprio)."""
     if error_format == "short":
-        return "".join(render_short(item, color=color) for item in batch.diagnostics)
+        # Diagnóstico de runtime não é colorido em nenhum motor (I1; o tree é o
+        # oráculo). O `--color` vale para o front end.
+        return "".join(
+            render_short(item, color=color and item.phase is not Phase.RUNTIME)
+            for item in batch.diagnostics
+        )
 
     parts: list[str] = []
     for item in batch.diagnostics:

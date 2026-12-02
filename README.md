@@ -277,13 +277,13 @@ The engines are selectable for the transition: `--engine=native` (default) compi
 `--engine=tree` is the frozen tree-walk (the oracle) and `--engine=thir`/`--interpret` feeds
 the serialized THIR to the evaluator written in Loxia ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),
 [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)); `--keep-thir PATH`
-writes the payload for debugging. The THIR route implements `--json`/`--json-lines`,
-`--error-format`, `--sandbox` and `--stdin`, and accepts the same gradual programs as the
-tree-walk; `--debug` is the one flag it refuses by meaning (checked arithmetic belongs to the
-compiled engines). `--color` colors the CLI's front-end diagnostics; runtime diagnostics are
-not colored in either engine. It never falls back to another engine silently.
-`--engine=native` still refuses the JSON formats until the native diagnostics slice
-([#376](https://github.com/loxia-lang/loxia/issues/376)).
+writes the payload for debugging. The native runtime and the THIR route implement
+`--json`/`--json-lines`, `--error-format`, `--sandbox` and `--stdin`; the native sandbox is a
+build profile (the denied primitives become `R1000` at the call site) and `--stdin` builds a
+native entry from the text. `--debug` is native/tree by meaning (checked arithmetic). The THIR
+route accepts the same gradual programs as the tree-walk and refuses only `--debug` by
+meaning. `--color` colors the CLI's front-end diagnostics; runtime diagnostics are not
+colored in any engine. Nothing falls back to another engine silently.
 
 ## Documentation
 

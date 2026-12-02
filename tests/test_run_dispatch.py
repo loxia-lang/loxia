@@ -69,15 +69,16 @@ def _lox(tmp_path: Path, source: str = "print(1)\n") -> tuple[Loxia, Path]:
     [
         ({}, True),
         ({"interpret": True}, False),
-        ({"stdin": True}, False),
-        ({"sandbox": True}, False),
-        ({"json": True}, False),
-        ({"json_lines": True}, False),
-        ({"error_format": "short"}, False),
-        ({"error_format": "json"}, False),
-        ({"color": "always"}, False),
+        ({"stdin": True}, True),
+        ({"sandbox": True}, True),
+        ({"json": True}, True),
+        ({"json_lines": True}, True),
+        ({"error_format": "short"}, True),
+        ({"error_format": "json"}, True),
+        ({"color": "always"}, True),
         ({"color": "never"}, True),
         ({"script": None}, False),
+        ({"script": None, "stdin": True}, True),
     ],
 )
 def test_native_requested(overrides: dict[str, object], expected: bool) -> None:
@@ -128,6 +129,23 @@ def test_executa_e_propaga_o_exit_code(tmp_path: Path) -> None:
     assert _execute_native(lox, _args(), Path("/bin/false")) == 1
 
 
+def test_executa_falha_do_popen_vira_e4002(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lox, _entry = _lox(tmp_path)
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise OSError(13, "EACCES")
+
+    monkeypatch.setattr("loxia.cli_commands.subprocess.Popen", boom)
+
+    assert _execute_native(lox, _args(), Path("/bin/true")) == 65
+    assert any(item.code is Code.BACKEND_INTERNAL for item in lox.reporter.batch().diagnostics)
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="usa /bin/sleep")
 def test_timeout_mata_o_processo_com_124(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -161,13 +179,17 @@ def test_run_native_reusa_o_cache_e_no_cache_rebuilda(
         max_heap: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
         assert output is not None
         output.write_bytes(b"binario")
         builds.append(output)
         return True
 
-    def fake_execute(lox: Loxia, args: argparse.Namespace, binary: Path) -> NoReturn:
+    def fake_execute(
+        lox: Loxia, args: argparse.Namespace, binary: Path, **kwargs: object
+    ) -> NoReturn:
         executed.append(binary)
         raise SystemExit(0)
 
@@ -220,6 +242,8 @@ def test_cache_da_run_fica_na_raiz_configurada(
         max_heap: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
         assert output is not None
         output.write_bytes(b"binario")
@@ -233,7 +257,7 @@ def test_cache_da_run_fica_na_raiz_configurada(
     monkeypatch.setattr(
         cli_commands,
         "_execute_native",
-        lambda lox, args, binary: (_ for _ in ()).throw(_Stop(0)),
+        lambda lox, args, binary, **kwargs: (_ for _ in ()).throw(_Stop(0)),
     )
 
     with pytest.raises(SystemExit):
@@ -266,6 +290,8 @@ def test_run_native_aplica_o_limite_do_cache(
         max_heap: int | None = None,
         command: str = "build",
         warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
         assert output is not None
         output.write_bytes(b"binario")
@@ -275,7 +301,7 @@ def test_run_native_aplica_o_limite_do_cache(
     monkeypatch.setattr(
         cli_commands,
         "_execute_native",
-        lambda lox, args, binary: (_ for _ in ()).throw(SystemExit(0)),
+        lambda lox, args, binary, **kwargs: (_ for _ in ()).throw(SystemExit(0)),
     )
 
     with pytest.raises(SystemExit):

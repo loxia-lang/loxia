@@ -32,11 +32,12 @@ declarou que `--json`, `--json-lines`, `--error-format` ≠ `human`, `--sandbox`
 o avaliador THIR e passou a **recusar as flags pelo nome**, deixando `loxia test` e o
 `loxia_run` do MCP explicitamente no oráculo congelado.
 
-O que existe hoje, verificado no checkout:
+O que existia **no início da decisão** (histórico; a implementação está em §9 e nas
+emendas abaixo):
 
 1. O THIR **já** aplica `--sandbox` e recebe `--stdin`; a dívida é `--json`,
    `--json-lines`, `--error-format`, `--color=always` e `--debug`
-   ([`_tree_only_flags`](../../loxia/cli_args.py)).
+   (o roteamento de flags que existia em `cli_args.py`).
 2. O envelope do `run` só é emitido quando há diagnóstico e sempre no **stderr**
    ([`JSON_ON_STDOUT = {"check"}`](../../loxia/engine.py)); um `run --json` que termina com
    sucesso não emite envelope nenhum. O MCP, por consequência, não tem
@@ -343,6 +344,13 @@ unitários. O diferencial não fica para o fim.
   flag de "já emitido"). O avaliador grava um marcador privado `start` no canal JSON; assim
   um `os.exit(65)` normal é um envelope vazio e só um arquivo realmente vazio vira `E4002`.
   O "sempre" do §3 vale também para `os.exit` nos dois motores.
+
+- **2026-12-02 — fatia 3: o runtime nativo usa o canal por ambiente.** O CLI passa
+  `LOX_DIAGNOSTICS=json` + `LOX_DIAGNOSTICS_FILE` (o argv é do programa); o runtime grava o
+  marcador `start` e os registros, e o CLI valida/monta o envelope. O sandbox é perfil de
+  build (`sandbox=1` na chave; as primitivas negadas viram `R1000` no sítio, sem chamada) e
+  o `--stdin` monta o entry virtual. O runtime não colore (emenda de cor acima). `loxia_run`
+  segue no THIR com `--engine=thir`; o sandbox nativo é a superfície de `run --sandbox`.
 
 ## Referências
 
