@@ -662,7 +662,7 @@ def test_explain_known_and_unknown_code() -> None:
 
 def test_stdin_run_and_check_use_file_name(tmp_path: Path) -> None:
     run_result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin"],
         cwd=ROOT,
         input="print(40 + 2)\n",
         capture_output=True,
@@ -688,7 +688,7 @@ def test_stdin_run_and_check_use_file_name(tmp_path: Path) -> None:
 
 def test_stdin_run_passes_script_args_after_double_dash() -> None:
     result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin", "--", "alpha", "beta"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin", "--", "alpha", "beta"],
         cwd=ROOT,
         input="print(args())\n",
         capture_output=True,
@@ -707,6 +707,7 @@ def test_stdin_run_keeps_file_name_and_args_together() -> None:
             sys.executable,
             str(ENTRYPOINT),
             "run",
+            "--engine=tree",
             "--stdin",
             "--file-name",
             "demo.lx",
@@ -743,7 +744,7 @@ def test_stdin_check_still_rejects_a_script_positional() -> None:
 
 def test_legacy_stdin_run_passes_script_args() -> None:
     result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "--stdin", "--", "alpha", "beta"],
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", "--stdin", "--", "alpha", "beta"],
         cwd=ROOT,
         input="print(args())\n",
         capture_output=True,
@@ -758,7 +759,7 @@ def test_legacy_stdin_run_passes_script_args() -> None:
 
 def _run_sandbox(source: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin", "--sandbox"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin", "--sandbox"],
         cwd=ROOT,
         input=source,
         capture_output=True,
