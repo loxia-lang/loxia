@@ -344,6 +344,13 @@ unitários. O diferencial não fica para o fim.
   um `os.exit(65)` normal é um envelope vazio e só um arquivo realmente vazio vira `E4002`.
   O "sempre" do §3 vale também para `os.exit` nos dois motores.
 
+- **2026-12-02 — fatia 3: o runtime nativo usa o canal por ambiente.** O CLI passa
+  `LOX_DIAGNOSTICS=json` + `LOX_DIAGNOSTICS_FILE` (o argv é do programa); o runtime grava o
+  marcador `start` e os registros, e o CLI valida/monta o envelope. O sandbox é perfil de
+  build (`sandbox=1` na chave; as primitivas negadas viram `R1000` no sítio, sem chamada) e
+  o `--stdin` monta o entry virtual. O runtime não colore (emenda de cor acima). `loxia_run`
+  segue no THIR com `--engine=thir`; o sandbox nativo é a superfície de `run --sandbox`.
+
 ## Referências
 
 - [#261](https://github.com/loxia-lang/loxia/issues/261) — a decisão; fatias

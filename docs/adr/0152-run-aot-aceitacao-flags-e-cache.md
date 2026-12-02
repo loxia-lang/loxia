@@ -170,10 +170,11 @@ em processo real (`tests/test_run_native.py`).
 
 ## Emendas
 
-- **2026-12-02 — #375/ADR-0169.** A linha de `--json`/`--json-lines`/`--error-format`/
-  `--color` da tabela deixa de cair no tree-walk: sem `--engine`, o `run` as executa no
-  avaliador THIR; o `--engine=tree` explícito continua o oráculo e o nativo segue recusando
-  até #376. `--sandbox`/`--stdin` idem.
+- **2026-12-02 — #375/#376/ADR-0169.** A linha de `--json`/`--json-lines`/`--error-format`/
+  `--color` da tabela deixa de cair no tree-walk: sem `--engine`, o `run` as executa no motor
+  nativo; o THIR faz o mesmo com `--engine=thir` e o `--engine=tree` explícito continua o
+  oráculo. O nativo implementa também `--sandbox` como perfil de build e `--stdin` (fatia
+  #376), então a tabela de flags não tem mais fallback para o interpretador.
 
 ## Referências
 
