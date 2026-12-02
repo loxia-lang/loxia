@@ -364,22 +364,8 @@ def run_case(
     if reference[0] == 65:
         # O `run` é gradual (ADR-0169): o oracle de execução é o tree-walk, não o build
         # estrito. O bloco continua classificado pela recusa estrita; uma recusa real
-        # (não só E3004) também sai 65 no tree e o motor tem que bater.
-        if toolchain_missing is None:
-            toolchain_missing = _toolchain_missing()
-        if toolchain_missing:
-            required = os.environ.get(REQUIRE_LLVM_ENV) == "1"
-            outcome = Outcome.INTERNAL if required else Outcome.SKIP
-            detail = "native toolchain missing (refusal case)"
-            if required:
-                detail += f" ({REQUIRE_LLVM_ENV}=1)"
-            return CaseResult(
-                case,
-                outcome,
-                reference="oracle",
-                subkind="refusal",
-                detail=detail,
-            )
+        # (não só E3004) também sai 65 no tree e o motor tem que bater. Só o caso
+        # E3004-only precisa do binário: a recusa real acontece antes do build.
         expected = _oracle(case, case_timeout)
         if expected[0] == 124:
             return CaseResult(
@@ -390,6 +376,22 @@ def run_case(
                 detail="oracle timeout",
             )
         actual = _engine(case, case_timeout)
+        if actual[0] == 65 and "E4004" in actual[2]:
+            if toolchain_missing is None:
+                toolchain_missing = _toolchain_missing()
+            if toolchain_missing:
+                required = os.environ.get(REQUIRE_LLVM_ENV) == "1"
+                outcome = Outcome.INTERNAL if required else Outcome.SKIP
+                detail = "native toolchain missing (refusal case)"
+                if required:
+                    detail += f" ({REQUIRE_LLVM_ENV}=1)"
+                return CaseResult(
+                    case,
+                    outcome,
+                    reference="oracle",
+                    subkind="refusal",
+                    detail=detail,
+                )
         return _classify(
             case,
             actual,
