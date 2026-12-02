@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# O `init` de uma classe local captura e escreve uma variável externa.
+fn f() -> Int {
+  var total = 40
+  class C {
+    init() {
+      total = total + 2
+      print(total)
+    }
+  }
+  C()
+  C()
+  return total
+}
+
+print(f())
+
+# expect: 42
+# expect: 44
+# expect: 44

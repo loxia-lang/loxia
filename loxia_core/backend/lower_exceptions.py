@@ -33,8 +33,6 @@ from loxia_core.thir import (
 
 
 class ExceptionLowering(LoweringBase):
-    _handler_exception: Any | None
-
     def _prepare_exception_classes(self) -> None:
         if "Exception" in self._classes:
             return
@@ -231,6 +229,10 @@ class ExceptionLowering(LoweringBase):
             )
             previous_handler = self._handler_exception
             self._handler_exception = exception
+            handler_token = self.builder.call(
+                self._function("lox_handler_push", _I8_PTR, [_I8_PTR]), [exception]
+            )
+            handler_context.handler = handler_token
             try:
                 binding_desc = TypeDesc(ValueType.INSTANCE, class_name=clause.type_name)
                 handler_name = self._decl_name(clause.decl)
@@ -262,6 +264,10 @@ class ExceptionLowering(LoweringBase):
                     # região do handler também já saiu quando o finally roda (o
                     # caminho continua em `end`, na profundidade de fora).
                     self._scopes.pop()
+                    self.builder.call(
+                        self._function("lox_handler_pop", _VOID, [_I8_PTR]),
+                        [handler_token],
+                    )
                     self._pop_cleanup(handler_context)
                     popped = True
                     self._emit_finally(stmt, end, None)

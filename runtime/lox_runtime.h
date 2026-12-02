@@ -269,6 +269,7 @@ typedef struct LoxTryFrame {
     LoxException exception;
     int32_t active;
     int64_t depth;
+    void *handler_stack; /* pilha de handlers ativa na entrada do try */
 } LoxTryFrame;
 
 typedef struct {
@@ -451,6 +452,8 @@ extern void *lox_try_push (void);
 extern void *lox_try_buffer (void *pointer);
 extern void lox_try_pop (void *pointer);
 extern void *lox_try_exception (void *pointer);
+extern void *lox_handler_push (void *exception);
+extern void lox_handler_pop (void *pointer);
 extern void *lox_exception_instance (const void *pointer);
 extern const char *lox_exception_message (const void *pointer);
 extern int32_t lox_exception_matches (const void *pointer, const void *expected,

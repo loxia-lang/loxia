@@ -68,6 +68,7 @@ class CleanupContext:
     finally_body: tuple[TStmt, ...] | None
     scopes_depth: int
     unwound: bool = False
+    handler: Any | None = None
 
 
 @dataclass
@@ -162,6 +163,7 @@ class LoweringBase:
     _cleanup_stack: list[CleanupContext]
     _loop_stack: list[LoopContext]
     _emitting_finally: set[int]
+    _handler_exception: Any | None
     _enum_names: dict[str, Any]
     _list_expected_element: Ty | None
     _map_expected_key: Ty | None
