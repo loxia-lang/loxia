@@ -10,8 +10,9 @@ diretamente (por isso a API pública `use_file`/`check`/`build`).
 import json
 import os
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TextIO, cast
 
 from loxia import __version__
 from loxia_core.diagnostics.codes import Code
@@ -19,9 +20,10 @@ from loxia_core.diagnostics.diagnostic import DiagnosticBatch, Span
 from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.diagnostics.render import (
     SCHEMA_VERSION,
+    build_envelope,
     diagnostic_json,
+    dumps_envelope,
     render_batch,
-    render_json,
 )
 from loxia_core.diagnostics.source import SourceMap, display_path
 from loxia_core.execution.interpreter import Interpreter
@@ -137,6 +139,8 @@ class Loxia:
         self._module_files: dict[str, Path] = {}
         self._warn_unused_imports = False
         self._jsonl_started = False
+        self._json_out: TextIO | None = None
+        self._diagnostic_engine: str | None = None
         self._revision = 0
         # Estado da última análise, consumido pelo LSP (hover/definition).
         self.last_statements: list[Stmt] | None = None
@@ -429,12 +433,19 @@ class Loxia:
 
     # -- comandos --------------------------------------------------------
 
-    def run(self, source: str) -> None:
+    def run(
+        self,
+        source: str,
+        *,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
+    ) -> None:
+        self._diagnostic_engine = engine
         statements = self._parse(source)
         if statements is not None:
             self._execute(statements)
 
-        self.flush("run", exit_code=self._exit_code())
+        self.flush("run", exit_code=self._exit_code(), always=True, engine=engine, extra=extra)
 
     def run_repl(self, source: str) -> None:
         self._file = "<repl>"
@@ -919,7 +930,12 @@ class Loxia:
 
     def report_timeout(self, command: str, milliseconds: int) -> None:
         self.reporter.cli_error(f"Execution timed out after {milliseconds} ms.")
-        self.flush(command, exit_code=124, always=True)
+        self.flush(
+            command,
+            exit_code=124,
+            always=True,
+            engine=self._diagnostic_engine,
+        )
 
     # -- diagnóstico -----------------------------------------------------
 
@@ -930,6 +946,38 @@ class Loxia:
             return 70
         return 0
 
+    def set_json_out(self, stream: TextIO | None) -> None:
+        """Stream do envelope/eventos JSON (o `--json-out` do CLI); `None` = padrão."""
+        self._json_out = stream
+
+    def set_diagnostic_engine(self, engine: str | None) -> None:
+        """Motor que produziu o envelope (usado por timeout e pelos runners externos)."""
+        self._diagnostic_engine = engine
+
+    def _json_stream(self, command: str) -> TextIO:
+        if self._json_out is not None:
+            return self._json_out
+        return sys.stdout if command in JSON_ON_STDOUT else sys.stderr
+
+    def begin_json_lines(self, command: str) -> None:
+        """Escreve o evento `start` antes de executar (sobrevive a kill/timeout)."""
+        if not self.json_lines or self._jsonl_started:
+            return
+        stream = self._json_stream(command)
+        stream.write(self._start_event(command) + "\n")
+        stream.flush()
+
+    def _start_event(self, command: str) -> str:
+        self._jsonl_started = True
+        return self._jsonl(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "event": "start",
+                "command": command,
+                "version": __version__,
+            }
+        )
+
     def flush(
         self,
         command: str,
@@ -937,6 +985,8 @@ class Loxia:
         exit_code: int,
         always: bool = False,
         revision: int | None = None,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
         self.flush_batch(
             self.reporter.batch(),
@@ -944,6 +994,8 @@ class Loxia:
             exit_code=exit_code,
             always=always,
             revision=revision,
+            engine=engine,
+            extra=extra,
         )
 
     def flush_batch(
@@ -954,8 +1006,14 @@ class Loxia:
         exit_code: int,
         always: bool = False,
         revision: int | None = None,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
-        """Renderiza um batch já coletado (usado por comandos com vários alvos)."""
+        """Renderiza um batch já coletado (usado por comandos com vários alvos).
+
+        `extra` são diagnósticos já no formato do envelope (registros do motor);
+        entram depois dos da CLI e contam no `summary`.
+        """
         success = exit_code == 0
 
         if self.json_lines:
@@ -965,15 +1023,27 @@ class Loxia:
                 success=success,
                 batch=batch,
                 revision=self._revision if revision is None else revision,
+                extra=extra,
             )
             return
 
         if self.error_format == "json":
-            if not batch and not always:
+            diagnostics = self._envelope_diagnostics(batch, extra)
+            if not diagnostics and not always:
                 return
-            text = render_json(batch, command=command, success=success, exit_code=exit_code)
-            stream = sys.stdout if command in JSON_ON_STDOUT else sys.stderr
-            stream.write(text)
+            errors, warnings = self._count_severities(diagnostics)
+            payload = build_envelope(
+                command=command,
+                success=success,
+                exit_code=exit_code,
+                engine=engine,
+                diagnostics=diagnostics,
+                errors=errors,
+                warnings=warnings,
+                suppressed=batch.suppressed,
+            )
+            stream = self._json_stream(command)
+            stream.write(dumps_envelope(payload))
             stream.flush()
             return
 
@@ -988,6 +1058,23 @@ class Loxia:
         sys.stderr.write(text)
         sys.stderr.flush()
 
+    @staticmethod
+    def _envelope_diagnostics(
+        batch: DiagnosticBatch,
+        extra: Sequence[Mapping[str, object]],
+    ) -> list[dict[str, object]]:
+        diagnostics = [diagnostic_json(item) for item in batch.diagnostics]
+        diagnostics.extend(dict(item) for item in extra)
+        return diagnostics
+
+    @staticmethod
+    def _count_severities(
+        diagnostics: Sequence[Mapping[str, object]],
+    ) -> tuple[int, int]:
+        errors = sum(1 for item in diagnostics if item.get("severity") == "error")
+        warnings = sum(1 for item in diagnostics if item.get("severity") == "warning")
+        return errors, warnings
+
     def _flush_json_lines(
         self,
         command: str,
@@ -996,29 +1083,22 @@ class Loxia:
         success: bool,
         batch: DiagnosticBatch,
         revision: int,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
+        diagnostics = self._envelope_diagnostics(batch, extra)
         lines: list[str] = []
         if not self._jsonl_started:
-            lines.append(
-                self._jsonl(
-                    {
-                        "schema_version": SCHEMA_VERSION,
-                        "event": "start",
-                        "command": command,
-                        "version": __version__,
-                    }
-                )
-            )
-            self._jsonl_started = True
+            lines.append(self._start_event(command))
 
-        for diagnostic in batch.diagnostics:
+        for entry in diagnostics:
             payload: dict[str, object] = {
                 "schema_version": SCHEMA_VERSION,
                 "event": "diagnostic",
             }
-            payload.update(diagnostic_json(diagnostic))
+            payload.update(entry)
             lines.append(self._jsonl(payload))
 
+        errors, warnings = self._count_severities(diagnostics)
         lines.append(
             self._jsonl(
                 {
@@ -1027,14 +1107,14 @@ class Loxia:
                     "command": command,
                     "success": success,
                     "exit_code": exit_code,
-                    "errors": batch.errors,
-                    "warnings": batch.warnings,
+                    "errors": errors,
+                    "warnings": warnings,
                     "suppressed": batch.suppressed,
                     "revision": revision,
                 }
             )
         )
-        stream = sys.stdout if command in JSON_ON_STDOUT else sys.stderr
+        stream = self._json_stream(command)
         stream.write("\n".join(lines) + "\n")
         stream.flush()
 

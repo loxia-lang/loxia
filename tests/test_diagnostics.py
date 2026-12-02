@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import jsonschema  # type: ignore[import-untyped]
+
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import (
     Applicability,
@@ -326,7 +328,7 @@ def test_render_json_envelope_is_deterministic_and_complete() -> None:
 
     assert text.endswith("\n")
     payload = json.loads(text)
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["command"] == "check"
     assert payload["success"] is False
     assert payload["exit_code"] == 65
@@ -344,6 +346,45 @@ def test_render_json_envelope_is_deterministic_and_complete() -> None:
     assert entry["notes"] == []
     assert entry["help"] is None
     assert entry["trace"] is None
+
+
+def test_render_json_engine_is_only_present_when_a_program_ran() -> None:
+    batch = DiagnosticBatch(())
+
+    run_payload = json.loads(
+        render_json(batch, command="run", success=True, exit_code=0, engine="tree")
+    )
+    check_payload = json.loads(render_json(batch, command="check", success=True, exit_code=0))
+
+    assert run_payload["engine"] == "tree"
+    assert "engine" not in check_payload
+
+
+def test_render_json_validates_against_the_v2_schema() -> None:
+    path = Path(__file__).resolve().parent.parent / "schema" / "diagnostics-v2.json"
+    validator = jsonschema.Draft202012Validator(json.loads(path.read_text(encoding="utf-8")))
+    batch = DiagnosticBatch((_diagnostic(span=_span()),), suppressed=1)
+
+    validator.validate(json.loads(render_json(batch, command="check", success=False, exit_code=65)))
+    validator.validate(
+        json.loads(render_json(batch, command="run", success=False, exit_code=65, engine="thir"))
+    )
+
+
+def test_render_json_omits_an_unknown_offset() -> None:
+    span = Span(file="x.lx", start=Position(1, None, None), end=Position(1, None, None))
+    diagnostic = _diagnostic(span=span)
+
+    payload = json.loads(
+        render_json(
+            DiagnosticBatch((diagnostic,)),
+            command="check",
+            success=False,
+            exit_code=65,
+        )
+    )
+
+    assert payload["diagnostics"][0]["span"]["start"] == {"line": 1, "column": None}
 
 
 def test_render_json_trace_is_structured() -> None:

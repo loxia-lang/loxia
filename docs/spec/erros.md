@@ -53,19 +53,25 @@ Backend internal errors (`E4002`) are prefixed with `internal lowering error:` o
 the backend yet.`). C compiler failures are sanitized so temporary paths are not leaked.
 
 - `human` (default) shows header + snippet; `short` shows only the header; `json` shows
-  the v1 envelope; `--json-lines` emits `start`/`diagnostic`/`summary` per line. Em `fmt`
-  com vários alvos, `--json` agrega num único envelope (com o total no `summary`) e
-  `--json-lines` num único `start` + um único `summary`. Flags:
-  `--error-format=human|short|json`, `--json`, `--color=auto|always|never` (respects
-  `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
+  the **v2 envelope** (`schema_version: 2`): `engine` is present when a program ran
+  (`native`/`thir`/`tree`), and a runtime diagnostic produced by an engine may omit
+  `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
+  `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
+  so a killed program still has it. `run --json` always emits the envelope, success
+  included; `--json-out=PATH` writes it to a file and leaves the program's stdout/stderr
+  untouched. Em `fmt` com vários alvos, `--json` agrega num único envelope (com o total no
+  `summary`) e `--json-lines` num único `start` + um único `summary`. Flags:
+  `--error-format=human|short|json`, `--json`, `--json-out`, `--color=auto|always|never`
+  (respects `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
 - **Warnings** (`W1xxx`, today `W1001` local never read) have `severity: warning`, exit 0 and
   appear in the `summary`; `-Werror` turns them into an error (exit 65) only in `check`/`build`.
   `run` does not emit warnings to preserve I1 (the binary does not have them).
 - `--timeout=MS` applies to `run`/`check`; the timeout is `C0001` + exit 124. `--watch` only in
   `check`; changes re-emit diagnostics with an incremental `revision`.
 - Compilation errors go to **stderr** (`check`'s JSON goes to stdout). In `run`, stdout is the
-  program's; in `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands
-  stays on stderr.
+  program's; the envelope stays on stderr unless `--json-out=PATH` gives it a dedicated file.
+  In `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands stays on
+  stderr.
 - Compilation (lexing, parser, resolver and checker): the program **does not execute**. The
   parser recovers (`synchronize`) and the resolver walks the whole AST, so one run can list
   several errors; they come out sorted by `(file, offset, code)` and without duplicates.

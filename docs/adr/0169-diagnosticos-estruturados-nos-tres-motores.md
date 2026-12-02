@@ -218,8 +218,9 @@ matriz (até lá, `--stdin` continua no THIR, declarado).
 
 ### 9. Sequência: três fatias
 
-1. **CLI/envelope** ([#374](https://github.com/loxia-lang/loxia/issues/374)): canal,
-   `--json-out`, envelope sempre, `engine`, schema v2. Valida no tree e no THIR.
+1. **CLI/envelope** ([#374](https://github.com/loxia-lang/loxia/issues/374)): canal lateral
+   (parser e `DiagnosticsSink` exercitados por um produtor de teste), `--json-out`, envelope
+   sempre, `engine`, schema v2. Valida no tree; o produtor THIR entra na fatia 2.
 2. **THIR/MCP** ([#375](https://github.com/loxia-lang/loxia/issues/375)): registros no
    avaliador, flags liberadas, THIR gradual, `loxia_run` no motor novo.
 3. **Nativo** ([#376](https://github.com/loxia-lang/loxia/issues/376)): perfil de
