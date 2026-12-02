@@ -129,7 +129,11 @@ def test_executa_e_propaga_o_exit_code(tmp_path: Path) -> None:
     assert _execute_native(lox, _args(), Path("/bin/false")) == 1
 
 
-def test_executa_falha_do_popen_vira_e4002(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_executa_falha_do_popen_vira_e4002(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     lox, _entry = _lox(tmp_path)
 
     def boom(*args: object, **kwargs: object) -> None:
@@ -139,6 +143,7 @@ def test_executa_falha_do_popen_vira_e4002(tmp_path: Path, monkeypatch: pytest.M
 
     assert _execute_native(lox, _args(), Path("/bin/true")) == 65
     assert any(item.code is Code.BACKEND_INTERNAL for item in lox.reporter.batch().diagnostics)
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="usa /bin/sleep")

@@ -282,6 +282,21 @@ def test_render_batch_short_always_uses_header() -> None:
     assert text == "x.lx:2:9: error[R1002]: Division by zero not allowed\n"
 
 
+def test_render_batch_short_runtime_ignores_color() -> None:
+    runtime = _diagnostic(
+        code=Code.DIVISION_BY_ZERO,
+        phase=Phase.RUNTIME,
+        message="Division by zero not allowed",
+        span=_span(line=2, column=9),
+    )
+    batch = DiagnosticBatch((runtime,))
+
+    text = render_batch(batch, SourceMap(), error_format="short", color=True)
+
+    assert text == "x.lx:2:9: error[R1002]: Division by zero not allowed\n"
+    assert "\x1b[" not in text
+
+
 def test_render_runtime_appends_trace_frames() -> None:
     diagnostic = _diagnostic(
         code=Code.DIVISION_BY_ZERO,

@@ -106,6 +106,8 @@ def test_record_to_diagnostic_accepts_exit_records_without_a_span() -> None:
         {"kind": "other", "code": "R1002", "message": "x"},
         {"kind": "diagnostic", "message": "x"},
         _record(code="r1002"),
+        _record(code=""),
+        _record(file=""),
         _record(phase="nope"),
         _record(severity="nope"),
         _record(line=0),

@@ -950,9 +950,12 @@ def _validate_engine(
 ) -> None:
     """Regras do `--engine` (e do `--keep-thir`), iguais nos dois parsers do `run`.
 
-    G3: `--interpret` e as flags que implicam interpretação caem no avaliador THIR; cada
-    flag que ele não implementa é **recusada pelo nome** (ADR-0157 §6), nunca redirecionada
-    em silêncio. `--engine=tree` é a saída explícita para o oráculo congelado.
+    G3: `--interpret` é o alias do avaliador THIR e, sem `--engine`, um script/stdin
+    compila no nativo; o tree só roda pedido explicitamente (exceto o REPL). As flags
+    de diagnóstico, `--sandbox` e `--stdin` valem nos três motores (ADR-0169); cada
+    motor recusa por significado só o que não implementa: o THIR recusa `--debug`
+    (aritmética checada) e o tree/THIR recusam `--max-heap`/`--no-cache` (orçamento de
+    build). `--keep-thir` exige THIR.
     """
     engine = getattr(args, "engine", None)
     keep = getattr(args, "keep_thir", None)

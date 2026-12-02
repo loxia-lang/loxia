@@ -572,6 +572,28 @@ def test_sandbox_no_nativo_nega_as_mesmas_primitivas(
     assert f"{name}() is not available in sandbox mode." in runs["native"].stderr
 
 
+def test_short_e_cor_juntos_nao_colorem_o_runtime(tmp_path: Path, cache: Path) -> None:
+    script = _write(tmp_path, "print(1 / 0)\n")
+
+    runs = {
+        engine: _run(
+            [
+                "run",
+                f"--engine={engine}",
+                "--error-format=short",
+                "--color=always",
+                str(script),
+            ],
+            cache=cache,
+        )
+        for engine in ("tree", "thir", "native")
+    }
+
+    assert {run.returncode for run in runs.values()} == {70}
+    assert runs["native"].stderr == runs["tree"].stderr == runs["thir"].stderr
+    assert "\x1b[" not in runs["native"].stderr
+
+
 def test_sem_toolchain_json_emite_e4004(tmp_path: Path, cache: Path) -> None:
     script = _annotated(tmp_path)
     empty = tmp_path / "sem-cc-json"
