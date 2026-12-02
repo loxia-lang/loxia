@@ -13,7 +13,7 @@ import std.fs as fs
 import std.json as json
 
 from state import EvalState
-from errors import RaiseSignal, ThirError, abort, sitePrefix, traceLines, traceLinesOf
+from errors import Diagnostics, RaiseSignal, ThirError, abort
 from payload import asList, field, intField, textField
 from values import render
 from exec import run
@@ -22,16 +22,35 @@ from exec import run
 
 fn start() -> Nil {
   val argv = args()
-  # `--sandbox` é uma flag interna do avaliador (antes do payload), não um arg do
-  # programa: `args()` do programa avaliado não a vê e o ambiente não é canal.
+  # Flags internas do avaliador (antes do payload), não args do programa: `args()` do
+  # programa avaliado não as vê e o ambiente não é canal (ADR-0157 §5).
   var sandbox = false
+  var diagnosticsFormat = "human"
+  var diagnosticsFile = ""
+  var diagnosticsColor = false
   var payloadIndex = 0
-  if len(argv) > 0 and textField(argv[0]) == "--sandbox" {
-    sandbox = true
-    payloadIndex = 1
+  var parsing = true
+  while parsing and payloadIndex < len(argv) {
+    val argument = textField(argv[payloadIndex])
+    if argument == "--sandbox" {
+      sandbox = true
+      payloadIndex = payloadIndex + 1
+    } elif argument == "--diagnostics" and payloadIndex + 1 < len(argv) {
+      diagnosticsFormat = textField(argv[payloadIndex + 1])
+      payloadIndex = payloadIndex + 2
+    } elif argument == "--diagnostics-file" and payloadIndex + 1 < len(argv) {
+      diagnosticsFile = textField(argv[payloadIndex + 1])
+      payloadIndex = payloadIndex + 2
+    } elif argument == "--diagnostics-color" and payloadIndex + 1 < len(argv) {
+      diagnosticsColor = textField(argv[payloadIndex + 1]) == "always"
+      payloadIndex = payloadIndex + 2
+    } else {
+      parsing = false
+    }
   }
+  val diagnostics = Diagnostics(diagnosticsFormat, diagnosticsFile, diagnosticsColor)
   if len(argv) <= payloadIndex {
-    abort("E4002", "the THIR evaluator needs a payload path.")
+    abort(diagnostics, "E4002", "the THIR evaluator needs a payload path.")
     return
   }
   val path = argv[payloadIndex]
@@ -40,46 +59,46 @@ fn start() -> Nil {
     Result.Err(_error) => ""
   }
   if len(text) == 0 {
-    abort("E4002", "cannot read the THIR payload.")
+    abort(diagnostics, "E4002", "cannot read the THIR payload.")
     return
   }
   val parsed = json.parseResult(text)
   if not json.isOk(parsed) {
-    abort("E4002", "invalid THIR payload: ${json.error(parsed) ?? "?"}")
+    abort(diagnostics, "E4002", "invalid THIR payload: ${json.error(parsed) ?? "?"}")
     return
   }
   val module = json.value(parsed)
   if not (module is Map[String, Any]) {
-    abort("E4002", "THIR payload must be a JSON object.")
+    abort(diagnostics, "E4002", "THIR payload must be a JSON object.")
     return
   }
   val root = module as Map[String, Any]
   # Chave ausente num payload corrompido/legado é erro de contrato (E4002), nunca o
   # `R1008` do acesso a Map nem o guarda de pilha do host (ADR-0163 §2).
   if not root.has("k") {
-    abort("E4002", "THIR payload has no 'k'.")
+    abort(diagnostics, "E4002", "THIR payload has no 'k'.")
     return
   }
   if textField(root["k"]) != "TModule" {
-    abort("E4002", "THIR payload does not describe a TModule.")
+    abort(diagnostics, "E4002", "THIR payload does not describe a TModule.")
     return
   }
   if not root.has("schema_version") {
-    abort("E4002", "THIR payload has no schema_version.")
+    abort(diagnostics, "E4002", "THIR payload has no schema_version.")
     return
   }
   val version = root["schema_version"]
   if version != 1 {
-    abort("E4002", "unsupported THIR schema_version ${version} (expected 1).")
+    abort(diagnostics, "E4002", "unsupported THIR schema_version ${version} (expected 1).")
     return
   }
   if not root.has("statements") {
-    abort("E4002", "THIR payload has no statement list.")
+    abort(diagnostics, "E4002", "THIR payload has no statement list.")
     return
   }
   val statements = root["statements"]
   if not (statements is List[Any]) {
-    abort("E4002", "THIR payload has no statement list.")
+    abort(diagnostics, "E4002", "THIR payload has no statement list.")
     return
   }
   # O `entry` é um FnId do payload; um id sem `Decl` de função é contrato quebrado, não
@@ -87,7 +106,7 @@ fn start() -> Nil {
   if root.has("entry") and root["entry"] != nil {
     val rawEntry = root["entry"]
     if not (rawEntry is Int) {
-      abort("E4002", "THIR payload entry must be a function id.")
+      abort(diagnostics, "E4002", "THIR payload entry must be a function id.")
       return
     }
     val entryId = rawEntry as Int
@@ -98,7 +117,7 @@ fn start() -> Nil {
       }
     }
     if not found {
-      abort("E4002", "THIR payload entry does not name a function.")
+      abort(diagnostics, "E4002", "THIR payload entry does not name a function.")
       return
     }
   }
@@ -110,33 +129,49 @@ fn start() -> Nil {
   }
   val state = EvalState(root, scriptArgs)
   state.sandbox = sandbox
+  state.diagnostics = diagnostics
   try {
     run(state)
   } except RaiseSignal as raised {
     # O tree-walk congela o trace no throw e o imprime depois da mensagem; o sinal
     # carrega o mesmo snapshot (`state.snapshotTrace`).
-    io.writeErr(
-      "${sitePrefix(raised.file, raised.line, raised.column)}error[R1010]: " +
-        "Unhandled exception: ${render(raised.value)}\n",
+    diagnostics.report(
+      "R1010",
+      "runtime",
+      "Unhandled exception: ${render(raised.value)}",
+      raised.file,
+      raised.line,
+      raised.column,
+      raised.trace,
+      nil,
     )
-    for line in traceLinesOf(raised.trace) {
-      io.writeErr(line)
-    }
     os.exit(70)
   } except ThirError as error {
-    io.writeErr(
-      "${sitePrefix(error.file, error.line, error.column)}error[${error.code}]: ${error.message}\n",
+    diagnostics.report(
+      error.code,
+      "runtime",
+      error.message,
+      error.file,
+      error.line,
+      error.column,
+      error.trace,
+      nil,
     )
-    for line in traceLines(error) {
-      io.writeErr(line)
-    }
     os.exit(70)
   } except RuntimeError as error {
     # Os erros da linguagem saem como ThirError; um RuntimeError no topo é falha do host
     # (o próprio avaliador estourou o orçamento de pilha). Diagnóstico estável, sem panic
     # cru e sem caminho absoluto (ADR-0163).
-    io.writeErr("error[E4001]: the THIR evaluator exhausted its host stack (${error.message}).\n")
-    io.writeErr("hint: run with --engine=tree.\n")
+    diagnostics.report(
+      "E4001",
+      "backend",
+      "the THIR evaluator exhausted its host stack (${error.message}).",
+      "",
+      0,
+      0,
+      [],
+      "run with --engine=tree.",
+    )
     os.exit(65)
   }
 }

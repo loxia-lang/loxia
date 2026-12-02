@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # THIR eval: mutable state and the bindings that live on it.
 #
-# EvalState owns the 23 fields; the evaluator logic is free functions that receive it
+# EvalState owns the 24 fields; the evaluator logic is free functions that receive it
 # explicitly. The class lives outside the eval/exec/call cycle (ADR-0165), so all three
 # modules can import it and no type crosses the cycle.
-from errors import ThirError, TraceFrame
+from errors import Diagnostics, ThirError, TraceFrame
 from payload import asList, boolField, collectGenericFns, field, intField, spanColumn, spanFile, spanLine, textField
 from values import Builtin, Cell, ClassValue, EnumObject, FieldDef, Frame, Func, Global, InterfaceValue
 
@@ -36,6 +36,8 @@ class EvalState {
   # Perfil `--sandbox` do programa avaliado (ADR-0112); o host do avaliador continua lendo
   # o payload e o std. As primitivas ambientais do programa é que são negadas.
   var sandbox: Bool
+  # Formato/canal dos diagnósticos do avaliador (ADR-0169); configurado pelo `main`.
+  var diagnostics: Diagnostics
   # Escopos de nomes (não de slots): espelham o encadeamento de `Environment` do oráculo
   # para resolver `super` e nomes de classe em `is`/`as`, onde o THIR só carrega o nome.
   var names: List[Map[String, Any]]
@@ -47,6 +49,7 @@ class EvalState {
     this.scriptArgs = scriptArgs
     this.builtins = {}
     this.sandbox = false
+    this.diagnostics = Diagnostics("human", "", false)
     this.decls = {}
     this.genericDecls = {}
     collectGenericFns(module, this.genericDecls)

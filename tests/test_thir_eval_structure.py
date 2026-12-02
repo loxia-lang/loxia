@@ -58,6 +58,7 @@ STATE_FIELDS = (
     "builtins",
     "scriptArgs",
     "sandbox",
+    "diagnostics",
     "names",
     "nextSerial",
 )

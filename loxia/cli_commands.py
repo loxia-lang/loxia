@@ -322,7 +322,7 @@ def _execute_native(
     binary: Path,
     *,
     extra_args: Sequence[str] = (),
-) -> NoReturn:
+) -> int:
     """Executa o binário com o stdio herdado; exit code e timeout são os do CLI.
 
     `extra_args` fica antes dos argumentos do programa: é o caminho do payload no THIR
@@ -352,7 +352,7 @@ def _execute_native(
         _terminate(process)
         process.wait()
         sys.exit(130)
-    sys.exit(code)
+    return code
 
 
 def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
@@ -414,10 +414,10 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
             if build(fallback) is not None:
                 _run_failure_hint(lox)
                 sys.exit(65)
-            _execute_native(lox, args, fallback)
+            sys.exit(_execute_native(lox, args, fallback))
         cached = native_cache.locate(cache_dir, key, name)
         if cached is not None:
-            _execute_native(lox, args, cached)
+            sys.exit(_execute_native(lox, args, cached))
         built, _error = native_cache.store(
             cache_dir,
             key,
@@ -429,7 +429,7 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
             _run_failure_hint(lox)
             sys.exit(65)
         native_cache.enforce_limit(protect=[Path(built)])
-        _execute_native(lox, args, Path(built))
+        sys.exit(_execute_native(lox, args, Path(built)))
 
 
 def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | None:
@@ -446,7 +446,7 @@ def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | N
     if statements is None:
         lox.flush("run", exit_code=65, always=True)
         return None
-    module = lox.prepare_thir(statements, command="run", warn_unused=False)
+    module = lox.prepare_thir(statements, command="run", warn_unused=False, gradual=True)
     if module is None:
         return None
     try:
@@ -514,29 +514,77 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
 
     A ordem importa: parse/resolver/check e THIR vêm **antes** de qualquer build, então
     uma recusa de compilação continua exit 65 sem toolchain — é o bloco `recusas` do G1.
+    Em `--json`/`--json-lines` o avaliador escreve registros no canal privado, o CLI
+    monta o envelope v2 e o `--json-out` o leva a um arquivo (ADR-0169).
     """
     from loxia import thir_eval
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
 
-    payload = _thir_payload(lox, args, source)
-    if payload is None:
-        sys.exit(65)
-
+    lox.set_diagnostic_engine("thir")
     keep = bool(getattr(args, "keep_thir", None))
+    stream = _open_json_out(lox, args, engine="thir")
+    sink: DiagnosticsSink | None = None
+    payload: Path | None = None
     try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        payload = _thir_payload(lox, args, source)
+        if payload is None:
+            sys.exit(65)
         evaluator = thir_eval.Evaluator()
         binary = evaluator.ensure()
         if binary is None:
-            if evaluator.toolchain_missing():
+            missing = evaluator.toolchain_missing()
+            lox.reporter.backend_error(
+                None,
+                CODE_DESCRIPTIONS[Code.NATIVE_TOOLCHAIN]
+                if missing
+                else "internal error: cannot build the THIR evaluator.",
+                code=Code.NATIVE_TOOLCHAIN if missing else Code.BACKEND_INTERNAL,
+            )
+            lox.flush("run", exit_code=65, always=True, engine="thir")
+            if missing and lox.error_format != "json":
                 print(_THIR_TOOLCHAIN_HINT, file=sys.stderr)
             sys.exit(65)
-        # `--sandbox` é flag do avaliador, antes do payload; o programa não a vê em
-        # `args()` e o ambiente herdado não liga o perfil (ADR-0157 §5/§6).
-        payload_args = (
-            ("--sandbox", str(payload)) if getattr(args, "sandbox", False) else (str(payload),)
+        # Flags do avaliador antes do payload; o programa não as vê em `args()` e o
+        # ambiente herdado não liga o perfil (ADR-0157 §5/§6).
+        engine_args: list[str] = []
+        if sink is not None:
+            engine_args.extend(sink.argv())
+        elif lox.error_format == "short":
+            engine_args.extend(("--diagnostics", "short"))
+        if lox.color == "always":
+            engine_args.extend(("--diagnostics-color", "always"))
+        if getattr(args, "sandbox", False):
+            engine_args.append("--sandbox")
+        engine_args.append(str(payload))
+        code = _execute_native(lox, args, binary, extra_args=engine_args)
+        extra: list[dict[str, object]] = []
+        if sink is not None:
+            try:
+                extra = sink.diagnostics()
+            except RecordError as error:
+                extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+        lox.flush_batch(
+            lox.reporter.batch(),
+            "run",
+            exit_code=code,
+            always=True,
+            engine="thir",
+            extra=extra,
         )
-        _execute_native(lox, args, binary, extra_args=payload_args)
+        sys.exit(code)
     finally:
-        if not keep:
+        if sink is not None:
+            sink.close()
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
+        if payload is not None and not keep:
             payload.unlink(missing_ok=True)
 
 

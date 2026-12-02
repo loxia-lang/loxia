@@ -8,6 +8,7 @@ próprio para não herdar binário de outro nem poluir o cache da máquina.
 
 from __future__ import annotations
 
+import json
 import os
 import select
 import signal
@@ -221,18 +222,23 @@ def test_sem_anotacao_recusa_com_dica(tmp_path: Path, cache: Path) -> None:
     assert interpreted.stdout == "3\n"
 
 
-def test_json_implica_thir_e_e_recusado_por_flag(tmp_path: Path, cache: Path) -> None:
-    """G3: as flags que implicam interpretação caem no avaliador THIR, que as recusa
-    por nome (ADR-0157 §6) — nunca redireciona em silêncio."""
+def test_json_roda_no_avaliador_thir(tmp_path: Path, cache: Path) -> None:
+    """`--json` implica o avaliador THIR (G3/ADR-0168), que agora o implementa
+    (ADR-0169); o pacote nativo não é tocado."""
     script = _write(tmp_path, "fn soma(a, b) {\n  return a + b\n}\nprint(soma(1, 2))\n")
 
     result = _run(["run", "--json", str(script)], cache=cache)
-    explicit = _run(["run", "--engine=tree", "--json", str(script)], cache=cache)
+    tree = _run(["run", "--engine=tree", "--json", str(script)], cache=cache)
 
-    assert result.returncode == 2
-    assert "--engine=thir does not support --json" in result.stderr
-    assert explicit.returncode == 0
-    assert explicit.stdout == "3\n"
+    assert result.returncode == 0, result.stderr
+    assert tree.returncode == 0, tree.stderr
+    assert result.stdout == "3\n"
+    thir_payload = json.loads(result.stderr)
+    tree_payload = json.loads(tree.stderr)
+    assert thir_payload["schema_version"] == 2
+    assert thir_payload["engine"] == "thir"
+    assert tree_payload["engine"] == "tree"
+    assert thir_payload["success"] is True
     assert not _binaries(cache)
 
 

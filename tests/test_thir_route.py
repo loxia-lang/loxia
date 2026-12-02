@@ -81,19 +81,9 @@ def _process(*argv: str) -> subprocess.CompletedProcess[str]:
 def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
     keep = str(tmp_path / "p.json")
     cases = [
-        (("run", "--engine=thir", "--json", CASE), "--engine=thir does not support --json"),
         (
-            ("run", "--engine=thir", "--json-lines", CASE),
-            "--engine=thir does not support --json-lines",
-        ),
-        (("run", "--engine=thir", "--debug", CASE), "--engine=thir does not support --debug"),
-        (
-            ("run", "--engine=thir", "--error-format", "short", CASE),
-            "--engine=thir does not support --error-format",
-        ),
-        (
-            ("run", "--engine=thir", "--color=always", CASE),
-            "--engine=thir does not support --color=always",
+            ("run", "--engine=thir", "--debug", CASE),
+            "--debug requires the compiled engine",
         ),
         (
             ("run", "--engine=native", "--json", CASE),

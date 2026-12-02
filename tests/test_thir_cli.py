@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -732,3 +733,103 @@ def test_cast_para_classe_de_modulo_usa_o_nome_local() -> None:
     )
     assert "Can't cast value to RpcFailure." in thir.stdout
     assert "$" not in thir.stdout
+
+
+def _json_core(payload: dict[str, Any]) -> list[tuple[Any, ...]]:
+    """Núcleo do envelope (ADR-0169): sem `end`/`offset`, que o THIR não tem."""
+    core: list[tuple[Any, ...]] = []
+    for item in payload["diagnostics"]:
+        span = item["span"] or {}
+        start = span.get("start") or {}
+        core.append(
+            (
+                item["code"],
+                item["phase"],
+                item["message"],
+                span.get("file"),
+                start.get("line"),
+                start.get("column"),
+                item["trace"],
+            )
+        )
+    return core
+
+
+@requires_toolchain
+def test_engine_thir_json_emits_the_v2_envelope() -> None:
+    result = _cli("run", "--engine=thir", "--json", "tests/cases/int_division.lx")
+
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stderr)
+    assert payload["schema_version"] == 2
+    assert payload["engine"] == "thir"
+    assert payload["success"] is True
+    assert payload["diagnostics"] == []
+
+
+@requires_toolchain
+def test_engine_thir_json_matches_the_tree_core() -> None:
+    case = "tests/cases/errors/division_by_zero.lx"
+
+    thir = _cli("run", "--engine=thir", "--json", case)
+    tree = _cli("run", "--engine=tree", "--json", case)
+
+    assert thir.returncode == tree.returncode == 70
+    assert _json_core(json.loads(thir.stderr)) == _json_core(json.loads(tree.stderr))
+
+
+@requires_toolchain
+def test_engine_thir_is_gradual_like_the_tree(tmp_path: Path) -> None:
+    case = tmp_path / "gradual.lx"
+    case.write_text("fn soma(a, b) {\n  return a + b\n}\nprint(soma(1, 2))\n", encoding="utf-8")
+
+    thir = _cli("run", "--engine=thir", str(case))
+    tree = _cli("run", "--engine=tree", str(case))
+
+    assert thir.returncode == tree.returncode == 0
+    assert thir.stdout == tree.stdout == "3\n"
+
+
+@requires_toolchain
+def test_engine_thir_short_has_no_trace_and_color_is_ansi() -> None:
+    case = "tests/cases/errors/division_by_zero.lx"
+
+    short = _cli("run", "--engine=thir", "--error-format=short", case)
+    colored = _cli("run", "--engine=thir", "--color=always", case)
+
+    assert short.returncode == 70
+    assert "  at " not in short.stderr
+    assert "\x1b[1;31m" in colored.stderr
+
+
+@requires_toolchain
+def test_engine_thir_json_out_keeps_program_channels(tmp_path: Path) -> None:
+    case = tmp_path / "io.lx"
+    case.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
+    envelope = tmp_path / "envelope.json"
+
+    result = _cli("run", "--engine=thir", "--json", "--json-out", str(envelope), str(case))
+
+    assert result.returncode == 0
+    assert result.stdout == "out\n"
+    assert result.stderr == "err\n"
+    assert json.loads(envelope.read_text(encoding="utf-8"))["engine"] == "thir"
+
+
+@requires_toolchain
+def test_engine_thir_json_lines_has_start_and_summary() -> None:
+    case = "tests/cases/errors/division_by_zero.lx"
+
+    result = _cli("run", "--engine=thir", "--json-lines", case)
+
+    assert result.returncode == 70
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    assert [event["event"] for event in events] == ["start", "diagnostic", "summary"]
+    assert events[1]["code"] == "R1002"
+
+
+def test_engine_thir_debug_is_refused_by_meaning() -> None:
+    result = _cli("run", "--engine=thir", "--debug", "tests/cases/int_division.lx")
+
+    assert result.returncode == 2
+    assert "--debug requires the compiled engine" in result.stderr

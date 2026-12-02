@@ -90,7 +90,7 @@ fn eval(state: EvalState, node: Any) -> Any {
   if kind == "TThis" {
     return state.lookup(field(node, "ref"), field(node, "span"))
   }
-  gap(kind, field(node, "span"))
+  gap(state.diagnostics, kind, field(node, "span"))
   return nil
 }
 
@@ -115,7 +115,7 @@ fn unary(state: EvalState, node: Any) -> Any {
     }
     state.fail("R1006", "Operand must be an integer.", field(node, "op_span"))
   }
-  gap("TUnary/${op}", field(node, "op_span"))
+  gap(state.diagnostics, "TUnary/${op}", field(node, "op_span"))
 }
 
 fn binary(state: EvalState, node: Any) -> Any {
@@ -284,7 +284,7 @@ fn binary(state: EvalState, node: Any) -> Any {
   if op == "BANG_EQUAL" or op == "NOT_EQUAL" {
     return not isEqual(left, right)
   }
-  gap("TBinary/${op}", span)
+  gap(state.diagnostics, "TBinary/${op}", span)
 }
 
 fn logical(state: EvalState, node: Any) -> Any {
@@ -308,7 +308,7 @@ fn logical(state: EvalState, node: Any) -> Any {
     }
     return eval(state, field(node, "right"))
   }
-  gap("TLogical/${op}", field(node, "span"))
+  gap(state.diagnostics, "TLogical/${op}", field(node, "span"))
 }
 
 fn rangeExpr(state: EvalState, node: Any) -> Any {
@@ -507,7 +507,7 @@ fn get(state: EvalState, node: Any) -> Any {
   # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
   # runtime (o `Only instances have properties.` só vale quando o valor realmente não
   # tem propriedades, e o avaliador ainda não distingue os casos).
-  gap("TGet/${name}", nameSpan)
+  gap(state.diagnostics, "TGet/${name}", nameSpan)
   return nil
 }
 
@@ -688,7 +688,7 @@ fn matchExpr(state: EvalState, node: Any) -> Any {
         state.popScope()
       }
     }
-    gap("TMatch/${kind}", field(pattern, "span"))
+    gap(state.diagnostics, "TMatch/${kind}", field(pattern, "span"))
   }
   state.fail("R1014", "No match arm matched.", keyword)
   return nil

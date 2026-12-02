@@ -5,6 +5,9 @@
 # control-flow signals are caught only by the evaluator's own loops/calls. The classes
 # live outside the eval/exec/call cycle (ADR-0165), so a diagnostic raised in one module
 # can be caught in another.
+import std.fs as fs
+import std.json as json
+
 from payload import spanColumn, spanFile, spanLine
 
 # --- internal control flow ----------------------------------------------------
@@ -88,18 +91,156 @@ class RaiseSignal(Exception) {
   }
 }
 
+# Diagnóstico do avaliador: humano/curto no stderr ou registro JSONL no canal privado
+# (ADR-0169). O envelope é renderizado só pelo CLI, nunca aqui.
+class Diagnostics {
+  val format: String
+  val file: String
+  val color: Bool
+
+  fn init(format: String, file: String, color: Bool) {
+    this.format = format
+    this.file = file
+    this.color = color
+  }
+
+  fn report(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    trace: List[Any],
+    help: String?,
+  ) -> Nil {
+    if this.format == "json" {
+      this.reportJson(code, phase, message, file, line, column, trace, help)
+      return
+    }
+    var label = "error[${code}]"
+    if this.color {
+      label = "\u{1b}[1;31merror[${code}]\u{1b}[0m"
+    }
+    io.writeErr("${sitePrefix(file, line, column)}${label}: ${message}\n")
+    if this.format == "short" {
+      return
+    }
+    for item in traceLinesOf(trace) {
+      io.writeErr(item)
+    }
+    if help != nil {
+      io.writeErr("help: ${help}\n")
+    }
+  }
+
+  fn reportJson(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    trace: List[Any],
+    help: String?,
+  ) -> Nil {
+    val record: Map[String, Any] = {}
+    record["kind"] = "diagnostic"
+    record["code"] = code
+    record["phase"] = phase
+    record["severity"] = "error"
+    record["message"] = message
+    if line > 0 {
+      record["file"] = file
+      record["line"] = line
+      record["column"] = column
+    }
+    if len(trace) > 0 {
+      val tracePayload = traceRecord(trace)
+      record["trace"] = tracePayload["frames"]
+      record["omitted"] = tracePayload["omitted"]
+      record["head"] = tracePayload["head"]
+    }
+    if help != nil {
+      record["help"] = help
+    }
+    val text = json.stringify(record) + "\n"
+    val failed = match fs.appendText(this.file, text) {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      io.writeErr("error[E4002]: cannot write the diagnostic record.\n")
+      os.exit(65)
+    }
+  }
+}
+
+# `frames` chega na ordem de push (mais externo primeiro); o envelope usa a mesma
+# elisão do tree-walk: 5 internos, `omitted`, `head = 5`, 5 externos (ADR-0089).
+fn traceRecord(frames: List[Any]) -> Map[String, Any] {
+  var kept: List[Any] = []
+  var omitted = 0
+  var head = 0
+  val total = len(frames)
+  if total <= 10 {
+    var index = total - 1
+    while index >= 0 {
+      kept.push(frameRecord(frames[index]))
+      index = index - 1
+    }
+  } else {
+    omitted = total - 10
+    head = 5
+    var inner = total - 1
+    val innerStop = total - 6
+    while inner > innerStop {
+      kept.push(frameRecord(frames[inner]))
+      inner = inner - 1
+    }
+    var outer = 4
+    while outer >= 0 {
+      kept.push(frameRecord(frames[outer]))
+      outer = outer - 1
+    }
+  }
+  val payload: Map[String, Any] = {}
+  payload["frames"] = kept
+  payload["omitted"] = omitted
+  payload["head"] = head
+  return payload
+}
+
+fn frameRecord(frame: Any) -> Map[String, Any] {
+  val record: Map[String, Any] = {}
+  if frame is TraceFrame {
+    val item = frame as TraceFrame
+    record["name"] = item.name
+    record["file"] = item.file
+    record["line"] = item.line
+    record["column"] = item.column
+  }
+  return record
+}
+
 # Payload/diagnostic failures are the engine's own contract, not the program's: exit 65
 # and a stable code, like the CLI diagnostics they replace.
-fn abort(code: String, message: String) -> Nil {
-  io.writeErr("error[${code}]: ${message}\n")
+fn abort(diagnostics: Diagnostics, code: String, message: String) -> Nil {
+  diagnostics.report(code, "backend", message, "", 0, 0, [], nil)
   os.exit(65)
 }
 
 # A node the evaluator does not implement yet is a declared gap, not a divergence.
-fn gap(kind: String, span: Any) -> Nil {
-  io.writeErr(
-    "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}: error[E4001]: " +
-      "THIR node '${kind}' is not supported by the evaluator yet.\n",
+fn gap(diagnostics: Diagnostics, kind: String, span: Any) -> Nil {
+  diagnostics.report(
+    "E4001",
+    "backend",
+    "THIR node '${kind}' is not supported by the evaluator yet.",
+    spanFile(span),
+    spanLine(span),
+    spanColumn(span),
+    [],
+    nil,
   )
   os.exit(65)
 }

@@ -730,8 +730,9 @@ class Loxia:
         *,
         command: str = "build",
         warn_unused: bool = True,
+        gradual: bool = False,
     ) -> "TModule | None":
-        """Resolver + checker estrito + THIR, sem lowering; vem de `prepare`.
+        """Resolver + checker + THIR, sem lowering; vem de `prepare`.
 
         É a metade "contrato" do `compile_prepared`: o `--emit=thir` serializa o
         resultado e o `run --engine=thir` o entrega ao avaliador (ADR-0149/0154).
@@ -741,6 +742,10 @@ class Loxia:
         `warn_unused=False` é o contrato do `run` (AOT ou THIR): o programa não
         emite warnings e o stderr tem que bater com o do interpretador (I1). O
         `build` mantém os avisos, que são úteis para quem está compilando.
+
+        `gradual=True` é a aceitação do `run --engine=thir` (ADR-0169): o programa
+        pode não ter anotações e o THIR carrega `Any`, como no tree-walk. O
+        `build --emit=thir`/`--emit` continua estrito.
         """
         resolver = Resolver(self.interpreter, self.reporter, warn_unused=warn_unused)
         resolver.resolve(statements)
@@ -756,6 +761,8 @@ class Loxia:
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
+            gradual=gradual,
+            warn_missing=not gradual,
             entry_file=self._file,
         )
         checker.check(statements)
@@ -994,7 +1001,7 @@ class Loxia:
             exit_code=exit_code,
             always=always,
             revision=revision,
-            engine=engine,
+            engine=self._diagnostic_engine if engine is None else engine,
             extra=extra,
         )
 
@@ -1015,6 +1022,8 @@ class Loxia:
         entram depois dos da CLI e contam no `summary`.
         """
         success = exit_code == 0
+        if engine is None:
+            engine = self._diagnostic_engine
 
         if self.json_lines:
             self._flush_json_lines(

@@ -1008,15 +1008,14 @@ def _validate_engine(
         if getattr(args, "no_cache", False):
             parser.error("--no-cache requires --engine=native")
         return
-    # `thir`: o avaliador ainda não implementa estas flags; recusa por flag. `--sandbox`
-    # é aplicado pelo próprio avaliador (via LOX_THIR_SANDBOX) e `--stdin` é do front end
-    # (a fonte entra por stdin, o payload vai no arquivo temporário), não do motor.
-    for flag in _tree_only_flags(args):
-        if flag in ("--sandbox", "--stdin"):
-            continue
-        parser.error(f"--engine=thir does not support {flag} yet; use --engine=tree")
+    # `thir`: o avaliador implementa json/json-lines/error-format/color e aplica
+    # `--sandbox`; `--stdin` é do front end (ADR-0169). `--debug` é do motor compilado
+    # por significado (aritmética checada), não "ainda não".
     if getattr(args, "debug", False):
-        parser.error("--engine=thir does not support --debug yet; use --engine=tree")
+        parser.error(
+            "--debug requires the compiled engine (native or tree); "
+            "the THIR evaluator does not implement checked arithmetic"
+        )
     if getattr(args, "max_heap", None) is not None:
         parser.error("--max-heap requires --engine=native")
     if getattr(args, "no_cache", False):
