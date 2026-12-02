@@ -728,3 +728,41 @@ def test_notifications_are_ignored_and_eof_exits_cleanly() -> None:
         assert discovered["result"]["supportedVersions"] == ["2026-07-28"]
     finally:
         closed(process)
+
+
+def test_run_without_toolchain_returns_the_e4004_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    envelope = {
+        "schema_version": 2,
+        "command": "run",
+        "success": False,
+        "exit_code": 65,
+        "engine": "thir",
+        "diagnostics": [
+            {
+                "code": "E4004",
+                "phase": "backend",
+                "severity": "error",
+                "message": "native toolchain unavailable (llvmlite, libgc or cc)",
+                "span": None,
+                "labels": [],
+                "notes": [],
+                "help": None,
+                "trace": None,
+                "fixes": [],
+            }
+        ],
+        "summary": {"errors": 1, "warnings": 0, "suppressed": 0},
+    }
+    monkeypatch.setattr(mcp_module, "_warm_evaluator", lambda: None)
+    monkeypatch.setattr(
+        mcp_module,
+        "_run_cli",
+        lambda *args, **kwargs: mcp_module.CliResult("", "", 65, False, False, envelope),
+    )
+
+    result = mcp_module.tool_run({"source": "print(1)\n"})
+
+    assert result.is_error is True
+    assert result.content == ("",)
+    assert result.structured["engine"] == "thir"
+    assert result.structured["result"] == envelope

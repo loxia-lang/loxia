@@ -540,6 +540,21 @@ def _child_env() -> dict[str, str]:
         "PYTHONPATH": _pythonpath(),
         "NO_COLOR": "1",
     }
+    # O contrato de build (cache, CC e caminhos de include) precisa ser o mesmo do
+    # servidor que aquece o avaliador; sem isso o filho não acha o cache e rebuilda
+    # sob RLIMIT_AS, que é justamente o que o warm evita (ADR-0169).
+    for name in (
+        "LOX_BUILD_CACHE",
+        "LOX_BUILD_CACHE_MAX",
+        "LOX_CARGO",
+        "XDG_CACHE_HOME",
+        "CC",
+        "CPATH",
+        "LIBRARY_PATH",
+    ):
+        value = os.environ.get(name)
+        if value:
+            env[name] = value
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
         env["TEMP"] = temp
@@ -731,7 +746,11 @@ def _warm_evaluator() -> None:
     _EVALUATOR_WARMED = True
     from loxia import thir_eval
 
-    thir_eval.Evaluator().ensure()
+    try:
+        thir_eval.Evaluator().ensure()
+    except Exception:
+        # O filho ainda tenta e devolve E4004/no-op; não derruba o servidor.
+        return
 
 
 def tool_run(args: Mapping[str, object]) -> ToolResult:
