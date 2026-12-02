@@ -330,6 +330,20 @@ unitários. O diferencial não fica para o fim.
 - Nenhuma ainda. As emendas em ADR-0152, ADR-0157 §6 e ADR-0168 entram com cada fatia, no
   mesmo commit em que o comportamento muda.
 
+## Emendas
+
+- **2026-12-02 — `--color` não colore runtime.** O tree-walk não colore diagnóstico de
+  runtime nem com `--color=always`; a cor é aplicada pelo CLI aos diagnósticos de front end.
+  Para o I1 valer no `--engine=thir`, o avaliador **não** colore `Rxxxx`/`E400x` e o perfil
+  privado `--diagnostics-color` foi removido; `--color` continua sendo um perfil do CLI.
+  O runtime nativo (#376) segue a mesma regra.
+
+- **2026-12-02 — `os.exit` também emite o envelope.** O CLI captura o `SystemExit` do
+  tree-walk e emite o envelope com o código do programa (sem duplicar o do timeout, via um
+  flag de "já emitido"). O avaliador grava um marcador privado `start` no canal JSON; assim
+  um `os.exit(65)` normal é um envelope vazio e só um arquivo realmente vazio vira `E4002`.
+  O "sempre" do §3 vale também para `os.exit` nos dois motores.
+
 ## Referências
 
 - [#261](https://github.com/loxia-lang/loxia/issues/261) — a decisão; fatias

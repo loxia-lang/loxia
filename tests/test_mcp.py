@@ -16,9 +16,14 @@ from loxia import __version__
 from loxia import mcp as mcp_module
 from loxia.docs_index import DocsIndexError
 from loxia.formatter.edits import EditPosition, TextEdit, apply_edits
+from tests.thir_support import missing_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = ROOT / "main.py"
+_MISSING_TOOLCHAIN = missing_toolchain()
+requires_toolchain = pytest.mark.skipif(
+    _MISSING_TOOLCHAIN is not None, reason=_MISSING_TOOLCHAIN or ""
+)
 META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientCapabilities": {},
@@ -159,6 +164,7 @@ def test_check_result_is_byte_identical_to_cli() -> None:
             process.wait(timeout=5)
 
 
+@requires_toolchain
 def test_run_result_and_args_are_byte_identical_to_cli(tmp_path: Path) -> None:
     source = "print(args())\n"
     envelope = tmp_path / "envelope.json"
@@ -172,7 +178,7 @@ def test_run_result_and_args_are_byte_identical_to_cli(tmp_path: Path) -> None:
         )["result"]
         cli = run_cli(
             "run",
-            "--engine=tree",
+            "--engine=thir",
             "--stdin",
             "--json",
             "--json-out",
@@ -191,7 +197,7 @@ def test_run_result_and_args_are_byte_identical_to_cli(tmp_path: Path) -> None:
         assert result["structuredContent"]["stderr"] == cli.stderr
         assert result["structuredContent"]["exit_code"] == cli.returncode
         assert result["structuredContent"]["result"] == cli_envelope
-        assert result["structuredContent"]["engine"] == "tree"
+        assert result["structuredContent"]["engine"] == "thir"
         assert result["content"][0]["text"] == cli.stdout
         assert "schema_version" not in result["content"][0]["text"]
     finally:
@@ -200,6 +206,7 @@ def test_run_result_and_args_are_byte_identical_to_cli(tmp_path: Path) -> None:
             process.wait(timeout=5)
 
 
+@requires_toolchain
 def test_run_error_envelope_is_structured_not_content(tmp_path: Path) -> None:
     process = start()
     try:
@@ -207,7 +214,7 @@ def test_run_error_envelope_is_structured_not_content(tmp_path: Path) -> None:
         assert result["isError"] is True
         assert result["structuredContent"]["result"]["success"] is False
         assert result["structuredContent"]["result"]["diagnostics"][0]["code"] == "R1002"
-        assert result["structuredContent"]["engine"] == "tree"
+        assert result["structuredContent"]["engine"] == "thir"
         assert "schema_version" not in result["content"][0]["text"]
     finally:
         if process.poll() is None:
@@ -229,6 +236,7 @@ def test_ast_result_is_byte_identical_to_cli() -> None:
             process.wait(timeout=5)
 
 
+@requires_toolchain
 def test_run_sandbox_denies_filesystem_and_process() -> None:
     process = start()
     try:
@@ -254,6 +262,7 @@ def test_run_sandbox_denies_filesystem_and_process() -> None:
             process.wait(timeout=5)
 
 
+@requires_toolchain
 def test_run_timeout_returns_exit_124() -> None:
     process = start()
     try:
@@ -570,6 +579,7 @@ def test_format_reports_terminated_process(monkeypatch: Any) -> None:
     assert result.structured["error"] == "formatter did not finish within 1 ms."
 
 
+@requires_toolchain
 def test_run_stderr_json_is_not_parsed_as_diagnostics() -> None:
     process = start()
     try:
@@ -718,3 +728,73 @@ def test_notifications_are_ignored_and_eof_exits_cleanly() -> None:
         assert discovered["result"]["supportedVersions"] == ["2026-07-28"]
     finally:
         closed(process)
+
+
+def test_child_env_forwards_the_build_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = (
+        "LOX_BUILD_CACHE",
+        "LOX_BUILD_CACHE_MAX",
+        "LOX_CARGO",
+        "XDG_CACHE_HOME",
+        "CC",
+        "CPATH",
+        "LIBRARY_PATH",
+    )
+    for name in names:
+        monkeypatch.setenv(name, f"/tmp/{name}")
+
+    env = mcp_module._child_env()
+
+    for name in names:
+        assert env[name] == f"/tmp/{name}"
+
+
+def test_warm_evaluator_swallows_an_ensure_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Boom:
+        def ensure(self) -> None:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(mcp_module, "_EVALUATOR_WARMED", False)
+    monkeypatch.setattr("loxia.thir_eval.Evaluator", lambda: Boom())
+
+    mcp_module._warm_evaluator()
+
+    assert mcp_module._EVALUATOR_WARMED is True
+
+
+def test_run_without_toolchain_returns_the_e4004_envelope(monkeypatch: pytest.MonkeyPatch) -> None:
+    envelope = {
+        "schema_version": 2,
+        "command": "run",
+        "success": False,
+        "exit_code": 65,
+        "engine": "thir",
+        "diagnostics": [
+            {
+                "code": "E4004",
+                "phase": "backend",
+                "severity": "error",
+                "message": "native toolchain unavailable (llvmlite, libgc or cc)",
+                "span": None,
+                "labels": [],
+                "notes": [],
+                "help": None,
+                "trace": None,
+                "fixes": [],
+            }
+        ],
+        "summary": {"errors": 1, "warnings": 0, "suppressed": 0},
+    }
+    monkeypatch.setattr(mcp_module, "_warm_evaluator", lambda: None)
+    monkeypatch.setattr(
+        mcp_module,
+        "_run_cli",
+        lambda *args, **kwargs: mcp_module.CliResult("", "", 65, False, False, envelope),
+    )
+
+    result = mcp_module.tool_run({"source": "print(1)\n"})
+
+    assert result.is_error is True
+    assert result.content == ("",)
+    assert result.structured["engine"] == "thir"
+    assert result.structured["result"] == envelope

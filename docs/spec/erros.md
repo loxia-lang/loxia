@@ -59,10 +59,11 @@ the backend yet.`). C compiler failures are sanitized so temporary paths are not
   `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
   `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
   so a killed program still has it. `run --json` always emits the envelope, success
-  included, once the source is read; today that works with `--engine=tree` (the THIR and
-  native engines refuse the JSON formats until they implement them). `--json-out=PATH`
-  writes it to a file and leaves the program's stdout/stderr untouched. Em `fmt` com
-  vários alvos, `--json` agrega num único envelope (com o total no `summary`) e `--json-lines` num único `start` + um único `summary`. Flags:
+  included, once the source is read; the tree-walk and the THIR evaluator emit it (the
+  native engine refuses the JSON formats until the native diagnostics slice, #376).
+  `--json-out=PATH` writes it to a file and leaves the program's stdout/stderr untouched.
+  In `fmt` with multiple targets, `--json` aggregates into one envelope (with the total in
+  `summary`) and `--json-lines` into one `start` + one `summary`. Flags:
   `--error-format=human|short|json`, `--json`, `--json-out`, `--color=auto|always|never`
   (respects `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
 - **Warnings** (`W1xxx`, today `W1001` local never read) have `severity: warning`, exit 0 and
@@ -538,12 +539,15 @@ binary. `run --engine=tree` keeps the gradual check: a missing annotation stays 
 and the same deferral applies. There is no silent fallback between engines.
 
 `--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
-`--color=always` execute on the tree-walk (they are interpreter output contracts, not binary
-ones); the `--help` of `run` says so. `--sandbox` is honored by the tree-walk and the THIR evaluator: with
-`--engine=thir` the evaluator applies the profile to the program before executing the
-primitive (the CLI does not execute the program, so it cannot enforce it); the denial message
-and exit are the same as the tree-walk's. Without `llvmlite`/`libgc`/`cc` the AOT path refuses
-with `E4004` and an install hint, and `--engine=tree` still runs; a **cache hit does not consult
+`--color` execute on the interpreted profiles: the THIR evaluator (when no engine is forced)
+or the tree-walk explicitly. The native binary refuses them until the native diagnostics
+slice (#376). `--color` colors the CLI's front-end diagnostics; runtime diagnostics are not
+colored in either engine — the tree-walk is the oracle for I1. `--sandbox` is honored by the
+tree-walk and the THIR evaluator: with `--engine=thir` the evaluator applies the profile to
+the program before executing the primitive (the CLI does not execute the program, so it
+cannot enforce it); the denial message and exit are the same as the tree-walk's. Without
+`llvmlite`/`libgc`/`cc` the AOT path and the THIR evaluator refuse with `E4004` and an
+install hint, and `--engine=tree` still runs; a **cache hit does not consult
 the toolchain** (the stored binary is standalone), so that refusal applies to a cold build and
 to `--no-cache`. `run` does not print warnings in either engine (I1 compares stderr); `-Werror`
 therefore does not change `run` acceptance, only `check`/`build`. The REPL checks each

@@ -513,7 +513,7 @@ fn callBuiltin(state: EvalState, name: String, arguments: List[Any], span: Any) 
     }
     return RangeValue(arguments[0] as Int, arguments[1] as Int, step, false)
   }
-  gap("TBuiltin/${name}", span)
+  gap(state.diagnostics, "TBuiltin/${name}", span)
   return nil
 }
 
@@ -610,7 +610,7 @@ fn callNative(
   if namespace == "regex_engine" {
     return callRegex(state, member, arguments, span)
   }
-  gap("TNative/${namespace}.${member}", span)
+  gap(state.diagnostics, "TNative/${namespace}.${member}", span)
   return nil
 }
 
@@ -643,7 +643,7 @@ fn callTerm(state: EvalState, member: String, arguments: List[Any], span: Any) -
     }
     return nil
   }
-  gap("TNative/term.${member}", span)
+  gap(state.diagnostics, "TNative/term.${member}", span)
   return nil
 }
 
@@ -745,7 +745,7 @@ fn callMath(state: EvalState, member: String, arguments: List[Any], span: Any) -
     }
     return math.sqrt(toFloat(arguments[0]))
   }
-  gap("TNative/math.${member}", span)
+  gap(state.diagnostics, "TNative/math.${member}", span)
   return nil
 }
 
@@ -815,7 +815,7 @@ fn callIo(state: EvalState, member: String, arguments: List[Any], span: Any) -> 
     }
     return io.writeFile(arguments[0] as String, arguments[1] as String)
   }
-  gap("TNative/io.${member}", span)
+  gap(state.diagnostics, "TNative/io.${member}", span)
   return nil
 }
 
@@ -835,7 +835,7 @@ fn callOs(state: EvalState, member: String, arguments: List[Any], span: Any) -> 
     }
     return os.getenv(arguments[0] as String)
   }
-  gap("TNative/os.${member}", span)
+  gap(state.diagnostics, "TNative/os.${member}", span)
   return nil
 }
 
@@ -856,7 +856,7 @@ fn callTime(state: EvalState, member: String, arguments: List[Any], span: Any) -
     }
     return nil
   }
-  gap("TNative/time.${member}", span)
+  gap(state.diagnostics, "TNative/time.${member}", span)
   return nil
 }
 
@@ -875,7 +875,7 @@ fn callDigest(state: EvalState, member: String, arguments: List[Any], span: Any)
     }
     return digest.sha256Bytes(arguments[0] as Bytes)
   }
-  gap("TNative/digest.${member}", span)
+  gap(state.diagnostics, "TNative/digest.${member}", span)
   return nil
 }
 
@@ -912,7 +912,7 @@ fn callRegex(state: EvalState, member: String, arguments: List[Any], span: Any) 
   } except RuntimeError as error {
     state.fail("R1000", error.message, span)
   }
-  gap("TNative/regex_engine.${member}", span)
+  gap(state.diagnostics, "TNative/regex_engine.${member}", span)
   return nil
 }
 
@@ -1019,7 +1019,7 @@ fn callFs(state: EvalState, member: String, arguments: List[Any], span: Any) -> 
       Result.Err(error) => failValue(state, "${error.kind}: ${error.message}", span)
     }
   }
-  gap("TNative/fs.${member}", span)
+  gap(state.diagnostics, "TNative/fs.${member}", span)
   return nil
 }
 

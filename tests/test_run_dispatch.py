@@ -124,13 +124,8 @@ def test_sem_dica_sem_erro(capsys: pytest.CaptureFixture[str]) -> None:
 def test_executa_e_propaga_o_exit_code(tmp_path: Path) -> None:
     lox, _entry = _lox(tmp_path)
 
-    with pytest.raises(SystemExit) as excinfo:
-        _execute_native(lox, _args(), Path("/bin/true"))
-    assert excinfo.value.code == 0
-
-    with pytest.raises(SystemExit) as excinfo:
-        _execute_native(lox, _args(), Path("/bin/false"))
-    assert excinfo.value.code == 1
+    assert _execute_native(lox, _args(), Path("/bin/true")) == 0
+    assert _execute_native(lox, _args(), Path("/bin/false")) == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="usa /bin/sleep")

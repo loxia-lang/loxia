@@ -335,3 +335,15 @@ def test_caso_que_le_stdin_compara_deterministico(tmp_path: Path) -> None:
     result = run_case(Case(path=str(source), block=BLOCK_EVALUATOR, level="fuzz"), timeout=30)
 
     assert result.outcome is Outcome.PASS
+
+
+@pytest.mark.thir_eval
+def test_recusa_estrita_por_e3004_compara_com_o_oraculo() -> None:
+    """O `run` é gradual: E3004 no build estrito não é recusa do avaliador (ADR-0169)."""
+    if missing_toolchain() is not None:
+        pytest.skip("no native toolchain")
+    case = next(item for item in CASES if item.path == "tests/cases/errors/arity.lx")
+
+    result = run_case(case)
+
+    assert result.outcome is Outcome.PASS, result.message()

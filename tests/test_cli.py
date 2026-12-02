@@ -407,6 +407,20 @@ def test_json_out_with_json_lines_keeps_program_stderr(tmp_path: Path) -> None:
     assert [event["event"] for event in events] == ["start", "summary"]
 
 
+def test_run_json_os_exit_emits_an_envelope(tmp_path: Path) -> None:
+    case = tmp_path / "exit.lx"
+    case.write_text("os.exit(65)\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(case))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["exit_code"] == 65
+    assert payload["success"] is False
+    assert payload["diagnostics"] == []
+
+
 def test_runtime_human_uses_the_same_header_as_compilation(tmp_path: Path) -> None:
     script = tmp_path / "boom.lx"
     script.write_text(

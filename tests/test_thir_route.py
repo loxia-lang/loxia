@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 import loxia.thir_eval as thir_eval_module
+from loxia.cli_args import _build_subcommand_parser, _validate_engine
 from loxia.cli_commands import _thir_payload
 from loxia.engine import Loxia
 from tests.inprocess import run_cli
@@ -81,19 +82,9 @@ def _process(*argv: str) -> subprocess.CompletedProcess[str]:
 def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
     keep = str(tmp_path / "p.json")
     cases = [
-        (("run", "--engine=thir", "--json", CASE), "--engine=thir does not support --json"),
         (
-            ("run", "--engine=thir", "--json-lines", CASE),
-            "--engine=thir does not support --json-lines",
-        ),
-        (("run", "--engine=thir", "--debug", CASE), "--engine=thir does not support --debug"),
-        (
-            ("run", "--engine=thir", "--error-format", "short", CASE),
-            "--engine=thir does not support --error-format",
-        ),
-        (
-            ("run", "--engine=thir", "--color=always", CASE),
-            "--engine=thir does not support --color=always",
+            ("run", "--engine=thir", "--debug", CASE),
+            "--debug requires the compiled engine",
         ),
         (
             ("run", "--engine=native", "--json", CASE),
@@ -106,6 +97,14 @@ def test_flags_do_engine_sao_explicitas(tmp_path: Path) -> None:
         (
             ("run", "--engine=tree", "--no-cache", CASE),
             "--no-cache requires --engine=native",
+        ),
+        (
+            ("run", "--engine=tree", "--max-heap", "64M", CASE),
+            "--max-heap requires --engine=native",
+        ),
+        (
+            ("build", "--emit=thir", "--max-heap", "64M", CASE),
+            "--max-heap requires --emit=exe",
         ),
         (
             ("run", "--interpret", "--engine=tree", CASE),
@@ -287,3 +286,48 @@ def test_payload_interrompido_nao_deixa_temporario(tmp_path: Path, monkeypatch: 
         _thir_payload(lox, argparse.Namespace(keep_thir=None), Path(CASE).read_text())
 
     assert list(tmp_path.glob("lox-thir-*")) == []
+
+
+def test_run_thir_sem_toolchain_json_tem_e4004(monkeypatch: Any) -> None:
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(None, missing=True))
+
+    result = run_cli("run", "--engine=thir", "--json", CASE)
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "thir"
+    assert payload["diagnostics"][0]["code"] == "E4004"
+    assert "--engine=tree" not in result.stderr
+
+
+def test_run_thir_sem_registro_com_exit_65_vira_e4002(tmp_path: Path, monkeypatch: Any) -> None:
+    binary = tmp_path / "silent-eval"
+    binary.write_text("#!" + sys.executable + "\nimport sys\nsys.exit(65)\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setattr(thir_eval_module, "Evaluator", lambda: _FakeEvaluator(binary))
+
+    result = run_cli("run", "--engine=thir", "--json", CASE)
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["diagnostics"][0]["code"] == "E4002"
+    assert "without a diagnostic record" in payload["diagnostics"][0]["message"]
+
+
+def test_validate_engine_aceita_native_sem_flags_interpretadas() -> None:
+    args = argparse.Namespace(
+        engine="native",
+        keep_thir=None,
+        interpret=False,
+        debug=False,
+        stdin=False,
+        sandbox=False,
+        json=False,
+        json_lines=False,
+        error_format="human",
+        color="auto",
+        max_heap=None,
+        no_cache=False,
+    )
+
+    _validate_engine(args, _build_subcommand_parser("run"), command="run")

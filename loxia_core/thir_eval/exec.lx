@@ -139,7 +139,7 @@ fn exec(state: EvalState, stmt: Any) -> Nil {
   if kind == "TTypeAlias" {
     return
   }
-  gap(kind, field(stmt, "span"))
+  gap(state.diagnostics, kind, field(stmt, "span"))
 }
 
 fn whileLoop(state: EvalState, stmt: Any) -> Nil {
@@ -209,7 +209,7 @@ fn destructure(state: EvalState, pattern: Any, value: Any) -> Nil {
     }
     return
   }
-  gap("TDestructure/${kind}", field(pattern, "span"))
+  gap(state.diagnostics, "TDestructure/${kind}", field(pattern, "span"))
 }
 
 # Uma iteração de `for-in` abre um escopo de nomes: a variável é um binding novo por
@@ -329,7 +329,7 @@ fn forIn(state: EvalState, stmt: Any) -> Nil {
       }
     }
   }
-  gap("TForIn", field(stmt, "span"))
+  gap(state.diagnostics, "TForIn", field(stmt, "span"))
 }
 
 fn iteratorMethod(state: EvalState, instance: InstanceValue, name: String, id: Int) -> Any {
@@ -612,6 +612,6 @@ fn runEntry(state: EvalState) -> Nil {
   } else {
     message = render(payload)
   }
-  io.writeErr("error[R1016]: ${message}\n")
+  state.diagnostics.report("R1016", "runtime", message, "", 0, 0, [], nil)
   os.exit(70)
 }

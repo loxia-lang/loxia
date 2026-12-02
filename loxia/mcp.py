@@ -6,7 +6,7 @@ The transport is newline-delimited JSON-RPC 2.0 on stdio, pinned to MCP
 subprocess and return its bytes unchanged in ``structuredContent``; the server never
 reimplements diagnostics or the language.
 
-The ``run`` tool adds ``--sandbox``: the child CLI denies filesystem and process
+The ``run`` tool adds ``--sandbox`` and runs on the THIR evaluator: the child CLI denies filesystem and process
 primitives, while the parent applies a timeout, a process group and resource limits.
 This is a capability profile, not an OS jail; see the ADR for the residual risks.
 """
@@ -409,7 +409,7 @@ TOOLS: tuple[dict[str, object], ...] = (
         "name": "loxia_run",
         "title": "Run Loxia source",
         "description": (
-            "Execute a Loxia program in the sandbox profile: no filesystem or process "
+            "Execute a Loxia program on the THIR evaluator in the sandbox profile: no filesystem or process "
             "primitives, with timeout and resource limits."
         ),
         "inputSchema": _tool_schema(
@@ -516,9 +516,6 @@ def _cli_argv(
     if command in {"run", "check"}:
         argv.extend(["--timeout", str(timeout_ms)])
     if command == "run":
-        # `--json` (diagnóstico estruturado) ainda não existe no avaliador THIR; até lá
-        # o MCP roda o oráculo congelado explicitamente (ADR-0157 §6/ADR-0167).
-        argv.insert(4, "--engine=tree")
         if sandbox:
             argv.append("--sandbox")
         argv.append("--")
@@ -543,6 +540,21 @@ def _child_env() -> dict[str, str]:
         "PYTHONPATH": _pythonpath(),
         "NO_COLOR": "1",
     }
+    # O contrato de build (cache, CC e caminhos de include) precisa ser o mesmo do
+    # servidor que aquece o avaliador; sem isso o filho não acha o cache e rebuilda
+    # sob RLIMIT_AS, que é justamente o que o warm evita (ADR-0169).
+    for name in (
+        "LOX_BUILD_CACHE",
+        "LOX_BUILD_CACHE_MAX",
+        "LOX_CARGO",
+        "XDG_CACHE_HOME",
+        "CC",
+        "CPATH",
+        "LIBRARY_PATH",
+    ):
+        value = os.environ.get(name)
+        if value:
+            env[name] = value
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
         env["TEMP"] = temp
@@ -719,9 +731,32 @@ def tool_check(args: Mapping[str, object]) -> ToolResult:
     )
 
 
+_EVALUATOR_WARMED = False
+
+
+def _warm_evaluator() -> None:
+    """Build the THIR evaluator outside the child's rlimits (ADR-0169).
+
+    The sandbox limits protect the program, not the trusted toolchain build; without
+    this the first `loxia_run` would compile rustc/cc under `RLIMIT_AS` and fail.
+    """
+    global _EVALUATOR_WARMED
+    if _EVALUATOR_WARMED:
+        return
+    _EVALUATOR_WARMED = True
+    from loxia import thir_eval
+
+    try:
+        thir_eval.Evaluator().ensure()
+    except Exception:
+        # O filho ainda tenta e devolve E4004/no-op; não derruba o servidor.
+        return
+
+
 def tool_run(args: Mapping[str, object]) -> ToolResult:
     source = _source(args)
     script_args = _string_list(args.get("args", []), "args")
+    _warm_evaluator()
     result = _run_cli(
         "run",
         source,
@@ -729,6 +764,7 @@ def tool_run(args: Mapping[str, object]) -> ToolResult:
         timeout_ms=_timeout(args),
         sandbox=True,
         script_args=script_args,
+        extra_args=("--engine=thir",),
         json_out=True,
     )
     structured = _structured_cli(result, "run")

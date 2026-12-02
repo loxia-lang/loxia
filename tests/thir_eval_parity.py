@@ -3,11 +3,13 @@
 
 Um caso por processo: o oráculo (`--interpret`) roda in-process e o avaliador
 (`run --engine=thir`) é o subprocesso, então stdout/stderr/exit são os do processo de
-verdade. O bloco de recusas usa o `build --emit=thir` como referência do front end
-estrito (o mesmo `prepare_thir` do `run --engine=thir`, sem toolchain):
+verdade. O bloco de recusas é **classificado** pelo `build --emit=thir` estrito (o mesmo
+`prepare_thir`, sem toolchain): se ele sai 65, o caso não pode virar THIR. Como o
+`run --engine=thir` é gradual (ADR-0169), a execução compara com o oráculo `--interpret`;
+uma recusa real (não só `E3004`) também sai 65 no oráculo, e o avaliador tem que bater.
 
-- se a referência sai 65, o `run --engine=thir` tem que sair 65 com o mesmo stderr —
-  prova que o avaliador não foi chamado (`refusal`);
+- se a referência estrita sai 65, o caso é `refusal` e compara com o oráculo `--interpret`
+  (não com o stderr do build estrito);
 - se a referência produz THIR (erro *lowerable* rebaixado), o caso é `deferred` e
   compara com o oráculo `--interpret`.
 
@@ -247,6 +249,14 @@ def _thir_reference(case: Case, timeout: int) -> tuple[int, str, str]:
         return _run(["build", "--emit=thir", "-o", str(output), case.path], timeout)
 
 
+_DIAGNOSTIC_CODE = re.compile(r"error\[([A-Z][0-9]{4})\]")
+
+
+def _diagnostic_codes(stderr: str) -> set[str]:
+    """Códigos do build estrito, para separar uma recusa real de só E3004."""
+    return set(_DIAGNOSTIC_CODE.findall(stderr))
+
+
 def _first_line(text: str) -> str:
     stripped = text.strip()
     return stripped.splitlines()[0] if stripped else ""
@@ -360,12 +370,45 @@ def run_case(
 
     reference = _thir_reference(case, case_timeout)
     if reference[0] == 65:
+        # O `run` é gradual (ADR-0169): o oracle de execução é o tree-walk, não o build
+        # estrito. O bloco continua classificado pela recusa estrita; uma recusa real
+        # (não só E3004) também sai 65 no tree e o motor tem que bater. Só o caso
+        # E3004-only precisa do binário: a recusa real acontece antes do build.
+        expected = _oracle(case, case_timeout)
+        if expected[0] == 124:
+            return CaseResult(
+                case,
+                Outcome.SKIP,
+                reference="oracle",
+                subkind="refusal",
+                detail="oracle timeout",
+            )
         actual = _engine(case, case_timeout)
+        if (
+            actual[0] == 65
+            and "E4004" in actual[2]
+            and _diagnostic_codes(reference[2]) == {"E3004"}
+        ):
+            if toolchain_missing is None:
+                toolchain_missing = _toolchain_missing()
+            if toolchain_missing:
+                required = os.environ.get(REQUIRE_LLVM_ENV) == "1"
+                outcome = Outcome.INTERNAL if required else Outcome.SKIP
+                detail = "native toolchain missing (refusal case)"
+                if required:
+                    detail += f" ({REQUIRE_LLVM_ENV}=1)"
+                return CaseResult(
+                    case,
+                    outcome,
+                    reference="oracle",
+                    subkind="refusal",
+                    detail=detail,
+                )
         return _classify(
             case,
             actual,
-            reference,
-            reference="build --emit=thir",
+            expected,
+            reference="oracle",
             subkind="refusal",
             allow_gap=False,
         )

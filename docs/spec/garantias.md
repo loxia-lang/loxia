@@ -335,10 +335,11 @@ and stdlib decisions. What is still aspirational is marked.
   (`E3021`); there is no interpreted fallback and no promise that the interpreter can run
   every program ([ADR-0128](../adr/0128-contrato-de-motores.md)).
 - **Interpreter-shaped flags on the binary.** `--json`/`--json-lines`/`--stdin` and
-  non-default diagnostic formats are interpreter contracts; `run` executes them on the
-  tree-walk until the binary grows equivalents
-  (issue [#261](https://github.com/loxia-lang/loxia/issues/261)). `--sandbox` is not in that
-  list: the THIR evaluator applies it to the program, with the same denial message as the
+  non-default diagnostic formats are interpreter contracts; `run` executes them on the THIR
+  evaluator (the tree-walk stays available explicitly) until the native binary grows
+  equivalents (issue [#261](https://github.com/loxia-lang/loxia/issues/261),
+  [#376](https://github.com/loxia-lang/loxia/issues/376)). `--sandbox` is not in that list:
+  the THIR evaluator applies it to the program, with the same denial message as the
   tree-walk.
 - **Backend availability in a minimal install.** Without `llvmlite`/`libgc`/`cc` the AOT path
   refuses with `E4004` and an install hint; it does not degrade silently to the interpreter.

@@ -74,6 +74,11 @@ issue.
 5. **Parênteses opcionais em `if`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291)):
    **entregue** (implementado em 2026-11-28, [ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md));
    entra na **1.4** — parser, formatter, corpus/snapshots e spec.
+6. **Diagnósticos estruturados nos três motores** ([#261](https://github.com/loxia-lang/loxia/issues/261),
+   [ADR-0169](adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): **em andamento** — a
+   fatia 1 (#374, envelope v2/`--json-out`/MCP) e a fatia 2 (#375, THIR com JSON e
+   `loxia_run` no avaliador) estão entregues; a fatia 3 (#376, runtime nativo, sandbox de
+   build e `--stdin`) fica para depois — a pilha para na fatia 2 (decisão de 2026-12-02).
 
 ## Próximo (Next)
 
