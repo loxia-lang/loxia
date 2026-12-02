@@ -77,8 +77,8 @@ issue.
 6. **Diagnósticos estruturados nos três motores** ([#261](https://github.com/loxia-lang/loxia/issues/261),
    [ADR-0169](adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): **em andamento** — a
    fatia 1 (#374, envelope v2/`--json-out`/MCP) e a fatia 2 (#375, THIR com JSON e
-   `loxia_run` no avaliador) estão entregues; falta a fatia 3 (#376, runtime nativo, sandbox
-   de build e `--stdin`).
+   `loxia_run` no avaliador) estão entregues; a fatia 3 (#376, runtime nativo, sandbox de
+   build e `--stdin`) fica para depois — a pilha para na fatia 2 (decisão de 2026-12-02).
 
 ## Próximo (Next)
 
