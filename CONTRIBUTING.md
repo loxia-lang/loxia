@@ -162,8 +162,11 @@ validator that runs in CI.
 - If the observable behavior changed, update `docs/spec/` in the same PR.
 - If the change is a design decision, add an ADR under `docs/adr/`, update
   `docs/adr/README.md` and `docs/decisoes.md`, and link it from the PR.
-- Regenerate generated artifacts instead of editing them by hand: `make docs-sync`,
-  `make grammar`, `make primitives`, `make codes`.
+- Regenerate generated artifacts instead of editing them by hand: `make regen` rewrites
+  every derived file (docs, grammar, kernel header, schemas and the THIR/LLVM/oracle
+  snapshots), so one command is enough. It needs the optional extra (`uv sync --extra llvm`)
+  and does not touch the benchmark baseline or the coverage floors, which are measurements,
+  not derivations.
 - Do not commit `NOTAS.local.md`, `__pycache__`, `.venv`, caches or `dist/`.
 - Keep the PR description short: what changed, why, how it was tested, and what is out of
   scope.

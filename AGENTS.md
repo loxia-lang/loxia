@@ -478,8 +478,10 @@ Loadable procedures (`.dsh/skills/`), for specific tasks:
 
 Automation:
 
-- `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `docs-sync`,
+- `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
   `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`.
+  `regen` is the single entry point for every generated artifact; a new writer is added to
+  it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.
 - `pyproject.toml`: single source of config (pytest, ruff, mypy, dev deps).
 - `.pre-commit-config.yaml`: local hooks running ruff and mypy on commit and the pytest suite
