@@ -141,6 +141,7 @@ class Loxia:
         self._jsonl_started = False
         self._json_out: TextIO | None = None
         self._diagnostic_engine: str | None = None
+        self._flushed = False
         self._revision = 0
         # Estado da última análise, consumido pelo LSP (hover/definition).
         self.last_statements: list[Stmt] | None = None
@@ -1005,6 +1006,11 @@ class Loxia:
             extra=extra,
         )
 
+    @property
+    def flushed(self) -> bool:
+        """O envelope desta sessão já foi emitido (timeout, sucesso ou erro)."""
+        return self._flushed
+
     def flush_batch(
         self,
         batch: DiagnosticBatch,
@@ -1022,6 +1028,7 @@ class Loxia:
         entram depois dos da CLI e contam no `summary`.
         """
         success = exit_code == 0
+        self._flushed = True
         if engine is None:
             engine = self._diagnostic_engine
 

@@ -229,12 +229,20 @@ def run_source(
             lox.set_json_out(stream)
         if lox.json_lines:
             lox.begin_json_lines("run")
-        _with_timeout(
-            args.timeout,
-            lambda: lox.run(source, engine="tree"),
-            lox=lox,
-            command="run",
-        )
+        try:
+            _with_timeout(
+                args.timeout,
+                lambda: lox.run(source, engine="tree"),
+                lox=lox,
+                command="run",
+            )
+        except SystemExit as exit:
+            # `os.exit` do programa é um exit normal, mas o envelope continua "sempre";
+            # um timeout já emitiu o dele (C0001) e não pode ganhar um segundo.
+            if not lox.flushed:
+                code = exit.code if isinstance(exit.code, int) else 0
+                lox.flush("run", exit_code=code, always=True, engine="tree")
+            raise
     finally:
         lox.set_json_out(None)
         if stream is not None:
@@ -509,6 +517,13 @@ def _payload_write_error(lox: Loxia, error: OSError) -> None:
     lox.flush("run", exit_code=65, always=True)
 
 
+def _empty_sink(path: Path) -> bool:
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return True
+
+
 def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
     """`run --engine=thir`: THIR do checker Python + avaliador em Loxia (ADR-0157).
 
@@ -567,9 +582,9 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
                 extra = sink.diagnostics()
             except RecordError as error:
                 extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
-            if code == 65 and not extra:
-                # O avaliador sai 65 sempre que emite E4002/E4001; zero registros é
-                # falha do canal (por exemplo, escrita no arquivo negada).
+            if code == 65 and not extra and _empty_sink(sink.path):
+                # Sem nem o marcador de início, o canal falhou (escrita negada); um
+                # `os.exit(65)` do programa deixa o marcador e é um exit normal.
                 extra = [
                     internal_diagnostic("the THIR evaluator failed without a diagnostic record.")
                 ]
