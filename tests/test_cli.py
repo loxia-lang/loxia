@@ -228,7 +228,7 @@ def test_error_format_json_goes_to_stdout_on_check(tmp_path: Path) -> None:
     assert result.returncode == 65
     assert result.stderr == ""
     payload = json.loads(result.stdout)
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["command"] == "check"
     assert payload["success"] is False
     assert payload["exit_code"] == 65
@@ -269,6 +269,142 @@ def test_error_format_json_goes_to_stderr_on_run(tmp_path: Path) -> None:
     assert payload["command"] == "run"
     assert payload["diagnostics"][0]["code"] == "R1002"
     assert payload["diagnostics"][0]["message"] == "Division by zero not allowed"
+
+
+def test_run_json_emits_envelope_on_success(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text('print("hi");\n', encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 0
+    assert result.stdout == "hi\n"
+    payload = json.loads(result.stderr)
+    assert payload["schema_version"] == 2
+    assert payload["command"] == "run"
+    assert payload["engine"] == "tree"
+    assert payload["success"] is True
+    assert payload["exit_code"] == 0
+    assert payload["diagnostics"] == []
+    assert payload["summary"] == {"errors": 0, "warnings": 0, "suppressed": 0}
+
+
+def test_json_out_keeps_program_channels_and_writes_the_envelope(tmp_path: Path) -> None:
+    script = tmp_path / "io.lx"
+    script.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
+    envelope = tmp_path / "diag.json"
+
+    result = run_cli("run", "--engine=tree", "--json", "--json-out", str(envelope), str(script))
+
+    assert result.returncode == 0
+    assert result.stdout == "out\n"
+    assert result.stderr == "err\n"
+    payload = json.loads(envelope.read_text(encoding="utf-8"))
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"] == []
+
+
+def test_json_out_requires_a_json_format(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-out", str(tmp_path / "d.json"), str(script))
+
+    assert result.returncode == 2
+    assert (
+        "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        in result.stderr
+    )
+
+
+def test_json_out_write_failure_is_internal_and_hides_the_path(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+    target = tmp_path / "dir"
+    target.mkdir()
+
+    result = run_cli("run", "--engine=tree", "--json", "--json-out", str(target), str(script))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["diagnostics"][0]["code"] == "E4002"
+    assert str(target) not in result.stderr
+
+
+def test_json_lines_start_precedes_program_stderr(tmp_path: Path) -> None:
+    script = tmp_path / "err.lx"
+    script.write_text('io.writeErr("hello\\n");\n', encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-lines", str(script))
+
+    assert result.returncode == 0
+    lines = result.stderr.splitlines()
+    assert json.loads(lines[0])["event"] == "start"
+    assert lines[1] == "hello"
+    assert json.loads(lines[-1])["event"] == "summary"
+
+
+def test_json_lines_start_survives_a_timeout(tmp_path: Path) -> None:
+    script = tmp_path / "loop.lx"
+    script.write_text("while (true) {\n}\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-lines", "--timeout=50", str(script))
+
+    assert result.returncode == 124
+    lines = result.stderr.splitlines()
+    assert json.loads(lines[0])["event"] == "start"
+    assert json.loads(lines[-1])["event"] == "summary"
+    assert json.loads(lines[-1])["exit_code"] == 124
+
+
+def test_run_json_front_end_error_keeps_the_engine(tmp_path: Path) -> None:
+    script = tmp_path / "bad.lx"
+    script.write_text("print(1 + );\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"][0]["code"] == "E1001"
+    assert isinstance(payload["diagnostics"][0]["span"]["end"], dict)
+
+
+def test_run_json_main_err_is_r1016(tmp_path: Path) -> None:
+    script = tmp_path / "main.lx"
+    script.write_text(
+        'fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n',
+        encoding="utf-8",
+    )
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 70
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"][0]["code"] == "R1016"
+    assert payload["diagnostics"][0]["span"] is None
+
+
+def test_json_out_with_json_lines_keeps_program_stderr(tmp_path: Path) -> None:
+    script = tmp_path / "io.lx"
+    script.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
+    envelope = tmp_path / "events.jsonl"
+
+    result = run_cli(
+        "run",
+        "--engine=tree",
+        "--json-lines",
+        "--json-out",
+        str(envelope),
+        str(script),
+    )
+
+    assert result.returncode == 0
+    assert result.stdout == "out\n"
+    assert result.stderr == "err\n"
+    events = [json.loads(line) for line in envelope.read_text(encoding="utf-8").splitlines()]
+    assert [event["event"] for event in events] == ["start", "summary"]
 
 
 def test_runtime_human_uses_the_same_header_as_compilation(tmp_path: Path) -> None:
@@ -673,6 +809,7 @@ def test_timeout_exits_124_with_c0001(tmp_path: Path) -> None:
 
     assert result.returncode == 124
     payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
     assert payload["exit_code"] == 124
     assert payload["diagnostics"][0]["code"] == "C0001"
 

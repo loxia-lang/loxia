@@ -531,6 +531,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="com --engine=thir: grava o payload nesse caminho e o mantém (debug)",
     )
     _add_diagnostics_options(parser)
+    parser.add_argument(
+        "--json-out",
+        metavar="PATH",
+        help=(
+            "com --json/--json-lines: grava o envelope/eventos nesse arquivo; "
+            "o stdout/stderr do programa ficam intactos"
+        ),
+    )
     _add_module_options(parser)
     _add_input_options(parser)
     _add_debug(parser)
@@ -569,6 +577,14 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
 
     if command == "run":
         _add_diagnostics_options(groups.diagnostics)
+        groups.diagnostics.add_argument(
+            "--json-out",
+            metavar="PATH",
+            help=(
+                "com --json/--json-lines: grava o envelope/eventos nesse arquivo; "
+                "o stdout/stderr do programa ficam intactos"
+            ),
+        )
         _add_module_options(groups.modules)
         _add_debug(groups.execution)
         _add_sandbox(groups.execution)
@@ -1034,8 +1050,15 @@ def _validate(
     args.frozen = getattr(args, "frozen", False)
     args.offline = getattr(args, "offline", False)
     args.cache_dir = getattr(args, "cache_dir", None)
+    args.json_out = getattr(args, "json_out", None)
     if args.json_lines and args.error_format_explicit:
         parser.error("--json-lines cannot be combined with --error-format")
+    if args.json_out is not None and not (
+        args.json or args.json_lines or args.error_format == "json"
+    ):
+        parser.error(
+            "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        )
     if args.max_errors < 0:
         parser.error("--max-errors must be non-negative")
     if args.timeout is not None and args.timeout < 0:
@@ -1102,6 +1125,7 @@ def _validate(
 
 
 def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    args.json_out = getattr(args, "json_out", None)
     if args.json_lines and args.error_format_explicit:
         parser.error("--json-lines cannot be combined with --error-format")
     if args.max_errors < 0:
@@ -1145,6 +1169,13 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
     legacy_command = (
         "ast" if args.dump_ast else "check" if args.check else "build" if args.emit else "run"
     )
+    if args.json_out is not None:
+        if legacy_command != "run":
+            parser.error("--json-out is only supported by run")
+        if not (args.json or args.json_lines or args.error_format == "json"):
+            parser.error(
+                "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+            )
     _validate_engine(args, parser, command=legacy_command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")

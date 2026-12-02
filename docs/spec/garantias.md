@@ -246,7 +246,9 @@ The wording of an error message **may change between versions**; the exit code d
 (`65` compilation, `70` runtime). Diagnostic **codes** are stable and never
 reused ([ADR-0075](../adr/0075-diagnosticos-estruturados.md)); the output is sorted
 by `(file, offset, code)`, deduplicated, limited by `--max-errors` and the displayed path
-is always relative. The JSON carries `schema_version`.
+is always relative. The diagnostics envelope is **v2** and validated against
+[`schema/diagnostics-v2.json`](../../schema/diagnostics-v2.json); `schema_version` changes
+only on a breaking change ([ADR-0169](../adr/0169-diagnosticos-estruturados-nos-tres-motores.md)).
 
 The entry point `main -> Result[T, String]` follows the same contract
 ([ADR-0148](../adr/0148-ponto-de-entrada-main-result.md)): `Ok` exits 0, and `Err(msg)`

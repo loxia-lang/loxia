@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
-from typing import TYPE_CHECKING, NoReturn, cast
+from typing import TYPE_CHECKING, NoReturn, TextIO, cast
 
 from loxia import __version__
 from loxia.cli_args import _validate
@@ -38,7 +38,6 @@ from loxia.manifest_edit import (
 )
 from loxia_core.diagnostics.codes import CODE_DESCRIPTIONS, CODE_PHASE, Code
 from loxia_core.diagnostics.diagnostic import Severity
-from loxia_core.diagnostics.render import SCHEMA_VERSION
 from loxia_core.diagnostics.source import display_path
 from loxia_core.execution.limits import (
     DEFAULT_HEAP_BYTES,
@@ -168,6 +167,28 @@ def _set_source(
     return source
 
 
+def _open_json_out(
+    lox: Loxia,
+    args: argparse.Namespace,
+    *,
+    engine: str,
+) -> TextIO | None:
+    """Abre o `--json-out`; o caminho do arquivo nunca entra na saída (I3)."""
+    path = getattr(args, "json_out", None)
+    if path is None:
+        return None
+    try:
+        return open(path, "w", encoding="utf-8", newline="\n")
+    except OSError as error:
+        lox.reporter.backend_error(
+            None,
+            f"internal error: cannot write the JSON output ({_os_error(error)}).",
+            code=Code.BACKEND_INTERNAL,
+        )
+        lox.flush("run", exit_code=65, always=True, engine=engine)
+        sys.exit(65)
+
+
 def run_source(
     lox: Loxia,
     args: argparse.Namespace,
@@ -202,12 +223,22 @@ def run_source(
         _run_thir(lox, args, source=source)
     if engine == "native":
         _run_native(lox, args, source=source)
-    _with_timeout(
-        args.timeout,
-        lambda: lox.run(source),
-        lox=lox,
-        command="run",
-    )
+    stream = _open_json_out(lox, args, engine=engine)
+    try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        _with_timeout(
+            args.timeout,
+            lambda: lox.run(source, engine="tree"),
+            lox=lox,
+            command="run",
+        )
+    finally:
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
     sys.exit(lox.exit_code())
 
 
@@ -1068,6 +1099,11 @@ def watch_check(lox: Loxia, args: argparse.Namespace) -> None:
         sys.exit(130)
 
 
+# O `capabilities` tem o próprio contrato: não acompanha o `schema_version` do
+# envelope de diagnóstico (ADR-0169).
+CAPABILITIES_SCHEMA_VERSION = 1
+
+
 def _capabilities_payload() -> dict[str, object]:
     commands: list[dict[str, object]] = [
         {
@@ -1079,6 +1115,7 @@ def _capabilities_payload() -> dict[str, object]:
                 "max-heap",
                 "json",
                 "json-lines",
+                "json-out",
                 "stdin",
                 "timeout",
                 "sandbox",
@@ -1169,7 +1206,7 @@ def _capabilities_payload() -> dict[str, object]:
         for code in sorted(Code, key=lambda item: item.value)
     ]
     return {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": CAPABILITIES_SCHEMA_VERSION,
         "version": __version__,
         "program": "loxia",
         "commands": commands,

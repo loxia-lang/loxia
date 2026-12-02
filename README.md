@@ -126,7 +126,7 @@ command's flags (grouped by purpose) and examples. The legacy invocation
 
 | Command | Purpose | Main flags |
 | --- | --- | --- |
-| `loxia run FILE` | Compile with the native backend and run the binary (content-addressed cache); `--engine=thir` (or `--interpret`) runs the THIR eval, `--engine=tree` runs the frozen tree-walk (oracle) | `--engine=native\|thir\|tree`, `--keep-thir`, `--interpret`, `--no-cache`, `--max-heap`, `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
+| `loxia run FILE` | Compile with the native backend and run the binary (content-addressed cache); `--engine=thir` (or `--interpret`) runs the THIR eval, `--engine=tree` runs the frozen tree-walk (oracle) | `--engine=native\|thir\|tree`, `--keep-thir`, `--interpret`, `--no-cache`, `--max-heap`, `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--json-out`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia repl` | Interactive session (`loxia` alone does the same) | `--debug`, `--module-path`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia new NAME` | Create a project (`loxia.toml`, `.gitignore`, `src/main.lx`, `loxia.lock`) | `--name`, `--no-git`, `--lib`, `--json` |
 | `loxia init [DIR]` | Initialize a project in an existing directory | `--name`, `--no-git`, `--lib`, `--json` |

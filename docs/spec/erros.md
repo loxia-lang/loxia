@@ -15,6 +15,7 @@ sources:
   - loxia/cli_args.py
   - loxia/cli_commands.py
   - loxia/engine.py
+  - schema/diagnostics-v2.json
   - tests/test_diagnostics.py
   - tests/test_provenance.py
 ---
@@ -53,19 +54,26 @@ Backend internal errors (`E4002`) are prefixed with `internal lowering error:` o
 the backend yet.`). C compiler failures are sanitized so temporary paths are not leaked.
 
 - `human` (default) shows header + snippet; `short` shows only the header; `json` shows
-  the v1 envelope; `--json-lines` emits `start`/`diagnostic`/`summary` per line. Em `fmt`
-  com vários alvos, `--json` agrega num único envelope (com o total no `summary`) e
-  `--json-lines` num único `start` + um único `summary`. Flags:
-  `--error-format=human|short|json`, `--json`, `--color=auto|always|never` (respects
-  `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
+  the **v2 envelope** (`schema_version: 2`): `engine` is present when a program ran
+  (`native`/`thir`/`tree`), and a runtime diagnostic produced by an engine may omit
+  `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
+  `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
+  so a killed program still has it. `run --json` always emits the envelope, success
+  included, once the source is read; today that works with `--engine=tree` (the THIR and
+  native engines refuse the JSON formats until they implement them). `--json-out=PATH`
+  writes it to a file and leaves the program's stdout/stderr untouched. Em `fmt` com
+  vários alvos, `--json` agrega num único envelope (com o total no `summary`) e `--json-lines` num único `start` + um único `summary`. Flags:
+  `--error-format=human|short|json`, `--json`, `--json-out`, `--color=auto|always|never`
+  (respects `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
 - **Warnings** (`W1xxx`, today `W1001` local never read) have `severity: warning`, exit 0 and
   appear in the `summary`; `-Werror` turns them into an error (exit 65) only in `check`/`build`.
   `run` does not emit warnings to preserve I1 (the binary does not have them).
 - `--timeout=MS` applies to `run`/`check`; the timeout is `C0001` + exit 124. `--watch` only in
   `check`; changes re-emit diagnostics with an incremental `revision`.
 - Compilation errors go to **stderr** (`check`'s JSON goes to stdout). In `run`, stdout is the
-  program's; in `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands
-  stays on stderr.
+  program's; the envelope stays on stderr unless `--json-out=PATH` gives it a dedicated file.
+  In `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands stays on
+  stderr.
 - Compilation (lexing, parser, resolver and checker): the program **does not execute**. The
   parser recovers (`synchronize`) and the resolver walks the whole AST, so one run can list
   several errors; they come out sorted by `(file, offset, code)` and without duplicates.
@@ -166,15 +174,19 @@ provenance.
 `--error-format=short` remains one line (without labels/notes/help); `json` always includes
 all three. A label without the source loaded degrades to `note: file:line:col: message`.
 
-### JSON envelope (v1)
+### JSON envelope (v2)
 
-`schema_version` is an integer and changes only on a breaking change. `span.start`/`end` are
-half-open; `column` is 1-based in code points and `offset` is 0-based in UTF-8 bytes.
-`summary.suppressed` counts the diagnostics cut by `--max-errors`.
+`schema_version` is an integer and changes only on a breaking change. v2 adds `engine`
+(`native`/`thir`/`tree`) to commands that run a program, and makes `span.end`/`offset`
+optional for a runtime diagnostic produced by an engine (the engine may know only the start
+position). `span.start` is present whenever there is a span; `column` is 1-based in code
+points and `offset` is 0-based in UTF-8 bytes. `summary.suppressed` counts the diagnostics
+cut by `--max-errors`. The shape is validated against
+[`schema/diagnostics-v2.json`](../../schema/diagnostics-v2.json) (a closed schema).
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "check",
   "success": false,
   "exit_code": 65,
@@ -199,6 +211,10 @@ half-open; `column` is 1-based in code points and `offset` is 0-based in UTF-8 b
   "summary": { "errors": 1, "warnings": 0, "suppressed": 0 }
 }
 ```
+
+In `run`, `engine` names the motor and a successful run has `diagnostics: []`. A missing
+input file (exit 66) is reported before the envelope exists; `run --json` has no envelope in
+that case and `--json-out` is not written.
 
 `fixes` is an additive list (it may stay empty): each item has `applicability`
 (`safe`/`unsafe`), `message` and `edits[]` with `span` + `new_text`. W1001/W1002 and local

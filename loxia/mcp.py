@@ -76,6 +76,7 @@ class CliResult:
     exit_code: int
     timed_out: bool
     truncated: bool
+    envelope: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -606,16 +607,20 @@ def _run_cli(
     sandbox: bool = False,
     script_args: Sequence[str] = (),
     extra_args: Sequence[str] = (),
+    json_out: bool = False,
 ) -> CliResult:
-    argv = _cli_argv(
-        command,
-        file_name=file_name,
-        timeout_ms=timeout_ms,
-        sandbox=sandbox,
-        script_args=script_args,
-        extra_args=extra_args,
-    )
     with tempfile.TemporaryDirectory(prefix="loxia-mcp-") as directory:
+        envelope_path = Path(directory) / "envelope.json"
+        if json_out:
+            extra_args = (*extra_args, "--json-out", str(envelope_path))
+        argv = _cli_argv(
+            command,
+            file_name=file_name,
+            timeout_ms=timeout_ms,
+            sandbox=sandbox,
+            script_args=script_args,
+            extra_args=extra_args,
+        )
         out_path = Path(directory) / "stdout"
         err_path = Path(directory) / "stderr"
         with out_path.open("wb") as stdout, err_path.open("wb") as stderr:
@@ -645,6 +650,7 @@ def _run_cli(
                 process.communicate()
         stdout_text, stdout_truncated = _read_capped(out_path)
         stderr_text, stderr_truncated = _read_capped(err_path)
+        envelope = _read_envelope(envelope_path) if json_out else None
 
     exit_code = 124 if timed_out else cast(int, process.returncode)
     return CliResult(
@@ -653,7 +659,17 @@ def _run_cli(
         exit_code=exit_code,
         timed_out=timed_out,
         truncated=stdout_truncated or stderr_truncated,
+        envelope=envelope,
     )
+
+
+def _read_envelope(path: Path) -> dict[str, object] | None:
+    """Lê o `--json-out` do filho; ausente/inválido não vira exceção do MCP."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 def _structured_cli(
@@ -713,11 +729,16 @@ def tool_run(args: Mapping[str, object]) -> ToolResult:
         timeout_ms=_timeout(args),
         sandbox=True,
         script_args=script_args,
+        json_out=True,
     )
+    structured = _structured_cli(result, "run")
+    if result.envelope is not None:
+        structured["result"] = result.envelope
+        structured["engine"] = result.envelope.get("engine")
     content = tuple(part for part in (result.stdout, result.stderr) if part)
     return ToolResult(
         content=content or ("",),
-        structured=_structured_cli(result, "run"),
+        structured=structured,
         is_error=result.exit_code != 0,
     )
 
