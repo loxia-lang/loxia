@@ -238,6 +238,8 @@ Não conserte nada.
 
 - Revisor auditando worktree suja ou SHA diferente do HEAD do PR.
 - Revisor rodando `make check`/suíte inteira em vez de testes targeted.
+- Gates baratos deixados para o fim: o converge/CI vira a primeira execução do Unit sem o
+  link nativo, do coverage ou do bench; é achado caro que um gate de 2 min pegaria.
 - Dois relatórios com os mesmos achados porque o prompt não delimitou a frente.
 - RESSALVA sem issue: daqui a duas sessões ninguém lembra; isso não é aceitável.
 
