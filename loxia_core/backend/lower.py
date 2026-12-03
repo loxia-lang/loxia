@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Coordenação do lowering da AST para IR do LLVM.
+"""Coordenação do lowering do THIR para IR do LLVM.
 
 O lowering é dividido por responsabilidade: `lower_model` (tipos/valores/layouts),
 `lower_functions` (ABI de closure), `lower_variables` (slots/células), `lower_optionals`

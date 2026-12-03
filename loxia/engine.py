@@ -881,7 +881,7 @@ class Loxia:
                 None,
                 "The native backend is unavailable: "
                 f"{error.name or 'llvmlite'} is not installed. Install the 'llvm' extra "
-                "(`uv sync --extra llvm`) or run with `--interpret`.",
+                "(`uv sync --extra llvm`) or run with `--engine=tree`.",
                 code=Code.NATIVE_TOOLCHAIN,
             )
             self.flush(command, exit_code=65, always=True)

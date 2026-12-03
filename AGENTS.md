@@ -119,7 +119,7 @@ source .lx
    │ Checker (--check) → type errors before execution
    │ Interpreter       → effects (print, variables)
    │
-   └─(--emit)→ backend: lower → llvmlite.ir → .o → cc → binary
+   └─(run default / --emit)→ backend: lower → llvmlite.ir → .o → cc → binary
 ```
 
 | Package | Phase |
@@ -130,7 +130,7 @@ source .lx
 | `loxia_core/execution/` | values, environment, objects, natives and `interpreter` |
 | `loxia_core/diagnostics/` | `errors`, `error_reporter` |
 | `loxia_core/loader/` | module loader (`import a.b` → `a/b.lx`), cycles (ADR-0073) |
-| `loxia_core/backend/` | lowering and LLVM emission (opt-in via `--emit`) |
+| `loxia_core/backend/` | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
 | `loxia/` | CLI, engine, LSP, MCP, formatter, test runner, docgen (tooling layer) |
 
 **Layer rule** (policed by `tests/test_package_layers.py`): `diagnostics` and `frontend` are
@@ -228,7 +228,7 @@ make check                      # full gate: lint + format + types + tests (~30 
 make check-serial               # same gate serial (investigate a failure)
 make check-fast                 # local loop: lint + format + types + tests + backend smoke
 make bench                      # benchmarks vs baseline
-uv sync --extra llvm            # enable the native backend (llvmlite)
+uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
 uv run main.py --emit=exe -o app prog.lx # native binary (needs libgc + cc)
 ```
@@ -241,8 +241,9 @@ Environment rules:
 - If `uv` fails with `Could not acquire lock`/`Read-only file system`, use
   `UV_CACHE_DIR=$PWD/.uv-cache uv run ...` (already gitignored).
 - `.venv/` and caches are not committed; `uv.lock` **is** versioned.
-- The native backend needs `libgc` (Boehm, ADR-0074) for `--emit=exe`; without it the link
-  fails with an install hint. On CI the runner installs `libgc-dev`.
+- The native backend needs `libgc` (Boehm, ADR-0074) for any build (`run` default and
+  `--emit=exe`); without it the link fails with an install hint. On CI the runner installs
+  `libgc-dev`.
 - The 7 runtime units are compiled once and cached under `$TMPDIR/loxia-build-<uid>/runtime-<key>/`
   (`LOX_BUILD_CACHE=<dir>` isolates the cache).
 

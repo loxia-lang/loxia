@@ -44,7 +44,8 @@ loxia-mcp = "loxia.mcp:main"
 
 [project.optional-dependencies]
 # Backend nativo (ADR-0031). O interpretador continua sem dependências: `uv sync`
-# instala só o runtime; `uv sync --extra llvm` habilita `--emit` e os testes do backend.
+# instala só o runtime; `uv sync --extra llvm` habilita o backend nativo (`run` padrão e
+# `build --emit`) e os testes do backend.
 llvm = ["llvmlite>=0.50"]
 
 [dependency-groups]

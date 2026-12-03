@@ -1,5 +1,7 @@
 # ADR-0031 — Backend nativo: contrato de valor, runtime e corpus
 
+> **Atualizado por** [ADR-0149](0149-motores-primarios-thir-e-congelamento.md): `loxia run` compila com o backend por padrão; "opcional/opt-in" no corpo refere-se ao extra `llvm`/`--emit`, não ao motor.
+
 - **Status:** accepted (L0–L6 completos; L7 pendente)
 - **Data:** 2026-11-12
 - **Decisores:** Cássio + agente (DSH)

@@ -58,7 +58,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
-| [`loxia_core/backend/`](../../loxia_core/backend) | lowering and LLVM emission (opt-in via `--emit`) |
+| [`loxia_core/backend/`](../../loxia_core/backend) | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
 
 | Module | Responsibility |
 | --- | --- |
@@ -560,10 +560,11 @@ The L6 spike represents `Any` and scalar unions as `{i64 tag, i64 payload}`, wit
 `lox_print_any`; it is a 16-byte box only on the dynamic path (ADR-0049).
 
 L5 uses a single method ABI `(i8* env, i8* this, params...)`, a vtable of closures, a class
-descriptor `{super, id, name, vtable, n_fields, init, init_min, init_max}` and an instance
+descriptor `{super, id, name, vtable, field_count, init, init_min, init_max, interface_count,
+interfaces}` and an instance
 `{classe, bitmap, slots i64}`; bound methods are thunks. Inheritance copies the vtable,
 prefixes the fields and resolves `super` through the class where the method was declared
-([ADR-0048](../adr/0048-abi-classes-l5.md)). `String?`/instance `T?` use a null pointer;
+([ADR-0048](../adr/0048-abi-classes-l5.md), [ADR-0080](../adr/0080-interfaces-nominais-implementacao.md)). `String?`/instance `T?` use a null pointer;
 class `is`/`as` and empty local classes work. `?.` with an optional receiver already works;
 general local classes and `nil_aware` (union/`Any`) stay in L6.
 
