@@ -54,7 +54,8 @@ Backend internal errors (`E4002`) are prefixed with `internal lowering error:` o
 the backend yet.`). C compiler failures are sanitized so temporary paths are not leaked.
 An ABI divergence between the lowering and `runtime/lox_runtime.h` is also an internal
 build error, not a new language diagnostic: `tests/test_abi.py` compares `sizeof`/
-`offsetof` and the `LOX_*` constants before a program runs.
+`offsetof` and the `LOX_*` constants before a program runs. No `E4xxx` code below is
+introduced by an ABI mismatch.
 
 - `human` (default) shows header + snippet; `short` shows only the header; `json` shows
   the **v2 envelope** (`schema_version: 2`): `engine` is present when a program ran
