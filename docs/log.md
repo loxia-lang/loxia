@@ -14,7 +14,10 @@ o veredicto e o motivo.
 3. Registre aqui: data, intervalo (commits) e uma linha por página.
 4. Feche o intervalo com um marcador no fim deste arquivo: `<!-- triaged: <sha> -->`.
    O `freshness.py` ignora commits até esse SHA (e ignora mudanças não commitadas, que
-   ainda não são fato). Sem o marcador, `no-change` nunca silencia o relatório.
+   ainda não são fato). Sem o marcador, `no-change` nunca silencia o relatório. O SHA
+   precisa existir no clone do CI: use um commit que já está em `dev`. O squash de um PR
+   reescreve os SHAs da branch, e um marcador que só existe na branch faz o piso voltar a
+   0 e todas as páginas virarem candidatas.
 5. Se o código ganhou/removeu um módulo, ajuste as `sources:` da página no mesmo commit —
    glob que não casa com nada é erro no `tests/test_docs_consistency.py`.
 
@@ -2248,7 +2251,8 @@ Sem intervalo de código: lock por versão, gate de regeneração e testes.
 
 ## 2026-12-02 — triagem pós-#389, #395, #396, #398
 
-Intervalo: `b184edf..ee95b99` (lock do THIR, reparos de exceção, `make regen`).
+Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`; o squash
+#400 reescreveu os SHAs e o piso usa o commit de `dev`).
 
 - `docs/spec/erros.md` — **no-change**: #395/#398 mexeram no runtime/backend (captura de
   classe local, re-raise, stringify de exceção); o catálogo de erros e o formato do erro
@@ -2263,4 +2267,4 @@ Intervalo: `b184edf..ee95b99` (lock do THIR, reparos de exceção, `make regen`)
 - `docs/tech/test-report.md` — **no-change**: #374/#375/#376 mudaram o envelope de
   diagnósticos e o run, não o envelope `test --json` nem o schema `test-report-v1`.
 
-<!-- triaged: ee95b99 -->
+<!-- triaged: eb3f7d0 -->

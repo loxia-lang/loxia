@@ -12,11 +12,13 @@
 > **não** bump para v2 (que exigiria um leitor v1 para uma forma que ninguém leu) e
 > **re-congelar a v1 como o schema de hoje**, com os dois campos. Para não repetir o furo,
 > `schema/thir-versions.json` trava o sha256 de cada `schema/thir-vN.json`;
-> `make thir-schema` recusa regravar uma versão travada e manda incrementar
-> `THIR_SCHEMA_VERSION`; `tests/test_thir_schema.py` falha se o schema gerado divergir do lock
-> ou se um arquivo congelado for alterado. Payload da janela 2026-11-28..2026-12-02 não é v1 —
+> `make thir-schema` recusa regravar uma versão travada (ou re-travar um arquivo que já
+> existe sem lock) e manda incrementar `THIR_SCHEMA_VERSION`; `tests/test_thir_schema.py`
+> falha se o schema gerado divergir do lock, se um arquivo congelado for alterado ou se
+> houver versão futura/órfã. Payload da janela 2026-11-28..2026-12-02 não é v1 —
 > não há artefato guardado e a v1 nasce imutável daqui em diante. Bump para v2+ é evolução de
-> schema (ADR-0156) e, enquanto a F4 ler v1, exige preservar o leitor v1.
+> schema (ADR-0156), exige atualizar o leitor do THIR eval (a versão aceita está em
+> `loxia_core/thir_eval/main.lx`) e, enquanto a F4 ler v1, exige preservar o leitor v1.
 
 - **Status:** accepted
 - **Data:** 2026-11-27

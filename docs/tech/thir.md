@@ -5,7 +5,7 @@ sources:
   - loxia_core/frontend/spans.py
   - loxia/engine.py
   - loxia/cli_args.py
-  - schema/thir-v1.json
+  - schema/thir-v[0-9]*.json
   - schema/thir-versions.json
   - tools/thir_schema.py
   - tools/thir_snapshot.py
@@ -243,9 +243,11 @@ byte a byte e por `tests/test_captures.py`, que fixa captura/célula no produtor
   contrato — o campo é `const` da versão, então o próprio schema recusa outra versão.
 - **Lock por versão** (#389): `schema/thir-versions.json` guarda o sha256 de cada
   `schema/thir-vN.json`. `make thir-schema` recusa regravar uma versão já travada e manda
-  incrementar `THIR_SCHEMA_VERSION`; `tools/thir_schema.py --check` e
-  `tests/test_thir_schema.py` falham se o schema gerado divergir do lock ou se um arquivo
-  congelado for alterado. É o gate que faltava quando a v1 foi declarada congelada.
+  incrementar `THIR_SCHEMA_VERSION`; também recusa re-travar uma versão cujo arquivo já
+  existe — apagar o lock não é bump. `tools/thir_schema.py --check` e
+  `tests/test_thir_schema.py` falham se o schema gerado divergir do lock, se um arquivo
+  congelado for alterado, se houver versão futura/órfã ou se o lock estiver ausente/ilegível.
+  É o gate que faltava quando a v1 foi declarada congelada.
 - **v1 re-congelada em 2026-12-02** (#389): o congelamento de 2026-11-28 (`274a9eb`) foi
   declarativo — `TVarStmt.name_span` (#352) e `TVarStmt.mutable` (#355) entraram depois sem
   bump, porque não existia gate. A v1 nunca teve consumidor persistido: `--emit=thir` escreve
@@ -256,7 +258,11 @@ byte a byte e por `tests/test_captures.py`, que fixa captura/célula no produtor
   ([ADR-0154](../adr/0154-fronteira-do-thir.md), emenda de 2026-12-02). Qualquer mudança no
   documento do schema — campo, tipo ou nó — é **v2+**; o schema tem
   `additionalProperties: false` e o decoder recusa campo desconhecido, então não existe
-  extensão compatível dentro da mesma versão. **v2 é evolução de schema, não desugaring**
+  extensão compatível dentro da mesma versão. O bump não é só o número:
+  `loxia_core/thir_eval/main.lx` fixa a versão que o avaliador aceita e os testes que pinam
+  a v1 precisam acompanhar; `test_thir_eval_supported_version_matches_the_model` e
+  `test_every_published_version_is_locked_and_frozen` falham no CI se um dos dois lados
+  ficar para trás. **v2 é evolução de schema, não desugaring**
   ([ADR-0156](../adr/0156-sem-desugaring-no-thir.md)).
 - **Determinismo**: `sort_keys` em todo objeto, listas na ordem canônica do modelo, nada de
   `set`/`dict` derivado. O mesmo programa produz os mesmos bytes, inclusive entre processos
