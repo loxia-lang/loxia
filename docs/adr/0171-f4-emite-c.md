@@ -1,0 +1,188 @@
+# ADR-0171 — F4 emite C11, não LLVM IR textual
+
+- **Status:** accepted (implementação na F4; nada observável muda nesta decisão)
+- **Data:** 2026-12-02
+- **Decisores:** Cássio Dalla (dono do projeto) e agente (DSH)
+- **Relacionados:** [ADR-0149](0149-motores-primarios-thir-e-congelamento.md) (motores e
+  congelamento), [ADR-0031](0031-backend-nativo.md) (backend nativo), [ADR-0059](0059-i4-check-limpo-compila.md)
+  (I4), [ADR-0153](0153-ir-de-controle-desenho.md) (IR de controle), [ADR-0154](0154-fronteira-do-thir.md)
+  (THIR), [ADR-0167](0167-congelamento-do-interpretador-e-cobertura-1-4.md) (congelamento 1.4),
+  [ADR-0107](0107-adiados-e-nao-objetivos.md) (o que não copiar), [ADR-0074](0074-gc-boehm-e-contrato-de-memoria.md)
+  (GC), [ADR-0077](0077-limite-de-pilha.md) (pilha), [ADR-0087](0087-heap-cap-e-self-hosting.md)
+  (heap), [ADR-0066](0066-orcamento-e-gate-sintatico.md) (gate sintático)
+- **Implementação:** [#338](https://github.com/loxia-lang/loxia/issues/338) (F4, fatias S1–S9),
+  [`docs/plano-de-motores.md`](../plano-de-motores.md), futuro emissor em Loxia; a ABI vive em
+  [`runtime/lox_runtime.h`](../../runtime/lox_runtime.h) e
+  [`runtime/kernel_gen.h`](../../runtime/kernel_gen.h)
+
+## Contexto
+
+A F4 estava definida como **"compilador Loxia (THIR → `.ll` → `cc`)"**
+([`plano-de-motores.md`](../plano-de-motores.md) e [#338](https://github.com/loxia-lang/loxia/issues/338)).
+A premissa era que o compilador escrito em Loxia produziria IR textual e entregaria ao `cc`.
+
+Três fatos, verificados em 2026-12-02, quebram essa premissa:
+
+1. **O `cc` nunca leu IR neste projeto.** Quem emite o `.o` hoje é o `llvmlite`; `cc`, `clang`
+   e `gcc` só fazem o *link* ([`driver.py`](../../loxia_core/backend/driver.py), e a mensagem
+   de instalação promete exatamente esses três). Um compilador escrito em Loxia não pode usar
+   `llvmlite`: ele é Python. Restaria emitir texto — e **texto `.ll` só é lido por `clang`**
+   (ou `llvm-as`), não por `gcc`. A F4 como planejada estreitaria o toolchain prometido para
+   um único compilador.
+2. **"Rodar onde o LLVM roda" nunca esteve disponível.** O wheel do `llvmlite` em uso
+   (0.50, LLVM 22.1) traz **só o alvo nativo**: `wasm32-unknown-unknown`,
+   `aarch64-unknown-linux-gnu` e `riscv64-unknown-linux-gnu` falham com *"No available targets
+   are compatible with triple"*. O backend Python é, de fato, nativo-only.
+3. **O alvo C é mensurável e pequeno.** Medição sobre os 288 casos do corpus (IR textual de
+   `--emit=ll`, 3.663 funções, 420.497 linhas de IR):
+   - **31 construtos** de IR usados; os **12 primeiros aparecem em 100% dos casos**;
+     a cobertura acumulada é 17 → 30%, 21 → 58%, 26 → 90%, 31 → 100% dos casos;
+   - **36.215 `bitcast`**, dos quais **36.127 (99,76%) são ponteiro→ponteiro** — gratuitos em
+     C; só **88** são reinterpretação de bits (`i64`↔`double`), localizadas em 38 casos;
+   - **5.048 `inttoptr`/`ptrtoint`**, todos `i64`↔`i8*` (tag/boxing) — `(intptr_t)`;
+   - **157 símbolos de runtime chamados, 0 ausentes** de `lox_runtime.h`/`kernel_gen.h`: o C
+     gerado inclui o header e o compilador checa cada assinatura contra a **definição**;
+   - **20 formas de struct**, todas POD (`i8*`, `i64`, `i1`, `double`);
+   - **nenhum `icmp` unsigned** no corpus (só `eq`, `ne`, `slt`, `sle`, `sgt`, `sge`);
+   - 6.177 `alloca`, dos quais **2.177 fora do bloco `entry`**; 1.067 `phi` em 105 arquivos.
+
+Um protótipo de emissor (em Python, sobre o IR textual) reproduziu **4 de 4 casos escolhidos
+para os riscos** — um com `phi`, um com `alloca` em laço, um com `inttoptr` e um de erro de
+runtime — com stdout, stderr e exit code **byte a byte** iguais ao tree-walk. No lote
+inteiro, com um emissor deliberadamente ingênuo, **93 de 288** casos saíram idênticos e **11
+divergiram**: as divergências (por exemplo `2.5` impresso como `1e-323`) **não foram pegas
+por nenhum compilador C**, só pelo diferencial contra o oráculo. Isso localiza o custo real:
+não está em traduzir, está em **verificar**.
+
+Decidir sem resolver isso deixa a F4 com um alvo que estreita o toolchain, não entrega a
+portabilidade que promete e não tem plano de verificação.
+
+## Decisão
+
+**A F4 emite C11 textual e usa o compilador C do sistema (`$CC`) para objeto e binário.**
+
+Os detalhes que tornam a decisão implementável sem ambiguidade:
+
+1. **Sem SSA e sem `phi`.** O compilador constrói um modelo tipado de valores e blocos e
+   imprime C com rótulos e `goto`. Alocação de registrador é do `cc`. A IR de controle da
+   F1/ADR-0153 permanece artefato do backend Python; a F4 não a reproduz.
+2. **O header é a fonte única do ABI.** O C gerado inclui `runtime/lox_runtime.h`
+   (e `kernel_gen.h`) e emite `_Static_assert` de `sizeof`/`offsetof` para as 20 formas de
+   struct. O emissor **nomeia** tipos, nunca calcula offsets à mão.
+3. **O emissor não infere tipo (I4).** Tipos vêm do THIR/modelo. Um nó não representável é
+   `not supported by the backend yet`, nunca código "quase certo".
+4. **Flags que viram semântica:** `-std=c11` fixo, na chave de cache da F0. **Não** usar
+   `-fwrapv`: a aritmética é sempre chamada de runtime (`lox_int_*_checked`), que já é
+   UB-clean (`uint64_t`). **Não** usar `-fno-optimize-sibling-calls`: medido, a chamada a
+   `lox_stack_leave` vem **depois** da chamada e impede a otimização de cauda (contador
+   equilibrado em `n = 100.000` com `-O0`, `-O2` e `-O2 -flto`).
+5. **Política de shift:** `lshr` é `(uint64_t)`, `ashr` é signed. Divergência silenciosa
+   medida no protótipo; vira regra com caso de teste.
+6. **`alloca` fora do `entry`:** hoisting para o topo da função + checagem de escape. Se o
+   endereço escapar, recusa explícita (não reutilizar slot como se fosse equivalente).
+7. **Chamada indireta:** a assinatura vem do modelo tipado, nunca do texto do IR (o texto
+   perde o tipo do callee).
+8. **Verificação obrigatória, como entregável do S2** (é o substituto do verificador do LLVM):
+   invariantes no modelo (tipo de operando, definido-antes-de-uso, terminador); `_Static_assert`
+   de layout; `-fsyntax-only -Wall -Wextra -Wconversion -Werror` no C gerado; **UBSan**; 
+   diferencial **`-O0` vs `-O2`** sobre o corpus; e digest do `.c` gerado (determinismo).
+9. **CLI (a implementar no S2, não nesta decisão):** `--emit=c` nasce no caminho novo;
+   `--emit=ll` fica no backend Python e é aposentado no G5. Nada muda hoje; por isso este ADR
+   não altera o contrato de CLI descrito hoje em
+   [`docs/tech/arquitetura.md`](../tech/arquitetura.md).
+10. **Bootstrap comportamental:** stage1 ≡ stage2 por comportamento, não bit-a-bit. Bit-a-bit
+    exigiria pinar versão de `cc` e não é o que o Nível 3 do self-host promete.
+11. **Isto não é a VM em C do [ADR-0107](0107-adiados-e-nao-objetivos.md).** Não há bytecode
+    nem laço de dispatch: continua compilador estático, dirigido pelo THIR, com tipos do
+    checker.
+
+## Consequências
+
+### Positivas
+
+- **Nenhuma dependência nova.** A linguagem de saída é a mesma do *link*: `cc`. O compilador
+  Loxia invoca um processo ([`std/proc.lx`](../../std/proc.lx) já faz isso) e não precisa de
+  FFI, de `libllvm` nem de `llvm-as`.
+- **Layout deixa de ser espelho.** Hoje o ABI é replicado à mão em `lower_model.py`,
+  `llvm_ir.py` e mais quatro módulos ([#390](https://github.com/loxia-lang/loxia/issues/390)).
+  Em C, o gerado e o runtime concordam pelo mesmo header, e o `cc` acusa a divergência.
+- **Uma língua estranha a menos.** O runtime já é C; emitir C não acrescenta SSA, `phi`,
+  `GEP` tipado, `poison` ou alinhamento à lista do que é preciso saber.
+- **O `phi` sai do escopo** — a parte mais propensa a erro do lowerer não é reimplementada.
+- **Debug melhor:** `#line N "prog.lx"` no C gerado faz o `gdb` cair na linha Loxia.
+- **Verificação de assinatura de graça:** 157 chamadas de runtime checadas contra a definição
+  real, não contra uma declaração escrita à mão no `.ll`.
+- **Portabilidade de compilação melhor:** `CC=aarch64-linux-gnu-gcc` é workflow padrão; o
+  `llvmlite` não constrói `TargetMachine` para outro alvo.
+
+### Negativas / custos
+
+- **Perde-se o verificador do LLVM.** Ele pega IR estruturalmente inválido antes de emitir
+  (foi o que diagnosticou o `E4002` da
+  [#385](https://github.com/loxia-lang/loxia/issues/385)). Em C, o análogo pode **compilar e
+  errar em silêncio**: o substituto é o item 8, que passa a ser obrigatório e testado.
+- **Perde-se o controle fino de otimização:** sem escolha de passes, sem atributos (`nsw`,
+  `noalias`). Ganha-se LTO entre módulos, que hoje não existe — e LTO + Boehm é justamente
+  onde coleta prematura aparece.
+- **UB passa a ser possível no código gerado.** O C gerado é UB-clean por construção
+  (aritmética via runtime, sem aritmética de ponteiro, sem type-punning), mas isso é
+  disciplina, não garantia do compilador.
+- **31 construtos, não 25.** Não existe MVP parcial: os 12 universais aparecem em 100% dos
+  casos. A escada de cobertura é o quadro de progresso, não "semanas".
+- **O `cc` vira parte da semântica.** Versões mínimas de `gcc`/`clang` entram na matriz de
+  suporte; flag esquecida é bug de comportamento, não de build.
+- **Diagnóstico do `cc` precisa de sanitização.** Caminho absoluto e PID do diretório de build
+  não podem vazar (I3), como já acontece no `driver.py`.
+- **Performance é hipótese.** O ganho de LTO não foi medido. Medir no S2, não no fim.
+- **Não resolve WASM nem Windows.** Ambos dependem do runtime (Boehm em wasm32; host POSIX
+  em Windows), não do alvo de emissão — seguem fora, como já declara o
+  [ADR-0123](0123-orcamento-do-kernel-por-grupo.md).
+
+### Neutras
+
+- O runtime C não muda, e continua sem congelar (é o produto).
+- `--emit=ll` continua existindo, servido pelo backend Python, até o G5.
+- O backend Python continua sendo a referência e o oráculo do corpus até o G4.
+
+## Alternativas consideradas
+
+| Alternativa | Por que não |
+| --- | --- |
+| **`.ll` textual escrito em Loxia** | Exige `clang` (o `gcc` não lê IR), estreitando o toolchain prometido; obriga o emissor a calcular `triple`/`data_layout` e layout por alvo, que hoje vêm de graça do `llvmlite`; e mantém `phi`/SSA no escopo |
+| **Bindings da C API do LLVM (`LLVM-C`)** | Exige FFI genérica, recusada no [ADR-0071](0071-primitivas-de-runtime.md) §4 por ABI/ownership/portabilidade — e a razão (c) vale aqui: o oráculo deixaria de ser independente do código que policia. Acopla à versão de LLVM do sistema, que hoje é embarcada pelo `llvmlite` |
+| **Cranelift via `staticlib` Rust (como o regex)** | Precedente existe ([ADR-0131](0131-regex-motor-rust-dois-modos.md)), mas codegen é o produto, não uma capacidade atrás de um builtin; sem FFI teria de virar centenas de primitivas monomórficas; e **não remove o `cc`**, que ainda linka. Fica como backend alternativo *fora de processo*, atrás da mesma fronteira textual, depois do MVP |
+| **`C` → `clang -emit-llvm` → `opt` → binário** | Como caminho padrão é um passo sem ganho (o `clang` já compila C) e piora o requisito de instalação. Como etapa opcional de otimização é legítimo; como técnica de construção ("copio o IR do clang") é acoplamento invisível a versão |
+| **Manter `.ll` e exigir `clang`** | Uma linha de decisão, mas troca uma promessa já publicada ("cc, clang ou gcc") por uma regressão de instalação |
+
+## Como verificar
+
+- **Paridade (G1):** o binário produzido pelo caminho C bate com o tree-walk nos três canais
+  em 100% do corpus congelado, incluindo os quatro casos hostis usados na medição (`phi`,
+  `alloca` em laço, `inttoptr`, erro de runtime com `R1011`).
+- **Layout (S2):** `_Static_assert` no C gerado falha quando `sizeof`/`offsetof` divergem do
+  header. Isto materializa o critério de aceite da
+  [#390](https://github.com/loxia-lang/loxia/issues/390).
+- **UB (S2):** UBSan e o diferencial `-O0`/`-O2` sobre o corpus ficam verdes; um caso que
+  aloque, descarte e force coleta policia o rooting (`lox_keep`).
+- **Determinismo:** mesmo THIR ⇒ mesmos bytes de `.c` (digest versionado).
+- **I4:** `test_i4_check_limpo_nunca_vira_erro_de_tipo_no_lowering` continua verde; o emissor
+  novo só recusa com `not supported by the backend yet`.
+- **Progresso:** a cobertura de construtos medida (12 → 17 → 21 → 26 → 31) é o indicador da
+  fatia, publicada na issue da F4.
+
+**Critério para revisitar:** (a) o diff de performance do caminho C ficar pior que o `.ll` em
+mais de ~15% em casos não dominados por chamada de runtime; (b) o `cc` se mostrar incapaz de
+algum construto do THIR sem UB; (c) surgir alvo que exija IR (por exemplo, um wasm que não
+aceite C) — nesse caso a fronteira textual permitiria um backend alternativo, que é
+exatamente o que esta decisão preserva.
+
+## Referências
+
+- [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.
+- [#390](https://github.com/loxia-lang/loxia/issues/390) — ABI sem fonte única (vira entregável do S2).
+- [#389](https://github.com/loxia-lang/loxia/issues/389) — THIR v1 sem bump (contrato de entrada).
+- [#387](https://github.com/loxia-lang/loxia/issues/387), [#388](https://github.com/loxia-lang/loxia/issues/388),
+  [#386](https://github.com/loxia-lang/loxia/issues/386), [#384](https://github.com/loxia-lang/loxia/issues/384),
+  [#385](https://github.com/loxia-lang/loxia/issues/385) — divergências anteriores ao congelamento.
+- [#393](https://github.com/loxia-lang/loxia/issues/393) — auditoria estrutural (lente F4).
+- [`docs/plano-de-motores.md`](../plano-de-motores.md), [ADR-0149](0149-motores-primarios-thir-e-congelamento.md).
