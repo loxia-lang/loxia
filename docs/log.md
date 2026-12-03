@@ -2245,3 +2245,22 @@ Sem intervalo de código: lock por versão, gate de regeneração e testes.
   `schema/thir-versions.json` e a regra de bump.
 - `docs/adr/0154-fronteira-do-thir.md` — **updated**: emenda da re-congelada e do gate.
 - `docs/decisoes.md` — **updated**: linha da decisão.
+
+## 2026-12-02 — triagem pós-#389, #395, #396, #398
+
+Intervalo: `b184edf..ee95b99` (lock do THIR, reparos de exceção, `make regen`).
+
+- `docs/spec/erros.md` — **no-change**: #395/#398 mexeram no runtime/backend (captura de
+  classe local, re-raise, stringify de exceção); o catálogo de erros e o formato do erro
+  documentados são os mesmos — o stringify de exceção entrou em `semantica.md`.
+- `docs/tech/control-ir.md` — **no-change**: o handler stack e os frames de `finally` do #395
+  são lowering/runtime; o modelo C1–C8, a matriz de cleanup e o lifecycle continuam iguais.
+- `docs/tech/mcp.md` — **no-change**: #376 deu `--sandbox`/`--stdin`/diagnósticos ao runtime
+  nativo, mas `loxia_run` segue em `--sandbox --engine=thir` e o contrato de tools/envelope
+  não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: #396 trocou o alvo `regen` e o #389 só mexeu
+  na linha de ajuda do `thir-schema`; alvos e pisos de cobertura são os mesmos.
+- `docs/tech/test-report.md` — **no-change**: #374/#375/#376 mudaram o envelope de
+  diagnósticos e o run, não o envelope `test --json` nem o schema `test-report-v1`.
+
+<!-- triaged: ee95b99 -->
