@@ -39,6 +39,8 @@ the cleanup matrix and the lifecycle below.
   control is modelled.
 - Not an optimizer: it preserves the edges the lowering asks for.
 - Not a public contract: no serialization, no stable API and no `--dump-ir` in F1.
+- Not the runtime ABI: layouts, tags and opcodes live in `lower_model.py`/`lox_runtime.h`
+  and are gated by `tests/test_abi.py`; blocks, `phi` and cleanup do not depend on them.
 
 ## Model
 

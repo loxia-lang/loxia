@@ -57,6 +57,7 @@ Generated-code side of the contract lives in `loxia_core/backend/`:
 | 10 | `Map` | `LoxMap *` |
 | 11 | Tuple | `LoxTuple *` |
 | 12 | Enum | `LoxEnumValue *` |
+| 13 | `Bytes` | `LoxBytes *` |
 
 `LoxStr` is `{byte_len, cp_len, flat, cp_offsets, hash, left, right}`. A leaf has
 `flat` pointing to UTF-8 bytes; a concatenation node has `flat == NULL` and
@@ -77,10 +78,13 @@ insertion order (iteration, `keys`, `values`, `print`); `index` is an open-addre
 of entry indexes (0 = empty, entry index + 1 otherwise) rebuilt on remove/grow, so `m[k]` is
 O(1) without changing the order the interpreter observes.
 
-A function uses `(i8* env, params...)`. A closure is `{fnptr, env, display}`. Class
+A function uses `(i8* env, params...)`. A closure is
+`{fnptr, env, display, min_arity, max_arity, signature}` (ADR-0147). Class
 descriptors start with `{super, id, name, vtable, ...}`; an instance stores its
-descriptor in the first field, then a field bitmap and i64 slots. See
-`lower_model.py` and ADR-0048 for the full instance layout.
+descriptor in the first field, then a field bitmap and i64 slots. The header is the
+single source of this ABI (ADR-0171); `lower_model.py` mirrors it and
+`tests/test_abi.py` fails when `sizeof`/`offsetof` or a `LOX_TAG_*`/`LOX_OP_*`
+macro diverges. See ADR-0048 for the full instance layout.
 
 Primitives declared with `site=True` in `loxia_core/execution/primitives.py` receive
 `(int32_t line, int32_t column)` as the last two arguments. Pass them to `lox_panic`
@@ -133,9 +137,11 @@ uv run main.py --emit=ll prog.lx   # inspect the IR
 
 ### Change a value layout
 
-Layouts are shared by generated code and C. Update `runtime/lox_runtime.h`,
-`loxia_core/backend/lower_model.py`, every accessor in `strings.c`/`containers.c` and
-the formatter/matcher paths. Then rebuild the backend suite.
+The header is the source; start there. Update `runtime/lox_runtime.h`, mirror the
+struct/constants in `loxia_core/backend/lower_model.py`, then every accessor in
+`strings.c`/`containers.c` and the formatter/matcher paths. `tests/test_abi.py`
+compiles a probe with `sizeof`/`offsetof` and the `LOX_*` macros, so a layout that
+drifts fails before the differential suite.
 
 ## Known rough edges
 

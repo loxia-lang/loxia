@@ -12,6 +12,7 @@ from loxia_core.backend.lower_model import (
     _I8_PTR,
     _I32,
     _INT,
+    LOX_STR,
     Value,
     ValueType,
     _unsupported,
@@ -26,6 +27,27 @@ from loxia_core.thir import (
 )
 
 
+def _string_constant(module: Any, value: str, index: int) -> Any:
+    """Global de `LoxStr` constante: header + bytes UTF-8 + NUL (layout em `lower_model`)."""
+    encoded = value.encode("utf-8")
+    data = llvm_ir.cstring(module, value, f"str.data.{index}")
+    null = llvm_ir.null_pointer()
+    header = llvm_ir.constant_of(
+        LOX_STR.llvm_type,
+        [
+            llvm_ir.constant(_INT, len(encoded)),
+            llvm_ir.constant(_INT, len(value)),
+            data,
+            null,
+            llvm_ir.constant(_INT, 0),
+            null,
+            null,
+        ],
+    )
+    # Não é `constant`: o header tem relocação e em .rodata geraria DT_TEXTREL.
+    return llvm_ir.private_global(module, LOX_STR.llvm_type, f"str.{index}", header)
+
+
 class StringLowering(LoweringBase):
     def _display_pointer(self, display: str) -> Any:
         global_ = self._displays.get(display)
@@ -36,7 +58,7 @@ class StringLowering(LoweringBase):
         return llvm_ir.cstring_pointer(self.builder, global_)
 
     def _string_literal(self, value: str) -> Value:
-        global_ = llvm_ir.string_literal(self.module, value, self._string_count)
+        global_ = _string_constant(self.module, value, self._string_count)
         self._string_count += 1
         return Value(ValueType.STRING, self.builder.bitcast(global_, _I8_PTR))
 

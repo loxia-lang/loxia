@@ -393,7 +393,7 @@ class CallLowering(LoweringBase):
             coerced = coerce(fixed + offset, value, element)
             boxed = self._box_value(coerced, self._line(span))
             self.builder.call(
-                self._function("lox_list_push", _I8_PTR, [_I8_PTR, _INT, _INT]),
+                self._function("lox_list_push", _VOID, [_I8_PTR, _INT, _INT]),
                 [
                     raw,
                     self.builder.extract_value(boxed.llvm, 0),

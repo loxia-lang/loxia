@@ -278,6 +278,9 @@ Atualizar é revisão consciente: `make thir-snapshot` regrava e o diff de hashe
 exatamente quais casos o contrato mudou — "consertar para passar" é proibido. Para ler o
 contrato de um caso, `loxia build <caso> --emit=thir` imprime o JSON (o THIR é verboso por
 causa dos spans, então goldens completos versionados seriam ruído, não revisão).
+O snapshot `.ll` (`tests/ll/manifest.json`, `make ll-snapshot`) é outro contrato: uma
+mudança de ABI intencional, como `lox_list_push` passar a devolver `void`, aparece como
+diff de hash e **não** altera o schema THIR.
 
 ## O lowering consome o THIR (fatia 3, concluída)
 

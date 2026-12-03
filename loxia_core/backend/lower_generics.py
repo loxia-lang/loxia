@@ -15,7 +15,6 @@ from loxia_core.backend import llvm_ir
 from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
     _I8_PTR,
-    _INT,
     BackendError,
     Binding,
     ClassLayout,
@@ -25,6 +24,7 @@ from loxia_core.backend.lower_model import (
     ValueType,
     _unsupported,
     field_words,
+    instance_struct,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend.ty import (
@@ -219,7 +219,7 @@ class GenericLowering(LoweringBase):
         finally:
             self._type_subst = saved
 
-        instance_type = llvm_ir.literal_struct([_I8_PTR, _INT, *([_INT] * field_words(fields))])
+        instance_type = instance_struct(field_words(fields))
         layout = ClassLayout(
             key,
             len(self._classes) + 1,

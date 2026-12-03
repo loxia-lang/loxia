@@ -107,9 +107,9 @@ Packages by phase (dependency only downward):
 | [`loxia_core/backend/control_ir/`](../../loxia_core/backend/control_ir) | backend-internal control IR (ADR-0153): blocks, phi, terminators, cleanup depth and the C1-C7 verifier |
 | [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of the checker's per-node tables (`types`, `flow_types`, instantiations); assigns `DeclId`, resolves bindings/captures and preserves spans |
 | [`loxia_core/thir/model.py`](../../loxia_core/thir/model.py) | THIR nodes, `Decl`/`Ref`/`Storage`, `TModule`; documented in [`thir.md`](thir.md) |
-| [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file) |
+| [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file); no language ABI |
 | [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py) | lowering coordination: program, statements, expressions, arithmetic and control flow |
-| [`loxia_core/backend/lower_model.py`](../../loxia_core/backend/lower_model.py) | types, values, bindings and field/class layouts (ABI from ADR-0048) |
+| [`loxia_core/backend/lower_model.py`](../../loxia_core/backend/lower_model.py) | types, values, bindings, field/class layouts and the ABI mirror (ADR-0048/ADR-0171), gated by `tests/test_abi.py` |
 | [`loxia_core/backend/lower_base.py`](../../loxia_core/backend/lower_base.py) | context shared by the lowering mixins |
 | [`loxia_core/backend/lower_functions.py`](../../loxia_core/backend/lower_functions.py) | functions, lambdas, capture and closure ABI |
 | [`loxia_core/backend/lower_variables.py`](../../loxia_core/backend/lower_variables.py) | slots, cells, assignment and scope |

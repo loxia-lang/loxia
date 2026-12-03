@@ -66,13 +66,63 @@
 #endif
 
 /*
+ * Value tags and dynamic opcodes (ABI).  The lowering mirrors these constants
+ * in `loxia_core/backend/lower_model.py`; `tests/test_abi.py` compiles these
+ * macros and fails when the two sides diverge.
+ */
+#define LOX_TAG_NIL 0
+#define LOX_TAG_INT 1
+#define LOX_TAG_FLOAT 2
+#define LOX_TAG_BOOL 3
+#define LOX_TAG_STRING 4
+#define LOX_TAG_CLASS 5
+#define LOX_TAG_INSTANCE 6
+#define LOX_TAG_FUNCTION 7
+#define LOX_TAG_RANGE 8
+#define LOX_TAG_LIST 9
+#define LOX_TAG_MAP 10
+#define LOX_TAG_TUPLE 11
+#define LOX_TAG_ENUM 12
+#define LOX_TAG_BYTES 13
+
+/* `lox_any_binary` opcodes. */
+#define LOX_OP_PLUS 0
+#define LOX_OP_MINUS 1
+#define LOX_OP_STAR 2
+#define LOX_OP_SLASH 3
+#define LOX_OP_SLASH_SLASH 4
+#define LOX_OP_PERCENT 5
+#define LOX_OP_STAR_STAR 6
+#define LOX_OP_AMPERSAND 7
+#define LOX_OP_PIPE 8
+#define LOX_OP_CARET 9
+#define LOX_OP_LESS_LESS 10
+#define LOX_OP_GREATER_GREATER 11
+#define LOX_OP_GREATER_GREATER_GREATER 12
+
+/* `lox_any_compare` opcodes. */
+#define LOX_CMP_LESS 0
+#define LOX_CMP_LESS_EQUAL 1
+#define LOX_CMP_GREATER 2
+#define LOX_CMP_GREATER_EQUAL 3
+
+/* `LoxList.kind`: 0 is boxed storage; 1..4 are the scalar tags. */
+#define LOX_LIST_KIND_BOXED 0
+
+/* `lox_shift` kinds. */
+#define LOX_SHIFT_LEFT 0
+#define LOX_SHIFT_RIGHT 1
+#define LOX_SHIFT_RIGHT_LOGICAL 2
+
+
+/*
  * Immutable String: UTF-8 bytes + code-point count (ADR-0031, decision 6).
  * The IR uses `i8*` for the pointer; this struct is the layout.
  *
  * A leaf has `flat != NULL` (inline, NUL-terminated). A concatenation node has
  * `flat == NULL` and `left`/`right`; `lox_str_bytes` flattens it on demand and
  * caches the buffer in `flat`. `hash` caches FNV-1a (0 = not computed). The
- * constant headers emitted by llvm_ir.string_literal follow this order.
+ * constant headers emitted by lower_strings._string_constant follow this order.
  */
 typedef struct LoxStr {
     int64_t byte_len;
@@ -160,8 +210,9 @@ typedef struct {
 
 /* L6 List: boxed `LoxValue{tag,payload}` elements, insertion order. */
 /*
- * Boxed value used by the dynamic path and containers. Tag table (keep in sync
- * with strings.c, objects.c and containers.c):
+ * Boxed value used by the dynamic path and containers. Tag table (the
+ * `LOX_TAG_*` macros above; keep in sync with strings.c, objects.c and
+ * containers.c):
  *   0 nil, 1 Int, 2 Float, 3 Bool, 4 String, 5 Class, 6 Instance,
  *   7 Function, 8 Range, 9 List, 10 Map, 11 Tuple, 12 Enum, 13 Bytes.
  * Float stores its bit pattern in `payload`; tags 0..3 carry immediates, tag 4
@@ -175,10 +226,10 @@ typedef struct {
 typedef struct {
     int64_t count;
     int64_t capacity;
-    LoxValue *items; /* kind 0: boxed storage; NULL on a typed list */
+    LoxValue *items; /* LOX_LIST_KIND_BOXED: boxed storage; NULL on a typed list */
     int64_t version;
     void *raw;   /* kind != 0: one i64 per element (payload/pointer) */
-    int32_t kind; /* 0 boxed, 1 Int, 2 Float, 3 Bool, 4 String */
+    int32_t kind; /* LOX_LIST_KIND_BOXED or a scalar tag (1..4) */
 } LoxList;
 
 /* L6 Map: boxed entries in insertion order, with a hashed index (ADR-0017). */

@@ -43,8 +43,29 @@ from loxia_core.backend.lower_model import (
     _INT,
     _OPERAND_MESSAGES,
     _VOID,
+    ANY_TAG_BOOL,
     ANY_TAG_NIL,
+    BINARY_OP_AMPERSAND,
+    BINARY_OP_CARET,
+    BINARY_OP_GREATER_GREATER,
+    BINARY_OP_GREATER_GREATER_GREATER,
+    BINARY_OP_LESS_LESS,
+    BINARY_OP_MINUS,
+    BINARY_OP_PERCENT,
+    BINARY_OP_PIPE,
+    BINARY_OP_PLUS,
+    BINARY_OP_SLASH,
+    BINARY_OP_SLASH_SLASH,
+    BINARY_OP_STAR,
+    BINARY_OP_STAR_STAR,
+    COMPARE_OP_GREATER,
+    COMPARE_OP_GREATER_EQUAL,
+    COMPARE_OP_LESS,
+    COMPARE_OP_LESS_EQUAL,
     NUMERIC,
+    SHIFT_OP_LEFT,
+    SHIFT_OP_RIGHT,
+    SHIFT_OP_RIGHT_LOGICAL,
     BackendError,
     Binding,
     ClassLayout,
@@ -816,11 +837,11 @@ class Lowerer(
             case TokenType.CARET:
                 return self._bitwise(left, right, "xor", op_span)
             case TokenType.LESS_LESS:
-                return self._shift(left, right, 0, op_span)
+                return self._shift(left, right, SHIFT_OP_LEFT, op_span)
             case TokenType.GREATER_GREATER:
-                return self._shift(left, right, 1, op_span)
+                return self._shift(left, right, SHIFT_OP_RIGHT, op_span)
             case TokenType.GREATER_GREATER_GREATER:
-                return self._shift(left, right, 2, op_span)
+                return self._shift(left, right, SHIFT_OP_RIGHT_LOGICAL, op_span)
 
         raise _unsupported(f"Binary operator '{expr.op.name}'", line)
 
@@ -844,10 +865,10 @@ class Lowerer(
             TokenType.GREATER_EQUAL,
         ):
             comparison_op = {
-                TokenType.LESS: 0,
-                TokenType.LESS_EQUAL: 1,
-                TokenType.GREATER: 2,
-                TokenType.GREATER_EQUAL: 3,
+                TokenType.LESS: COMPARE_OP_LESS,
+                TokenType.LESS_EQUAL: COMPARE_OP_LESS_EQUAL,
+                TokenType.GREATER: COMPARE_OP_GREATER,
+                TokenType.GREATER_EQUAL: COMPARE_OP_GREATER_EQUAL,
             }[operator]
             call = self.builder.call(
                 self._function(
@@ -871,19 +892,19 @@ class Lowerer(
             )
 
         op = {
-            TokenType.PLUS: 0,
-            TokenType.MINUS: 1,
-            TokenType.STAR: 2,
-            TokenType.SLASH: 3,
-            TokenType.SLASH_SLASH: 4,
-            TokenType.PERCENT: 5,
-            TokenType.STAR_STAR: 6,
-            TokenType.AMPERSAND: 7,
-            TokenType.PIPE: 8,
-            TokenType.CARET: 9,
-            TokenType.LESS_LESS: 10,
-            TokenType.GREATER_GREATER: 11,
-            TokenType.GREATER_GREATER_GREATER: 12,
+            TokenType.PLUS: BINARY_OP_PLUS,
+            TokenType.MINUS: BINARY_OP_MINUS,
+            TokenType.STAR: BINARY_OP_STAR,
+            TokenType.SLASH: BINARY_OP_SLASH,
+            TokenType.SLASH_SLASH: BINARY_OP_SLASH_SLASH,
+            TokenType.PERCENT: BINARY_OP_PERCENT,
+            TokenType.STAR_STAR: BINARY_OP_STAR_STAR,
+            TokenType.AMPERSAND: BINARY_OP_AMPERSAND,
+            TokenType.PIPE: BINARY_OP_PIPE,
+            TokenType.CARET: BINARY_OP_CARET,
+            TokenType.LESS_LESS: BINARY_OP_LESS_LESS,
+            TokenType.GREATER_GREATER: BINARY_OP_GREATER_GREATER,
+            TokenType.GREATER_GREATER_GREATER: BINARY_OP_GREATER_GREATER_GREATER,
         }.get(operator)
         if op is None:
             raise _unsupported(f"Binary operator '{operator.name}' on Any", line)
@@ -1838,9 +1859,9 @@ class Lowerer(
             case ValueType.ANY:
                 tag = self.builder.extract_value(value.llvm, 0)
                 payload = self.builder.extract_value(value.llvm, 1)
-                is_nil = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, 0))
+                is_nil = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_NIL))
                 is_false = self.builder.and_(
-                    self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, 3)),
+                    self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_BOOL)),
                     self.builder.icmp_signed("==", payload, llvm_ir.constant(_INT, 0)),
                 )
                 return self.builder.not_(self.builder.or_(is_nil, is_false))
@@ -1934,6 +1955,15 @@ class Lowerer(
         if function is None:
             function = llvm_ir.declare(self.module, name, result, params)
             self._runtime[name] = function
+        # `llvm_ir.declare` devolve a primeira declaração do módulo. Duas assinaturas
+        # para o mesmo símbolo (o caso do `lox_list_push`) passariam silenciosas; o
+        # gate estático pega o header, esta guarda pega o lowering.
+        expected = str(llvm_ir.function_type(result, params))
+        if str(function.function_type) != expected:
+            raise BackendError(
+                f"runtime symbol '{name}' declared as {expected}, "
+                f"but the module already has {function.function_type}"
+            )
         return function
 
     def _trace_string(self, text: str, kind: str) -> Any:

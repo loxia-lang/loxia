@@ -10,7 +10,6 @@ from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
     _I8_PTR,
     _I32,
-    _INT,
     _VOID,
     Binding,
     ClassLayout,
@@ -18,6 +17,7 @@ from loxia_core.backend.lower_model import (
     TypeDesc,
     Value,
     ValueType,
+    instance_struct,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.thir import TConst as Literal
@@ -56,7 +56,7 @@ class ExceptionLowering(LoweringBase):
             0,
             slot=3,
         )
-        instance_type = llvm_ir.literal_struct([_I8_PTR, _INT, _INT, _INT])
+        instance_type = instance_struct(2)
         exception = ClassLayout(
             "Exception",
             900,

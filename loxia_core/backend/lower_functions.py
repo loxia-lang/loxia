@@ -22,6 +22,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    closure_env_type,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend.ty import FnTy, GenericFnTy, Ty
@@ -263,7 +264,7 @@ class FunctionLowering(LoweringBase):
                 self._function("lox_alloc_env", _I8_PTR, [_INT]),
                 [llvm_ir.constant(_INT, len(captures))],
             )
-            env_type = llvm_ir.literal_struct([_I8_PTR] * len(captures))
+            env_type = closure_env_type(len(captures))
             env_struct = self.builder.bitcast(raw_env, env_type.as_pointer())
             for index, capture in enumerate(captures):
                 field = self.builder.gep(
@@ -322,7 +323,7 @@ class FunctionLowering(LoweringBase):
 
         env_arg = info.ir.args[0]
         if captures:
-            env_type = llvm_ir.literal_struct([_I8_PTR] * len(captures))
+            env_type = closure_env_type(len(captures))
             env_struct = self.builder.bitcast(env_arg, env_type.as_pointer())
             for index, capture in enumerate(captures):
                 field = self.builder.gep(

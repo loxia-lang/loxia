@@ -63,7 +63,7 @@ void *lox_join(const void *parts_pointer, const void *separator_pointer,
     size_t bytes = 0;
     for (int64_t index = 0; index < parts->count; index++) {
         LoxValue item = lox_list_value_at(parts, index);
-        if (item.tag != 4) {
+        if (item.tag != LOX_TAG_STRING) {
             lox_panic(line, column, "R1000", "join() expects List[String].");
         }
         bytes += (size_t)((const LoxStr *)item.payload)->byte_len;
@@ -718,8 +718,8 @@ void *lox_fs_stat(const void *path_pointer, int32_t line, int32_t column) {
         return NULL;
     }
     void *tuple = lox_tuple_new(3);
-    /* Tags mirror ANY_TAG_INT/ANY_TAG_BOOL (lower_model.py). */
-    lox_tuple_set(tuple, 0, 1, (int64_t)info.st_size);
+    /* Tags mirror LOX_TAG_INT/LOX_TAG_BOOL (lox_runtime.h). */
+    lox_tuple_set(tuple, 0, LOX_TAG_INT, (int64_t)info.st_size);
 #if defined(__APPLE__)
     int64_t mtime_ms = (int64_t)info.st_mtimespec.tv_sec * 1000 +
                        (int64_t)(info.st_mtimespec.tv_nsec / 1000000L);
@@ -727,8 +727,8 @@ void *lox_fs_stat(const void *path_pointer, int32_t line, int32_t column) {
     int64_t mtime_ms = (int64_t)info.st_mtim.tv_sec * 1000 +
                        (int64_t)(info.st_mtim.tv_nsec / 1000000L);
 #endif
-    lox_tuple_set(tuple, 1, 1, mtime_ms);
-    lox_tuple_set(tuple, 2, 3, S_ISDIR(info.st_mode) ? 1 : 0);
+    lox_tuple_set(tuple, 1, LOX_TAG_INT, mtime_ms);
+    lox_tuple_set(tuple, 2, LOX_TAG_BOOL, S_ISDIR(info.st_mode) ? 1 : 0);
     return tuple;
 }
 
