@@ -719,7 +719,7 @@ void *lox_fs_stat(const void *path_pointer, int32_t line, int32_t column) {
     }
     void *tuple = lox_tuple_new(3);
     /* Tags mirror LOX_TAG_INT/LOX_TAG_BOOL (lox_runtime.h). */
-    lox_tuple_set(tuple, 0, 1, (int64_t)info.st_size);
+    lox_tuple_set(tuple, 0, LOX_TAG_INT, (int64_t)info.st_size);
 #if defined(__APPLE__)
     int64_t mtime_ms = (int64_t)info.st_mtimespec.tv_sec * 1000 +
                        (int64_t)(info.st_mtimespec.tv_nsec / 1000000L);
@@ -727,8 +727,8 @@ void *lox_fs_stat(const void *path_pointer, int32_t line, int32_t column) {
     int64_t mtime_ms = (int64_t)info.st_mtim.tv_sec * 1000 +
                        (int64_t)(info.st_mtim.tv_nsec / 1000000L);
 #endif
-    lox_tuple_set(tuple, 1, 1, mtime_ms);
-    lox_tuple_set(tuple, 2, 3, S_ISDIR(info.st_mode) ? 1 : 0);
+    lox_tuple_set(tuple, 1, LOX_TAG_INT, mtime_ms);
+    lox_tuple_set(tuple, 2, LOX_TAG_BOOL, S_ISDIR(info.st_mode) ? 1 : 0);
     return tuple;
 }
 

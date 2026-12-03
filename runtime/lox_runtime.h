@@ -106,6 +106,9 @@
 #define LOX_CMP_GREATER 2
 #define LOX_CMP_GREATER_EQUAL 3
 
+/* `LoxList.kind`: 0 is boxed storage; 1..4 are the scalar tags. */
+#define LOX_LIST_KIND_BOXED 0
+
 /* `lox_shift` kinds. */
 #define LOX_SHIFT_LEFT 0
 #define LOX_SHIFT_RIGHT 1
@@ -223,10 +226,10 @@ typedef struct {
 typedef struct {
     int64_t count;
     int64_t capacity;
-    LoxValue *items; /* kind 0: boxed storage; NULL on a typed list */
+    LoxValue *items; /* LOX_LIST_KIND_BOXED: boxed storage; NULL on a typed list */
     int64_t version;
     void *raw;   /* kind != 0: one i64 per element (payload/pointer) */
-    int32_t kind; /* 0 boxed, 1 Int, 2 Float, 3 Bool, 4 String */
+    int32_t kind; /* LOX_LIST_KIND_BOXED or a scalar tag (1..4) */
 } LoxList;
 
 /* L6 Map: boxed entries in insertion order, with a hashed index (ADR-0017). */

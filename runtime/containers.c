@@ -124,7 +124,7 @@ static void *list_raw_new(int32_t kind, int64_t capacity) {
 
 /* Boxed-value view of one element (no bounds check; internal callers iterate). */
 LoxValue lox_list_value_at(const LoxList *list, int64_t index) {
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         return list->items[index];
     }
     LoxValue value;
@@ -135,7 +135,7 @@ LoxValue lox_list_value_at(const LoxList *list, int64_t index) {
 
 /* Converts typed storage to boxed `LoxValue` storage (once). */
 static void list_promote(LoxList *list) {
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         return;
     }
     LoxValue *items = lox_alloc(sizeof(LoxValue) * (size_t)list->capacity);
@@ -144,7 +144,7 @@ static void list_promote(LoxList *list) {
     }
     list->items = items;
     list->raw = NULL;
-    list->kind = 0;
+    list->kind = LOX_LIST_KIND_BOXED;
 }
 
 /* Empty list with initial capacity 4 (boxed storage). */
@@ -155,7 +155,7 @@ void *lox_list_new(void) {
     list->items = lox_alloc(sizeof(LoxValue) * (size_t)list->capacity);
     list->version = 0;
     list->raw = NULL;
-    list->kind = 0;
+    list->kind = LOX_LIST_KIND_BOXED;
     return list;
 }
 
@@ -174,7 +174,7 @@ void *lox_list_new_typed(int32_t kind) {
 /* Doubles capacity and copies the elements; the old array is collected. */
 void lox_list_grow(LoxList *list) {
     int64_t capacity = list->capacity * 2;
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         LoxValue *items = lox_alloc(sizeof(LoxValue) * (size_t)capacity);
         for (int64_t index = 0; index < list->count; index++) {
             items[index] = list->items[index];
@@ -192,13 +192,13 @@ void lox_list_grow(LoxList *list) {
  * A tag that does not match the typed element kind promotes to boxed. */
 void lox_list_push(void *pointer, int64_t tag, int64_t payload) {
     LoxList *list = pointer;
-    if (list->kind != 0 && tag != (int64_t)list->kind) {
+    if (list->kind != LOX_LIST_KIND_BOXED && tag != (int64_t)list->kind) {
         list_promote(list);
     }
     if (list->count == list->capacity) {
         lox_list_grow(list);
     }
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         list->items[list->count].tag = tag;
         list->items[list->count].payload = payload;
     } else {
@@ -246,10 +246,10 @@ void lox_list_set(void *pointer, int64_t index, int64_t tag, int64_t payload,
     if (index < 0 || index >= list->count) {
         panic_index("List", index, list->count, line, column);
     }
-    if (list->kind != 0 && tag != (int64_t)list->kind) {
+    if (list->kind != LOX_LIST_KIND_BOXED && tag != (int64_t)list->kind) {
         list_promote(list);
     }
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         list->items[index].tag = tag;
         list->items[index].payload = payload;
     } else {

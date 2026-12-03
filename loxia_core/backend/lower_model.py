@@ -35,9 +35,10 @@ _I8_PTR = llvm_ir.pointer_type()
 
 @dataclass(frozen=True)
 class AbiField:
-    """Um campo de uma struct do ABI: nome C e tipo LLVM."""
+    """Um campo de uma struct do ABI: nome, tipo C exato e tipo LLVM."""
 
     name: str
+    c_type: str
     llvm: Any
 
 
@@ -54,8 +55,8 @@ class AbiStruct:
     llvm_type: Any
 
 
-def _abi_struct(c_name: str, *fields: tuple[str, Any]) -> AbiStruct:
-    items = tuple(AbiField(name, llvm) for name, llvm in fields)
+def _abi_struct(c_name: str, *fields: tuple[str, str, Any]) -> AbiStruct:
+    items = tuple(AbiField(name, c_type, llvm) for name, c_type, llvm in fields)
     return AbiStruct(c_name, items, llvm_ir.literal_struct([field.llvm for field in items]))
 
 
@@ -63,47 +64,51 @@ def _abi_struct(c_name: str, *fields: tuple[str, Any]) -> AbiStruct:
 # left, right. `flat == NULL` marks a rope node; `hash` caches FNV-1a.
 LOX_STR = _abi_struct(
     "LoxStr",
-    ("byte_len", _INT),
-    ("cp_len", _INT),
-    ("flat", _I8_PTR),
-    ("cp_offsets", _I8_PTR),
-    ("hash", _INT),
-    ("left", _I8_PTR),
-    ("right", _I8_PTR),
+    ("byte_len", "int64_t", _INT),
+    ("cp_len", "int64_t", _INT),
+    ("flat", "const char *", _I8_PTR),
+    ("cp_offsets", "int32_t *", _I8_PTR),
+    ("hash", "uint64_t", _INT),
+    ("left", "struct LoxStr *", _I8_PTR),
+    ("right", "struct LoxStr *", _I8_PTR),
 )
 # Mirrors `LoxClosure`: fn, env, display, min_arity, max_arity, signature.
 LOX_CLOSURE = _abi_struct(
     "LoxClosure",
-    ("fn", _I8_PTR),
-    ("env", _I8_PTR),
-    ("display", _I8_PTR),
-    ("min_arity", _INT),
-    ("max_arity", _INT),
-    ("signature", _I8_PTR),
+    ("fn", "void *", _I8_PTR),
+    ("env", "void *", _I8_PTR),
+    ("display", "const char *", _I8_PTR),
+    ("min_arity", "int64_t", _INT),
+    ("max_arity", "int64_t", _INT),
+    ("signature", "LoxFnSig *", _I8_PTR),
 )
 # Mirrors `LoxClassDescRuntime`: super, id, name, vtable, field_count, init,
 # init_min, init_max, interface_count, interfaces.
 LOX_CLASS_DESC = _abi_struct(
     "LoxClassDescRuntime",
-    ("super", _I8_PTR),
-    ("id", _INT),
-    ("name", _I8_PTR),
-    ("vtable", _I8_PTR),
-    ("field_count", _INT),
-    ("init", _I8_PTR),
-    ("init_min", _INT),
-    ("init_max", _INT),
-    ("interface_count", _INT),
-    ("interfaces", _I8_PTR),
+    ("super", "void *", _I8_PTR),
+    ("id", "int64_t", _INT),
+    ("name", "void *", _I8_PTR),
+    ("vtable", "void *", _I8_PTR),
+    ("field_count", "int64_t", _INT),
+    ("init", "void *", _I8_PTR),
+    ("init_min", "int64_t", _INT),
+    ("init_max", "int64_t", _INT),
+    ("interface_count", "int64_t", _INT),
+    ("interfaces", "void *", _I8_PTR),
 )
 # Mirrors `LoxInterfaceEntryRuntime`: interface_id, itab.
 LOX_INTERFACE_ENTRY = _abi_struct(
     "LoxInterfaceEntryRuntime",
-    ("interface_id", _INT),
-    ("itab", _I8_PTR),
+    ("interface_id", "int64_t", _INT),
+    ("itab", "void *", _I8_PTR),
 )
 # Mirrors `LoxValue`: tag, payload.
-LOX_VALUE = _abi_struct("LoxValue", ("tag", _INT), ("payload", _INT))
+LOX_VALUE = _abi_struct(
+    "LoxValue",
+    ("tag", "int64_t", _INT),
+    ("payload", "int64_t", _INT),
+)
 
 ABI_STRUCTS = (LOX_STR, LOX_CLOSURE, LOX_CLASS_DESC, LOX_INTERFACE_ENTRY, LOX_VALUE)
 
@@ -111,6 +116,9 @@ _CLOSURE = LOX_CLOSURE.llvm_type
 _CLASS_DESC = LOX_CLASS_DESC.llvm_type
 _INTERFACE_ENTRY = LOX_INTERFACE_ENTRY.llvm_type
 _ANY = LOX_VALUE.llvm_type
+
+# `LoxList.kind`: 0 é o armazenamento boxeado; 1..4 são os tags escalares.
+LIST_KIND_BOXED = 0
 
 # Header da instância: descritor da classe + bitmap, em palavras de 8 bytes.
 INSTANCE_HEADER_WORDS = 2

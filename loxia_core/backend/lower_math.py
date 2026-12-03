@@ -11,6 +11,7 @@ from loxia_core.backend.lower_model import (
     _I8_PTR,
     _I32,
     _INT,
+    ANY_TAG_NIL,
     TypeDesc,
     Value,
     ValueType,
@@ -163,7 +164,7 @@ class MathLowering(LoweringBase):
         payload = self.builder.extract_value(raw, 1)
         storage = self._storage_llvm_type(desc)
         result = llvm_ir.zero_value(storage)
-        present = self.builder.icmp_signed("!=", tag, llvm_ir.constant(_INT, 0))
+        present = self.builder.icmp_signed("!=", tag, llvm_ir.constant(_INT, ANY_TAG_NIL))
         result = self.builder.insert_value(result, present, 0)
         if desc.ty is ValueType.FLOAT:
             payload = self.builder.bitcast(payload, _FLOAT)

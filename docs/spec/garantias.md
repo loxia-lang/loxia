@@ -327,8 +327,9 @@ and stdlib decisions. What is still aspirational is marked.
   code) is stable.
 - **Compatibility with book Lox.** The language diverged on purpose
   (`val`/`var`, `Int`/`Float`, `class B(A)`); there is no compatibility mode.
-- **ABI, bytecode or object format stability.** They do not exist yet, and when they
-  exist they will not be a public contract in the first version.
+- **ABI, bytecode or object format stability.** The internal runtime ABI exists and is
+  mechanically gated against the header (`tests/test_abi.py`, ADR-0171), but it is not a
+  public contract in the first version.
 - **Timing.** Nothing promises when a `nil`/object is freed, nor finalization order —
   precisely so as not to break I1.
 - **Native-only capabilities under `--interpret`/REPL.** They are refused at compile time

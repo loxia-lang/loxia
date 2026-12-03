@@ -14,6 +14,12 @@ from loxia_core.backend.lower_model import (
     _I32,
     _INT,
     _VOID,
+    ANY_TAG_BOOL,
+    ANY_TAG_FLOAT,
+    ANY_TAG_INT,
+    ANY_TAG_NIL,
+    ANY_TAG_STRING,
+    LIST_KIND_BOXED,
     BackendError,
     TypeDesc,
     Value,
@@ -65,34 +71,34 @@ class ContainerLowering(LoweringBase):
     def _list_storage_kind(self, expr: ListLiteral, line: int | None) -> int:
         """Typed storage for a literal whose element type is a scalar.
 
-        Optional, union, class and function elements stay boxed (`Any` -> 0); the
+        Optional, union, class and function elements stay boxed (`LIST_KIND_BOXED`); the
         runtime promotes a typed list on the first mismatching push, so the
         choice is an optimization, never a semantic one.
         """
         try:
             desc = self._element_desc(expr, line)
         except BackendError:
-            return 0
+            return LIST_KIND_BOXED
         if (
             desc.optional
             or desc.fn is not None
             or desc.class_name is not None
             or desc.interface_name is not None
         ):
-            return 0
+            return LIST_KIND_BOXED
         if desc.ty is ValueType.INT:
-            return 1
+            return ANY_TAG_INT
         if desc.ty is ValueType.FLOAT:
-            return 2
+            return ANY_TAG_FLOAT
         if desc.ty is ValueType.BOOL:
-            return 3
+            return ANY_TAG_BOOL
         if desc.ty is ValueType.STRING:
-            return 4
-        return 0
+            return ANY_TAG_STRING
+        return LIST_KIND_BOXED
 
     def _list_literal(self, expr: ListLiteral) -> Value:
         kind = self._list_storage_kind(expr, self._line(expr.span))
-        if kind != 0:
+        if kind != LIST_KIND_BOXED:
             raw = self.builder.call(
                 self._function("lox_list_new_typed", _I8_PTR, [_I32]),
                 [llvm_ir.constant(_I32, kind)],
@@ -517,7 +523,7 @@ class ContainerLowering(LoweringBase):
             some = self._control.new_block(self._function_ir, "list.some")
             nothing = self._control.new_block(self._function_ir, "list.nil")
             end = self._control.new_block(self._function_ir, "list.end")
-            present = self.builder.icmp_signed("!=", tag, llvm_ir.constant(_INT, 0))
+            present = self.builder.icmp_signed("!=", tag, llvm_ir.constant(_INT, ANY_TAG_NIL))
             self.builder.cbranch(present, some, nothing)
             self.builder = llvm_ir.builder(nothing)
             zero = self._zero_desc(desc)

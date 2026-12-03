@@ -28,6 +28,9 @@ them as `-D` flags. Both sides are covered by tests — change one, change the o
 - `runtime/lox_runtime.h` is the single source (ADR-0171). `LOX_TAG_*`, `LOX_OP_*`,
   `LOX_CMP_*` and `LOX_SHIFT_*` have Python mirrors in `lower_model.py`; use the macros
   in C and the constants in Python, never the literal number.
+- `LoxList.kind` and `LoxTypeDesc.kind` are separate enums: the first is
+  `LOX_LIST_KIND_BOXED` or a scalar tag, the second has its own values (including
+  negatives). Do not use `LOX_TAG_*` for `LoxTypeDesc.kind`.
 - Panic sites use `lox_panic(line, column, code, message)` (ADR-0075). The line/column must
   be the same one the tree-walk reports — the call paren, not the callee; never 0.
 - Runtime errors exit 70; `Stack overflow.` is catchable as `RuntimeError`.

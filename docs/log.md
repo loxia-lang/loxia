@@ -2278,13 +2278,15 @@ Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`;
 
 ## 2026-12-03 — ABI com fonte única e gate mecânico (#390)
 
-Intervalo: `eb3f7d0..19c2710` (lock do THIR #400/#401, nomes/representação #402 e este PR).
+Intervalo: `eb3f7d0..2c8fe34` (lock do THIR #400/#401, nomes/representação #402 e este PR).
 
-- `docs/tech/control-ir.md` — **no-change**: #390 centraliza layouts, constantes e
-  helpers do lowering; blocos, `phi`, terminadores e cleanup não foram tocados, então o
-  modelo C1–C8 e a matriz de cleanup continuam os mesmos.
-- `docs/tech/thir.md` — **no-change**: o schema v1 e os snapshots do THIR não mudaram; o
-  `tests/ll/manifest.json` mudou só o retorno de `lox_list_push` de `i8*` para `void`
-  (ABI do runtime, invisível ao THIR).
+- `docs/spec/erros.md` — **updated**: nota de que divergência de ABI é erro interno de
+  build, não diagnóstico novo; o catálogo de códigos não mudou.
+- `docs/spec/garantias.md` — **updated**: o ABI interno existe e é policiado por
+  `tests/test_abi.py` (ADR-0171), mas segue fora do contrato público.
+- `docs/tech/control-ir.md` — **updated**: o ABI de runtime (layouts/tags/opcodes) é
+  ortogonal ao control IR e tem gate próprio; blocos, `phi` e cleanup não mudaram.
+- `docs/tech/thir.md` — **updated**: o snapshot `.ll` é regenerado por `make ll-snapshot`;
+  o retorno `void` de `lox_list_push` é ABI e não altera o schema THIR.
 
 <!-- triaged: 19c2710 -->

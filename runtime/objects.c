@@ -313,6 +313,8 @@ static int lox_fn_equal(const LoxFnSig *a, const LoxFnSig *b) {
     return lox_type_equal(a->ret, b->ret);
 }
 
+/* `LoxTypeDesc.kind` is its own enum (negative values for Any/union/interface);
+ * it is not a `LoxValue` tag even where the numbers coincide. */
 static int lox_type_equal(const LoxTypeDesc *a, const LoxTypeDesc *b) {
     if (a == NULL || b == NULL) {
         return a == b;
@@ -357,7 +359,8 @@ static int lox_type_equal(const LoxTypeDesc *a, const LoxTypeDesc *b) {
     }
 }
 
-/* Machine representation code: the backend's ABI must match for a dynamic call. */
+/* Machine representation code: the backend's ABI must match for a dynamic call.
+ * Again this switches on `LoxTypeDesc.kind`, not on a `LoxValue` tag. */
 static int64_t lox_rep_code(const LoxTypeDesc *type) {
     if (type == NULL) {
         return 0;
