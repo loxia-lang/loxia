@@ -37,9 +37,11 @@ _SKIP_NAMES = frozenset({"_setjmp"})
 # `_ANY`/`_any_type()` são a struct `LoxValue`; `_BOOL` só aparece em structs internas.
 # Sítios `_function` cujo nome é montado em runtime (variável/f-string). A AST não
 # consegue provar o nome, então a assinatura é fixada aqui e a lista de expressões
-# dinâmicas é fechada abaixo: um sítio novo falha até entrar na tabela. A exceção é
-# `primitive.c_symbol`: `runtime/kernel_gen.h` nasce da mesma tabela de primitivas e o
-# `kernel.c` inclui o header gerado, então a assinatura já tem fonte única.
+# dinâmicas é fechada abaixo: um sítio novo falha até entrar na tabela. A lista casa
+# (arquivo, texto da expressão); mudar as chaves de um dict já listado exige atualizar
+# `_DYNAMIC_DECLARATIONS` à mão (o guard de `_function` e o corpus continuam de rede).
+# A exceção é `primitive.c_symbol`: `runtime/kernel_gen.h` nasce da mesma tabela de
+# primitivas e o `kernel.c` inclui o header gerado, então a assinatura já tem fonte única.
 _DYNAMIC_DECLARATIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "lox_int_add_checked": ("int", ("int", "int", "int", "int")),
     "lox_int_sub_checked": ("int", ("int", "int", "int", "int")),

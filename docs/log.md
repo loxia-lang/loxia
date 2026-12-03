@@ -2279,6 +2279,8 @@ Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`;
 ## 2026-12-03 — ABI com fonte única e gate mecânico (#390)
 
 Intervalo: `eb3f7d0..2c8fe34` (lock do THIR #400/#401, nomes/representação #402 e este PR).
+O marcador fica em `19c2710` (último commit de `dev`) de propósito: um SHA da branch morre
+no squash e zeraria o piso de triagem.
 
 - `docs/spec/erros.md` — **updated**: nota de que divergência de ABI é erro interno de
   build, não diagnóstico novo; o catálogo de códigos não mudou.

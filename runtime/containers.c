@@ -119,7 +119,7 @@ void *lox_str_from_range(const void *pointer) {
 
 static void *list_raw_new(int32_t kind, int64_t capacity) {
     size_t bytes = sizeof(int64_t) * (size_t)capacity;
-    return kind == 4 ? lox_alloc(bytes) : lox_alloc_atomic(bytes);
+    return kind == LOX_TAG_STRING ? lox_alloc(bytes) : lox_alloc_atomic(bytes);
 }
 
 /* Boxed-value view of one element (no bounds check; internal callers iterate). */
