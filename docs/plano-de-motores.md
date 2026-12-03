@@ -50,7 +50,7 @@ As janelas são ilustrativas (meses a partir do início). O que decide é o port
 | **F1** | 1–2 | IR de controle (blocos/phi/cleanup; [ADR-0153](adr/0153-ir-de-controle-desenho.md)) | ADR-0065 honrado; corpus verde; I4 | — | [#245](https://github.com/loxia-lang/loxia/issues/245) |
 | **F2** | 2–5 | THIR + serialização; lowering consome THIR | **concluída em 2026-11-28**: 100% do corpus via THIR; side tables removidas; snapshot | — | [#270](https://github.com/loxia-lang/loxia/issues/270) |
 | **F3** | 5–8 | THIR eval em Loxia (codename `loxvm`) | G1–G4 + soak contínuo + fuzz manual | interpretador (+resolver) | [#284](https://github.com/loxia-lang/loxia/issues/284) |
-| **F4** | 8–12 | compilador Loxia (THIR → `.ll` → `cc`) | G1–G4 + I4 + erros | lowering+driver | [#338](https://github.com/loxia-lang/loxia/issues/338) |
+| **F4** | 8–12 | compilador Loxia (THIR → C11 → `cc`) | G1–G4 + I4 + erros | lowering+driver | [#338](https://github.com/loxia-lang/loxia/issues/338) |
 | **F5** | 12–15 | front Loxia + ponte AST JSON | AST/JSON/diagnósticos 100% | frontend (+loader) | a abrir no fim de F4 |
 | **F6** | 15–18+ | checker Loxia | paridade de `--check` + bootstrap | checker | a abrir no fim de F5 |
 
