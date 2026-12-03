@@ -1,6 +1,6 @@
 # Exception instances print the concrete class and the message on every path.
 class MyError(Exception) {
-  init(msg: String) {
+  fn init(msg: String) {
     this.message = msg
   }
 }

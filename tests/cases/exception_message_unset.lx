@@ -1,6 +1,6 @@
 # An exception prints as `Name instance` until `message` is initialized.
 class Late(Exception) {
-  init() {
+  fn init() {
     print(this)
     this.message = "ok"
     print(this)
