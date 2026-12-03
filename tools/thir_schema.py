@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Generate schema/thir-v1.json and the per-version lock from the THIR dataclasses.
+"""Generate the current schema/thir-vN.json and the per-version lock from the THIR dataclasses.
 
 O schema é contrato, não uma segunda fonte de verdade: nomes de campo e tipos vêm dos
 mesmos dataclasses que `thir.serialize` grava. `--check` compara o arquivo versionado com
@@ -8,7 +8,8 @@ o gerado e com o lock; `--write` regenera a versão corrente.
 `schema/thir-versions.json` trava o sha256 de cada `schema/thir-vN.json` (ADR-0154, #389):
 uma versão publicada é imutável, então `--write` recusa mudar o shape de uma versão já
 travada e manda incrementar `THIR_SCHEMA_VERSION` — um `schema_version` só identifica uma
-forma.
+forma. Um arquivo de versão sem entrada no lock também é recusado: apagar o lock não é
+bump.
 
 Diferenças em relação ao `ast_schema`: o discriminador é `k` com o **nome da classe**
 (`TBinary`, `Decl`, `Ref`) e `Ty` é um objeto estruturado (`k` + campos), não a forma
@@ -280,7 +281,16 @@ def read_versions() -> dict[str, str]:
     """Versões travadas: número → sha256 do schema daquela versão."""
     if not VERSIONS_PATH.exists():
         return {}
-    payload = json.loads(VERSIONS_PATH.read_text(encoding="utf-8"))
+    try:
+        raw = VERSIONS_PATH.read_text(encoding="utf-8")
+    except OSError as error:
+        raise LockError(
+            f"{_display(VERSIONS_PATH)}: não foi possível ler o lock ({error.strerror})"
+        ) from error
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise LockError(f"{_display(VERSIONS_PATH)}: lock inválido ({error})") from error
     if not isinstance(payload, dict):
         raise LockError(f"{_display(VERSIONS_PATH)}: o lock deve ser um objeto JSON")
     versions = payload.get("versions")
@@ -288,12 +298,24 @@ def read_versions() -> dict[str, str]:
         raise LockError(f"{_display(VERSIONS_PATH)}: falta o objeto `versions`")
     locked: dict[str, str] = {}
     for version, digest in versions.items():
-        if not isinstance(version, str) or not version.isdigit():
+        if not isinstance(version, str) or not version.isascii() or not version.isdigit():
             raise LockError(f"{_display(VERSIONS_PATH)}: versão inválida {version!r}")
         if not isinstance(digest, str) or len(digest) != 64:
             raise LockError(f"{_display(VERSIONS_PATH)}: hash inválido para a v{version}")
         locked[version] = digest
     return locked
+
+
+def _version_files() -> dict[str, Path]:
+    """Arquivos `schema/thir-vN.json` no disco, por número (o lock não entra)."""
+    found: dict[str, Path] = {}
+    for path in sorted(SCHEMA_DIR.glob("thir-v*.json")):
+        if path == VERSIONS_PATH:
+            continue
+        version = path.stem.removeprefix("thir-v")
+        if version.isascii() and version.isdigit():
+            found[version] = path
+    return found
 
 
 def _write_versions(versions: dict[str, str]) -> None:
@@ -304,16 +326,26 @@ def _write_versions(versions: dict[str, str]) -> None:
     VERSIONS_PATH.write_text(_json_text(payload), encoding="utf-8")
 
 
+def _read_frozen(path: Path, problems: list[str]) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as error:
+        problems.append(f"{_display(path)}: não foi possível ler ({error.strerror})")
+        return None
+
+
 def check_schema() -> list[str]:
-    """Problemas do schema versionado: arquivo defasado, versão sem lock ou hash divergente."""
+    """Problemas do schema versionado: arquivo defasado, lock divergente ou versão órfã."""
     problems: list[str] = []
     current = str(THIR_SCHEMA_VERSION)
     text = _json_text(build_schema())
     digest = _digest(text)
     if not SCHEMA_PATH.exists():
         problems.append(f"{_display(SCHEMA_PATH)} não existe (rode `make thir-schema`)")
-    elif SCHEMA_PATH.read_text(encoding="utf-8") != text:
-        problems.append(f"{_display(SCHEMA_PATH)} está desatualizado; rode `make thir-schema`")
+    else:
+        checked_in = _read_frozen(SCHEMA_PATH, problems)
+        if checked_in is not None and checked_in != text:
+            problems.append(f"{_display(SCHEMA_PATH)} está desatualizado; rode `make thir-schema`")
 
     versions = read_versions()
     locked = versions.get(current)
@@ -327,24 +359,67 @@ def check_schema() -> list[str]:
             f"(lock {locked[:12]}…, gerado {digest[:12]}…)"
         )
 
+    expected = {str(version) for version in range(1, THIR_SCHEMA_VERSION + 1)}
+    for version in sorted(expected - set(versions), key=int):
+        if version != current:
+            problems.append(f"a v{version} não está travada em {_display(VERSIONS_PATH)}")
+
     for version in sorted(versions, key=int):
+        if int(version) > THIR_SCHEMA_VERSION:
+            problems.append(
+                f"a v{version} está no lock, mas a versão corrente é {THIR_SCHEMA_VERSION}"
+            )
+            continue
         if version == current:
             continue
         path = SCHEMA_DIR / f"thir-v{version}.json"
         if not path.exists():
             problems.append(f"{_display(path)} não existe, mas a v{version} está travada")
-        elif _digest(path.read_text(encoding="utf-8")) != versions[version]:
+            continue
+        frozen = _read_frozen(path, problems)
+        if frozen is not None and _digest(frozen) != versions[version]:
             problems.append(f"{_display(path)} não bate com o hash travado da v{version}")
+
+    for version, path in sorted(_version_files().items(), key=lambda item: int(item[0])):
+        if version not in versions:
+            problems.append(f"{_display(path)} não está travado em {_display(VERSIONS_PATH)}")
     return problems
 
 
 def write_schema() -> int:
-    """Grava a versão corrente; recusa mudar o shape de uma versão já travada."""
+    """Grava a versão corrente; recusa mudar ou re-travar uma versão já publicada."""
     text = _json_text(build_schema())
     digest = _digest(text)
     current = str(THIR_SCHEMA_VERSION)
     versions = read_versions()
     locked = versions.get(current)
+
+    if locked is None and SCHEMA_PATH.exists():
+        reason = (
+            f"{_display(VERSIONS_PATH)} não existe"
+            if not VERSIONS_PATH.exists()
+            else f"a v{current} não está travada"
+        )
+        sys.stderr.write(
+            f"{_display(SCHEMA_PATH)} já existe e {reason}.\n"
+            f"Recuso re-travar a v{current} sem incrementar THIR_SCHEMA_VERSION "
+            "(ADR-0154, #389). Restaure o lock do git ou faça o bump.\n"
+        )
+        return 1
+
+    on_disk = _version_files()
+    orphans = sorted(
+        (version for version in on_disk if version not in versions and version != current),
+        key=int,
+    )
+    if orphans:
+        sys.stderr.write(
+            f"{_display(on_disk[orphans[0]])} existe sem hash no lock.\n"
+            "Remova o arquivo ou registre a versão no lock (ADR-0154, #389); "
+            "apagar o lock não é bump.\n"
+        )
+        return 1
+
     if locked is not None and locked != digest:
         sys.stderr.write(
             f"o schema da v{current} mudou, mas a versão está travada em "
@@ -353,12 +428,17 @@ def write_schema() -> int:
             "versão; uma versão publicada é imutável (ADR-0154, #389).\n"
         )
         return 1
-    SCHEMA_DIR.mkdir(parents=True, exist_ok=True)
-    SCHEMA_PATH.write_text(text, encoding="utf-8")
+    try:
+        SCHEMA_DIR.mkdir(parents=True, exist_ok=True)
+        SCHEMA_PATH.write_text(text, encoding="utf-8")
+        if locked is None:
+            versions[current] = digest
+            _write_versions(versions)
+    except OSError as error:
+        sys.stderr.write(f"não foi possível gravar o schema do THIR ({error.strerror}).\n")
+        return 1
     sys.stdout.write(f"wrote {_display(SCHEMA_PATH)}\n")
     if locked is None:
-        versions[current] = digest
-        _write_versions(versions)
         sys.stdout.write(f"wrote {_display(VERSIONS_PATH)} (v{current} travada)\n")
     return 0
 

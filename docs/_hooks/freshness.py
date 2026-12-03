@@ -143,7 +143,13 @@ def _triaged_floor() -> int:
     if not matches:
         return 0
     stamp = _git("show", "-s", "--format=%ct", matches[-1])
-    return int(stamp) if stamp.isdigit() else 0
+    if not stamp.isdigit():
+        sys.stderr.write(
+            f"docs/log.md: marcador de triagem {matches[-1]} não é um commit deste clone; "
+            "o piso volta a 0 (use um SHA de dev)\n"
+        )
+        return 0
+    return int(stamp)
 
 
 def _date(timestamp: int) -> str:

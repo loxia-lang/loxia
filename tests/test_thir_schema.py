@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import jsonschema  # type: ignore[import-untyped]
@@ -19,6 +20,9 @@ from loxia_core.thir.serialize import to_payload
 from tests.test_thir_serialization import GENERIC
 from tests.thir_support import module_for_case, module_for_source
 from tools.thir_schema import SCHEMA_PATH, TY_CLASSES, VERSIONS_PATH, build_schema
+
+ROOT = Path(__file__).resolve().parents[1]
+THIR_EVAL_MAIN = ROOT / "loxia_core" / "thir_eval" / "main.lx"
 
 REPRESENTATIVE_CASES = (
     "tests/cases/generic_class.lx",
@@ -44,6 +48,21 @@ def _locked_versions() -> dict[str, str]:
     return {str(version): str(digest) for version, digest in versions.items()}
 
 
+def _json_text(payload: dict[str, object]) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _use_tmp_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: int = THIR_SCHEMA_VERSION
+) -> tuple[Path, Path]:
+    schema_path = tmp_path / f"thir-v{version}.json"
+    versions_path = tmp_path / "thir-versions.json"
+    monkeypatch.setattr(thir_schema, "SCHEMA_DIR", tmp_path)
+    monkeypatch.setattr(thir_schema, "SCHEMA_PATH", schema_path)
+    monkeypatch.setattr(thir_schema, "VERSIONS_PATH", versions_path)
+    return schema_path, versions_path
+
+
 def test_schema_pins_the_version() -> None:
     """Um consumidor valida versão pelo schema, não só pelo `from_payload`."""
     definitions = _schema()["$defs"]
@@ -66,7 +85,7 @@ def test_schema_refuses_a_payload_from_another_version() -> None:
 def test_checked_in_schema_matches_the_model_and_the_lock() -> None:
     current = SCHEMA_PATH.read_text(encoding="utf-8")
     expected = json.dumps(build_schema(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    assert current == expected, "schema/thir-v1.json está desatualizado; rode `make thir-schema`"
+    assert current == expected, f"{SCHEMA_PATH.name} está desatualizado; rode `make thir-schema`"
     assert (
         _locked_versions()[str(THIR_SCHEMA_VERSION)]
         == hashlib.sha256(current.encode("utf-8")).hexdigest()
@@ -123,25 +142,152 @@ def test_write_locks_a_new_version_and_check_accepts_it(
     monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "test"})
 
     assert thir_schema.main(["--write"]) == 0
+    assert thir_schema.main(["--write"]) == 0
     assert thir_schema.main(["--check"]) == 0
     assert thir_schema.read_versions() == {
         str(THIR_SCHEMA_VERSION): hashlib.sha256(schema_path.read_bytes()).hexdigest()
     }
 
 
-def test_check_detects_a_tampered_frozen_version(
+def test_check_detects_a_tampered_current_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    schema_path = tmp_path / f"thir-v{THIR_SCHEMA_VERSION}.json"
-    versions_path = tmp_path / "thir-versions.json"
-    monkeypatch.setattr(thir_schema, "SCHEMA_DIR", tmp_path)
-    monkeypatch.setattr(thir_schema, "SCHEMA_PATH", schema_path)
-    monkeypatch.setattr(thir_schema, "VERSIONS_PATH", versions_path)
+    schema_path, _ = _use_tmp_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "test"})
     assert thir_schema.main(["--write"]) == 0
 
     schema_path.write_text('{"k": "tampered"}\n', encoding="utf-8")
     assert thir_schema.main(["--check"]) == 1
+
+
+def test_check_validates_a_frozen_older_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(thir_schema, "THIR_SCHEMA_VERSION", 2)
+    schema_path, versions_path = _use_tmp_paths(monkeypatch, tmp_path, 2)
+    current_text = _json_text({"k": "v2"})
+    old_text = _json_text({"k": "v1"})
+    schema_path.write_text(current_text, encoding="utf-8")
+    old_path = tmp_path / "thir-v1.json"
+    old_path.write_text(old_text, encoding="utf-8")
+    versions_path.write_text(
+        json.dumps(
+            {
+                "description": "test",
+                "versions": {
+                    "1": hashlib.sha256(old_text.encode("utf-8")).hexdigest(),
+                    "2": hashlib.sha256(current_text.encode("utf-8")).hexdigest(),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "v2"})
+
+    assert thir_schema.main(["--check"]) == 0
+    old_path.write_text(_json_text({"k": "tampered"}), encoding="utf-8")
+    assert thir_schema.main(["--check"]) == 1
+
+
+def test_check_reports_a_malformed_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    schema_path, versions_path = _use_tmp_paths(monkeypatch, tmp_path)
+    schema_path.write_text(_json_text(build_schema()), encoding="utf-8")
+    versions_path.write_text("{not json", encoding="utf-8")
+
+    assert thir_schema.main(["--check"]) == 1
+    stderr = capsys.readouterr().err
+    assert "lock inválido" in stderr
+    assert "Traceback" not in stderr
+
+    versions_path.write_text(json.dumps({"versions": {"²": "a" * 64}}), encoding="utf-8")
+    assert thir_schema.main(["--check"]) == 1
+    assert "versão inválida" in capsys.readouterr().err
+
+
+def test_write_refuses_to_relock_an_existing_schema_without_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema_path, versions_path = _use_tmp_paths(monkeypatch, tmp_path)
+    schema_path.write_text(_json_text(build_schema()), encoding="utf-8")
+
+    assert thir_schema.main(["--write"]) == 1
+    assert not versions_path.exists()
+
+    versions_path.write_text('{"versions": {}}\n', encoding="utf-8")
+    assert thir_schema.main(["--write"]) == 1
+
+
+def test_check_reports_a_version_newer_than_the_current(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema_path, versions_path = _use_tmp_paths(monkeypatch, tmp_path)
+    current_text = _json_text(build_schema())
+    future_text = _json_text({"k": "future"})
+    schema_path.write_text(current_text, encoding="utf-8")
+    (tmp_path / "thir-v2.json").write_text(future_text, encoding="utf-8")
+    versions_path.write_text(
+        json.dumps(
+            {
+                "versions": {
+                    str(THIR_SCHEMA_VERSION): hashlib.sha256(
+                        current_text.encode("utf-8")
+                    ).hexdigest(),
+                    str(THIR_SCHEMA_VERSION + 1): hashlib.sha256(
+                        future_text.encode("utf-8")
+                    ).hexdigest(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert thir_schema.main(["--check"]) == 1
+
+
+def test_check_reports_an_unlocked_schema_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, versions_path = _use_tmp_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "test"})
+    assert thir_schema.main(["--write"]) == 0
+    (tmp_path / "thir-v0.json").write_text(_json_text({"k": "orphan"}), encoding="utf-8")
+
+    assert thir_schema.main(["--check"]) == 1
+    assert versions_path.exists()
+
+
+def test_write_adds_a_new_version_and_keeps_the_old_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema_path, _ = _use_tmp_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "v1"})
+    assert thir_schema.main(["--write"]) == 0
+    old_text = schema_path.read_text(encoding="utf-8")
+    old_digest = thir_schema.read_versions()["1"]
+
+    monkeypatch.setattr(thir_schema, "THIR_SCHEMA_VERSION", 2)
+    monkeypatch.setattr(thir_schema, "SCHEMA_PATH", tmp_path / "thir-v2.json")
+    monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "v2"})
+    assert thir_schema.main(["--write"]) == 0
+
+    versions = thir_schema.read_versions()
+    assert set(versions) == {"1", "2"}
+    assert versions["1"] == old_digest
+    assert schema_path.read_text(encoding="utf-8") == old_text
+
+
+def test_thir_eval_supported_version_matches_the_model() -> None:
+    text = THIR_EVAL_MAIN.read_text(encoding="utf-8")
+    match = re.search(r"if\s+version\s*!=\s*(\d+)", text)
+    assert match is not None, "loxia_core/thir_eval/main.lx não tem o check de schema_version"
+    supported = int(match.group(1))
+    assert supported == THIR_SCHEMA_VERSION, (
+        f"loxia_core/thir_eval/main.lx aceita a v{supported}, mas THIR_SCHEMA_VERSION é "
+        f"{THIR_SCHEMA_VERSION}; atualize o avaliador e tests/test_thir_eval_payload.py no bump"
+    )
+    assert f"(expected {THIR_SCHEMA_VERSION})" in text
 
 
 def test_ty_kinds_cover_every_ty_class() -> None:
