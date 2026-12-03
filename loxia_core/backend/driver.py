@@ -393,6 +393,7 @@ def _with_gc_hint(error: BackendError) -> BackendError:
 
 
 def _compiler() -> str:
+    """Compilador C: `$CC` é um **executável**, sem flags (como no cache)."""
     configured = os.environ.get("CC")
     if configured:
         # `$CC` é contrato do toolchain C e entra na identidade do cache
