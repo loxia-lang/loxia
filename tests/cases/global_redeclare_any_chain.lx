@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Nome explicitamente `Any` em todas as declarações é dinâmico; os retypes cabem
+# no slot e o print dinâmico bate com o tree (#388).
+var a: Any = 1
+var a: Any = "x"
+var a: Any = 2.0
+print(a) # expect: 2.0

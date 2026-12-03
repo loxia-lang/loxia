@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Indexar o nil do slot `Any` é R1006 no ponto do bracket (#388).
+var xs: List[Int]
+print(xs[0])
+# expect runtime error: Only lists and maps can be indexed.

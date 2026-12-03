@@ -131,6 +131,11 @@ class CallLowering(LoweringBase):
                 callee.receiver,
                 self._expr(callee.receiver),
                 self._line(callee.name_span),
+                failure=(
+                    callee.name_span,
+                    "Only instances have properties.",
+                    Code.INVALID_VALUE,
+                ),
             )
             if precomputed.ty is ValueType.LIST:
                 return self._call_list_method(expr, precomputed)
@@ -193,7 +198,16 @@ class CallLowering(LoweringBase):
         elif isinstance(callee, Get) and precomputed is not None:
             callee_value = self._get_instance(precomputed, callee)
         else:
-            callee_value = self._narrowed(callee, self._expr(callee), paren_line)
+            callee_value = self._narrowed(
+                callee,
+                self._expr(callee),
+                paren_line,
+                failure=(
+                    expr.paren_span,
+                    "Can only call functions and classes.",
+                    Code.RUNTIME_NOT_CALLABLE,
+                ),
+            )
 
         if callee_value.generic is not None:
             callee_value = self._call_generic_lambda(callee_value, expr)

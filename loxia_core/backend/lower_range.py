@@ -73,7 +73,14 @@ class RangeLowering(LoweringBase):
 
     def _for_in(self, stmt: ForIn) -> None:
         iterable = self._narrowed(
-            stmt.iterable, self._expr(stmt.iterable), self._line(self._decl_span(stmt.decl))
+            stmt.iterable,
+            self._expr(stmt.iterable),
+            self._line(self._decl_span(stmt.decl)),
+            failure=(
+                self._decl_span(stmt.decl),
+                "Can only iterate over a range, a list, a map or a string.",
+                Code.RUNTIME_ITERATION,
+            ),
         )
         if iterable.ty is ValueType.RANGE:
             self._for_range(stmt, iterable)

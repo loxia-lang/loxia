@@ -31,6 +31,11 @@ ALLOWED: dict[str, Code] = {
     # O checker não faz análise de inicialização: `var f: fn(...)` pode chegar
     # nulo ao call site mesmo com `--check` limpo.
     "tests/cases/errors/fn_uninitialized_call.lx": Code.RUNTIME_NOT_CALLABLE,
+    # Idem para o slot `Any` de uma variável anotada sem inicializador: o valor é
+    # nil em runtime, e `len`/índice respondem R1000/R1006 (issue #388).
+    "tests/cases/errors/any_slot_len.lx": Code.RUNTIME_ERROR,
+    "tests/cases/errors/any_slot_index.lx": Code.RUNTIME_OPERANDS,
+    "tests/cases/errors/any_slot_index_set.lx": Code.RUNTIME_OPERANDS,
 }
 
 

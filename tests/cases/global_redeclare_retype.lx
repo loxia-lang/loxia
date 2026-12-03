@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: trocar a representação de um global já usado é lacuna do backend
+# (E4001); o interpretador executa (#388).
+var x = 1
+var x = 2.5
+print(x) # expect: 2.5

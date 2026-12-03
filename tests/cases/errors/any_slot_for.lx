@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Iterar sobre o nil do slot `Any` é R1012 no nome do laço (#388).
+var xs: List[Int]
+for x in xs {
+  print(x)
+}
+# expect runtime error: Can only iterate over a range, a list, a map or a string.
