@@ -2236,3 +2236,12 @@ Sem intervalo de código: ADR-0170, linha na triagem do plano e resumo em `decis
   witness de elementos nos três motores, B descartado para a 1.4.
 - `docs/plano-de-motores.md` — **updated**: linha da #386 na triagem.
 - `docs/decisoes.md` — **updated**: resumo da disposição.
+
+## 2026-12-02 — contrato do THIR v1 (#389)
+
+Sem intervalo de código: lock por versão, gate de regeneração e testes.
+
+- `docs/tech/thir.md` — **updated**: v1 re-congelada em 2026-12-02 com `name_span`/`mutable`,
+  `schema/thir-versions.json` e a regra de bump.
+- `docs/adr/0154-fronteira-do-thir.md` — **updated**: emenda da re-congelada e do gate.
+- `docs/decisoes.md` — **updated**: linha da decisão.
