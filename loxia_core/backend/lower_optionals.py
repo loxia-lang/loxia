@@ -37,6 +37,7 @@ from loxia_core.backend.lower_model import (
     ValueType,
     _unsupported,
     desc_name,
+    optional_scalar_type,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Span
@@ -278,7 +279,7 @@ class OptionalLowering(LoweringBase):
         if not desc.optional:
             return self._llvm_type(desc.ty)
         if desc.ty in (ValueType.INT, ValueType.FLOAT, ValueType.BOOL):
-            return llvm_ir.literal_struct([_BOOL, self._llvm_type(desc.ty)])
+            return optional_scalar_type(self._llvm_type(desc.ty))
         # Referências opcionais são ponteiro nulo; o L2.5 só habilita escalares.
         return self._llvm_type(desc.ty)
 

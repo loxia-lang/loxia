@@ -133,6 +133,11 @@ def constant(ty: Any, value: int) -> Any:
     return ir.Constant(ty, value)
 
 
+def constant_of(ty: Any, value: Any) -> Any:
+    """Constante de qualquer tipo (struct, array, global); `value` é do llvmlite."""
+    return ir.Constant(ty, value)
+
+
 def zero_value(ty: Any) -> Any:
     """`zeroinitializer` para structs/agregados (usado por `T?` escalar)."""
     return ir.Constant(ty, None)
@@ -183,59 +188,17 @@ def cstring_pointer(builder: Any, global_: Any) -> Any:
     return builder.gep(global_, [index, index])
 
 
-# Mirrors `LoxStr` in runtime/lox_runtime.h (ABI; change both together):
-# byte_len, cp_len, flat, cp_offsets, hash, left, right. `flat == NULL` marks a
-# concatenation node (rope) whose halves are `left`/`right`; `hash` is the
-# cached FNV-1a used by maps.
-_STRING_STRUCT = ir.LiteralStructType(
-    [
-        ir.IntType(64),
-        ir.IntType(64),
-        ir.IntType(8).as_pointer(),
-        ir.IntType(8).as_pointer(),
-        ir.IntType(64),
-        ir.IntType(8).as_pointer(),
-        ir.IntType(8).as_pointer(),
-    ]
-)
-
-
-def string_literal(module: Any, value: str, index: int) -> Any:
-    """Global de `LoxStr` constante: header + bytes UTF-8 + NUL."""
-    encoded = value.encode("utf-8")
-    data = bytearray(encoded + b"\0")
-    array = ir.Constant(ir.ArrayType(ir.IntType(8), len(data)), data)
-
-    data_global = ir.GlobalVariable(module, array.type, name=f"str.data.{index}")
-    data_global.initializer = array
-    data_global.global_constant = True
-    data_global.linkage = "private"
-    data_global.unnamed_addr = True
-
-    i64 = ir.IntType(64)
-    null = ir.Constant(ir.IntType(8).as_pointer(), None)
-    header = ir.Constant(
-        _STRING_STRUCT,
-        [
-            i64(len(encoded)),
-            i64(len(value)),
-            data_global,
-            null,
-            i64(0),
-            null,
-            null,
-        ],
-    )
-    # Não é `constant`: o header tem relocação e em .rodata geraria DT_TEXTREL.
-    struct_global = ir.GlobalVariable(module, _STRING_STRUCT, name=f"str.{index}")
-    struct_global.initializer = header
-    struct_global.linkage = "private"
-    struct_global.unnamed_addr = True
-    return struct_global
-
-
 def null_pointer() -> Any:
     return ir.Constant(ir.IntType(8).as_pointer(), None)
+
+
+def private_global(module: Any, ty: Any, name: str, initializer: Any) -> Any:
+    """Global `private unnamed_addr` inicializado (literal de ABI, ex.: `LoxStr`)."""
+    global_ = ir.GlobalVariable(module, ty, name=name)
+    global_.initializer = initializer
+    global_.linkage = "private"
+    global_.unnamed_addr = True
+    return global_
 
 
 def global_variable(module: Any, name: str, ty: Any) -> Any:

@@ -161,7 +161,7 @@ void *lox_bytes_from_list(const void *list_pointer, int32_t line,
     LoxBytes *result = lox_bytes_new(count);
     for (int64_t index = 0; index < count; index++) {
         LoxValue item = lox_list_get(list_pointer, index, line, column);
-        if (item.tag != 1 || item.payload < 0 || item.payload > 255) {
+        if (item.tag != LOX_TAG_INT || item.payload < 0 || item.payload > 255) {
             lox_panic(line, column, "R1000",
                       "Bytes.fromList() expects integers in 0..255.");
             return NULL;

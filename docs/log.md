@@ -2275,3 +2275,16 @@ Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`;
 - `docs/spec/garantias.md` — **updated** (gerado): corpus 297/7 PENDING.
 
 <!-- triaged: eb3f7d0 -->
+
+## 2026-12-03 — ABI com fonte única e gate mecânico (#390)
+
+Intervalo: `eb3f7d0..19c2710` (lock do THIR #400/#401, nomes/representação #402 e este PR).
+
+- `docs/tech/control-ir.md` — **no-change**: #390 centraliza layouts, constantes e
+  helpers do lowering; blocos, `phi`, terminadores e cleanup não foram tocados, então o
+  modelo C1–C8 e a matriz de cleanup continuam os mesmos.
+- `docs/tech/thir.md` — **no-change**: o schema v1 e os snapshots do THIR não mudaram; o
+  `tests/ll/manifest.json` mudou só o retorno de `lox_list_push` de `i8*` para `void`
+  (ABI do runtime, invisível ao THIR).
+
+<!-- triaged: 19c2710 -->

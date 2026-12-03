@@ -31,12 +31,92 @@ _I32 = llvm_ir.int_type(32)
 _FLOAT = llvm_ir.float_type()
 _VOID = llvm_ir.void_type()
 _I8_PTR = llvm_ir.pointer_type()
-_CLOSURE = llvm_ir.literal_struct([_I8_PTR, _I8_PTR, _I8_PTR, _INT, _INT, _I8_PTR])
-_CLASS_DESC = llvm_ir.literal_struct(
-    [_I8_PTR, _INT, _I8_PTR, _I8_PTR, _INT, _I8_PTR, _INT, _INT, _INT, _I8_PTR]
+
+
+@dataclass(frozen=True)
+class AbiField:
+    """Um campo de uma struct do ABI: nome C e tipo LLVM."""
+
+    name: str
+    llvm: Any
+
+
+@dataclass(frozen=True)
+class AbiStruct:
+    """Struct C que o lowering espelha; o header é a fonte única (ADR-0171).
+
+    `llvm_type` é derivado dos campos; o gate `tests/test_abi.py` compara o layout
+    que o LLVM calcula daqui com o `sizeof`/`offsetof` que o `cc` calcula do header.
+    """
+
+    c_name: str
+    fields: tuple[AbiField, ...]
+    llvm_type: Any
+
+
+def _abi_struct(c_name: str, *fields: tuple[str, Any]) -> AbiStruct:
+    items = tuple(AbiField(name, llvm) for name, llvm in fields)
+    return AbiStruct(c_name, items, llvm_ir.literal_struct([field.llvm for field in items]))
+
+
+# Mirrors `LoxStr` in runtime/lox_runtime.h: byte_len, cp_len, flat, cp_offsets, hash,
+# left, right. `flat == NULL` marks a rope node; `hash` caches FNV-1a.
+LOX_STR = _abi_struct(
+    "LoxStr",
+    ("byte_len", _INT),
+    ("cp_len", _INT),
+    ("flat", _I8_PTR),
+    ("cp_offsets", _I8_PTR),
+    ("hash", _INT),
+    ("left", _I8_PTR),
+    ("right", _I8_PTR),
 )
-_INTERFACE_ENTRY = llvm_ir.literal_struct([_INT, _I8_PTR])
-_ANY = llvm_ir.literal_struct([_INT, _INT])
+# Mirrors `LoxClosure`: fn, env, display, min_arity, max_arity, signature.
+LOX_CLOSURE = _abi_struct(
+    "LoxClosure",
+    ("fn", _I8_PTR),
+    ("env", _I8_PTR),
+    ("display", _I8_PTR),
+    ("min_arity", _INT),
+    ("max_arity", _INT),
+    ("signature", _I8_PTR),
+)
+# Mirrors `LoxClassDescRuntime`: super, id, name, vtable, field_count, init,
+# init_min, init_max, interface_count, interfaces.
+LOX_CLASS_DESC = _abi_struct(
+    "LoxClassDescRuntime",
+    ("super", _I8_PTR),
+    ("id", _INT),
+    ("name", _I8_PTR),
+    ("vtable", _I8_PTR),
+    ("field_count", _INT),
+    ("init", _I8_PTR),
+    ("init_min", _INT),
+    ("init_max", _INT),
+    ("interface_count", _INT),
+    ("interfaces", _I8_PTR),
+)
+# Mirrors `LoxInterfaceEntryRuntime`: interface_id, itab.
+LOX_INTERFACE_ENTRY = _abi_struct(
+    "LoxInterfaceEntryRuntime",
+    ("interface_id", _INT),
+    ("itab", _I8_PTR),
+)
+# Mirrors `LoxValue`: tag, payload.
+LOX_VALUE = _abi_struct("LoxValue", ("tag", _INT), ("payload", _INT))
+
+ABI_STRUCTS = (LOX_STR, LOX_CLOSURE, LOX_CLASS_DESC, LOX_INTERFACE_ENTRY, LOX_VALUE)
+
+_CLOSURE = LOX_CLOSURE.llvm_type
+_CLASS_DESC = LOX_CLASS_DESC.llvm_type
+_INTERFACE_ENTRY = LOX_INTERFACE_ENTRY.llvm_type
+_ANY = LOX_VALUE.llvm_type
+
+# Header da instância: descritor da classe + bitmap, em palavras de 8 bytes.
+INSTANCE_HEADER_WORDS = 2
+WORD_BYTES = 8
+INSTANCE_HEADER_BYTES = INSTANCE_HEADER_WORDS * WORD_BYTES
+
 ANY_TAG_NIL = 0
 ANY_TAG_INT = 1
 ANY_TAG_FLOAT = 2
@@ -51,6 +131,93 @@ ANY_TAG_MAP = 10
 ANY_TAG_TUPLE = 11
 ANY_TAG_ENUM = 12
 ANY_TAG_BYTES = 13
+
+# Opcodes de `lox_any_binary`/`lox_any_compare`/`lox_shift` (runtime/numeric.c).
+BINARY_OP_PLUS = 0
+BINARY_OP_MINUS = 1
+BINARY_OP_STAR = 2
+BINARY_OP_SLASH = 3
+BINARY_OP_SLASH_SLASH = 4
+BINARY_OP_PERCENT = 5
+BINARY_OP_STAR_STAR = 6
+BINARY_OP_AMPERSAND = 7
+BINARY_OP_PIPE = 8
+BINARY_OP_CARET = 9
+BINARY_OP_LESS_LESS = 10
+BINARY_OP_GREATER_GREATER = 11
+BINARY_OP_GREATER_GREATER_GREATER = 12
+COMPARE_OP_LESS = 0
+COMPARE_OP_LESS_EQUAL = 1
+COMPARE_OP_GREATER = 2
+COMPARE_OP_GREATER_EQUAL = 3
+SHIFT_OP_LEFT = 0
+SHIFT_OP_RIGHT = 1
+SHIFT_OP_RIGHT_LOGICAL = 2
+
+# Macro C → valor. O gate de ABI imprime cada macro e compara com este mapa; é a
+# única lista que precisa crescer quando uma tag/opcode novo entra.
+ABI_CONSTANTS: dict[str, int] = {
+    "LOX_TAG_NIL": ANY_TAG_NIL,
+    "LOX_TAG_INT": ANY_TAG_INT,
+    "LOX_TAG_FLOAT": ANY_TAG_FLOAT,
+    "LOX_TAG_BOOL": ANY_TAG_BOOL,
+    "LOX_TAG_STRING": ANY_TAG_STRING,
+    "LOX_TAG_CLASS": ANY_TAG_CLASS,
+    "LOX_TAG_INSTANCE": ANY_TAG_INSTANCE,
+    "LOX_TAG_FUNCTION": ANY_TAG_FUNCTION,
+    "LOX_TAG_RANGE": ANY_TAG_RANGE,
+    "LOX_TAG_LIST": ANY_TAG_LIST,
+    "LOX_TAG_MAP": ANY_TAG_MAP,
+    "LOX_TAG_TUPLE": ANY_TAG_TUPLE,
+    "LOX_TAG_ENUM": ANY_TAG_ENUM,
+    "LOX_TAG_BYTES": ANY_TAG_BYTES,
+    "LOX_OP_PLUS": BINARY_OP_PLUS,
+    "LOX_OP_MINUS": BINARY_OP_MINUS,
+    "LOX_OP_STAR": BINARY_OP_STAR,
+    "LOX_OP_SLASH": BINARY_OP_SLASH,
+    "LOX_OP_SLASH_SLASH": BINARY_OP_SLASH_SLASH,
+    "LOX_OP_PERCENT": BINARY_OP_PERCENT,
+    "LOX_OP_STAR_STAR": BINARY_OP_STAR_STAR,
+    "LOX_OP_AMPERSAND": BINARY_OP_AMPERSAND,
+    "LOX_OP_PIPE": BINARY_OP_PIPE,
+    "LOX_OP_CARET": BINARY_OP_CARET,
+    "LOX_OP_LESS_LESS": BINARY_OP_LESS_LESS,
+    "LOX_OP_GREATER_GREATER": BINARY_OP_GREATER_GREATER,
+    "LOX_OP_GREATER_GREATER_GREATER": BINARY_OP_GREATER_GREATER_GREATER,
+    "LOX_CMP_LESS": COMPARE_OP_LESS,
+    "LOX_CMP_LESS_EQUAL": COMPARE_OP_LESS_EQUAL,
+    "LOX_CMP_GREATER": COMPARE_OP_GREATER,
+    "LOX_CMP_GREATER_EQUAL": COMPARE_OP_GREATER_EQUAL,
+    "LOX_SHIFT_LEFT": SHIFT_OP_LEFT,
+    "LOX_SHIFT_RIGHT": SHIFT_OP_RIGHT,
+    "LOX_SHIFT_RIGHT_LOGICAL": SHIFT_OP_RIGHT_LOGICAL,
+}
+
+
+def instance_struct(word_count: int) -> Any:
+    """Struct de instância: header (`class`, bitmap) + `word_count` slots i64."""
+    return llvm_ir.literal_struct([_I8_PTR, _INT, *([_INT] * word_count)])
+
+
+def instance_bytes(word_count: int) -> int:
+    """Tamanho alocado da instância (header + slots), em bytes."""
+    return INSTANCE_HEADER_BYTES + WORD_BYTES * word_count
+
+
+def bound_method_type() -> Any:
+    """Env de um bound method: `{closure, this}`."""
+    return llvm_ir.literal_struct([_I8_PTR, _I8_PTR])
+
+
+def closure_env_type(capture_count: int) -> Any:
+    """Env de closure/célula: um ponteiro por captura."""
+    return llvm_ir.literal_struct([_I8_PTR] * capture_count)
+
+
+def optional_scalar_type(payload: Any) -> Any:
+    """`T?` escalar: `{presente, payload}` (ADR-0047)."""
+    return llvm_ir.literal_struct([_BOOL, payload])
+
 
 # Mensagens que o interpretador usa em runtime para operando de tipo errado.
 # O checker também reporta esses casos; o backend rebaixa para panic site (ADR-0031).

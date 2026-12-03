@@ -29,8 +29,11 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    bound_method_type,
     desc_name,
     field_words,
+    instance_bytes,
+    instance_struct,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Span
@@ -503,7 +506,7 @@ class ClassCodegenLowering(LoweringBase):
         methods, init, init_method, new_methods = self._class_methods(
             klass, name, None, 0, ir_name=key
         )
-        instance_type = llvm_ir.literal_struct([_I8_PTR, _INT, *([_INT] * field_words(fields))])
+        instance_type = instance_struct(field_words(fields))
         layout = ClassLayout(
             name,
             len(self._classes) + 1,
@@ -670,7 +673,7 @@ class ClassCodegenLowering(LoweringBase):
 
     def _ctor_allocate(self, layout: ClassLayout, descriptor: Any = None) -> Value:
         assert layout.instance_type is not None
-        size = 16 + 8 * layout.word_count()
+        size = instance_bytes(layout.word_count())
         raw = self.builder.call(
             self._function("lox_alloc_bytes", _I8_PTR, [_INT]),
             [llvm_ir.constant(_INT, size)],
@@ -1267,7 +1270,7 @@ class ClassCodegenLowering(LoweringBase):
         return thunk
 
     def _emit_thunk_call(self, thunk: Any, sig: FnSig, result: Any) -> None:
-        bound_type = llvm_ir.literal_struct([_I8_PTR, _I8_PTR])
+        bound_type = bound_method_type()
         bound = self.builder.bitcast(thunk.args[0], bound_type.as_pointer())
         closure_ptr = self.builder.load(
             self.builder.gep(
@@ -1341,7 +1344,7 @@ class ClassCodegenLowering(LoweringBase):
             self._function("lox_alloc_env", _I8_PTR, [_INT]),
             [llvm_ir.constant(_INT, 2)],
         )
-        bound_type = llvm_ir.literal_struct([_I8_PTR, _I8_PTR])
+        bound_type = bound_method_type()
         bound = self.builder.bitcast(raw_env, bound_type.as_pointer())
         self.builder.store(
             method_closure,

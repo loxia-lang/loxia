@@ -10,7 +10,7 @@ from loxia_core.backend import llvm_ir
 from loxia_core.backend.lower_base import LoweringBase
 from loxia_core.backend.lower_model import (
     _I8_PTR,
-    _INT,
+    INSTANCE_HEADER_WORDS,
     NUMERIC,
     BackendError,
     Binding,
@@ -22,6 +22,7 @@ from loxia_core.backend.lower_model import (
     ValueType,
     _unsupported,
     field_words,
+    instance_struct,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend.token_type import TokenType
@@ -84,7 +85,7 @@ class ClassLayoutLowering(LoweringBase):
         # continua vindo de `field_count()`; `slot` é a palavra de 8 bytes no struct e
         # vem de `word_count()` (ADR-0145). Confundir as bases é o erro clássico aqui.
         fields: list[FieldLayout] = []
-        offset = base_words + 2  # header: descritor da classe + bitmap
+        offset = base_words + INSTANCE_HEADER_WORDS  # header: descritor + bitmap
         for local_index, field in enumerate(klass.fields):
             desc = self._field_desc(field)
             fields.append(
@@ -176,9 +177,7 @@ class ClassLayoutLowering(LoweringBase):
         if effective is None and super_layout is not None:
             effective = super_layout.effective_init()
 
-        instance_type = llvm_ir.literal_struct(
-            [_I8_PTR, _INT, *([_INT] * (base_words + field_words(fields)))]
-        )
+        instance_type = instance_struct(base_words + field_words(fields))
         layout = ClassLayout(
             name,
             index,

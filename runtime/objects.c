@@ -547,8 +547,9 @@ int lox_class_id_matches(const void *descriptor, int64_t id) {
  * the id. `is`/`as` call it with the tree cached by `lox_type_parse_cached`. */
 int lox_type_matches_desc(int64_t tag, int64_t payload,
                                  const LoxTypeDesc *type) {
-    if (tag == 7 && lox_function_is_nil((const void *)(intptr_t)payload)) {
-        tag = 0;
+    if (tag == LOX_TAG_FUNCTION &&
+        lox_function_is_nil((const void *)(intptr_t)payload)) {
+        tag = LOX_TAG_NIL;
         payload = 0;
     }
     if (type == NULL || type->kind == -1) {
@@ -563,7 +564,7 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         return 0;
     }
     if (type->kind == -4) {
-        if (tag != 6) {
+        if (tag != LOX_TAG_INSTANCE) {
             return 0;
         }
         const void *instance = (const void *)payload;
@@ -571,7 +572,7 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
                                         type->count);
     }
     if (type->kind == -5) {
-        if (tag != 7) {
+        if (tag != LOX_TAG_FUNCTION) {
             return 0;
         }
         const LoxClosure *closure = (const LoxClosure *)(intptr_t)payload;
@@ -581,19 +582,19 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         return 0;
     }
     switch (tag) {
-    case 0: /* nil */
-    case 1: /* int */
-    case 2: /* float */
-    case 3: /* bool */
-    case 4: /* string */
-    case 8: /* range */
+    case LOX_TAG_NIL: /* nil */
+    case LOX_TAG_INT: /* int */
+    case LOX_TAG_FLOAT: /* float */
+    case LOX_TAG_BOOL: /* bool */
+    case LOX_TAG_STRING: /* string */
+    case LOX_TAG_RANGE: /* range */
         return 1;
-    case 6: { /* instance */
+    case LOX_TAG_INSTANCE: { /* instance */
         const void *instance = (const void *)payload;
         return lox_class_id_matches(*(const void *const *)instance,
                                     type->count);
     }
-    case 9: { /* list */
+    case LOX_TAG_LIST: { /* list */
         const void *list = (const void *)payload;
         if (type->a == NULL || type->a->kind == -1) {
             return 1;
@@ -607,7 +608,7 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         }
         return 1;
     }
-    case 10: { /* map */
+    case LOX_TAG_MAP: { /* map */
         const LoxMap *map = (const LoxMap *)payload;
         for (int64_t index = 0; index < map->count; index++) {
             LoxValue key = map->entries[index].key;
@@ -623,7 +624,7 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         }
         return 1;
     }
-    case 11: { /* tuple */
+    case LOX_TAG_TUPLE: { /* tuple */
         const void *tuple = (const void *)payload;
         if (lox_tuple_len(tuple) != type->count) {
             return 0;
@@ -637,9 +638,9 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         }
         return 1;
     }
-    case 12: /* enum */
+    case LOX_TAG_ENUM: /* enum */
         return ((const LoxEnumValue *)payload)->enum_id == type->count;
-    case 13: /* bytes */
+    case LOX_TAG_BYTES: /* bytes */
         return 1;
     default:
         return 0;

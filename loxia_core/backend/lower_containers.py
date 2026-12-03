@@ -103,7 +103,7 @@ class ContainerLowering(LoweringBase):
             value = self._expr(item)
             boxed = self._box_value(value, None)
             self.builder.call(
-                self._function("lox_list_push", _I8_PTR, [_I8_PTR, _INT, _INT]),
+                self._function("lox_list_push", _VOID, [_I8_PTR, _INT, _INT]),
                 [
                     raw,
                     self.builder.extract_value(boxed.llvm, 0),
