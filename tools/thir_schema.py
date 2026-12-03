@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Generate schema/thir-v1.json from the THIR dataclasses.
+"""Generate schema/thir-v1.json and the per-version lock from the THIR dataclasses.
 
 O schema é contrato, não uma segunda fonte de verdade: nomes de campo e tipos vêm dos
 mesmos dataclasses que `thir.serialize` grava. `--check` compara o arquivo versionado com
-o gerado; `--write` regenera.
+o gerado e com o lock; `--write` regenera a versão corrente.
+
+`schema/thir-versions.json` trava o sha256 de cada `schema/thir-vN.json` (ADR-0154, #389):
+uma versão publicada é imutável, então `--write` recusa mudar o shape de uma versão já
+travada e manda incrementar `THIR_SCHEMA_VERSION` — um `schema_version` só identifica uma
+forma.
 
 Diferenças em relação ao `ast_schema`: o discriminador é `k` com o **nome da classe**
 (`TBinary`, `Decl`, `Ref`) e `Ty` é um objeto estruturado (`k` + campos), não a forma
@@ -13,9 +18,11 @@ Diferenças em relação ao `ast_schema`: o discriminador é `k` com o **nome da
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import types
+from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from pathlib import Path
@@ -28,7 +35,16 @@ from loxia_core.thir import model
 from loxia_core.thir.model import THIR_SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_PATH = ROOT / "schema" / "thir-v1.json"
+SCHEMA_DIR = ROOT / "schema"
+SCHEMA_PATH = SCHEMA_DIR / f"thir-v{THIR_SCHEMA_VERSION}.json"
+VERSIONS_PATH = SCHEMA_DIR / "thir-versions.json"
+LOCK_DESCRIPTION = (
+    "sha256 de cada schema/thir-vN.json; uma versão publicada é imutável (ADR-0154, #389)"
+)
+
+
+class LockError(RuntimeError):
+    """O lock por versão está ausente, ilegível ou em formato desconhecido."""
 
 
 def _node_classes() -> dict[str, type[object]]:
@@ -237,31 +253,136 @@ def build_schema() -> dict[str, object]:
         }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://loxia-lang.github.io/loxia/schema/thir-v1.json",
-        "title": "Loxia THIR v1",
+        "$id": f"https://loxia-lang.github.io/loxia/schema/thir-v{THIR_SCHEMA_VERSION}.json",
+        "title": f"Loxia THIR v{THIR_SCHEMA_VERSION}",
         "description": "Contrato tipado entre o checker e os motores (ADR-0149, ADR-0154).",
         **_ref("TModule"),
         "$defs": definitions,
     }
 
 
+def _json_text(payload: Mapping[str, object]) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _display(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def read_versions() -> dict[str, str]:
+    """Versões travadas: número → sha256 do schema daquela versão."""
+    if not VERSIONS_PATH.exists():
+        return {}
+    payload = json.loads(VERSIONS_PATH.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise LockError(f"{_display(VERSIONS_PATH)}: o lock deve ser um objeto JSON")
+    versions = payload.get("versions")
+    if not isinstance(versions, dict):
+        raise LockError(f"{_display(VERSIONS_PATH)}: falta o objeto `versions`")
+    locked: dict[str, str] = {}
+    for version, digest in versions.items():
+        if not isinstance(version, str) or not version.isdigit():
+            raise LockError(f"{_display(VERSIONS_PATH)}: versão inválida {version!r}")
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise LockError(f"{_display(VERSIONS_PATH)}: hash inválido para a v{version}")
+        locked[version] = digest
+    return locked
+
+
+def _write_versions(versions: dict[str, str]) -> None:
+    payload = {
+        "description": LOCK_DESCRIPTION,
+        "versions": dict(sorted(versions.items(), key=lambda item: int(item[0]))),
+    }
+    VERSIONS_PATH.write_text(_json_text(payload), encoding="utf-8")
+
+
+def check_schema() -> list[str]:
+    """Problemas do schema versionado: arquivo defasado, versão sem lock ou hash divergente."""
+    problems: list[str] = []
+    current = str(THIR_SCHEMA_VERSION)
+    text = _json_text(build_schema())
+    digest = _digest(text)
+    if not SCHEMA_PATH.exists():
+        problems.append(f"{_display(SCHEMA_PATH)} não existe (rode `make thir-schema`)")
+    elif SCHEMA_PATH.read_text(encoding="utf-8") != text:
+        problems.append(f"{_display(SCHEMA_PATH)} está desatualizado; rode `make thir-schema`")
+
+    versions = read_versions()
+    locked = versions.get(current)
+    if locked is None:
+        problems.append(
+            f"a v{current} não está travada em {_display(VERSIONS_PATH)}; rode `make thir-schema`"
+        )
+    elif locked != digest:
+        problems.append(
+            f"o schema da v{current} mudou sem incrementar THIR_SCHEMA_VERSION "
+            f"(lock {locked[:12]}…, gerado {digest[:12]}…)"
+        )
+
+    for version in sorted(versions, key=int):
+        if version == current:
+            continue
+        path = SCHEMA_DIR / f"thir-v{version}.json"
+        if not path.exists():
+            problems.append(f"{_display(path)} não existe, mas a v{version} está travada")
+        elif _digest(path.read_text(encoding="utf-8")) != versions[version]:
+            problems.append(f"{_display(path)} não bate com o hash travado da v{version}")
+    return problems
+
+
+def write_schema() -> int:
+    """Grava a versão corrente; recusa mudar o shape de uma versão já travada."""
+    text = _json_text(build_schema())
+    digest = _digest(text)
+    current = str(THIR_SCHEMA_VERSION)
+    versions = read_versions()
+    locked = versions.get(current)
+    if locked is not None and locked != digest:
+        sys.stderr.write(
+            f"o schema da v{current} mudou, mas a versão está travada em "
+            f"{_display(VERSIONS_PATH)}.\n"
+            "Incremente THIR_SCHEMA_VERSION em loxia_core/thir/model.py e registre a nova "
+            "versão; uma versão publicada é imutável (ADR-0154, #389).\n"
+        )
+        return 1
+    SCHEMA_DIR.mkdir(parents=True, exist_ok=True)
+    SCHEMA_PATH.write_text(text, encoding="utf-8")
+    sys.stdout.write(f"wrote {_display(SCHEMA_PATH)}\n")
+    if locked is None:
+        versions[current] = digest
+        _write_versions(versions)
+        sys.stdout.write(f"wrote {_display(VERSIONS_PATH)} (v{current} travada)\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--check", action="store_true", help="compara com o arquivo versionado")
-    group.add_argument("--write", action="store_true", help="regenera o arquivo")
+    group.add_argument("--check", action="store_true", help="compara com o schema e o lock")
+    group.add_argument("--write", action="store_true", help="regenera a versão corrente")
     args = parser.parse_args(argv)
 
-    text = json.dumps(build_schema(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    if args.write:
-        SCHEMA_PATH.write_text(text, encoding="utf-8")
-        sys.stdout.write(f"wrote {SCHEMA_PATH.relative_to(ROOT)}\n")
-        return 0
-    current = SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
-    if current != text:
+    try:
+        if args.write:
+            return write_schema()
+        problems = check_schema()
+    except LockError as error:
+        sys.stderr.write(f"{error}\n")
+        return 1
+
+    if problems:
         sys.stderr.write(
-            f"{SCHEMA_PATH.relative_to(ROOT)} is stale; run `make thir-schema` "
-            "(uv run python tools/thir_schema.py --write)\n"
+            "schema do THIR divergente:\n  " + "\n  ".join(problems) + "\n"
+            "Uma versão publicada é imutável: incremente THIR_SCHEMA_VERSION e rode "
+            "`make thir-schema` (ADR-0154, #389).\n"
         )
         return 1
     sys.stdout.write("thir schema is current\n")

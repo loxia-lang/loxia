@@ -6,6 +6,7 @@ sources:
   - loxia/engine.py
   - loxia/cli_args.py
   - schema/thir-v1.json
+  - schema/thir-versions.json
   - tools/thir_schema.py
   - tools/thir_snapshot.py
   - tests/thir/manifest.json
@@ -237,14 +238,25 @@ byte a byte e por `tests/test_captures.py`, que fixa captura/célula no produtor
 - **`TClass`/`TField` não carregam layout** (ADR-0154); `ClassTy.token` (posição no fonte)
   não é serializado — não é semântica.
 - **Versão**: `schema_version` viaja no topo e só muda em quebra; `from_payload` recusa
-  versão desconhecida. O schema versionado é [`schema/thir-v1.json`](../../schema/thir-v1.json),
-  gerado do modelo por `tools/thir_schema.py` (`make thir-schema`) e validado com
-  `jsonschema` nos casos de contrato — o campo é `const: 1`, então o próprio schema recusa
-  outra versão.
-- **v1 congelado na F2** (2026-11-28): `op_span` e `abstract` entraram ainda durante a
-  fase, antes do fechamento. A partir daqui, campo obrigatório novo ou remoção é **v2**
-  (o schema tem `additionalProperties: false`, então não há extensão compatível de campo).
-  **v2 é evolução de schema, não desugaring**
+  versão desconhecida. O schema versionado é `schema/thir-v{versão}.json`, gerado do modelo
+  por `tools/thir_schema.py` (`make thir-schema`) e validado com `jsonschema` nos casos de
+  contrato — o campo é `const` da versão, então o próprio schema recusa outra versão.
+- **Lock por versão** (#389): `schema/thir-versions.json` guarda o sha256 de cada
+  `schema/thir-vN.json`. `make thir-schema` recusa regravar uma versão já travada e manda
+  incrementar `THIR_SCHEMA_VERSION`; `tools/thir_schema.py --check` e
+  `tests/test_thir_schema.py` falham se o schema gerado divergir do lock ou se um arquivo
+  congelado for alterado. É o gate que faltava quando a v1 foi declarada congelada.
+- **v1 re-congelada em 2026-12-02** (#389): o congelamento de 2026-11-28 (`274a9eb`) foi
+  declarativo — `TVarStmt.name_span` (#352) e `TVarStmt.mutable` (#355) entraram depois sem
+  bump, porque não existia gate. A v1 nunca teve consumidor persistido: `--emit=thir` escreve
+  em stdout e `run --engine=thir` lê um arquivo temporário da mesma invocação
+  ([ADR-0157](../adr/0157-invocacao-e-distribuicao-do-thir-eval.md)), sem artefato entre
+  execuções. Por isso a v1 é re-congelada **com** esses campos como o formato canônico a
+  partir daqui, em vez de virar v2 para uma forma que ninguém leu
+  ([ADR-0154](../adr/0154-fronteira-do-thir.md), emenda de 2026-12-02). Qualquer mudança no
+  documento do schema — campo, tipo ou nó — é **v2+**; o schema tem
+  `additionalProperties: false` e o decoder recusa campo desconhecido, então não existe
+  extensão compatível dentro da mesma versão. **v2 é evolução de schema, não desugaring**
   ([ADR-0156](../adr/0156-sem-desugaring-no-thir.md)).
 - **Determinismo**: `sort_keys` em todo objeto, listas na ordem canônica do modelo, nada de
   `set`/`dict` derivado. O mesmo programa produz os mesmos bytes, inclusive entre processos

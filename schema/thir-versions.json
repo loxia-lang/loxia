@@ -1,0 +1,6 @@
+{
+  "description": "sha256 de cada schema/thir-vN.json; uma versão publicada é imutável (ADR-0154, #389)",
+  "versions": {
+    "1": "8d911eb48cf1d468c19041869706dde9c5b7b153d4b41567188dab30d26dd043"
+  }
+}

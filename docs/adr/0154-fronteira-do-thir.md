@@ -3,6 +3,20 @@
 > **Emendado por** [ADR-0156](0156-sem-desugaring-no-thir.md): a “v2 desugarada” da decisão 4
 > não acontece — o THIR mantém os nós de controle e desugaring é estratégia de motor; “v2”
 > passa a ser só evolução de schema.
+>
+> **Emenda de 2026-12-02 (#389) — v1 re-congelada com gate.** O congelamento declarado na F2
+> não tinha gate: `TVarStmt.name_span` (#352) e `TVarStmt.mutable` (#355) entraram depois de
+> `274a9eb` sem bump, e `schema_version: 1` passou a não identificar uma forma só. A v1 nunca
+> teve consumidor persistido — `--emit=thir` escreve em stdout e `run --engine=thir` lê um
+> arquivo temporário da mesma invocação (ADR-0157), sem artefato entre execuções. A decisão é
+> **não** bump para v2 (que exigiria um leitor v1 para uma forma que ninguém leu) e
+> **re-congelar a v1 como o schema de hoje**, com os dois campos. Para não repetir o furo,
+> `schema/thir-versions.json` trava o sha256 de cada `schema/thir-vN.json`;
+> `make thir-schema` recusa regravar uma versão travada e manda incrementar
+> `THIR_SCHEMA_VERSION`; `tests/test_thir_schema.py` falha se o schema gerado divergir do lock
+> ou se um arquivo congelado for alterado. Payload da janela 2026-11-28..2026-12-02 não é v1 —
+> não há artefato guardado e a v1 nasce imutável daqui em diante. Bump para v2+ é evolução de
+> schema (ADR-0156) e, enquanto a F4 ler v1, exige preservar o leitor v1.
 
 - **Status:** accepted
 - **Data:** 2026-11-27
