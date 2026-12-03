@@ -29,6 +29,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
     field_words,
 )
 from loxia_core.diagnostics.codes import Code
@@ -743,7 +744,7 @@ class ClassCodegenLowering(LoweringBase):
         if value.ty is not ValueType.INSTANCE:
             self._poison(
                 line,
-                f"Can't use 'is' on {value.ty.name}.",
+                f"Can't use 'is' on {desc_name(value.desc)}.",
                 column=column,
             )
             return Value(ValueType.BOOL, llvm_ir.constant(_BOOL, 0))

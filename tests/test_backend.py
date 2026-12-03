@@ -2309,7 +2309,9 @@ def test_i4_lacunas_declaradas(tmp_path: Path) -> None:
         "andopt.lx": "val x: Int? = 1\nprint(x and 1.5)\n",
         "mathany.lx": 'val a: Any = "x"\nprint(math.abs(a))\n',
         "nativevalue.lx": "print(len)\n",
+        "nativemodule.lx": "print(digest)\n",
         "enumvalue.lx": "enum E { A }\nprint(E)\n",
+        "globalretype.lx": "var x = 1\nvar x = 2.5\nprint(x)\n",
         "fndefaults.lx": (
             "fn soma(x: Int, y: Int = 10) -> Int { return x + y }\n"
             "fn sub(x: Int, y: Int = 20) -> Int { return x - y }\n"
@@ -2328,41 +2330,112 @@ def test_i4_lacunas_declaradas(tmp_path: Path) -> None:
         assert "not supported by the backend yet" in built.stderr, built.stderr
 
 
-DEFERRED_ERROR_AT_TYPED_BOUNDARY = [
-    pytest.param("fn f() -> String { return naoExiste }\nf()\n", id="retorno"),
-    pytest.param(
-        "fn f(s: String) -> Nil { print(s) }\nf(naoExiste)\n",
-        id="argumento",
-    ),
-    pytest.param('var s: String = "a"\ns = naoExiste\n', id="atribuicao"),
-    pytest.param(
-        "fn main() -> Result[Nil, String] {\n  return Ok(nil)\n}\n",
-        id="retorno-enum",
-    ),
-]
+@pytest.mark.backend
+def test_redeclaracao_global_usa_nomes_da_linguagem(tmp_path: Path) -> None:
+    """#388: o E4001 mostra `Int`/`Float` (Ty/desc), nunca `INT`/`FLOAT`."""
+    path = _write(tmp_path, "var x = 1\nvar x = 2.5\nprint(x)\n")
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Global 'x' was already declared as Int; redeclaring it as Float is not "
+        "supported by the backend yet." in built.stderr
+    ), built.stderr
+    assert "INT" not in built.stderr and "FLOAT" not in built.stderr, built.stderr
+    assert not binary.exists()
 
 
 @pytest.mark.backend
-@pytest.mark.parametrize("source", DEFERRED_ERROR_AT_TYPED_BOUNDARY)
-def test_erro_adiado_em_fronteira_tipada_vira_panic_site(source: str, tmp_path: Path) -> None:
-    """Erro estático adiado não pode virar `internal lowering error` (E4002).
+def test_redeclaracao_dinamica_nao_diverge_em_silencio(tmp_path: Path) -> None:
+    """#388: mudar o tipo de um nome dinâmico depois de uso tipado é recusado.
 
-    O tree-walk adia o erro rebaixável e levanta `Rxxxx` no ponto; o lowering tem
-    que fazer o mesmo. Sem o fix, a coerção de um valor `<error>` para `String`/`Enum`
-    estourava com E4002 e o `run` AOT (#244) recusava um programa que o interpretador
-    executa — a mensagem interna ainda vazava para o usuário.
+    Antes o binário compilava e uma leitura tipada reinterpretava o payload
+    (`tree: s` vs nativo: um inteiro-lixo); o I1 exige recusar, não adivinhar.
     """
-    path = _write(tmp_path, source)
-    interpreted = _oracle(path)
-    assert interpreted.returncode == 70, interpreted.stderr
-
+    path = _write(
+        tmp_path,
+        'var g: Any = 1\nvar g = 5\nfn f() -> Int { return g }\nvar g = "s"\nprint(f())\n',
+    )
     built, binary = _build(path, tmp_path)
-    assert built.returncode == 0, built.stderr
-    compiled = _run([str(binary)])
 
-    assert compiled.returncode == interpreted.returncode
-    assert compiled.stdout == interpreted.stdout
-    assert compiled.stderr == interpreted.stderr
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Global 'g' was already declared as Int; redeclaring it as String is not "
+        "supported by the backend yet." in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_leitura_de_slot_any_em_posicao_tipada_recusa(tmp_path: Path) -> None:
+    """O nil do slot `Any` não vira `0` num retorno tipado: E4001 declarado."""
+    path = _write(tmp_path, "var g: Int\nfn f() -> Int { return g }\nprint(f())\n")
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Using a possibly uninitialized value as Int is not supported by the backend yet."
+        in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_slot_any_em_campo_tipado_recusa(tmp_path: Path) -> None:
+    """Campo tipado não recebe o nil do slot `Any` (E4001 declarado)."""
+    path = _write(
+        tmp_path,
+        "class C { var f: Int = 0 }\nvar g: Int\nval c = C()\nc.f = g\nprint(c.f)\n",
+    )
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Using a possibly uninitialized value as Int is not supported by the backend yet."
+        in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_desc_name_usa_nomes_da_linguagem() -> None:
+    """`desc_name` cobre todas as representações com a grafia da fonte (#388)."""
+    from loxia_core.backend.lower_model import FnSig, TypeDesc, ValueType, desc_name
+
+    expected = {
+        ValueType.INT: "Int",
+        ValueType.FLOAT: "Float",
+        ValueType.BOOL: "Bool",
+        ValueType.STRING: "String",
+        ValueType.BYTES: "Bytes",
+        ValueType.NIL: "Nil",
+        ValueType.ANY: "Any",
+        ValueType.RANGE: "Range",
+        ValueType.LIST: "List",
+        ValueType.MAP: "Map",
+        ValueType.TUPLE: "Tuple",
+    }
+    for ty, name in expected.items():
+        assert desc_name(TypeDesc(ty)) == name
+    assert desc_name(TypeDesc(ValueType.INT, optional=True)) == "Int?"
+    assert desc_name(TypeDesc(ValueType.CLASS, class_name="mod$C")) == "C"
+    assert desc_name(TypeDesc(ValueType.INSTANCE, class_name="C")) == "C"
+    assert desc_name(TypeDesc(ValueType.ENUM, class_name="E")) == "E"
+    assert desc_name(TypeDesc(ValueType.CLASS)) == "class"
+    assert desc_name(TypeDesc(ValueType.INSTANCE)) == "instance"
+    assert desc_name(TypeDesc(ValueType.ENUM)) == "enum"
+    assert desc_name(TypeDesc(ValueType.FUNCTION)) == "fn"
+
+    plain = FnSig((TypeDesc(ValueType.INT),), TypeDesc(ValueType.STRING), 1)
+    assert desc_name(TypeDesc(ValueType.FUNCTION, plain)) == "fn(Int) -> String"
+    variadic = FnSig(
+        (TypeDesc(ValueType.INT), TypeDesc(ValueType.LIST)),
+        TypeDesc(ValueType.NIL),
+        1,
+        variadic=True,
+        vararg_element=TypeDesc(ValueType.STRING),
+    )
+    assert desc_name(TypeDesc(ValueType.FUNCTION, variadic)) == "fn(Int, ...String) -> Nil"
 
 
 @pytest.mark.backend

@@ -20,6 +20,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Span
@@ -129,7 +130,7 @@ class InstanceLowering(LoweringBase):
                 )
             case ValueType.NIL:
                 return Value(ValueType.NIL)
-        raise _unsupported(f"Field type '{desc.ty.name}'", None)
+        raise _unsupported(f"Field type '{desc_name(desc)}'", None)
 
     def _value_to_slot(self, value: Value) -> Any:
         match value.ty:
@@ -154,7 +155,7 @@ class InstanceLowering(LoweringBase):
                 return self.builder.ptrtoint(value.llvm, _INT)
             case ValueType.NIL:
                 return llvm_ir.constant(_INT, 0)
-        raise _unsupported(f"Field value '{value.ty.name}'", None)
+        raise _unsupported(f"Field value '{desc_name(value.desc)}'", None)
 
     def _load_field(
         self,
@@ -195,7 +196,16 @@ class InstanceLowering(LoweringBase):
     def _get(self, expr: Get) -> Value:
         if isinstance(expr.receiver, Variable) and expr.receiver.ref.name in self._enum_layouts:
             return self._enum_get(expr)
-        obj = self._narrowed(expr.receiver, self._expr(expr.receiver), self._line(expr.name_span))
+        obj = self._narrowed(
+            expr.receiver,
+            self._expr(expr.receiver),
+            self._line(expr.name_span),
+            failure=(
+                expr.name_span,
+                "Only instances have properties.",
+                Code.INVALID_VALUE,
+            ),
+        )
         if obj.ty is ValueType.BYTES:
             return cast("Value", self._bytes_method_value(expr))
         if expr.optional:
@@ -274,7 +284,16 @@ class InstanceLowering(LoweringBase):
 
     def _set(self, expr: Set) -> Value:
         line = self._line(expr.name_span)
-        obj = self._narrowed(expr.receiver, self._expr(expr.receiver), line)
+        obj = self._narrowed(
+            expr.receiver,
+            self._expr(expr.receiver),
+            line,
+            failure=(
+                expr.name_span,
+                "Only instances have fields.",
+                Code.INVALID_VALUE,
+            ),
+        )
         field: FieldLayout | None = None
         if obj.ty is ValueType.INSTANCE:
             layout = self._layout_for(obj, line)

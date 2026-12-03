@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from loxia_core.backend import llvm_ir
 from loxia_core.backend.lower_base import LoweringBase
@@ -22,6 +22,7 @@ from loxia_core.backend.lower_model import (
     _unsupported,
 )
 from loxia_core.diagnostics.codes import Code
+from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.ty import STRING as TY_STRING
 from loxia_core.frontend.ty import EnumTy, Ty, TyVar
 from loxia_core.thir import (
@@ -239,6 +240,13 @@ class EnumLowering(LoweringBase):
 
         scrutinee = self._expr(expr.scrutinee)
         if scrutinee.ty is ValueType.ANY:
+            self._require_any_tag(
+                scrutinee,
+                ValueType.ENUM,
+                expr.span,
+                "match requires an enum value.",
+                Code.INVALID_VALUE,
+            )
             scrutinee = self._unbox_any(scrutinee, TypeDesc(ValueType.ENUM), self._line(expr.span))
         if scrutinee.ty is not ValueType.ENUM:
             raise _unsupported("match on non-enum", self._line(expr.span))
@@ -436,6 +444,12 @@ class EnumLowering(LoweringBase):
         return self._type_desc(expr.storage_ty, self._line(expr.span))
 
     def _literal_condition(self, scrutinee: Value, value: object, line: int) -> Any:
+        if scrutinee.ty is ValueType.ANY:
+            # Comparação dinâmica: o slot `Any` pode carregar nil ou uma tag
+            # diferente da estática, e o tree-walk compara pelo valor em runtime.
+            literal = self._literal_value(value, line)
+            equal = self._plain_equality(scrutinee, literal, TokenType.EQUAL_EQUAL)
+            return equal.llvm
         if value is None:
             if scrutinee.ty is not ValueType.NIL:
                 raise _unsupported("nil pattern on a non-Nil scrutinee", line)
@@ -453,4 +467,15 @@ class EnumLowering(LoweringBase):
                 [scrutinee.llvm, literal.llvm],
             )
             return self.builder.icmp_signed("!=", compared, llvm_ir.constant(_I32, 0))
+        raise _unsupported("match literal", line)
+
+    def _literal_value(self, value: object, line: int) -> Value:
+        if value is None:
+            return Value(ValueType.NIL)
+        if isinstance(value, bool):
+            return Value(ValueType.BOOL, llvm_ir.constant(_BOOL, int(value)))
+        if isinstance(value, int):
+            return Value(ValueType.INT, llvm_ir.constant(_INT, value))
+        if isinstance(value, str):
+            return cast("Value", self._string_literal(value))
         raise _unsupported("match literal", line)

@@ -153,6 +153,51 @@ class TypeDesc:
         )
 
 
+_VALUE_TYPE_NAMES: dict[ValueType, str] = {
+    ValueType.INT: "Int",
+    ValueType.FLOAT: "Float",
+    ValueType.BOOL: "Bool",
+    ValueType.STRING: "String",
+    ValueType.BYTES: "Bytes",
+    ValueType.NIL: "Nil",
+    ValueType.ANY: "Any",
+    ValueType.RANGE: "Range",
+    ValueType.LIST: "List",
+    ValueType.MAP: "Map",
+    ValueType.TUPLE: "Tuple",
+}
+
+
+def desc_name(desc: TypeDesc) -> str:
+    """Nome da linguagem para uma representação (nunca o nome interno da `ValueType`).
+
+    Mensagens de diagnóstico e de lacuna do backend usam a mesma grafia da fonte
+    (`Int`, `Float`, `Int?`, `fn(Int) -> Int`, nome curto da classe); `ValueType.name`
+    vaza `INT`/`FLOAT` e diverge do checker.
+    """
+    name = _base_desc_name(desc)
+    return f"{name}?" if desc.optional else name
+
+
+def _base_desc_name(desc: TypeDesc) -> str:
+    if desc.ty in (ValueType.CLASS, ValueType.INSTANCE, ValueType.ENUM):
+        if desc.class_name is not None:
+            return desc.class_name.rsplit("$", 1)[-1]
+        return desc.ty.name.lower()
+    if desc.ty is ValueType.FUNCTION:
+        return _fn_desc_name(desc.fn)
+    return _VALUE_TYPE_NAMES[desc.ty]
+
+
+def _fn_desc_name(sig: FnSig | None) -> str:
+    if sig is None:
+        return "fn"
+    params = [desc_name(param) for param in sig.params]
+    if sig.variadic and sig.vararg_element is not None and params:
+        params[-1] = f"...{desc_name(sig.vararg_element)}"
+    return f"fn({', '.join(params)}) -> {desc_name(sig.ret)}"
+
+
 @dataclass(frozen=True)
 class Binding:
     """Variável: slot de memória (`alloca`/global) ou célula, e seu tipo."""
@@ -169,6 +214,12 @@ class Binding:
     generic_node: Any = None
     interface_name: str | None = None
     mutable: bool = True
+    # Tipo da linguagem da última declaração do nome (não a representação do slot).
+    # Uma redeclaração global só pode reusar um slot `Any` quando este tipo não muda.
+    lang_ty: Ty | None = None
+    # Slot `Any` de uma declaração anotada sem inicializador: a leitura pode ser nil.
+    # Coerções para um tipo não-opcional não têm representação (E4001 declarado).
+    uninitialized_any: bool = False
 
     @property
     def desc(self) -> TypeDesc:
@@ -219,6 +270,8 @@ class Value:
     # avaliação já emitiu o `Rxxxx` e o código é inalcançável. A coerção troca
     # esse lixo por um zero do tipo esperado em vez de estourar (I1/#244).
     error: bool = False
+    # `True` quando o `Any` veio de um slot que pode estar nil (ver `Binding`).
+    uninitialized_any: bool = False
 
     @property
     def desc(self) -> TypeDesc:

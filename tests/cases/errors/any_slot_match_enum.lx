@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `match` com padrão de variante sobre o nil do slot `Any` é R1014 (#388).
+enum E { A }
+
+var e: E
+match e {
+  E.A => print(1)
+  _ => print(2)
+}
+# expect runtime error: match requires an enum value.

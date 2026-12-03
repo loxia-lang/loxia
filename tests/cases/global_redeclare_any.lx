@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: mudar o tipo de um nome dinâmico depois de ele ter sido estreitado
+# faria leituras já tipadas divergirem; o backend recusa (E4001) (#388).
+var g: Any = 1
+var g = 5
+var g = "s"
+print(g) # expect: s

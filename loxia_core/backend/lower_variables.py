@@ -13,15 +13,24 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.errors import (
     immutable_assignment_message,
     immutable_redeclare_message,
 )
-from loxia_core.execution.prelude import BUILTIN_NAMES
-from loxia_core.frontend.ty import ListTy, MapTy
+from loxia_core.frontend.ty import ANY as TY_ANY
+from loxia_core.frontend.ty import (
+    ListTy,
+    MapTy,
+    NativeFnTy,
+    NativeModuleTy,
+    Ty,
+    display,
+)
 from loxia_core.thir import (
+    Decl,
     DeclId,
     Ref,
     Storage,
@@ -35,8 +44,6 @@ from loxia_core.thir import (
 from loxia_core.thir import (
     TVarStmt as Var,
 )
-
-_NATIVE_VALUE_GAPS = BUILTIN_NAMES - {"Exception", "RuntimeError", "Result"}
 
 
 class VariableLowering(LoweringBase):
@@ -68,6 +75,7 @@ class VariableLowering(LoweringBase):
             binding.generic,
             binding.generic_node,
             binding.interface_name,
+            uninitialized_any=binding.uninitialized_any,
         )
 
     def _store_binding(self, binding: Binding, value: Value) -> None:
@@ -96,6 +104,10 @@ class VariableLowering(LoweringBase):
         decl = self._decl(stmt.decl)
         name_span = decl.span
         annotation = decl.ty
+        # Slot `Any` que pode carregar `nil` porque a declaração anotada não tem
+        # inicializador (`var g: Int`). Uma leitura desse slot em posição tipada
+        # (argumento, retorno, campo) não tem representação no binário.
+        uninitialized_any = False
         if stmt.initializer is None:
             if annotation is None:
                 raise BackendError(
@@ -108,6 +120,7 @@ class VariableLowering(LoweringBase):
                 # A variável anotada começa nil; até a representação unificada,
                 # usa-se `Any` para preservar o comportamento do interpretador.
                 declared = TypeDesc(ValueType.ANY)
+                uninitialized_any = True
             value = self._zero_desc(declared)
         else:
             saved_element = self._list_expected_element
@@ -138,7 +151,8 @@ class VariableLowering(LoweringBase):
                             TypeDesc(annotated.ty, annotated.fn)
                         ):
                             raise BackendError(
-                                f"Can't initialize {annotated.ty.name}? with {value.ty.name}?.",
+                                f"Can't initialize {desc_name(annotated)} with "
+                                f"{desc_name(value.desc)}.",
                                 self._line(name_span),
                             )
                         declared = value.desc
@@ -159,6 +173,7 @@ class VariableLowering(LoweringBase):
                     declared = value.desc
             else:
                 declared = value.desc
+            uninitialized_any = declared.ty is ValueType.ANY and value.uninitialized_any
 
         if self._function_ir is self.main and len(self._scopes) == 1:
             existing = self._globals.get(decl.id)
@@ -173,14 +188,9 @@ class VariableLowering(LoweringBase):
                         code=Code.RUNTIME_IMMUTABLE,
                     )
                     return
-                if not existing.desc.same_as(declared):
-                    raise BackendError(
-                        f"Global '{decl.name}' was already declared as "
-                        f"{existing.desc.ty.name}; redeclaring it as "
-                        f"{declared.ty.name} is not supported by the backend yet.",
-                        self._line(name_span),
-                        code=Code.BACKEND_UNSUPPORTED,
-                    )
+                declared, value, lang_ty = self._redeclared_global(
+                    stmt, decl, existing, declared, value
+                )
                 # `var f = ...` depois de `fn f` deixa de ser uma chamada direta.
                 binding = Binding(
                     existing.storage,
@@ -193,6 +203,8 @@ class VariableLowering(LoweringBase):
                     generic=value.generic,
                     generic_node=value.generic_node,
                     mutable=decl.mutable,
+                    lang_ty=lang_ty,
+                    uninitialized_any=existing.uninitialized_any,
                 )
                 self._globals[decl.id] = binding
                 self.builder.store(self._arg_llvm(value, declared), binding.storage)
@@ -211,6 +223,8 @@ class VariableLowering(LoweringBase):
                 generic=value.generic,
                 generic_node=value.generic_node,
                 mutable=decl.mutable,
+                lang_ty=self._fresh_lang_ty(stmt, decl),
+                uninitialized_any=uninitialized_any,
             )
             self._globals[decl.id] = binding
             self.builder.store(self._arg_llvm(value, declared), global_)
@@ -250,6 +264,77 @@ class VariableLowering(LoweringBase):
             mutable=decl.mutable,
         )
 
+    def _fresh_lang_ty(self, stmt: Var, decl: Decl) -> Ty | None:
+        """Tipo da linguagem do nome na primeira declaração.
+
+        A anotação vence (`var g: Any = 1` é `Any`, não `Int`); sem anotação, o
+        inicializador é o tipo inferido. A ausência dos dois já foi recusada antes.
+        """
+        if decl.ty is not None:
+            return decl.ty
+        if stmt.initializer is not None:
+            return stmt.initializer.ty
+        return None
+
+    def _redeclared_global(
+        self,
+        stmt: Var,
+        decl: Decl,
+        existing: Binding,
+        declared: TypeDesc,
+        value: Value,
+    ) -> tuple[TypeDesc, Value, Ty | None]:
+        """Valida e ajusta a redeclaração de um global já existente.
+
+        O binding é único por nome (o interpretador sobrescreve o valor), então o
+        slot é reusado. Trocar a representação do slot não é possível depois que há
+        código baixado; mudar o tipo do nome quebraria leituras já compiladas.
+        """
+        line = self._line(decl.span)
+        if existing.desc.ty is ValueType.ANY:
+            # Slot `Any` (variável anotada sem inicializador ou nome dinâmico).
+            # Sem inicializador o valor é o nil do slot: qualquer leitura tipada
+            # posterior é recusada em `_coerce`, e as dinâmicas já batem com o tree.
+            if stmt.initializer is None:
+                return declared, value, decl.ty
+            new_lang = stmt.initializer.ty
+            # Um nome cujas leituras são todas `Any` é dinâmico: qualquer valor
+            # cabe no slot (o checker nunca o usa numa posição tipada). Sem isso,
+            # `var a: Any = 1; var a: Any = "x"; var a: Any = 2.0` regrediria.
+            dynamic = self._global_reads_all_any.get(decl.id, False)
+            if not dynamic and existing.lang_ty != TY_ANY and existing.lang_ty != new_lang:
+                raise BackendError(
+                    f"Global '{decl.name}' was already declared as "
+                    f"{self._lang_name(existing.lang_ty, existing.desc)}; redeclaring "
+                    f"it as {self._lang_name(new_lang, declared)} is not supported by "
+                    "the backend yet.",
+                    line,
+                    code=Code.BACKEND_UNSUPPORTED,
+                )
+            if declared.ty is not ValueType.ANY:
+                # O valor entra boxeado no slot `Any`; a leitura dinâmica continua
+                # valendo para código já baixado (lambda, método, função local).
+                declared = existing.desc
+                value = self._box_value(value, line)
+            return declared, value, TY_ANY if dynamic else new_lang
+
+        if not existing.desc.same_as(declared):
+            new_lang = stmt.initializer.ty if stmt.initializer is not None else decl.ty
+            raise BackendError(
+                f"Global '{decl.name}' was already declared as "
+                f"{self._lang_name(existing.lang_ty, existing.desc)}; redeclaring it "
+                f"as {self._lang_name(new_lang, declared)} is not supported by the "
+                "backend yet.",
+                line,
+                code=Code.BACKEND_UNSUPPORTED,
+            )
+        new_lang = stmt.initializer.ty if stmt.initializer is not None else decl.ty
+        return declared, value, new_lang
+
+    @staticmethod
+    def _lang_name(ty: Ty | None, desc: TypeDesc) -> str:
+        return display(ty) if ty is not None else desc_name(desc)
+
     def _variable(self, expr: Variable) -> Value:
         ref = expr.ref
         line = self._line(expr.span)
@@ -258,7 +343,7 @@ class VariableLowering(LoweringBase):
         ):
             if ref.name in self._enum_layouts:
                 raise _unsupported("Enum object as value", line)
-            if ref.name in _NATIVE_VALUE_GAPS:
+            if isinstance(expr.ty, (NativeModuleTy, NativeFnTy)):
                 raise _unsupported(f"Native value '{ref.name}'", line)
             self._poison(
                 expr.span,
@@ -318,6 +403,7 @@ class VariableLowering(LoweringBase):
                 binding.cell,
                 class_name=value.class_name,
                 interface_name=value.interface_name,
+                lang_ty=binding.lang_ty,
             )
             self._replace_binding(ref, replacement)
 

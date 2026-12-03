@@ -49,6 +49,7 @@
     "tests/cases/any_interface.lx": "c477600dec8ad9b1e543f4f5ed184437161feb3a9a8d5271b8e2916811c6c54a",
     "tests/cases/any_logical.lx": "ddb8fe68c19afa2d783f932e1930b39a65a5357baf5ad6267b606b0ecb05cef5",
     "tests/cases/any_narrowing.lx": "be60a213ab70ba0fed7c1a76cf88da46059602f857f474355686f84ba509b080",
+    "tests/cases/any_slot_match_literal.lx": "59d4070b720256fd28c439bba48268eef6216600a229f4ba2fd5e9d905cf6815",
     "tests/cases/arguments_order.lx": "0a4fd631c07a14b26e7692384b29b5c7e076c97bc1bb6553c9b93539dea84578",
     "tests/cases/arithmetic.lx": "be09c7a35b2711bff9966d6fa4c13f32b148d2a2138ed3ba0f5714129925cb14",
     "tests/cases/assignment.lx": "e767dd86f1625d04b00ea7b128b8173959d0925eaf0f8e5f0aeb7bfee29f9074",
@@ -111,6 +112,12 @@
     "tests/cases/errors/any_member.lx": "f4b5ca68847cfbdcea7678c6c23144dcda84cdc0fc812f270ae1fbef8a89dee5",
     "tests/cases/errors/any_narrowing_lost.lx": "98bf6e9080cccfa71b5305c4a4410ced72d61a6beef309104e4019cdae16eb00",
     "tests/cases/errors/any_set.lx": "4d71058d7fbae5dbf68dc41896319be1a5a25ab306768d9f56357a548cd448db",
+    "tests/cases/errors/any_slot_for.lx": "b45b87c8b127bd80c4e6f35282e5a75dcb141d0fe1b5d46c775f95559968fba3",
+    "tests/cases/errors/any_slot_index.lx": "b3f5711431d8df59dd59310d0a032661ea683243b4ea5873957e25e6505fa5c6",
+    "tests/cases/errors/any_slot_index_set.lx": "1ee6dda916b272a6c1396dfd2a657b01fd8f4ccdf590e50b8152f1be335db7d2",
+    "tests/cases/errors/any_slot_len.lx": "dca1aecfb13193a652e322cb5e180715a71ed5cda004ccf8bc2a36ac8ade8d0b",
+    "tests/cases/errors/any_slot_match_enum.lx": "36dd115fa11e0644bf3b5a612f9f8578b972e04c2d6dd80d5e4fed9db6514282",
+    "tests/cases/errors/any_slot_method.lx": "2d2593f6b1631bf5bc850d92debe515b173a5ce268009e02406d9c62d2967c48",
     "tests/cases/errors/arity.lx": "4356b7dca346926aac9e4279b34ae65c0723b9174d2e075ea7acd5e55d028949",
     "tests/cases/errors/arity_default_max.lx": "771ad15af954af938431b82093332d393454db157e38f7f1d9462b36eb88be23",
     "tests/cases/errors/arity_default_min.lx": "4a95abd083232e1742c90a0ca1fe5da8752c2cf454e1448c11310d84765dc4c8",
@@ -237,6 +244,12 @@
     "tests/cases/generic_local_function_capture_outer.lx": "2bd1a73351efd082049866fda1a75512ee5dff553a679ed5353ecaf6b38e29f6",
     "tests/cases/generic_local_shadow.lx": "66b9f38432ce3eda37fab22053ef5551c6d876e1e86f284d8494bbe93b1ae5c2",
     "tests/cases/generics.lx": "06c09fc24e244b8064755e7d3a958cfb1d546595013507e8749468a7721cf52c",
+    "tests/cases/global_redeclare_annotation.lx": "e4a3d6200001dcd211ad4e0e0ed19c35b26e89be56a13fd197514d36a70d8418",
+    "tests/cases/global_redeclare_any.lx": "647dcb884eaca24a0d2318e54f34575bb421c97a0feb5c1378d77cb0d7e28a5b",
+    "tests/cases/global_redeclare_any_chain.lx": "28e51e27abc5bb0a5f7c957951b9f729b9d36f54faf7accfe17bafb4f61772ce",
+    "tests/cases/global_redeclare_no_init.lx": "ecde4b833442434f15938099120ccd73d6b6b842c60406e80d71ed3a1db6109e",
+    "tests/cases/global_redeclare_retype.lx": "c6ef337230f471f41f1b69de843324362f9b98d6ab568e345706dfb0c8151c1f",
+    "tests/cases/global_redeclare_typed_use.lx": "18e71b7e592b6340e96f3aabd8ed9ae3efd275e3096d74389bd95023ee28288d",
     "tests/cases/if_else.lx": "7fff823d9f3c18e812a3575c084fad14f1ba42e8f1b1fb47bea066766d1cfef4",
     "tests/cases/if_while_parens.lx": "5c5b8ae2497acc1f8f8701e2f8682cf6175d0e4c1bc0b2cbbbb833b4dc429022",
     "tests/cases/inheritance.lx": "59f06e8a4ea1e49de5300aa9fac9cc528ffdd3f8e6ca76e7bed31efdf9af5c1a",
@@ -293,6 +306,7 @@
     "tests/cases/narrowed_index.lx": "706a7541c789b85e40eb70d7e791e7baacd7b77a8963757df84a7332153c40e8",
     "tests/cases/narrowing_write_shape.lx": "f6a6115c806daef274bb9bb22f47b52e314902e1315a4d618794db4bd23c999b",
     "tests/cases/native_edges.lx": "9856adea5ba956af827f84e4f210467698a03c4ba1b933abf0078460dc02bd81",
+    "tests/cases/native_module_value.lx": "682b5f115ce39c41d01b21917d3c0aa6dcf1e06e2baf020e90e06bca3d84dbc6",
     "tests/cases/nested_destructure.lx": "d424451187beb0bbf463e531ac4184e76e7924024c94e6139f8fac99aa678f83",
     "tests/cases/nil_aware.lx": "c801481ef1a9ef6e1b97bb3bffff24eaed3a5b694b2f8a9fe456863d062d464a",
     "tests/cases/nil_value.lx": "6de45bcd85c048f023c547a64138891d0a9665b06f40aee2b21a32d50c640455",
@@ -610,6 +624,126 @@
             "column": 3,
             "line": 7,
             "offset": 96
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_for.lx": [
+      {
+        "code": "R1012",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 4,
+            "offset": 137
+          },
+          "file": "tests/cases/errors/any_slot_for.lx",
+          "start": {
+            "column": 5,
+            "line": 4,
+            "offset": 136
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index.lx": [
+      {
+        "code": "R1006",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 4,
+            "offset": 139
+          },
+          "file": "tests/cases/errors/any_slot_index.lx",
+          "start": {
+            "column": 9,
+            "line": 4,
+            "offset": 138
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index_set.lx": [
+      {
+        "code": "R1006",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 4,
+            "offset": 145
+          },
+          "file": "tests/cases/errors/any_slot_index_set.lx",
+          "start": {
+            "column": 3,
+            "line": 4,
+            "offset": 144
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_len.lx": [
+      {
+        "code": "R1000",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 5,
+            "offset": 197
+          },
+          "file": "tests/cases/errors/any_slot_len.lx",
+          "start": {
+            "column": 12,
+            "line": 5,
+            "offset": 196
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_match_enum.lx": [
+      {
+        "code": "R1014",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 6,
+            "offset": 150
+          },
+          "file": "tests/cases/errors/any_slot_match_enum.lx",
+          "start": {
+            "column": 1,
+            "line": 6,
+            "offset": 145
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_method.lx": [
+      {
+        "code": "R1014",
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 10,
+            "offset": 199
+          },
+          "file": "tests/cases/errors/any_slot_method.lx",
+          "start": {
+            "column": 9,
+            "line": 10,
+            "offset": 198
           }
         }
       }
@@ -3793,6 +3927,7 @@
     "tests/cases/any_interface.lx": "8a310fb42f369eeff02479035cf10aef39d013216258118faa5a55d7cdfaf4af",
     "tests/cases/any_logical.lx": "8e05e216131fc26e0c267c8e019763db0f103f42ad58b49222636e563f2dd275",
     "tests/cases/any_narrowing.lx": "922ad21effe44a3d4b660cd77964548cb7b10b1b23e11fd113d613e91b31b1c9",
+    "tests/cases/any_slot_match_literal.lx": "51b99d5233de2c67a63e6fc2fb33b2a5eade928dc4b507db7965c2189ad9b39a",
     "tests/cases/arguments_order.lx": "8ee6565bb28bc4bb5a2050abd47777545e86d838fc862e5a7cbd213376ebfabe",
     "tests/cases/arithmetic.lx": "a37f03fda004416e6498d27073c1c7a4ca8dd514b73545e7b53ec72eba4c571d",
     "tests/cases/assignment.lx": "ef1df9bee4453bc987c8c6937a6c0f11b25d8a1469ce1f1021454ce6c419bc22",
@@ -3855,6 +3990,12 @@
     "tests/cases/errors/any_member.lx": "59a68895b251a78ea74dcb54ad5c1a65001a6d5d0084a9c1c84d515a9726c4a5",
     "tests/cases/errors/any_narrowing_lost.lx": "b1b29e57c34817725c770ac3da5cda1fcc66d3f9e7bdbb705d7ed79f9d28f97b",
     "tests/cases/errors/any_set.lx": "0cd51483be6bcdc81854d7c7df6b04a90cac73f408114e33086d8210922baff8",
+    "tests/cases/errors/any_slot_for.lx": "22d196bcdca6929316b37f2440b4ba00715c0ee0ea00dddba7df106a4592cddd",
+    "tests/cases/errors/any_slot_index.lx": "02077be1a032d8f54895390d3e65dd026a1f6789be3d4d81d10be2577823a63f",
+    "tests/cases/errors/any_slot_index_set.lx": "7e1f42ba19252ebee6c2a95730d6340bc3b20abec3d71b3550a162c8d6017181",
+    "tests/cases/errors/any_slot_len.lx": "6471994457019faad5acbc50336ccfada8065120fff7882dc6505a40136bec18",
+    "tests/cases/errors/any_slot_match_enum.lx": "9f2b4733de16c249e011137641b8d35ada4dc1fb6d503a2222a9d185728ab790",
+    "tests/cases/errors/any_slot_method.lx": "644904784d89090aa8889f4b75be76f359c243da4268936ead3538941be67601",
     "tests/cases/errors/arity.lx": "d353f26c046d64b28d816e176014b29e804a18f3a591bf959eaa022cb9d3b1ef",
     "tests/cases/errors/arity_default_max.lx": "25203521cbbfa19fc408bbb9934dfefdb97bf61560ee5ad1083189a6b7928536",
     "tests/cases/errors/arity_default_min.lx": "befac530687dc047bb4128b22c41d1a4a9ecc7f8db0b9e5cb5a43e58c9dd553b",
@@ -3981,6 +4122,12 @@
     "tests/cases/generic_local_function_capture_outer.lx": "109eb8c2d23f886642341f291174fa888f29e77067d39ba6bb7af6fc14823636",
     "tests/cases/generic_local_shadow.lx": "1ba5520a8dcf3851dc90b1f04006a211ec1c90a9c27e4436b4514b3af1409aeb",
     "tests/cases/generics.lx": "afd9ae171106f85ea8e5bb705bfce12d83a775e471f7e2d7e9ae281c4bb5e5db",
+    "tests/cases/global_redeclare_annotation.lx": "6fa7a34db9f5b696de26ce3970dc456b99cd469cb40bf7fd10f78265e6ccd539",
+    "tests/cases/global_redeclare_any.lx": "e75a7ea7d1b92c751893007a106b061c6fdfa02db3f5e424a90b14007b20de4e",
+    "tests/cases/global_redeclare_any_chain.lx": "644128f956d4db00037f1575f9bd2c808ad70c3d3e6a26bc0b88f012f9c567f7",
+    "tests/cases/global_redeclare_no_init.lx": "854fee885f79ad0f70b5958d1636b60d8f511ab1eca3722cfd1a3bce96f786a2",
+    "tests/cases/global_redeclare_retype.lx": "062e9dc55c645c5c983bee233a17e33217129e60403c63bd32f6984e56e221a4",
+    "tests/cases/global_redeclare_typed_use.lx": "ae4233b325f0568436f2dd820329bd85f0d93620c322429ce4092c3a7800bcf8",
     "tests/cases/if_else.lx": "c1140f245117c8ee0ad8e8032742c97db04122d9443d3f68978ec06dff64fc8c",
     "tests/cases/if_while_parens.lx": "11d36795a07c3cc82f7d3c52fa50f9156288abdfdcafa79e0b41a95f4082c4e7",
     "tests/cases/inheritance.lx": "9f2c5552552470e51ee779860fb17c7130a6d2c18cf8913af081a6a62a389365",
@@ -4037,6 +4184,7 @@
     "tests/cases/narrowed_index.lx": "bce4df9713516854199112c5bd503176fe824f9942568fdb347613362b96387a",
     "tests/cases/narrowing_write_shape.lx": "201ea61c00839243638485f96ddbd1b688d8b52caa62d8083e34137dcf3840cd",
     "tests/cases/native_edges.lx": "e4887e86a08f47291b5b4e4fca0cbcdce38af8ad5f8ee647723388cda8d0f1d1",
+    "tests/cases/native_module_value.lx": "95b3ed77b6082a4ecbb57492a07573ce976ec6fd32f284036e0424efbd907baa",
     "tests/cases/nested_destructure.lx": "7165e2654b8ed9b0886893490b5c3c9732dcdf48b72500dc5d169964343538d3",
     "tests/cases/nil_aware.lx": "14cc9197b719c3f0239015c21c41c77ec409db11cc77df9ed487d0dbb139c5e1",
     "tests/cases/nil_value.lx": "1c367e85da90e2929650137ffd5c8a429afb9e930aec390752a8415a24ff782b",

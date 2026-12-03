@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `match` com literais sobre o nil do slot `Any` é comparação dinâmica (#388).
+var s: String
+match s {
+  "a" => print(1)
+  _ => print(2)
+}
+var i: Int
+match i {
+  1 => print(3)
+  _ => print(4)
+}
+var b: Bool
+match b {
+  true => print(5)
+  _ => print(6)
+}
+# expect: 2
+# expect: 4
+# expect: 6

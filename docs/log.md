@@ -2267,4 +2267,11 @@ Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`;
 - `docs/tech/test-report.md` — **no-change**: #374/#375/#376 mudaram o envelope de
   diagnósticos e o run, não o envelope `test --json` nem o schema `test-report-v1`.
 
+## 2026-12-02 — backend: nomes/representação (#388)
+
+- `docs/spec/semantica.md` — **updated**: lacuna declarada do backend para redeclaração
+  global que muda a representação do nome (E4001), reuso do slot `Any` e alias de valor
+  nativo.
+- `docs/spec/garantias.md` — **updated** (gerado): corpus 297/7 PENDING.
+
 <!-- triaged: eb3f7d0 -->

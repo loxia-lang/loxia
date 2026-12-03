@@ -36,8 +36,10 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
+from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.ty import ANY as TY_ANY
 from loxia_core.frontend.ty import BOOL as TY_BOOL
@@ -210,12 +212,25 @@ class OptionalLowering(LoweringBase):
             raise _unsupported("Type information for an expression", line)
         return self._type_desc(ty, line)
 
-    def _narrowed(self, expr: TExpr, value: Value, line: int | None) -> Value:
+    def _narrowed(
+        self,
+        expr: TExpr,
+        value: Value,
+        line: int | None,
+        *,
+        failure: tuple[Span | None, str, Code] | None = None,
+    ) -> Value:
         """Desembrulha `Any` quando o checker publicou um tipo estreitado.
 
         O checker refina `a is C`/`a != nil`, mas o slot continua guardando o box de
         `Any`; o tipo estreitado só existe no ponto de uso. Sem o unbox, um programa
         check-limpo (`if (a is C) { a.m() }`) emitiria R1014 no binário (I1).
+
+        `failure` existe porque a leitura de um slot `Any` também pode carregar `nil`
+        (variável anotada sem inicializador) ou uma tag diferente da estática: o
+        caminho tipado não pode desreferenciar o payload antes de checar a tag. Quando
+        a tag não casa, o binário emite a mesma mensagem/código que o tree-walk no
+        ponto do erro, em vez de segfaultar.
         """
         if value.ty is not ValueType.ANY:
             return value
@@ -225,7 +240,39 @@ class OptionalLowering(LoweringBase):
         desc = self._type_desc(narrowed, line)
         if desc.ty is ValueType.ANY:
             return value
+        if (
+            failure is not None
+            and not desc.optional
+            and expr.storage_ty is not None
+            and expr.storage_ty != TY_ANY
+            and expr.storage_ty == narrowed
+        ):
+            # Só o tipo estático igual ao de armazenamento indica uma leitura direta
+            # de um slot `Any` (anotado sem inicializador): aí o valor pode ser nil.
+            # Um tipo estreitado (`is`/`as`) já teve a tag verificada no runtime.
+            span, message, code = failure
+            self._require_any_tag(value, desc.ty, span, message, code)
         return self._unbox_any(value, desc, line)
+
+    def _require_any_tag(
+        self,
+        value: Value,
+        ty: ValueType,
+        span: Span | None,
+        message: str,
+        code: Code,
+    ) -> None:
+        """Ramifica para `_poison` quando a tag do box não é a esperada."""
+        tag = self.builder.extract_value(value.llvm, 0)
+        expected = llvm_ir.constant(_INT, self._any_tag(ty, self._line(span)))
+        ok = self._control.new_block(self._function_ir, "any.ok")
+        bad = self._control.new_block(self._function_ir, "any.bad")
+        self.builder.cbranch(self.builder.icmp_signed("==", tag, expected), ok, bad)
+
+        self.builder = llvm_ir.builder(bad)
+        self._poison(span, message, code=code)
+
+        self.builder = llvm_ir.builder(ok)
 
     def _storage_llvm_type(self, desc: TypeDesc) -> Any:
         if not desc.optional:
@@ -422,7 +469,7 @@ class OptionalLowering(LoweringBase):
             ValueType.BYTES: ANY_TAG_BYTES,
         }.get(ty)
         if tag is None:
-            raise _unsupported(f"Boxing {ty.name}", line)
+            raise _unsupported(f"Boxing {desc_name(TypeDesc(ty))}", line)
         return tag
 
     def _box_optional(self, value: Value, line: int | None) -> Value:
@@ -570,13 +617,26 @@ class OptionalLowering(LoweringBase):
         if value.error or (source is not None and source.storage_ty is TY_ERROR):
             return self._zero_desc(expected)
 
+        if (
+            value.ty is ValueType.ANY
+            and value.uninitialized_any
+            and expected.ty is not ValueType.ANY
+            and not expected.optional
+        ):
+            # O tree-walk deixa o nil de `var g: Int` fluir para argumento/retorno
+            # tipado; o binário não tem representação para isso (argumento/retorno
+            # são tipados). Recusar é a lacuna declarada, não adivinhar.
+            raise _unsupported(
+                f"Using a possibly uninitialized value as {desc_name(expected)}", line
+            )
+
         if expected.interface_name is not None:
             return self._coerce_interface(value, expected, line)
 
         if expected.ty is ValueType.NIL:
             if value.ty is ValueType.NIL:
                 return value
-            raise BackendError(f"Can't use {value.ty.name} where Nil is expected.", line)
+            raise BackendError(f"Can't use {desc_name(value.desc)} where Nil is expected.", line)
 
         if expected.ty is ValueType.ANY:
             return self._box_value(value, line)
@@ -606,7 +666,7 @@ class OptionalLowering(LoweringBase):
                     ),
                 ):
                     raise BackendError(
-                        f"Can't use {value.ty.name}? where {expected.ty.name}? is expected.",
+                        f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                         line,
                     )
                 return value
@@ -623,13 +683,13 @@ class OptionalLowering(LoweringBase):
                 ),
             ):
                 raise BackendError(
-                    f"Can't use {value.ty.name} where {expected.ty.name}? is expected.",
+                    f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                     line,
                 )
             return self._some(expected, value)
 
         if value.ty is ValueType.NIL:
-            raise BackendError(f"Can't use nil where {expected.ty.name} is expected.", line)
+            raise BackendError(f"Can't use nil where {desc_name(expected)} is expected.", line)
 
         if value.optional:
             inner = TypeDesc(
@@ -641,7 +701,7 @@ class OptionalLowering(LoweringBase):
             )
             if not self._compatible(inner, expected):
                 raise BackendError(
-                    f"Can't use {value.ty.name}? where {expected.ty.name} is expected.",
+                    f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                     line,
                 )
             return self._unwrap(value, line or 0, "Can't use nil value.")
@@ -659,7 +719,7 @@ class OptionalLowering(LoweringBase):
             if value.ty is ValueType.FUNCTION or expected.ty is ValueType.FUNCTION:
                 raise _unsupported("Function type variance", line)
             raise BackendError(
-                f"Can't use {value.ty.name} where {expected.ty.name} is expected.",
+                f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                 line,
             )
         return value
@@ -720,7 +780,7 @@ class OptionalLowering(LoweringBase):
             if value.optional:
                 if value.ty is not ValueType.INSTANCE:
                     raise BackendError(
-                        f"Can't use {value.ty.name}? where {expected.ty.name}? is expected.",
+                        f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                         line,
                     )
                 return Value(
@@ -733,7 +793,7 @@ class OptionalLowering(LoweringBase):
                 )
             if value.ty is not ValueType.INSTANCE:
                 raise BackendError(
-                    f"Can't use {value.ty.name} where {expected.ty.name}? is expected.",
+                    f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                     line,
                 )
             return self._some(
@@ -746,7 +806,7 @@ class OptionalLowering(LoweringBase):
             )
 
         if value.ty is ValueType.NIL:
-            raise BackendError(f"Can't use nil where {expected.ty.name} is expected.", line)
+            raise BackendError(f"Can't use nil where {desc_name(expected)} is expected.", line)
         if value.optional:
             unwrapped = self._unwrap(value, line or 0, "Can't use nil value.")
             return self._coerce_interface(unwrapped, expected, line)
@@ -754,7 +814,7 @@ class OptionalLowering(LoweringBase):
             return self._unbox_value(value.llvm, inner, line)
         if value.ty is not ValueType.INSTANCE:
             raise BackendError(
-                f"Can't use {value.ty.name} where {expected.ty.name} is expected.",
+                f"Can't use {desc_name(value.desc)} where {desc_name(expected)} is expected.",
                 line,
             )
         return Value(

@@ -14,6 +14,7 @@ representação falha com 65 explícito, nunca com lowering silencioso.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from loxia_core.diagnostics.codes import Code
@@ -52,6 +53,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
     merge_callable_metadata,
 )
 from loxia_core.backend.lower_optionals import OptionalLowering
@@ -63,6 +65,9 @@ from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import (
+    ANY as TY_ANY,
+)
+from loxia_core.frontend.ty import (
     NIL as TY_NIL,
 )
 from loxia_core.frontend.ty import (
@@ -72,11 +77,13 @@ from loxia_core.thir import (
     Decl,
     DeclId,
     FnId,
+    Storage,
     TClass,
     TExpr,
     TFunction,
     TModule,
     TStmt,
+    TVar,
     decl_table,
 )
 from loxia_core.thir import (
@@ -283,6 +290,9 @@ class Lowerer(
         self._interface_method_infos: dict[str, dict[str, FunctionInfo]] = {}
         self._interface_default_closures: dict[str, dict[str, Value]] = {}
         self._interface_default_globals: dict[DeclId, dict[str, Any]] = {}
+        # Nome global cujas leituras são todas `Any`: é dinâmico, então qualquer
+        # redeclaração cabe no slot (não há leitura tipada para divergir).
+        self._global_reads_all_any: dict[DeclId, bool] = {}
         self._interface_thunks: dict[tuple[str, str], Any] = {}
         self._emitted_generic_classes: set[str] = set()
         self._pending_generic_classes: list[ClassLayout] = []
@@ -297,6 +307,7 @@ class Lowerer(
 
     def lower(self) -> None:
         statements = self.thir.statements
+        self._global_reads_all_any = _global_reads_all_any(self.thir)
         self._prepare_generics(statements)
         self._prepare_enums(statements)
         self._prepare_exception_classes()
@@ -1573,7 +1584,7 @@ class Lowerer(
             return TypeDesc(ValueType.INSTANCE)
 
         raise BackendError(
-            f"Ternary branches are {left.ty.name} and {right.ty.name}; "
+            f"Ternary branches are {desc_name(left.desc)} and {desc_name(right.desc)}; "
             "union types are not supported by the backend yet.",
             line,
             code=Code.BACKEND_UNSUPPORTED,
@@ -1790,8 +1801,8 @@ class Lowerer(
 
         if common is None:
             raise BackendError(
-                f"Operands of '{operator.name.lower()}' are {left.ty.name} and "
-                f"{right.ty.name}; union types are not supported by the backend "
+                f"Operands of '{operator.name.lower()}' are {desc_name(left.desc)} and "
+                f"{desc_name(right.desc)}; union types are not supported by the backend "
                 "yet.",
                 self._line(expr.op_span),
             )
@@ -2013,3 +2024,28 @@ def lower_program(
         sandbox=sandbox,
     ).lower()
     return ir_module
+
+
+def _global_reads_all_any(module: TModule) -> dict[DeclId, bool]:
+    """Mapeia `DeclId` global -> True quando toda leitura é `Any` (nome dinâmico)."""
+    seen: dict[DeclId, bool] = {}
+
+    def walk(node: object) -> None:
+        if isinstance(node, TVar):
+            ref = node.ref
+            if ref.storage is Storage.GLOBAL and ref.decl is not None:
+                concrete = node.ty is not None and node.ty != TY_ANY
+                seen[ref.decl] = seen.get(ref.decl, True) and not concrete
+        if node is None or isinstance(node, (str, bytes, int, float, bool)):
+            return
+        if isinstance(node, (tuple, list)):
+            for item in node:
+                walk(item)
+            return
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for field in dataclasses.fields(node):
+                walk(getattr(node, field.name))
+
+    for statement in module.statements:
+        walk(statement)
+    return seen

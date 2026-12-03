@@ -19,6 +19,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend.ty import ListTy, MapTy
@@ -187,7 +188,14 @@ class ContainerLowering(LoweringBase):
 
     def _list_get(self, expr: Index) -> Value:
         obj = self._narrowed(
-            expr.receiver, self._expr(expr.receiver), self._line(expr.bracket_span)
+            expr.receiver,
+            self._expr(expr.receiver),
+            self._line(expr.bracket_span),
+            failure=(
+                expr.bracket_span,
+                "Only lists and maps can be indexed.",
+                Code.RUNTIME_OPERANDS,
+            ),
         )
         if obj.ty is ValueType.TUPLE:
             return self._tuple_get(expr, obj)
@@ -249,7 +257,14 @@ class ContainerLowering(LoweringBase):
 
     def _list_set(self, expr: IndexSet) -> Value:
         obj = self._narrowed(
-            expr.receiver, self._expr(expr.receiver), self._line(expr.bracket_span)
+            expr.receiver,
+            self._expr(expr.receiver),
+            self._line(expr.bracket_span),
+            failure=(
+                expr.bracket_span,
+                "Only lists and maps can be indexed.",
+                Code.RUNTIME_OPERANDS,
+            ),
         )
         if obj.ty is ValueType.MAP:
             _key_desc, value_desc = self._map_types(expr.receiver, self._line(expr.bracket_span))
@@ -493,7 +508,7 @@ class ContainerLowering(LoweringBase):
                 case ValueType.NIL:
                     return Value(ValueType.NIL)
                 case _:
-                    raise _unsupported(f"List element type '{inner.ty.name}'", line)
+                    raise _unsupported(f"List element type '{desc_name(inner)}'", line)
 
         if desc.ty is ValueType.NIL:
             return Value(ValueType.NIL)

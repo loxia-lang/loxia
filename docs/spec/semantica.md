@@ -148,6 +148,14 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
 - A global `val` **cannot be redeclared** (`val x = 1; var x = 2;`): runtime error
   `Can't redeclare immutable variable 'x'.` A global `var` remains redeclarable; `var`
   followed by `val` is allowed and the name becomes immutable.
+- Backend limit (declared gap, [`E4001`](erros.md)): a global redeclaration that changes the
+  name's representation is refused (`var x = 1; var x = 2.5`). Redeclaring with the same
+  annotated type compiles and reuses the `Any` slot of an uninitialized declaration
+  (`var g: Int; var g = 5`). A name whose reads are all `Any` is dynamic, so it accepts any
+  value (`var a: Any = 1; var a: Any = "x"; var a: Any = 2.0`). A redeclaration without an
+  initializer stores the slot's `nil`; a read of that possibly-`nil` **global** in a typed
+  position (argument, return, field) is refused, because the binary's argument and return
+  slots are typed while the interpreter lets the `nil` flow.
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).
 - Nested blocks may **shadow** names from outer scopes (including `val`).
@@ -604,7 +612,8 @@ print(a is fn(Int) -> Int)   # false: `Any` takes two words, `Int` takes one
 the checker decides (`E3013` when incompatible); from `Any`/a union a mismatch is `R1011` in
 both engines. `if (x is fn(...))` narrows to the function type and the call uses the target
 signature. User functions, lambdas, methods, bound methods and interface defaults are
-supported; native values (already `E4001`), generic functions and **class objects** are
+supported; native values (already `E4001`, including an alias such as `val m = math` or
+`val d = digest`), generic functions and **class objects** are
 not: a class object is a nominal value, not a function value
 ([ADR-0150](../adr/0150-objeto-de-classe-nao-e-valor-de-funcao.md)). Optional function
 types `(fn(...))?` work for present values,

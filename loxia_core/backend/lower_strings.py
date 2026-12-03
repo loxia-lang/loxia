@@ -15,6 +15,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.thir import (
@@ -128,7 +129,7 @@ class StringLowering(LoweringBase):
                 function = self._function("lox_str_nil", _I8_PTR, [])
                 return Value(ValueType.STRING, self.builder.call(function, []))
             case _:
-                raise _unsupported(f"String conversion for {value.ty.name}", None)
+                raise _unsupported(f"String conversion for {desc_name(value.desc)}", None)
 
     def _to_string_optional(self, value: Value) -> Value:
         tag = self._optional_tag(value)
@@ -224,7 +225,16 @@ class StringLowering(LoweringBase):
 
     def _len(self, expr: Call) -> Value:
         arguments = [
-            self._narrowed(argument, self._expr(argument), self._line(expr.paren_span))
+            self._narrowed(
+                argument,
+                self._expr(argument),
+                self._line(expr.paren_span),
+                failure=(
+                    expr.paren_span,
+                    "len() expects a string, a list or a map.",
+                    Code.RUNTIME_ERROR,
+                ),
+            )
             for argument in expr.arguments
         ]
         if len(arguments) != 1:
