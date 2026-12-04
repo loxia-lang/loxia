@@ -103,6 +103,43 @@ Dependências que não podem ser ignoradas:
 - **F6 é o maior risco.** Se escorregar, o Nível 1 do self-host já está entregue e o Python
   só não foi totalmente aposentado.
 
+### Condução da F4 (2026-12-04)
+
+A F4 é uma fase de meses: nove fatias, cada uma com um compilador que cresce por cima da
+anterior. A condução foi fechada antes da S1 para o handoff não depender de memória:
+
+- **Uma subissue por fatia, sessão nova por fatia, sequencial.** S2–S6 editam o mesmo
+  artefato (o writer C, a tabela de suporte e a chave de cache), então sessões paralelas
+  compram calendário e pagam em conflito e drift de contrato. A subissue carrega o contrato
+  (escopo, aceite numérico, recusas esperadas, arquivos, dependência, estado do emissor);
+  a sessão seguinte começa por ela e pela página de estado.
+- **PR por fatia (ou por parte) direto em `dev`, por squash, sem branch de integração.**
+  Cada fatia termina com `dev` verde e recusa explícita para todo nó ainda não suportado,
+  porque `E4001` é o contrato. Converge por PR, modo completo nas fatias de risco (S1, S2,
+  S4, S5, S6, S8, S9) e leve nas de escala (S3, S7); o fechamento de fatia ganha um re-check
+  curto contra o contrato.
+- **Estado do emissor versionado.** `docs/tech/f4-emissor.md` (tabela construto → estratégia
+  → estado) e `tests/c_backend/coverage.json` (ledger de cobertura, `make c-coverage`,
+  monotônico) são os artefatos que a sessão nova lê antes de escrever código.
+- **Parâmetros fechados:** bootstrap **comportamental** (ADR-0171 §10), G2 **7 dias + 2 h**
+  (ADR-0159), matriz **gcc ≥ 11 / clang ≥ 14** (ADR-0171), freeze do backend no G3
+  ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md), `loxia_core/backend/**` + driver,
+  `--emit=ll` depreciado até o G5).
+- **A escada de cobertura é o indicador:** 17 → 21 → 26 → 31 construtos (30% → 58% → 90% →
+  100% do corpus), não semanas.
+
+| Fatia | Entrega | Aceite | Estado |
+| --- | --- | --- | --- |
+| S1 | payload THIR v1 + driver + `--emit=c` (recusa) | payload canônico byte a byte; recusa `E4001` nos 393; cache e determinismo | em andamento |
+| S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos (~30%) | a abrir |
+| S3 | escalares, strings/`Bytes`, bordas numéricas | L0–L2 verdes; UBSan e `-O0`/`-O2` | a abrir |
+| S4 | expressões, controle, closures, `alloca`, chamada indireta | 21 construtos (~58%) | a abrir |
+| S5 | funções, classes/vtables, interfaces/enums | 26 construtos (~90%) | a abrir |
+| S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir |
+| S7 | runtime, GC, `lox_keep`, host calls | coleta forçada verde; 64 MiB; 10 k chamadas | a abrir |
+| S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | a abrir |
+| S9 | G1–G4 | 393/393, G2, G3 default, G4 docs/freeze | a abrir |
+
 ### Triagem de issues vs freeze (2026-12-02)
 
 O [ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela a superfície
