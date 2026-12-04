@@ -304,6 +304,11 @@ class GenericLowering(LoweringBase):
             actual = expr.arguments[index].storage_ty
             if actual is None:
                 raise _unsupported("Generic lambda argument type", self._line(expr.paren_span))
+            # Substitui antes de montar o `mapping`: dentro de uma função genérica o
+            # argumento pode ser o `TyVar` do chamador com o mesmo nome do parâmetro da
+            # lambda (`T`). Guardar `T -> T` no `_type_subst` faz `_type_desc` recursar
+            # até `RecursionError` (#409); `T -> Int` é a instanciação real.
+            actual = self._subst_ty(actual)
             if isinstance(parameter, TyVar):
                 mapping[parameter.name] = actual
         if any(variable.name not in mapping for variable in generic.type_params):
