@@ -1,0 +1,12 @@
+# Fn aninhada emitida dentro de um `finally` ativo: a guarda de reentrância do
+# contexto não pode engolir nem reemitir o `finally` ao baixar a função aninhada.
+fn f() -> Int {
+  try {
+    return 1
+  } finally {
+    val g = fn() => 2
+    print(g()) # expect: 2
+  }
+}
+
+print(f()) # expect: 1

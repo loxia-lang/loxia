@@ -240,3 +240,26 @@ def test_binding_frames_are_never_indexed_by_name() -> None:
             if ".name" in index or isinstance(node.slice, ast.Constant):
                 offenders.append(f"{path.relative_to(ROOT)}: {frame}[{index}]")
     assert not offenders, "frame de binding indexado por nome:\n" + "\n".join(offenders)
+
+
+def test_backend_never_keys_by_python_object_identity() -> None:
+    """`id()` como chave/identidade prende uma regra ao processo CPython (#391).
+
+    FnId/DeclId e o `Ty` estrutural são as identidades do THIR; um `id(objeto)` em
+    cache, set de reentrância ou tabela volta a depender do endereço, o que a
+    migração da F2 e o congelamento 1.4 proíbem.
+    """
+    offenders: list[str] = []
+    for path in _backend_modules():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "id"
+            ):
+                offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}: id(...)")
+    assert not offenders, (
+        "o lowering voltou a usar id() como identidade (use FnId/DeclId ou o Ty "
+        "estrutural):\n" + "\n".join(offenders)
+    )
