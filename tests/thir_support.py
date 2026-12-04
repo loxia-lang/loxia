@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import importlib.util
-import shutil
 import subprocess
 import tempfile
 from functools import lru_cache
@@ -29,25 +28,47 @@ def missing_toolchain() -> str | None:
     """Motivo da ausência da toolchain nativa, ou `None` se ela está completa.
 
     O probe é o mesmo do backend: llvmlite importável, um compilador C e `libgc` para
-    linkar. O resultado é memoizado: o harness e os testes chamam uma vez por processo.
+    linkar. O compilador é resolvido pela regra do driver (`$CC` primeiro), não por um
+    `cc` encontrado à parte: com `CC=/bin/false` o probe tem de falhar e o teste que
+    depende do link tem de pular, em vez de falhar dentro do build. O resultado é
+    memoizado: o harness e os testes chamam uma vez por processo.
     """
     if importlib.util.find_spec("llvmlite") is None:
         return "llvmlite não instalado; rode `uv sync --extra llvm`"
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = _compiler()
     if compiler is None:
         return "nenhum compilador C encontrado (cc, clang ou gcc)"
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
         source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
-        done = subprocess.run(
-            [compiler, str(source), "-lgc", "-o", str(binary)],
-            capture_output=True,
-            check=False,
-        )
-    if done.returncode != 0:
-        return "libgc não encontrada (instale libgc-dev)"
+        try:
+            done = subprocess.run(
+                [compiler, str(source), "-lgc", "-o", str(binary)],
+                capture_output=True,
+                check=False,
+            )
+        except OSError as error:
+            return f"o compilador C '{compiler}' não executou: {error}"
+        if done.returncode != 0:
+            return (
+                f"o compilador C '{compiler}' falhou no probe (exit {done.returncode}); "
+                "ajuste $CC ou instale libgc-dev"
+            )
+        if not binary.exists():
+            return f"o compilador C '{compiler}' não produziu o probe; ajuste $CC"
     return None
+
+
+def _compiler() -> str | None:
+    """Compilador C com a mesma regra do driver: `$CC`, depois cc/clang/gcc."""
+    from loxia_core.backend.driver import _compiler as driver_compiler
+    from loxia_core.backend.lower_model import BackendError
+
+    try:
+        return driver_compiler()
+    except BackendError:
+        return None
 
 
 def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], Checker]:
