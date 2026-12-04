@@ -19,10 +19,12 @@ from tests.c_backend_harness import (
     CONSTRUCT_FIXTURE,
     DIFFERENTIAL,
     MANIFEST,
+    S2_CONSTRUCTS,
     Toolchain,
     classify,
     corpus_hash,
     emit,
+    fixture_constructs,
     manifest,
     measure,
 )
@@ -71,6 +73,23 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 
 
 @pytest.mark.c_harness
+def test_registro_de_construtos_bate_com_o_fixture() -> None:
+    markers = fixture_constructs()
+
+    assert len(markers) == len(set(markers)) == 17
+    assert set(markers) == set(S2_CONSTRUCTS)
+
+
+@pytest.mark.c_harness
+def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
+    """Cada marcador precisa estar no C emitido como uma operação real (amostra)."""
+    result = emit(CONSTRUCT_FIXTURE)
+    assert result.returncode == 0, result.stderr
+    for fragment in ("lox_str_concat", "lox_float_div", "lox_shift", "lox_str_len"):
+        assert fragment in result.stdout, fragment
+
+
+@pytest.mark.c_harness
 @pytest.mark.parametrize("case", DIFFERENTIAL, ids=[_id(case) for case in DIFFERENTIAL])
 def test_diferencial_do_corpus(case: Path, toolchain: Toolchain) -> None:
     outcome = classify(case, toolchain)
@@ -110,6 +129,10 @@ def test_manifesto_de_digest_esta_atualizado() -> None:
     payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
     assert payload["cases"] == expected
+    latest = json.loads(LEDGER.read_text(encoding="utf-8"))["entries"][-1]
+    assert len(expected) == latest["cases_emitted"]
+    assert "tests/cases/global_redeclare_any.lx" in expected
+    assert "tests/cases/global_redeclare_retype.lx" in expected
 
 
 @pytest.mark.c_harness

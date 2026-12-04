@@ -194,8 +194,8 @@ exatamente o que esta decisão preserva.
      casos com um emissor ingênuo sobre IR já rebaixado (e `phi`/`alloca` inclusive). O
      compilador THIR→C reconstrói o lowering de classes, closures e containers: o perfil de
      esforço é outro. O denominador de 31 construtos continua; a S2 cobre 17 e a cobertura
-     é **medida** (38 casos emitidos = 12,5% dos 305 diferenciais; 142/430 idênticos contando
-     os 104 de front-end). O alvo de 30% **emitido** migra para S3/S4; a #418 e este ADR
+     é **medida** (38 casos emitidos no corpus total: 36 dos 305 diferenciais + 2
+     `PENDING` que o emissor C aceita; 142/430 idênticos contando os 104 de front-end). O alvo de 30% **emitido** migra para S3/S4; a #418 e este ADR
      registram a re-baseline.
   3. **ABI.** A tabela de `sizeof`/`offsetof` é gerada por `tools/c_abi.py` a partir do
      header e versionada em `abi_gen.lx`; o C gerado emite os `_Static_assert` e o emissor

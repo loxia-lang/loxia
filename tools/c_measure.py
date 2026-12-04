@@ -41,6 +41,7 @@ def notes(measurement: Measurement) -> str:
         "S2 medido: ABI gerada com _Static_assert, modelo/writer C11 (blocos/goto), "
         "subset escalar/controle e harness completo (flags estritas, UBSan, -O0/-O2, "
         "digest). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; "
+        "o manifesto de digest cobre todos os casos emitidos (inclusive PENDING aceitos); "
         f"cases_identical inclui os {measurement.front_end} casos de front-end (check/"
         "sintaxe) que falham antes do compilador. O alvo de 30% do ADR-0171 foi "
         "re-baselizado: o custo do THIR→C não é o do emissor ingênuo sobre IR."

@@ -14,6 +14,7 @@ fora de `make check`/`make test`.
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,13 +24,35 @@ from pathlib import Path
 from loxia_core.native_build import compiler_binary
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE
 from tests.inprocess import Result, run_cli
+from tests.runner import requirements
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES: tuple[Path, ...] = tuple(sorted((ROOT / "tests" / "cases").rglob("*.lx")))
 DIFFERENTIAL: tuple[Path, ...] = tuple(
     sorted({ROOT / case for level in LEVELS.values() for case in level})
 )
-CONSTRUCTS = 17
+# Registro dos 17 construtos da S2 (ADR-0171, ladder de 31). O fixture marca cada um
+# com `# construct: <nome>`; a contagem do ledger é derivada do fixture, nunca fixa.
+S2_CONSTRUCTS: tuple[str, ...] = (
+    "module",
+    "global",
+    "local",
+    "assign",
+    "const-nil",
+    "const-bool",
+    "const-int",
+    "const-float",
+    "const-string",
+    "unary",
+    "arithmetic",
+    "comparison",
+    "equality",
+    "logical",
+    "native-call",
+    "control",
+    "discard",
+)
+CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
 MANIFEST = ROOT / "tests" / "c_backend" / "manifest.json"
 
@@ -104,7 +127,21 @@ def corpus_hash() -> str:
 
 
 def oracle(case: Path) -> Result:
-    """Oráculo normativo: o tree-walk congelado."""
+    """Oráculo normativo: o tree-walk congelado.
+
+    Casos `# requires: rust` rodam num processo novo: o binding `ctypes` do motor de
+    regex é global e handles de um programa sobreviveriam ao próximo (#239).
+    """
+    if "rust" in requirements(case.read_text(encoding="utf-8")):
+        completed = subprocess.run(
+            [sys.executable, str(ROOT / "main.py"), "--engine=tree", str(case)],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            timeout=180,
+            check=False,
+        )
+        return Result(completed.returncode, completed.stdout, completed.stderr)
     return run_cli("--engine=tree", str(case), cwd=ROOT)
 
 
@@ -301,7 +338,14 @@ def measure(toolchain: Toolchain | None = None) -> Measurement:
     emitted = sum(1 for item in outcomes if item.emitted)
     refusals = sum(1 for item in outcomes if item.status == "refusal")
     divergences = [item for item in outcomes if item.status == "divergence"]
-    constructs = CONSTRUCTS if fixture.status == "identical" and fixture.emitted else 0
+    markers = set(fixture_constructs())
+    fixture_ok = (
+        fixture.status == "identical"
+        and fixture.emitted
+        and markers == set(S2_CONSTRUCTS)
+        and len(markers) == len(S2_CONSTRUCTS)
+    )
+    constructs = len(S2_CONSTRUCTS) if fixture_ok else 0
     findings = tuple(f"{item.case}: {item.detail}" for item in divergences)
     if fixture.status == "divergence":
         findings = (*findings, f"construct fixture: {fixture.detail}")
@@ -326,9 +370,19 @@ def c_digest(case: Path) -> str | None:
     return hashlib.sha256(result.stdout.encode("utf-8")).hexdigest()
 
 
+def fixture_constructs() -> tuple[str, ...]:
+    """Marcadores `# construct:` declarados no fixture, na ordem do arquivo."""
+    return tuple(CONSTRUCT_MARKER.findall(CONSTRUCT_FIXTURE.read_text(encoding="utf-8")))
+
+
 def manifest() -> dict[str, str]:
+    """Digest de todo caso que o compilador emite (não só os diferenciais).
+
+    O denominador do `cases_emitted` é o corpus de 430; um caso `PENDING` aceito pelo
+    emissor C também precisa de digest, senão o determinismo dele não é policiado.
+    """
     digests: dict[str, str] = {}
-    for case in DIFFERENTIAL:
+    for case in CASES:
         digest = c_digest(case)
         if digest is not None:
             digests[case.relative_to(ROOT).as_posix()] = digest

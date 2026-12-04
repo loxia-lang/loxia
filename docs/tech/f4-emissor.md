@@ -130,8 +130,11 @@ Measured on 2026-12-04 (`make c-measure`, ledger S2):
 | divergences | 0 |
 | constructs | 17/31 |
 
-The emitter coverage is the **38 emitted** cases (12.5% of the 305 differential cases); the
-142 also counts the compile-error/syntax cases, which never reach the compiler. The ADR's
+The emitter coverage is the **38 emitted** cases: **36 of the 305 differential cases
+(11.8%)** plus 2 `PENDING` cases the C emitter accepts (`38/430 = 8.8%` of the whole
+corpus). `cases_identical` counts emitted + front-end; the ledger keeps `cases_emitted`
+as the emitter coverage and never conflates the two. The 142 also counts the
+compile-error/syntax cases, which never reach the compiler. The ADR's
 "17 constructs ⇒ ~30% of the corpus" was measured over the textual IR of 288 cases with a
 naive IR-to-C emitter; the THIR→C compiler reconstructs the lowering, so the S2 subset is
 smaller and the 30%-emitted milestone moves to S3/S4 (ADR-0171 amendment, 2026-12-04).

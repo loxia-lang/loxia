@@ -261,6 +261,92 @@ def test_payload_contrato_e4002(tmp_path: Path, toolchain: None) -> None:
         assert "Traceback" not in result.stderr
 
 
+def _raw_payload(statements: list[dict[str, object]]) -> str:
+    return json.dumps(
+        {
+            "k": "TModule",
+            "schema_version": 1,
+            "source_path": "p.lx",
+            "statements": statements,
+            "decls": [],
+            "instances": [],
+            "type_aliases": [],
+            "entry": None,
+        }
+    )
+
+
+def _span() -> dict[str, object]:
+    return {
+        "file": "p.lx",
+        "start": {"line": 1, "column": 1, "offset": 0},
+        "end": {"line": 1, "column": 2, "offset": 1},
+    }
+
+
+@pytest.mark.backend
+def test_payload_com_slot_desconhecido_e_e4002(tmp_path: Path, toolchain: None) -> None:
+    """Payload schema-1 com um `decl` fora de `decls`: E4002, nunca crash/C parcial."""
+    binary = c_backend.Compiler().ensure()
+    assert binary is not None
+    ty = {"k": "prim", "name": "Int"}
+    expression = {
+        "k": "TVar",
+        "ref": {"k": "Ref", "storage": "LOCAL", "decl": 99, "name": "x"},
+        "ty": ty,
+        "storage_ty": ty,
+        "span": _span(),
+    }
+    payload = tmp_path / "slot.json"
+    payload.write_text(
+        _raw_payload([{"k": "TExprStmt", "expression": expression, "span": _span()}]),
+        encoding="utf-8",
+    )
+    output = tmp_path / "slot.c"
+
+    result = subprocess.run(
+        [str(binary), "--out", str(output), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 65
+    assert "E4002" in result.stderr
+    assert "undeclared slot" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not output.exists()
+
+
+@pytest.mark.backend
+def test_payload_sem_tipo_e_e4001_com_site(tmp_path: Path, toolchain: None) -> None:
+    """Nó sem `ty` é lacuna declarada com o site, não erro de tipo no lowering."""
+    binary = c_backend.Compiler().ensure()
+    assert binary is not None
+    expression = {"k": "TConst", "value": 1, "span": _span()}
+    payload = tmp_path / "untyped.json"
+    payload.write_text(
+        _raw_payload([{"k": "TExprStmt", "expression": expression, "span": _span()}]),
+        encoding="utf-8",
+    )
+    output = tmp_path / "untyped.c"
+
+    result = subprocess.run(
+        [str(binary), "--out", str(output), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 65
+    assert "E4001" in result.stderr
+    assert "p.lx:1:1:" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not output.exists()
+
+
 @pytest.mark.backend
 def test_sem_payload_e_e4002(tmp_path: Path, toolchain: None) -> None:
     binary = c_backend.Compiler().ensure()

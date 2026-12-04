@@ -2344,7 +2344,7 @@ emite C11 para o subset declarado e entrega o harness de verificação; a emenda
 re-baseliza o alvo de 30% (emissor THIR→C ≠ emissor ingênuo sobre IR).
 
 - `docs/tech/f4-emissor.md` — **updated**: tabela de estado da S2, protocolo `--out`/stdout,
-  ABI gerada, subset declarado, tabela de nós por fatia, medição 142/430 (38 emitidos) e o
+  ABI gerada, subset declarado, tabela de nós por fatia, medição 142/430 (38 emitidos; 36 diferenciais + 2 PENDING) e o
   harness (flags estritas, UBSan, `-O0`/`-O2`, digest, perturbação do header).
 - `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-04): saída, métrica,
   aritmética de release (`uint64_t`) e ABI gerada.
