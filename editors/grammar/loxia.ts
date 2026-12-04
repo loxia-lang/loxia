@@ -271,7 +271,7 @@ const grammar = {
       "name": "support.class.builtin.loxia"
     },
     "builtin-function": {
-      "match": "\\b(?:args|charCodeAt|chars|fromCodePoint|fs|io|join|len|math|os|print|range|repr|str|substr|time)\\b",
+      "match": "\\b(?:args|charCodeAt|chars|digest|fromCodePoint|fs|io|join|len|math|os|print|process|range|regex_engine|repr|str|substr|term|time)\\b",
       "name": "support.function.builtin.loxia"
     },
     "keywords-control": {

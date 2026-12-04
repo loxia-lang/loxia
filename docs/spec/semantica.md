@@ -148,6 +148,10 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
 - A global `val` **cannot be redeclared** (`val x = 1; var x = 2;`): runtime error
   `Can't redeclare immutable variable 'x'.` A global `var` remains redeclarable; `var`
   followed by `val` is allowed and the name becomes immutable.
+- The names of the prelude's native modules — `fs`, `io`, `os`, `time`, `process`, `digest`,
+  `term` and `regex_engine` — are **reserved at global scope**: `val`, `var`, `fn`, `class` or `enum`
+  with one of those names is `E3014` (`Can't redefine builtin 'x'.`, exit 65) in all three
+  engines. Locals and parameters may still shadow them (ADR-0016, ADR-0172).
 - Backend limit (declared gap, [`E4001`](erros.md)): a global redeclaration that changes the
   name's representation is refused (`var x = 1; var x = 2.5`). Redeclaring with the same
   annotated type compiles and reuses the `Any` slot of an uninitialized declaration
@@ -156,6 +160,11 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   initializer stores the slot's `nil`; a read of that possibly-`nil` **global** in a typed
   position (argument, return, field) is refused, because the binary's argument and return
   slots are typed while the interpreter lets the `nil` flow.
+- The same applies to a **local** `var g: Int` without an initializer: the slot is `Any`
+  holding `nil`, and a typed read (argument, return, field) is refused with `E4001`; dynamic
+  reads (`print`, `==`, literal `match`) keep working. The refusal is conservative — there
+  is no definite-assignment analysis yet, so `var g: Int; g = 5; take(g)` is refused too.
+  `std` no longer uses this pattern (it returns directly inside `try`/`except`).
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).
 - Nested blocks may **shadow** names from outer scopes (including `val`).

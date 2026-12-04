@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `term` é um módulo do prelúdio: `fn` no escopo global também é E3014.
+fn term() -> Nil {}
+# expect error: Can't redefine builtin 'term'.

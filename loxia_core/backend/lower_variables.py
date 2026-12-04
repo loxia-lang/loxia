@@ -246,6 +246,7 @@ class VariableLowering(LoweringBase):
                 generic=value.generic,
                 generic_node=value.generic_node,
                 mutable=decl.mutable,
+                uninitialized_any=uninitialized_any,
             )
             return
 
@@ -262,6 +263,7 @@ class VariableLowering(LoweringBase):
             generic=value.generic,
             generic_node=value.generic_node,
             mutable=decl.mutable,
+            uninitialized_any=uninitialized_any,
         )
 
     def _fresh_lang_ty(self, stmt: Var, decl: Decl) -> Ty | None:

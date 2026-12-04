@@ -14,6 +14,17 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **Nomes de módulo nativo reservados no escopo global** ([#403](https://github.com/loxia-lang/loxia/issues/403),
+  [ADR-0172](docs/adr/0172-nomes-de-modulo-nativo-reservados.md)): `digest`, `process`,
+  `term` e `regex_engine` entram em `BUILTIN_NAMES` junto de `fs`/`io`/`os`/`time`;
+  `val`/`var`/`fn`/`class` com um desses nomes no escopo global passa a ser `E3014`
+  (`Can't redefine builtin 'x'.`, exit 65) **nos três motores**, e locais/parâmetros
+  continuam podendo sombreá-los. A opção de rebaixar só o backend deixaria o THIR
+  divergente; a regra fica no checker. **Quebra:** o tree deixa de sair 70 (R1009) e passa a
+  sair 65 nesse caso; o caminho de runtime continua testado com `check_on_run=False`. No
+  backend, a leitura de um slot `Any` **local** possivelmente `nil` em posição tipada passa a
+  ser recusada com `E4001` (lacuna declarada, `PENDING`); o `std` foi migrado para `return`
+  direto dentro de `try`/`except`.
 - **Diagnósticos no runtime nativo, sandbox de build e `--stdin`** ([#376](https://github.com/loxia-lang/loxia/issues/376),
   [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o runtime C
   implementa `--json`/`--json-lines` e `--error-format` (registros JSONL no arquivo privado

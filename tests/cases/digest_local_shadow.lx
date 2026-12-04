@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Módulo nativo é reservado só no escopo global: um local pode sombreá-lo.
+fn show() -> Nil {
+  val digest = 1
+  print(digest)
+}
+
+show() # expect: 1
+print(digest.sha256("abc"))
+# expect: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad

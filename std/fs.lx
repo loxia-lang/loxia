@@ -55,48 +55,40 @@ class File {
 
   /// Reads up to `n` bytes at a UTF-8 boundary; `Ok(nil)` means end of file.
   fn read(n: Int) -> Result[String?, FileError] {
-    var out: Result[String?, FileError]
     try {
-      out = Result.Ok(fs.read(this.id, n))
+      return Result.Ok(fs.read(this.id, n))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Reads up to `n` raw bytes; `Ok(nil)` means end of file.
   fn readBytes(n: Int) -> Result[Bytes?, FileError] {
-    var out: Result[Bytes?, FileError]
     try {
-      out = Result.Ok(fs.readBytes(this.id, n))
+      return Result.Ok(fs.readBytes(this.id, n))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Writes all of `text`.
   fn write(text: String) -> Result[Nil, FileError] {
-    var out: Result[Nil, FileError]
     try {
       fs.write(this.id, text)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Closes the handle; closing twice is a no-op.
   fn close() -> Result[Nil, FileError] {
-    var out: Result[Nil, FileError]
     try {
       fs.close(this.id)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 }
 
@@ -104,13 +96,11 @@ class File {
 ///
 /// `w` truncates/creates, `a` creates and appends; `r` requires the file to exist.
 fn open(path: String, mode: String) -> Result[File, FileError] {
-  var out: Result[File, FileError]
   try {
-    out = Result.Ok(File(fs.open(path, mode)))
+    return Result.Ok(File(fs.open(path, mode)))
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Opens `path`, calls `body` and closes the file even when `body` raises.
@@ -132,7 +122,6 @@ fn withOpen[T](path: String, mode: String, body: fn(File) -> T) -> Result[T, Fil
 
 /// Reads a UTF-8 file into a string.
 fn readText(path: String) -> Result[String, FileError] {
-  var out: Result[String, FileError]
   try {
     val file = File(fs.open(path, "r"))
     try {
@@ -142,14 +131,13 @@ fn readText(path: String) -> Result[String, FileError] {
         text = text + chunk
         chunk = fs.read(file.id, 65536)
       }
-      out = Result.Ok(text)
+      return Result.Ok(text)
     } finally {
       file.close()
     }
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Reads a UTF-8 file as one string per line (LF and CRLF; no trailing empty item).
@@ -183,66 +171,55 @@ fn exists(path: String) -> Bool {
 
 /// Lists directory entry names in sorted order.
 fn listDir(path: String) -> Result[List[String], FileError] {
-  var out: Result[List[String], FileError]
   try {
     val names = fs.listDir(path)
     if names == nil {
-      out = Result.Err(FileError("io", "can't list the directory."))
-    } else {
-      out = Result.Ok(names)
+      return Result.Err(FileError("io", "can't list the directory."))
     }
+    return Result.Ok(names)
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Returns metadata for `path`, following symlinks.
 fn stat(path: String) -> Result[FileStat, FileError] {
-  var out: Result[FileStat, FileError]
   try {
     val (size, mtimeMs, isDir) = fs.stat(path)
-    out = Result.Ok(FileStat(size, mtimeMs, isDir))
+    return Result.Ok(FileStat(size, mtimeMs, isDir))
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Renames `source` to `target`, replacing an existing target (POSIX `rename`).
 fn rename(source: String, target: String) -> Result[Nil, FileError] {
-  var out: Result[Nil, FileError]
   try {
     fs.rename(source, target)
-    out = Result.Ok(nil)
+    return Result.Ok(nil)
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Removes a file or symlink; a directory is an `isDirectory` error.
 fn remove(path: String) -> Result[Nil, FileError] {
-  var out: Result[Nil, FileError]
   try {
     fs.remove(path)
-    out = Result.Ok(nil)
+    return Result.Ok(nil)
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Creates one directory level; an existing path is `Err(alreadyExists)`.
 fn mkdir(path: String) -> Result[Nil, FileError] {
-  var out: Result[Nil, FileError]
   try {
     fs.mkdir(path)
-    out = Result.Ok(nil)
+    return Result.Ok(nil)
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Creates `path` and any missing parents.
@@ -305,19 +282,17 @@ fn writeAtomic(path: String, text: String, suffix: String = ".tmp") -> Result[Ni
 }
 
 fn _write(path: String, mode: String, text: String) -> Result[Nil, FileError] {
-  var out: Result[Nil, FileError]
   try {
     val file = File(fs.open(path, mode))
     try {
       fs.write(file.id, text)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } finally {
       file.close()
     }
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 fn _failure(message: String) -> FileError {

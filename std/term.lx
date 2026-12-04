@@ -30,14 +30,12 @@ fn size() -> List[Int] {
 /// Idempotent. The runtime also restores the terminal on exit, panic and
 /// SIGTERM/SIGHUP/SIGQUIT.
 fn raw(enabled: Bool) -> Result[Nil, TermError] {
-  var out: Result[Nil, TermError]
   try {
     term.raw(enabled)
-    out = Result.Ok(nil)
+    return Result.Ok(nil)
   } except RuntimeError as error {
-    out = Result.Err(TermError(_kind(error.message), error.message))
+    return Result.Err(TermError(_kind(error.message), error.message))
   }
-  return out
 }
 
 /// Reads up to `maxBytes` raw bytes, waiting at most `timeoutMs`.
@@ -46,13 +44,11 @@ fn raw(enabled: Bool) -> Result[Nil, TermError] {
 /// non-empty `Bytes` is data (possibly a partial escape sequence). The caller
 /// buffers and parses; this function never decodes UTF-8.
 fn read(timeoutMs: Int, maxBytes: Int) -> Result[Bytes?, TermError] {
-  var out: Result[Bytes?, TermError]
   try {
-    out = Result.Ok(term.read(timeoutMs, maxBytes))
+    return Result.Ok(term.read(timeoutMs, maxBytes))
   } except RuntimeError as error {
-    out = Result.Err(TermError(_kind(error.message), error.message))
+    return Result.Err(TermError(_kind(error.message), error.message))
   }
-  return out
 }
 
 fn _kind(message: String) -> String {

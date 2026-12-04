@@ -16,6 +16,7 @@ from tests.runner import CASES_DIR
 
 INTERPRETER_ERRORS: dict[str, str] = {
     "errors/builtin_redeclare.lx": "Can't redeclare immutable variable 'len'.",
+    "errors/native_module_redeclare_val.lx": ("Can't redeclare immutable variable 'digest'."),
     "errors/field_immutable.lx": "Can't assign to immutable field 'x'.",
     "errors/field_uninitialized.lx": "Field 'x' must be initialized.",
     "errors/field_unknown.lx": "Undefined field 'y'.",
