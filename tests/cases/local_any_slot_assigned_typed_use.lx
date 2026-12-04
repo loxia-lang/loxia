@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: a recusa do slot `Any` local é conservadora: uma atribuição antes da
+# leitura tipada ainda não limpa o slot (sem análise de atribuição definitiva);
+# tree/THIR imprimem o valor atribuído, o backend recusa com E4001 (#403).
+fn take(x: Int) -> Int {
+  return x
+}
+
+fn f() -> Nil {
+  var g: Int
+  g = 5
+  print(take(g)) # expect: 5
+}
+
+f()

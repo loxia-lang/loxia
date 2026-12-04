@@ -38,40 +38,33 @@ class Stream {
   /// Reading stops at a UTF-8 boundary, so the returned text is always valid even when
   /// `n` lands inside a multi-byte code point.
   fn read(n: Int) -> Result[String?, ProcError] {
-    var out: Result[String?, ProcError]
     try {
-      out = Result.Ok(process.read(this.id, n))
+      return Result.Ok(process.read(this.id, n))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Writes all text; `pipeClosed` when the other side closed the pipe.
   fn write(text: String) -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
       if process.write(this.id, text) {
-        out = Result.Ok(nil)
-      } else {
-        out = Result.Err(ProcError("pipeClosed", "process.write: the pipe is closed."))
+        return Result.Ok(nil)
       }
+      return Result.Err(ProcError("pipeClosed", "process.write: the pipe is closed."))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Closes the descriptor; closing twice is a no-op.
   fn close() -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
       process.close(this.id)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 }
 
@@ -98,13 +91,11 @@ class Process {
   ///
   /// A negative status means the child was terminated by a signal.
   fn wait() -> Result[Int, ProcError] {
-    var out: Result[Int, ProcError]
     try {
-      out = Result.Ok(process.wait(this.id))
+      return Result.Ok(process.wait(this.id))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Sends `SIGKILL`, returning `false` when the process already exited.
@@ -114,14 +105,12 @@ class Process {
 
   /// Closes the channels and releases the handle; closing twice is a no-op.
   fn close() -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
       process.close(this.id)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 }
 
@@ -147,18 +136,15 @@ class Output {
 /// `argv[0]` is resolved by the OS, not by a shell, so no quoting or command
 /// interpolation happens.
 fn spawn(argv: List[String]) -> Result[Process, ProcError] {
-  var out: Result[Process, ProcError]
   try {
     val id = process.spawn(argv)
     if id == 0 {
-      out = Result.Err(ProcError("spawnFailed", "process.spawn: can't start the process."))
-    } else {
-      out = Result.Ok(Process(id))
+      return Result.Err(ProcError("spawnFailed", "process.spawn: can't start the process."))
     }
+    return Result.Ok(Process(id))
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Runs `argv` to completion and returns its exit code and captured output.

@@ -2,7 +2,7 @@
 # std.results — combinators for `Result[T, E]` (T1), pure Lox.
 #
 # `_ok`/`_err` exist so the checker can infer type arguments from the expected type;
-# `map`, `mapErr` and `andThen` assign into a `var out: Result[...]`. A lambda that builds
+# `map`, `mapErr` and `andThen` return the built `Result` directly. A lambda that builds
 # `Result.Ok`/`Result.Err` still cannot infer the generic enum, so use a named function
 # with an annotated return type in that case.
 
@@ -34,24 +34,20 @@ fn isErr[T, E](result: Result[T, E]) -> Bool {
 ///
 /// The error type `E` is preserved.
 fn map[T, U, E](result: Result[T, E], transform: fn(T) -> U) -> Result[U, E] {
-  var out: Result[U, E]
-  match result {
-    Result.Ok(value) => out = _ok(transform(value))
-    Result.Err(error) => out = _err(error)
+  return match result {
+    Result.Ok(value) => _ok(transform(value))
+    Result.Err(error) => _err(error)
   }
-  return out
 }
 
 /// Applies `transform` to the error value; a success passes through unchanged.
 ///
 /// The success type `T` is preserved.
 fn mapErr[T, E, F](result: Result[T, E], transform: fn(E) -> F) -> Result[T, F] {
-  var out: Result[T, F]
-  match result {
-    Result.Ok(value) => out = _ok(value)
-    Result.Err(error) => out = _err(transform(error))
+  return match result {
+    Result.Ok(value) => _ok(value)
+    Result.Err(error) => _err(transform(error))
   }
-  return out
 }
 
 /// Returns the error value, or `nil` when the result is a success.
@@ -77,12 +73,10 @@ fn unwrapOr[T, E](result: Result[T, E], fallback: T) -> T {
 /// On success `transform` is called; on error the original error is returned unchanged.
 /// This is the monadic bind for `Result`.
 fn andThen[T, U, E](result: Result[T, E], transform: fn(T) -> Result[U, E]) -> Result[U, E] {
-  var out: Result[U, E]
-  match result {
-    Result.Ok(value) => out = transform(value)
-    Result.Err(error) => out = _err(error)
+  return match result {
+    Result.Ok(value) => transform(value)
+    Result.Err(error) => _err(error)
   }
-  return out
 }
 
 /// Returns the success value, or `nil` when the result is an error.

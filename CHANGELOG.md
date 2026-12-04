@@ -156,6 +156,19 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Nomes de módulo nativo reservados no escopo global** ([#403](https://github.com/loxia-lang/loxia/issues/403),
+  [ADR-0172](docs/adr/0172-nomes-de-modulo-nativo-reservados.md)): `digest`, `process`,
+  `term` e `regex_engine` entram em `BUILTIN_NAMES` junto de `fs`/`io`/`os`/`time`;
+  `val`/`var`/`fn`/`class`/`enum` com um desses nomes no escopo global passa a ser `E3014`
+  (`Can't redefine builtin 'x'.`, exit 65) **nos três motores**, e locais/parâmetros
+  continuam podendo sombreá-los. A opção de rebaixar só o backend deixaria o THIR
+  divergente; a regra fica no checker. **Quebra:** o tree deixa de sair 70 (R1009) e passa a
+  sair 65 nesse caso; o caminho de runtime continua testado com `check_on_run=False`. No
+  backend, a leitura de um slot `Any` **local** possivelmente `nil` em posição tipada
+  (inclusive capturado por closure) passa a ser recusada com `E4001` (lacuna declarada,
+  `PENDING`); a recusa é conservadora — `var g: Int; g = 5; take(g)` também é recusada até a
+  análise de atribuição definitiva. O `std` foi migrado para `return` direto dentro de
+  `try`/`except`.
 - **Rename/references do LSP pulavam importadores**: quando a declaração top-level era usada
   no próprio módulo, ou estava num ciclo de import, o caminho rápido montava edições só com o
   documento atual. Declarações top-level agora passam pelo workspace semântico; locais e

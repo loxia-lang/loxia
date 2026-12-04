@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `digest` é um módulo do prelúdio: redeclarar no escopo global é E3014 nos três motores.
+val digest = 1
+# expect error: Can't redefine builtin 'digest'.

@@ -10,6 +10,7 @@ import pytest
 
 from loxia_core.diagnostics.errors import NativeError
 from loxia_core.execution.lox_list import LoxList
+from loxia_core.execution.prelude import BUILTIN_NAMES
 from loxia_core.execution.primitives import (
     GROUP_BUDGET,
     KERNEL_BUDGET,
@@ -158,6 +159,16 @@ def test_orcamento_do_kernel_por_grupo() -> None:
     }
     assert sum(counts.values()) == len(kernel) == 43
     assert sum(GROUP_BUDGET.values()) == KERNEL_BUDGET
+
+
+def test_todo_modulo_nativo_esta_em_builtin_names() -> None:
+    """A lista do prelúdio e o conjunto reservado do checker não podem divergir.
+
+    Foi exatamente esse drift que deixou `digest`/`process`/`term`/`regex_engine`
+    fora de `BUILTIN_NAMES` e produziu a divergência da #403.
+    """
+    modules = {primitive.lox.split(".", 1)[0] for primitive in PRIMITIVES if "." in primitive.lox}
+    assert modules <= set(BUILTIN_NAMES)
 
 
 def test_orcamento_de_modulo_nativo_e_separado() -> None:

@@ -241,6 +241,32 @@ def test_checker_diagnostic_codes_and_spans(
     assert (span.start.line, span.start.column) == (line, column)
 
 
+@pytest.mark.parametrize(
+    ("source", "name", "column"),
+    [
+        ("class digest {}\n", "digest", 7),
+        ("enum process { A }\n", "process", 6),
+        ("interface regex_engine {}\n", "regex_engine", 11),
+    ],
+)
+def test_reserved_native_module_name_in_type_declaration(
+    source: str,
+    name: str,
+    column: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Class/enum/interface também são declarações globais reservadas (#403)."""
+    lox = check(source)
+    capsys.readouterr()
+
+    matches = [item for item in lox.reporter.batch().diagnostics if item.code is Code.RESERVED_NAME]
+    assert len(matches) == 1, [item.message for item in matches]
+    assert matches[0].message == f"Can't redefine builtin '{name}'."
+    span = matches[0].span
+    assert span is not None
+    assert (span.start.line, span.start.column) == (1, column)
+
+
 def test_checker_never_uses_the_semantic_error_fallback() -> None:
     root = Path(__file__).resolve().parents[1]
     tree = ast.parse((root / "loxia_core/semantics/checker.py").read_text(encoding="utf-8"))

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: um local `var g: Int` capturado por closure que lê `g` numa posição
+# tipada é E4001 no backend; tree/THIR executam e imprimem `nil` (#403).
+fn take(x: Int) -> Int {
+  return x
+}
+
+fn f() -> Nil {
+  var g: Int
+  val read = fn() => take(g)
+  print(read()) # expect: nil
+}
+
+f()

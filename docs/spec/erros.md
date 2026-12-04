@@ -477,7 +477,7 @@ Messages in the `Expect … .` pattern; the most common ones:
 | --- | --- |
 | `Undefined variable 'x'.` | read/assignment of a nonexistent name |
 | `'x' is immutable; declare it with 'var' to allow assignment.` | assignment to a global `val` |
-| `Can't redeclare immutable variable 'x'.` | redeclaring a global `val` **or a builtin** (`len`, `str`, `repr`, `range`) |
+| `Can't redeclare immutable variable 'x'.` | redeclaring a global `val` **or a prelude name** (`len`, `str`, `fs`, `digest`) with the check disabled |
 | `Operand must be a number.` | `-"a"` |
 | `Operand must be an integer.` | `~1.0` |
 | `Operands must be numbers.` | `1 < "a"` |
@@ -605,7 +605,7 @@ snippet and only warns, so an interactive snippet never blocks.
 | `Type parameter can't be named 'Int'.` | reserved type name as a parameter |
 | `Polymorphic recursion is not supported yet; ...` | `grow[T]` calling `grow([x])` |
 | `Type arguments on a call aren't supported; ...` | `id[Int] (1)` (use inference) |
-| `Can't redefine builtin 'x'.` | `fn len`, `val str`, `class range`, `val math` in global scope |
+| `Can't redefine builtin 'x'.` | `fn len`, `val str`, `class range`, `val math`, `val digest`, `fn process` in global scope |
 | `Can't cast X to Y.` | `"1" as Int` in `--check` |
 | `as doesn't support union types yet; narrow first.` | `1 as Int \| String` |
 | `as doesn't support this type yet.` | `x as fn(Int) -> Int` |
