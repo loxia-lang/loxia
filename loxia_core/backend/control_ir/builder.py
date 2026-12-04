@@ -119,14 +119,6 @@ class ControlIR:
         if function.cleanup_depth < 0:
             raise ControlIRError(f"cleanup stack underflow in '{function.name}'")
 
-    def unwind_to(self, depth: int) -> None:
-        function = self._current().function
-        if depth < 0 or depth > function.cleanup_depth:
-            raise ControlIRError(
-                f"invalid cleanup unwind {function.cleanup_depth} -> {depth} in '{function.name}'"
-            )
-        function.cleanup_depth = depth
-
     def verify_all(self) -> None:
         from loxia_core.backend.control_ir.verify import verify_function, verify_registration
 

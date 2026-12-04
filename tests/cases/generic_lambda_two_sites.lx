@@ -1,0 +1,7 @@
+# A mesma lambda genérica chamada de dois sites. A chave da instanciação é o FnId
+# estável mais o `Ty` estrutural; o gate de identidade de objeto é estático
+# (tests/test_thir_boundary.py), porque um hit errado aqui seria silencioso.
+val id = fn(x) => x
+print(id(1))      # expect: 1
+print(id(1) + 2)  # expect: 3
+print(id("a"))    # expect: a

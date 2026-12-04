@@ -304,7 +304,6 @@ class FunctionLowering(LoweringBase):
         saved_type_subst = self._type_subst
         saved_cleanup = self._cleanup_stack
         saved_loops = self._loop_stack
-        saved_emitting_finally = self._emitting_finally
         saved_handler_exception = self._handler_exception
 
         self._function_ir = info.ir
@@ -316,7 +315,6 @@ class FunctionLowering(LoweringBase):
         self._captures = {}
         self._cleanup_stack = []
         self._loop_stack = []
-        self._emitting_finally = set()
         self._handler_exception = None
         self.builder = llvm_ir.builder(self._control.new_block(info.ir, "entry"))
         self._stack_enter(info)
@@ -435,7 +433,6 @@ class FunctionLowering(LoweringBase):
         self._type_subst = saved_type_subst
         self._cleanup_stack = saved_cleanup
         self._loop_stack = saved_loops
-        self._emitting_finally = saved_emitting_finally
         self._handler_exception = saved_handler_exception
 
     def _seal_blocks(self, function: Any) -> None:

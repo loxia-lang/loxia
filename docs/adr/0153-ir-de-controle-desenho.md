@@ -1,5 +1,7 @@
 # ADR-0153 — IR de controle: modelo, invariantes e ciclo de vida
 
+> **Emenda 2026-12-03** ([#391](https://github.com/loxia-lang/loxia/issues/391)): a reentrância do `finally` passou de `_emitting_finally` (set de `id`) para `CleanupContext.emitting`, e `unwind_to` foi removido do modelo. O restante deste ADR continua valendo.
+
 - **Status:** accepted (implemented, [#245](https://github.com/loxia-lang/loxia/issues/245);
   boundary completed by [#271](https://github.com/loxia-lang/loxia/pull/271) and
   [#272](https://github.com/loxia-lang/loxia/issues/272))

@@ -69,6 +69,9 @@ class CleanupContext:
     scopes_depth: int
     unwound: bool = False
     handler: Any | None = None
+    # Verdadeiro enquanto o próprio `finally` deste contexto está sendo emitido:
+    # um `break`/`return` dentro dele não pode reemitir o mesmo `finally`.
+    emitting: bool = False
 
 
 @dataclass
@@ -162,14 +165,15 @@ class LoweringBase:
     _enum_layouts: dict[str, Any]
     _cleanup_stack: list[CleanupContext]
     _loop_stack: list[LoopContext]
-    _emitting_finally: set[int]
     _handler_exception: Any | None
     _enum_names: dict[str, Any]
     _list_expected_element: Ty | None
     _map_expected_key: Ty | None
     _map_expected_value: Ty | None
     _generic_fns: dict[DeclId, TFunction]
-    _generic_fn_cache: dict[Any, FunctionInfo]
+    # Chave estável: (FnId, tuple[Ty] estrutural). `FnId` de função e o `Decl`
+    # sintético de lambda saem do mesmo contador do THIR; `Ty` é frozen/hashável.
+    _generic_fn_cache: dict[tuple[FnId, tuple[Ty, ...]], FunctionInfo]
     _generic_symbols: dict[str, DeclId]
     _generic_class_layouts: dict[str, ClassLayout]
     _generic_class_by_source: dict[str, list[ClassLayout]]

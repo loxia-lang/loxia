@@ -138,6 +138,8 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/print_function.lx",
         "tests/cases/is_union_parens.lx",
         "tests/cases/generic_lambda_value.lx",
+        "tests/cases/generic_lambda_two_sites.lx",
+        "tests/cases/finally_nested_fn.lx",
         "tests/cases/result.lx",
         "tests/cases/entry_main_alias.lx",
         "tests/cases/entry_main_err.lx",

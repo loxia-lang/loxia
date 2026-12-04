@@ -316,7 +316,9 @@ class GenericLowering(LoweringBase):
                 self._subst_ty(generic.fn.ret),
                 generic.fn.min_params,
             )
-            key = (id(node), tuple(mapping.values()))
+            # `Ty` é frozen/hashável: a chave estrutural distingue o que `display()`
+            # perde (prefixo de módulo, id do TyVar, min_params do FnTy).
+            key = (node.id, tuple(mapping[variable.name] for variable in generic.type_params))
             info = self._generic_fn_cache.get(key)
             if info is None:
                 info = self._lambda_info(node, fn_ty, self._line(expr.paren_span))
@@ -424,10 +426,7 @@ class GenericLowering(LoweringBase):
                 "A generic function that captures outer variables",
                 line if line is not None else self._decl_line(fn.id),
             )
-        key = (
-            fn.id,
-            tuple(display(arg) for arg in type_args),
-        )
+        key = (fn.id, type_args)
         info = self._generic_fn_cache.get(key)
         if info is not None:
             return info
