@@ -473,6 +473,49 @@
       "seed": 1796158773,
       "soak": false,
       "timeout": 5
+    },
+    {
+      "commit": "5dc1dc66a80d341f94b748745e90af7611d1b5be",
+      "corpus_hash": "b09e6fb6ec2c745e514e70af070787dd8d2360fc5778efbc6b8ca89fdcd945f3",
+      "counts": {
+        "by_block": {
+          "avaliador": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 284,
+            "skip": 0
+          },
+          "recusas": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 112,
+            "skip": 0
+          }
+        },
+        "by_category": {
+          "deferred": 11,
+          "normal": 281,
+          "pending": 3,
+          "refusal": 101
+        },
+        "by_outcome": {
+          "divergence": 0,
+          "gap": 0,
+          "internal": 0,
+          "pass": 396,
+          "skip": 0
+        },
+        "total": 396
+      },
+      "date": "2026-12-04",
+      "divergences": [],
+      "engine_hash": "222e39f4e643eeb8b32542229d68220511f7878516856857cfe05be4b39cb188",
+      "kind": "parity",
+      "ref": "soak",
+      "run_id": "2026-12-04-5dc1dc66a80d-parity-001",
+      "soak": true
     }
   ],
   "schema_version": 1
