@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4 compiler: diagnostics channel (human/short on stderr or a private JSONL channel).
+#
+# The shape is the one the CLI already consumes from the THIR evaluator (ADR-0169):
+# the engine writes records, the CLI renders the envelope. The compiler never renders
+# the envelope itself, so `--json`/`--json-lines`/`--error-format` keep one meaning.
+import std.fs as fs
+import std.json as json
+
+class Diagnostics {
+  val format: String
+  val file: String
+
+  fn init(format: String, file: String) {
+    this.format = format
+    this.file = file
+  }
+
+  # Marks that the compiler ran: without it, an exit 65 with an empty channel is a
+  # channel failure (E4002), never a normal refusal.
+  fn begin() -> Nil {
+    if this.format != "json" {
+      return
+    }
+    val record: Map[String, Any] = { "kind": "start" }
+    val failed = match fs.appendText(this.file, json.stringify(record) + "\n") {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      os.exit(65)
+    }
+  }
+
+  fn report(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    help: String?,
+  ) -> Nil {
+    if this.format == "json" {
+      this.reportJson(code, phase, message, file, line, column, help)
+      return
+    }
+    io.writeErr("${sitePrefix(file, line, column)}error[${code}]: ${message}\n")
+    if this.format == "short" {
+      return
+    }
+    if help != nil {
+      io.writeErr("help: ${help}\n")
+    }
+  }
+
+  fn reportJson(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    help: String?,
+  ) -> Nil {
+    val record: Map[String, Any] = {}
+    record["kind"] = "diagnostic"
+    record["code"] = code
+    record["phase"] = phase
+    record["severity"] = "error"
+    record["message"] = message
+    if line > 0 {
+      record["file"] = file
+      record["line"] = line
+      record["column"] = column
+    }
+    if help != nil {
+      record["help"] = help
+    }
+    val failed = match fs.appendText(this.file, json.stringify(record) + "\n") {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      os.exit(65)
+    }
+  }
+}
+
+fn abort(diagnostics: Diagnostics, code: String, message: String) -> Nil {
+  diagnostics.report(code, "backend", message, "", 0, 0, nil)
+  os.exit(65)
+}
+
+# Same no-site rule as the tree-walk: line < 1 means no prefix (never a synthetic 0:0).
+fn sitePrefix(file: String, line: Int, column: Int) -> String {
+  if line < 1 {
+    return ""
+  }
+  return "${file}:${line}:${column}: "
+}

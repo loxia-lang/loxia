@@ -261,6 +261,11 @@ _THIR_TOOLCHAIN_HINT = (
     "hint: the THIR evaluator needs the native toolchain; `--engine=tree` runs the "
     "frozen tree-walk instead."
 )
+_C_BACKEND_TOOLCHAIN_HINT = (
+    "hint: `--emit=c` builds the Loxia compiler with the Python backend first, so it needs "
+    "the native toolchain (`uv sync --extra llvm` + libgc and cc); `--emit=ll` inspects the "
+    "frozen backend instead."
+)
 
 
 def _engine_for(args: argparse.Namespace) -> str:
@@ -508,21 +513,31 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
             stream.close()
 
 
-def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | None:
+def _thir_payload(
+    lox: Loxia,
+    args: argparse.Namespace,
+    source: str,
+    *,
+    command: str = "run",
+    gradual: bool = True,
+    warn_unused: bool = False,
+) -> Path | None:
     """Escreve o payload `canonical` do programa num arquivo `0600` de vida curta.
 
-    O arquivo existe só para o avaliador ler: stdin/stdout continuam do programa
+    O arquivo existe só para o motor ler: stdin/stdout continuam do programa
     (ADR-0157 §3). `--keep-thir PATH` grava no caminho pedido e o mantém para debug;
-    o caminho em si nunca entra na saída (I3).
+    o caminho em si nunca entra na saída (I3). `command`/`gradual`/`warn_unused` são do
+    caminho que pede o payload: `run --engine=thir` é gradual como o tree-walk (ADR-0169),
+    `build --emit=c` é estrito como o `build --emit=thir`.
     """
     from loxia_core.thir.serialize import ThirFormatError
     from loxia_core.thir.serialize import canonical as dump_payload
 
     statements = lox.prepare(source)
     if statements is None:
-        lox.flush("run", exit_code=65, always=True)
+        lox.flush(command, exit_code=65, always=True)
         return None
-    module = lox.prepare_thir(statements, command="run", warn_unused=False, gradual=True)
+    module = lox.prepare_thir(statements, command=command, warn_unused=warn_unused, gradual=gradual)
     if module is None:
         return None
     try:
@@ -531,7 +546,7 @@ def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | N
         lox.reporter.backend_error(
             None, f"internal THIR serialization error: {error}", code=Code.BACKEND_INTERNAL
         )
-        lox.flush("run", exit_code=65, always=True)
+        lox.flush(command, exit_code=65, always=True)
         return None
 
     keep = getattr(args, "keep_thir", None)
@@ -545,7 +560,7 @@ def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | N
                 f"internal error: cannot write the THIR payload ({_os_error(error)}).",
                 code=Code.BACKEND_INTERNAL,
             )
-            lox.flush("run", exit_code=65, always=True)
+            lox.flush(command, exit_code=65, always=True)
             return None
         return path
 
@@ -672,6 +687,93 @@ def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
         if stream is not None:
             stream.close()
         if payload is not None and not keep:
+            payload.unlink(missing_ok=True)
+
+
+def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
+    """`build --emit=c`: THIR do checker Python + compilador em Loxia (ADR-0171).
+
+    A ordem é a do `--emit=thir`: parse/resolver/check/THIR vêm **antes** de qualquer
+    build, então uma recusa continua exit 65 sem toolchain. Na S1 o compilador lê o
+    payload e recusa todo módulo com `E4001`; não existe fallback para o backend Python.
+    """
+    from loxia import c_backend
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
+
+    sink: DiagnosticsSink | None = None
+    payload: Path | None = None
+    try:
+        if lox.json_lines:
+            lox.begin_json_lines("build")
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        payload = _thir_payload(
+            lox,
+            args,
+            source,
+            command="build",
+            gradual=False,
+            warn_unused=True,
+        )
+        if payload is None:
+            sys.exit(65)
+        compiler = c_backend.Compiler()
+        binary = compiler.ensure()
+        if binary is None:
+            # O stage0 reporta no reporter da própria sessão (que nunca renderiza): o
+            # batch entra no canal do CLI uma vez, no formato pedido. Sem diagnóstico
+            # (falha silenciosa do build), o driver reporta o erro interno.
+            batch = compiler.diagnostics()
+            if batch.diagnostics:
+                lox.flush_batch(batch, "build", exit_code=65, always=True)
+            else:
+                lox.reporter.backend_error(
+                    None,
+                    "internal error: cannot build the C compiler.",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush("build", exit_code=65, always=True)
+            if compiler.toolchain_missing() and lox.error_format != "json":
+                print(_C_BACKEND_TOOLCHAIN_HINT, file=sys.stderr)
+            sys.exit(65)
+        engine_args: list[str] = []
+        if sink is not None:
+            engine_args.extend(sink.argv())
+        elif lox.error_format == "short":
+            engine_args.extend(("--diagnostics", "short"))
+        code = c_backend.invoke(binary, payload, extra=engine_args)
+        if code is None:
+            lox.reporter.backend_error(
+                None,
+                "internal error: cannot execute the C compiler.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush("build", exit_code=65, always=True)
+            sys.exit(65)
+        if code == 0:
+            # S1 não tem emissor: sucesso sem C é falha de contrato do compilador, nunca
+            # um build "verde" sem artefato. O S2 troca isto pela escrita de `--out`.
+            lox.reporter.backend_error(
+                None,
+                "internal error: the C compiler reported success without emitting C.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush("build", exit_code=65, always=True)
+            sys.exit(65)
+        extra: list[dict[str, object]] = []
+        if sink is not None:
+            try:
+                extra = sink.diagnostics()
+            except RecordError as error:
+                extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+            if code == 65 and not extra and _empty_sink(sink.path):
+                extra = [internal_diagnostic("the C compiler failed without a diagnostic record.")]
+        lox.flush_batch(lox.reporter.batch(), "build", exit_code=code, always=True, extra=extra)
+        sys.exit(code)
+    finally:
+        if sink is not None:
+            sink.close()
+        if payload is not None and not getattr(args, "keep_thir", None):
             payload.unlink(missing_ok=True)
 
 
@@ -1190,6 +1292,9 @@ def run_build(lox: Loxia, args: argparse.Namespace) -> None:
         stdin=False,
         file_name=None,
     )
+    if args.emit == "c":
+        _build_c(lox, args, source=source)
+        return
     destination = Path(args.output) if args.output is not None else None
     ok = lox.build(
         source,

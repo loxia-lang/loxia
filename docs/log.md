@@ -2313,3 +2313,26 @@ linguagem, CLI ou stdlib mudou em relação ao `dev` que já passou pelos PRs do
 As 10 candidatas do relatório de frescor vêm dos merges da véspera (#403, #405/#410, #406) e
 ficam para uma triagem própria, sem marcador: fechar o piso agora silenciaria páginas que
 não foram lidas.
+
+## 2026-12-04 — F4: freeze no G3, condução e S1
+
+Intervalo: em andamento (sem commit ainda). Primeira aplicação das decisões da F4
+([#338](https://github.com/loxia-lang/loxia/issues/338)): congelamento do backend no G3,
+parâmetros de G2 e da matriz de `cc`, e a superfície de `--emit=c` na S1.
+
+- `docs/adr/0173-congelamento-do-backend-no-g3.md` — **nova**: define o que congela
+  (`loxia_core/backend/**` + driver), o que `build`/`run` fazem no G3 (todo programa 1.4,
+  corpus como evidência) e a janela do `--emit=ll` até o G5.
+- `docs/decisoes.md` — **updated**: a linha do ADR-0171 passa a dizer que `--emit=c` nasce no
+  S1; entram o freeze do backend, o G2 7+2, a matriz gcc 11/clang 14 e a condução por
+  subissue + sessão nova sequencial.
+- `docs/plano-de-motores.md` — **updated**: seção "Condução da F4 (2026-12-04)" com as
+  decisões, a tabela das fatias e a escada de cobertura como indicador.
+- `docs/tech/f4-emissor.md` — **nova**: estado do emissor, contrato de recusa (E4001/E4002),
+  grupos de nós por fatia e o harness de verificação como entregável do S2.
+- `docs/tech/arquitetura.md` — **updated**: `loxia_core/c_backend/` e `loxia/c_backend.py`
+  na tabela de módulos; o backend Python marcado como o emissor de referência congelado no G3.
+- `docs/roadmap.md` — **updated**: S1 em andamento (#417) e S2 aberta (#418).
+- `AGENTS.md` — **updated**: tabela de layout com `loxia_core/c_backend/`, o freeze do G3 e o
+  comando `make c-coverage`.
+- `README.md` — **updated**: `--emit=c` na tabela do `build` e na lista de saídas de inspeção.

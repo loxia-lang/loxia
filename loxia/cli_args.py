@@ -331,15 +331,21 @@ def _add_build_options(container: argparse._ActionsContainer, *, default_emit: b
     if default_emit:
         container.add_argument(
             "--emit",
-            choices=("ll", "obj", "exe", "thir"),
+            choices=("ll", "obj", "exe", "thir", "c"),
             default="exe",
-            help="tipo de saída (default: exe; thir: THIR serializado, sem link)",
+            help=(
+                "tipo de saída (default: exe; thir: THIR serializado, sem link; "
+                "c: C11 do compilador em Loxia)"
+            ),
         )
     else:
         container.add_argument(
             "--emit",
-            choices=("ll", "obj", "exe"),
-            help="compila para código nativo (ll: IR textual, obj: .o, exe: binário)",
+            choices=("ll", "obj", "exe", "c"),
+            help=(
+                "compila para código nativo (ll: IR textual, obj: .o, exe: binário, "
+                "c: C11 do compilador em Loxia)"
+            ),
         )
     container.add_argument("-o", "--output", help="caminho de saída do build")
     container.add_argument(
@@ -471,8 +477,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     mode.add_argument(
         "--emit",
-        choices=("ll", "obj", "exe"),
-        help="compila para código nativo (ll: IR textual, obj: .o, exe: binário)",
+        choices=("ll", "obj", "exe", "c"),
+        help=(
+            "compila para código nativo (ll: IR textual, obj: .o, exe: binário, "
+            "c: C11 do compilador em Loxia)"
+        ),
     )
     parser.add_argument(
         "--gradual",
@@ -1079,6 +1088,9 @@ def _validate(
             parser.error("build does not support --stdin yet")
         if args.max_heap is not None and args.emit != "exe":
             parser.error("--max-heap requires --emit=exe")
+        if args.emit == "c" and args.output is not None:
+            # S1 só recusa: um `-o` silenciosamente ignorado é pior que a recusa explícita.
+            parser.error("-o/--output requires the C emitter (S2)")
 
 
 def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -1142,6 +1154,10 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         parser.error("--stdin cannot be used with --emit")
     if args.output and not args.emit:
         parser.error("-o/--output requires --emit")
+    if args.emit == "c" and args.output is not None:
+        parser.error("-o/--output requires the C emitter (S2)")
+    if args.emit == "c" and getattr(args, "debug", False):
+        parser.error("--debug is not supported by --emit=c yet")
     if args.max_heap is not None and args.emit != "exe":
         parser.error("--max-heap requires --emit=exe")
     if not args.script and not args.stdin:

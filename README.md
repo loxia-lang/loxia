@@ -97,7 +97,7 @@ default ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md)), so
 the `llvm` extra (`pip install "loxia[llvm]"`, or `uv sync --extra llvm` in a checkout) plus a
 C compiler and the Boehm GC development headers (`libgc-dev` on Debian/Ubuntu,
 `brew install bdw-gc` on macOS) — the same toolchain as `build --emit=exe`. `--engine=tree`
-runs the frozen tree-walk oracle and needs nothing extra; `--emit=ll`/`--emit=thir` are
+runs the frozen tree-walk oracle and needs nothing extra; `--emit=ll`/`--emit=thir`/`--emit=c` are
 inspection output, not a second execution path.
 
 Linux x86_64 is the supported platform for the native backend. The non-backend suite runs
@@ -137,7 +137,7 @@ command's flags (grouped by purpose) and examples. The legacy invocation
 | `loxia add NAME` | Declare a `path` or `git` dependency in `loxia.toml` | `--path`, `--git`, `--rev`, `--dry-run`, `--lock`, `--offline`, `--cache-dir`, `--module-path`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia remove NAME` | Remove a dependency from `loxia.toml` | `--dry-run`, `--lock`, `--offline`, `--cache-dir`, `--module-path`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia check FILE` | Type-check without running (`--gradual` turns a missing annotation into a warning) | `--gradual`, `--watch`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
-| `loxia build FILE` | Build a native binary | `--emit=ll\|o\|exe`, `--output`, `--max-heap`, `--module-path`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
+| `loxia build FILE` | Build a native binary | `--emit=ll\|o\|exe\|c`, `--output`, `--max-heap`, `--module-path`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia ast FILE` | Print the AST (S-expression; `--format=json` requires `--file-only`) | `--file-only`, `--format=sexp\|json`, `--allow-errors`, `--typed`, `--stdin`, `--file-name`, `--module-path`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia fmt PATH...` | Format files and directories recursively (`--check` does not write) | `--check`, `--diff`, `--edits=json` (one file, with `--check`), `--exclude`, `--max-width`, `--stdin`, `--file-name`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia doc FILE` | Generate Markdown/JSON from `///` | `--stdin`, `--file-name`, `--json`, `--error-format`, `--max-errors`, `--color` |

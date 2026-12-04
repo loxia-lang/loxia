@@ -61,9 +61,12 @@ issue.
 
 1. **F4 — compilador Loxia (THIR → C11 → `cc`)** ([#338](https://github.com/loxia-lang/loxia/issues/338)):
    aberta em 2026-12-02 ([ADR-0171](adr/0171-f4-emite-c.md)); a **F4.1** (pré-requisitos)
-   fechou em 2026-12-03 com a #403 ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md)),
-   e o próximo passo é o **S1** — ler o THIR v1 canônico e fechar o contrato de CLI. O
-   compilador vira o default no G3 e o lowering Python congela no G3/G4.
+   fechou em 2026-12-03 com a #403 ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md)).
+   A **S1** está em andamento ([#417](https://github.com/loxia-lang/loxia/issues/417)): payload
+   THIR v1 canônico, driver e `build --emit=c` como superfície de recusa explícita; a S2
+   ([#418](https://github.com/loxia-lang/loxia/issues/418)) entrega a ABI e o núcleo do
+   emissor com o harness de verificação. O compilador vira o default no G3 e o lowering
+   Python congela lá ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
    `run prog.lx` compila e executa o binário, `--interpret` mantém o tree-walk, o REPL segue

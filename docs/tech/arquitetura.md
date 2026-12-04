@@ -58,7 +58,8 @@ Packages by phase (dependency only downward):
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
-| [`loxia_core/backend/`](../../loxia_core/backend) | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
+| [`loxia_core/backend/`](../../loxia_core/backend) | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) and the reference emitter frozen at G3 (ADR-0173) |
+| [`loxia_core/c_backend/`](../../loxia_core/c_backend) | F4 compiler written in Loxia (ADR-0171): reads the THIR v1 payload and emits C11; no source parser, no fallback (`E4001`) |
 
 | Module | Responsibility |
 | --- | --- |
@@ -71,6 +72,7 @@ Packages by phase (dependency only downward):
 | [`loxia/engine.py`](../../loxia/engine.py) | `Loxia` engine: parse + modules, resolver, checker, execution, `prepare`/`compile_prepared` (build) and diagnostic flushing |
 | [`loxia/native_cache.py`](../../loxia/native_cache.py) | content-addressed binary cache for `run`/`test --native` (ADR-0152): closure key, toolchain fingerprint with a memoized `cc` identity, atomic store, size limit and `prune` |
 | [`loxia/thir_eval.py`](../../loxia/thir_eval.py) | THIR eval front door (F3, ADR-0157): locates `loxia_core/thir_eval/main.lx`, builds it with the native backend and caches the binary by the evaluator's own closure (never by the user program) |
+| [`loxia/c_backend.py`](../../loxia/c_backend.py) | F4 compiler front door (ADR-0171/ADR-0173): builds `loxia_core/c_backend/main.lx` with the Python backend (stage0), caches it by the compiler's own closure and invokes it with the THIR payload |
 | [`loxia_core/thir_eval/`](../../loxia_core/thir_eval) | the evaluator written in Loxia: no parser, reads the `canonical` THIR payload. `main.lx` is only the entry/payload wiring; `payload` is the leaf, `errors`/`values` sit above it, `state` tops that DAG, and `eval`/`exec`/`call` are mutually recursive and declare no types (ADR-0164/0165). `state.lx` owns `EvalState` |
 | [`loxia/scaffold.py`](../../loxia/scaffold.py) | `loxia new`/`init` (ADR-0106): minimal deterministic template, name normalization, `git init` and empty lock |
 | [`loxia/fixer.py`](../../loxia/fixer.py) | `loxia fix`: applies only `safe` fixes, with reparse/check per round (ADR-0093) |

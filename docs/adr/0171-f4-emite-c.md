@@ -176,6 +176,15 @@ algum construto do THIR sem UB; (c) surgir alvo que exija IR (por exemplo, um wa
 aceite C) — nesse caso a fronteira textual permitiria um backend alternativo, que é
 exatamente o que esta decisão preserva.
 
+## Emendas
+
+- **2026-12-04 — `--emit=c` nasce na S1.** O item 9 dizia "CLI a implementar no S2". A S1
+  ([#417](https://github.com/loxia-lang/loxia/issues/417)) precisava de uma superfície
+  observável para o pipe (payload, invocação, cache, canal de diagnóstico), então `--emit=c`
+  nasce lá como **recusa** (`E4001` universal) e a emissão continua no S2: nenhum item desta
+  decisão muda, só a fatia em que o flag aparece. `-o` e `--debug` com `--emit=c` são
+  recusados por nome até o caminho C honrá-los, para a flag documentada não ficar sem efeito.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

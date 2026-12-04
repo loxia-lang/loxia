@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4 compiler: total accessors over the THIR JSON payload.
+#
+# The payload is a JSON-shaped tree of maps and lists. These helpers never raise, so a
+# corrupt or legacy payload becomes `E4002` (contract) instead of a `R1008` from the
+# `Map` access or a host stack guard (ADR-0163 §2).
+fn field(node: Any, name: String) -> Any {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    if map.has(name) {
+      return map[name]
+    }
+  }
+  return nil
+}
+
+fn kindOf(node: Any) -> String {
+  return textField(field(node, "k"))
+}
+
+fn textField(value: Any) -> String {
+  if value is String {
+    return value as String
+  }
+  return ""
+}
+
+fn intField(value: Any) -> Int {
+  if value is Int {
+    return value as Int
+  }
+  return 0
+}
+
+fn nodeList(node: Any, name: String) -> List[Any] {
+  val value = field(node, name)
+  if value is List[Any] {
+    return value as List[Any]
+  }
+  return []
+}
