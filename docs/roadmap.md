@@ -67,8 +67,8 @@ issue.
    cache do compilador e `build --emit=c` recusando todo módulo com `E4001`. A **S2**
    ([#418](https://github.com/loxia-lang/loxia/issues/418)) está em PR: ABI gerada do header,
    modelo/writer C11, subset declarado e o harness de verificação. A medição está no ledger
-   (`make c-coverage`): 142/430 idênticos (38 emitidos = 36 diferenciais + 2 PENDING + 104 de
-   front-end), 17/31 construtos,
+   (`make c-coverage`): 142/430 idênticos = 38 emitidos (36 diferenciais + 2 PENDING) + 104
+   de front-end, 17/31 construtos,
    0 divergências; o alvo de 30% **emitido** migra para S3/S4 (emenda do ADR-0171). O
    compilador vira o default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).

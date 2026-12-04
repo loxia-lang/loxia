@@ -85,7 +85,9 @@ to compile.
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes).
 - **Operators:** `TUnary` (`-`, `not`), `TBinary` (`+ - * / // % **`, bits and shifts,
-  comparisons, equality), `TLogical` (`and`/`or` with short-circuit and value result).
+  comparisons, equality), `TLogical` (`and`/`or` with short-circuit; the result is a
+  value of the same coercible type, so a mixed/union result — `nil or 5`, `0 or "y"`,
+  `1 and true` — is outside the subset and `E4001`).
   Promotion is only `Int → Float`; `/` always returns `Float`; `//` is Int-only; `%` and
   `**` follow the Python lowering; string concat/compare/equality use the runtime.
 - **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested)

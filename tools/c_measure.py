@@ -99,8 +99,16 @@ def main(argv: list[str] | None = None) -> int:
         for finding in measurement.findings[:20]:
             print(f"  {finding}", file=sys.stderr)
         return 1
+    digests = manifest()
+    if len(digests) != measurement.emitted:
+        print(
+            "error: the digest manifest does not cover every emitted case: "
+            f"{len(digests)} != {measurement.emitted}",
+            file=sys.stderr,
+        )
+        return 1
     append_entry(measurement, slice_name=args.slice, text=notes(measurement))
-    write_manifest(manifest())
+    write_manifest(digests)
     print(
         f"{args.slice}: {measurement.identical}/{measurement.total} idênticos "
         f"({measurement.emitted} emitidos + {measurement.front_end} front-end), "
