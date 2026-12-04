@@ -129,10 +129,11 @@ was already consumed by `_run_cleanups` from decrementing the depth twice when t
 | `raise` inside `finally` | only outer regions | new raise |
 | `finally` completes with a pending action | the current `finally` is already emitting (no re-entry) | pending action resumes |
 
-The model exposes `push_cleanup`, `pop_cleanup` and `unwind_to`. The lowering calls
-`push_cleanup`/`pop_cleanup` through the lexical cleanup contexts and reduces the depth as
-`_run_cleanups` walks them, which is enough for C5 to catch unbalanced paths. `unwind_to` is
-available for a future explicit unwind cut.
+The model exposes `push_cleanup` and `pop_cleanup`. The lowering calls them through the
+lexical cleanup contexts and reduces the depth as `_run_cleanups` walks one context at a
+time, which is enough for C5 to catch unbalanced paths. There is no bulk unwind operation:
+every jump that crosses a cleanup emits each context's `finally` explicitly, so the model
+and the emitted code share a single rule.
 
 ## Recipes
 

@@ -293,13 +293,12 @@ class Lowerer(
         self._enum_names: dict[str, Any] = {}
         self._cleanup_stack: list[CleanupContext] = []
         self._loop_stack: list[LoopContext] = []
-        self._emitting_finally: set[int] = set()
         self._handler_exception: Any | None = None
         self._list_expected_element: Ty | None = None
         self._map_expected_key: Ty | None = None
         self._map_expected_value: Ty | None = None
         self._generic_fns: dict[DeclId, TFunction] = {}
-        self._generic_fn_cache: dict[Any, FunctionInfo] = {}
+        self._generic_fn_cache: dict[tuple[FnId, tuple[Ty, ...]], FunctionInfo] = {}
         self._generic_symbols: dict[str, DeclId] = {}
         self._generic_class_layouts: dict[str, ClassLayout] = {}
         self._generic_class_by_source: dict[str, list[ClassLayout]] = {}
@@ -495,11 +494,11 @@ class Lowerer(
         """Emite os `finally` ativos sem consumir a pilha léxica.
 
         `limit` é a profundidade do laço alvo: um `break`/`continue` só roda os
-        `finally` abertos dentro dele. O `id` do contexto em emissão evita que um
+        `finally` abertos dentro dele. A flag `emitting` do contexto evita que um
         `break`/`return` dentro do próprio `finally` o emita de novo.
         """
         for cleanup in reversed(self._cleanup_stack[limit:]):
-            if id(cleanup) in self._emitting_finally:
+            if cleanup.emitting:
                 continue
             if not cleanup.unwound:
                 cleanup.unwound = True
@@ -519,12 +518,12 @@ class Lowerer(
                 # truncar, o `depth` gravado pelo resolver aponta para o slot errado.
                 saved_scopes = self._scopes
                 self._scopes = self._scopes[: cleanup.scopes_depth]
-                self._emitting_finally.add(id(cleanup))
+                cleanup.emitting = True
                 try:
                     self._lower_finally_body(cleanup.finally_body)
                 finally:
                     self._scopes = saved_scopes
-                    self._emitting_finally.discard(id(cleanup))
+                    cleanup.emitting = False
                 if self.builder.block.is_terminated:
                     return True
         return False
