@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from loxia import native_cache
 from loxia.engine import Loxia
 from loxia_core.bundle import c_backend_dir
 from loxia_core.diagnostics.codes import Code
+from loxia_core.diagnostics.diagnostic import DiagnosticBatch
 from loxia_core.frontend.stmt import Stmt
 
 ENTRY_NAME = "main.lx"
@@ -34,11 +35,33 @@ def entry() -> Path:
     return c_backend_dir() / ENTRY_NAME
 
 
+class _BuildSession(Loxia):
+    """Sessão que **nunca** renderiza: o CLI é o dono do canal (ADR-0169).
+
+    O compilador é construído no mesmo processo do CLI. Se esta sessão fizesse flush,
+    uma falha de stage0 imprimiria texto humano antes do envelope (ou um segundo
+    envelope), quebrando `--json`/`--json-lines`. O batch fica no reporter e o CLI o
+    renderiza uma vez, na configuração de saída que o usuário pediu.
+    """
+
+    def flush(
+        self,
+        command: str,
+        *,
+        exit_code: int,
+        always: bool = False,
+        revision: int | None = None,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
+    ) -> None:
+        """Captura sem escrever; `batch()` entrega o que seria impresso."""
+
+
 class Compiler:
     """Sessão de build/execução do compilador, separada da sessão do programa."""
 
     def __init__(self) -> None:
-        self.lox = Loxia(check_on_run=False)
+        self.lox = _BuildSession(check_on_run=False)
         # Caminho de exibição relativo: um panic do próprio compilador não vaza caminho
         # absoluto no stderr (I3). O loader resolve `std.*` pelo bundle.
         self.lox.use_file(f"c_backend/{ENTRY_NAME}", module_root=entry().parent)
@@ -83,12 +106,20 @@ class Compiler:
         if built is None:
             scratch.cleanup()
             return None
-        if directory is None:
+        # O `store` cai no fallback quando o cache não é gravável; apagar o scratch aí
+        # mataria o binário que acabou de ser construído (o cache é desempenho, nunca
+        # correção). O fallback mora sob o scratch, então ele precisa sobreviver.
+        fallback_used = Path(built).is_relative_to(Path(scratch.name))
+        if directory is None or fallback_used:
             self._scratch = scratch
         else:
             scratch.cleanup()
             native_cache.enforce_limit(protect=[Path(built)])
         return Path(built)
+
+    def diagnostics(self) -> DiagnosticBatch:
+        """O batch do stage0; o CLI o renderiza (nunca esta sessão)."""
+        return self.lox.reporter.batch()
 
     def toolchain_missing(self) -> bool:
         """O último build falhou por falta de llvmlite/libgc/cc (`E4004`)."""

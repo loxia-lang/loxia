@@ -1088,6 +1088,9 @@ def _validate(
             parser.error("build does not support --stdin yet")
         if args.max_heap is not None and args.emit != "exe":
             parser.error("--max-heap requires --emit=exe")
+        if args.emit == "c" and args.output is not None:
+            # S1 só recusa: um `-o` silenciosamente ignorado é pior que a recusa explícita.
+            parser.error("-o/--output requires the C emitter (S2)")
 
 
 def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -1151,6 +1154,10 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         parser.error("--stdin cannot be used with --emit")
     if args.output and not args.emit:
         parser.error("-o/--output requires --emit")
+    if args.emit == "c" and args.output is not None:
+        parser.error("-o/--output requires the C emitter (S2)")
+    if args.emit == "c" and getattr(args, "debug", False):
+        parser.error("--debug is not supported by --emit=c yet")
     if args.max_heap is not None and args.emit != "exe":
         parser.error("--max-heap requires --emit=exe")
     if not args.script and not args.stdin:

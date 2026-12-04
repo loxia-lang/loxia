@@ -4,14 +4,16 @@
     {
       "date": "2026-12-04",
       "slice": "S1",
-      "commit": "",
-      "cases_total": 393,
+      "measured": false,
+      "commit": "69027d3",
+      "cases_total": 430,
       "cases_identical": 0,
-      "refusals": 393,
+      "refusals": 0,
       "divergences": 0,
       "constructs": 0,
       "constructs_total": 31,
-      "notes": "payload, driver, cache e recusa E4001: nenhum caso é emitido ainda (o emissor nasce no S2)."
+      "corpus_hash": "704107bd127a7ed708e8955820a6fdc14d1ca3765cb759ed14cb631febd7e816",
+      "notes": "S1 (não medido): payload, driver e recusa E4001 universal; o emissor nasce no S2 e a primeira medição é dele (cases_total/hash são o corpus do harness em 2026-12-04)."
     }
   ]
 }

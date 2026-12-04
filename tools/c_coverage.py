@@ -27,6 +27,7 @@ CONSTRUCTS_TOTAL = 31
 REQUIRED = (
     "date",
     "slice",
+    "measured",
     "cases_total",
     "cases_identical",
     "refusals",
@@ -49,7 +50,10 @@ def entries(ledger: dict[str, Any]) -> list[dict[str, Any]]:
     raw = ledger.get("entries")
     if not isinstance(raw, list) or not raw:
         raise ValueError("coverage ledger has no entries")
-    return [item for item in raw if isinstance(item, dict)]
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"coverage ledger entry {index} is not an object")
+    return raw
 
 
 def problems(ledger: dict[str, Any]) -> list[str]:
@@ -69,48 +73,57 @@ def problems(ledger: dict[str, Any]) -> list[str]:
         if missing:
             found.append(f"{item.get('slice', '?')}: missing {missing}")
             continue
+        name = item["slice"]
         if item["constructs_total"] != CONSTRUCTS_TOTAL:
-            found.append(f"{item['slice']}: constructs_total must be {CONSTRUCTS_TOTAL}")
+            found.append(f"{name}: constructs_total must be {CONSTRUCTS_TOTAL}")
+        measured = item["measured"]
+        if not isinstance(measured, bool):
+            found.append(f"{name}: measured must be a boolean")
+            continue
         total = item["cases_total"]
         identical = item["cases_identical"]
         refusals = item["refusals"]
-        if (
-            not isinstance(total, int)
-            or not isinstance(identical, int)
-            or not isinstance(refusals, int)
-        ):
-            found.append(f"{item['slice']}: counts must be integers")
+        constructs = item["constructs"]
+        if not all(type(value) is int for value in (total, identical, refusals, constructs)):
+            found.append(f"{name}: counts must be integers")
             continue
-        if identical + refusals != total:
-            found.append(
-                f"{item['slice']}: identical ({identical}) + refusals ({refusals}) != total ({total})"
-            )
         if item["divergences"] != 0:
-            found.append(f"{item['slice']}: a clean ledger entry cannot carry divergences")
+            found.append(f"{name}: a clean ledger entry cannot carry divergences")
+        if measured:
+            # Só o harness mede; a entrada medida declara o commit e o hash do corpus da
+            # corrida. Um número sem procedência não entra no ledger.
+            if not isinstance(item.get("commit"), str) or not item["commit"]:
+                found.append(f"{name}: a measured entry needs a commit")
+            if len(str(item.get("corpus_hash", ""))) != 64:
+                found.append(f"{name}: a measured entry needs a corpus_hash")
+            if identical + refusals != total:
+                found.append(
+                    f"{name}: identical ({identical}) + refusals ({refusals}) != total ({total})"
+                )
+        elif identical != 0 or constructs != 0:
+            # A S1 lê o contrato e recusa tudo: sem harness não há o que reivindicar.
+            found.append(f"{name}: an unmeasured entry cannot claim coverage")
         if identical < previous_identical:
-            found.append(
-                f"{item['slice']}: cases_identical regressed ({previous_identical} -> {identical})"
-            )
-        if item["constructs"] < previous_constructs:
-            found.append(
-                f"{item['slice']}: constructs regressed ({previous_constructs} -> {item['constructs']})"
-            )
+            found.append(f"{name}: cases_identical regressed ({previous_identical} -> {identical})")
+        if constructs < previous_constructs:
+            found.append(f"{name}: constructs regressed ({previous_constructs} -> {constructs})")
         previous_identical = identical
-        previous_constructs = item["constructs"]
+        previous_constructs = constructs
     return found
 
 
 def render(ledger: dict[str, Any]) -> str:
     """Tabela determinística do ledger (sem timestamp: I3)."""
     lines = [
-        "slice  date        identical/total  refusals  construtos  divergências",
+        "slice  date        identical/total  refusals  construtos  divergências  medido",
     ]
     for item in entries(ledger):
+        measured = "sim" if item.get("measured") else "não"
         lines.append(
             f"{item['slice']!s:<6} {item['date']!s:<11} "
             f"{item['cases_identical']:>6}/{item['cases_total']:<7} "
             f"{item['refusals']:>8}  {item['constructs']:>9}/{item['constructs_total']:<2} "
-            f"{item['divergences']:>11}"
+            f"{item['divergences']:>11}  {measured:>6}"
         )
     return "\n".join(lines) + "\n"
 

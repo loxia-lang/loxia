@@ -38,6 +38,10 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
   `TModule`, or `schema_version != 1`. Exit 65, no traceback.
 - The check comes first: a program with a type error dies in the CLI (`E3001` and friends)
   before the compiler is invoked.
+- `-o/--output` and `--debug` are refused by name with `--emit=c` until the C path honours
+  them (S2); the refusal is explicit, never a silently ignored flag.
+- The ledger entry of S1 is `measured: false`: the pipe is tested, the corpus is not run
+  yet, so the ledger claims nothing and the first measurement is S2's.
 
 ## Coverage by THIR group
 

@@ -703,6 +703,8 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
     sink: DiagnosticsSink | None = None
     payload: Path | None = None
     try:
+        if lox.json_lines:
+            lox.begin_json_lines("build")
         if lox.error_format == "json":
             sink = DiagnosticsSink()
         payload = _thir_payload(
@@ -718,16 +720,20 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
         compiler = c_backend.Compiler()
         binary = compiler.ensure()
         if binary is None:
-            missing = compiler.toolchain_missing()
-            lox.reporter.backend_error(
-                None,
-                CODE_DESCRIPTIONS[Code.NATIVE_TOOLCHAIN]
-                if missing
-                else "internal error: cannot build the C compiler.",
-                code=Code.NATIVE_TOOLCHAIN if missing else Code.BACKEND_INTERNAL,
-            )
-            lox.flush("build", exit_code=65, always=True)
-            if missing and lox.error_format != "json":
+            # O stage0 reporta no reporter da própria sessão (que nunca renderiza): o
+            # batch entra no canal do CLI uma vez, no formato pedido. Sem diagnóstico
+            # (falha silenciosa do build), o driver reporta o erro interno.
+            batch = compiler.diagnostics()
+            if batch.diagnostics:
+                lox.flush_batch(batch, "build", exit_code=65, always=True)
+            else:
+                lox.reporter.backend_error(
+                    None,
+                    "internal error: cannot build the C compiler.",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush("build", exit_code=65, always=True)
+            if compiler.toolchain_missing() and lox.error_format != "json":
                 print(_C_BACKEND_TOOLCHAIN_HINT, file=sys.stderr)
             sys.exit(65)
         engine_args: list[str] = []

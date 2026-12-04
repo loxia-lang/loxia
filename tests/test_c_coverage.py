@@ -33,9 +33,11 @@ def test_primeira_entrada_e_a_s1_sem_cobertura() -> None:
     first = c_coverage.entries(_ledger())[0]
 
     assert first["slice"] == "S1"
+    assert first["measured"] is False
     assert first["cases_identical"] == 0
-    assert first["refusals"] == first["cases_total"]
+    assert first["refusals"] == 0
     assert first["constructs"] == 0
+    assert first["cases_total"] > 0
 
 
 def test_comando_imprime_a_tabela() -> None:
@@ -52,18 +54,23 @@ def test_comando_imprime_a_tabela() -> None:
     assert "S1" in result.stdout
 
 
+def _measured(base: dict[str, Any], slice_name: str, identical: int) -> dict[str, Any]:
+    entry = dict(base)
+    entry["slice"] = slice_name
+    entry["measured"] = True
+    entry["commit"] = "abc1234"
+    entry["corpus_hash"] = "704107bd127a7ed708e8955820a6fdc14d1ca3765cb759ed14cb631febd7e816"
+    entry["cases_identical"] = identical
+    entry["refusals"] = entry["cases_total"] - identical
+    entry["constructs"] = 17 if identical else 0
+    return entry
+
+
 def test_check_falha_quando_a_cobertura_regride(tmp_path: Path) -> None:
     ledger = _ledger()
-    first = dict(c_coverage.entries(ledger)[0])
-    second = dict(first)
-    second["slice"] = "S2"
-    second["cases_identical"] = 10
-    second["refusals"] = second["cases_total"] - 10
-    regressed = dict(first)
-    regressed["slice"] = "S3"
-    regressed["cases_identical"] = 5
-    regressed["refusals"] = regressed["cases_total"] - 5
-    broken = {"version": 1, "entries": [first, second, regressed]}
+    first = _measured(c_coverage.entries(ledger)[0], "S2", 10)
+    regressed = _measured(first, "S3", 5)
+    broken = {"version": 1, "entries": [first, regressed]}
     path = tmp_path / "coverage.json"
     path.write_text(json.dumps(broken), encoding="utf-8")
 
@@ -77,6 +84,42 @@ def test_check_falha_quando_a_cobertura_regride(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "regressed" in result.stderr
+
+
+def test_entrada_nao_objeto_falha_aberto(tmp_path: Path) -> None:
+    ledger = _ledger()
+    broken = {"version": 1, "entries": [c_coverage.entries(ledger)[0], "garbage", 42]}
+    path = tmp_path / "coverage.json"
+    path.write_text(json.dumps(broken), encoding="utf-8")
+
+    found = c_coverage.problems(c_coverage.load(path))
+
+    assert found and "not an object" in found[0]
+
+
+def test_entrada_medida_sem_commit_ou_hash_e_erro(tmp_path: Path) -> None:
+    base = dict(c_coverage.entries(_ledger())[0])
+    entry = _measured(base, "S2", 10)
+    entry["commit"] = ""
+    entry["corpus_hash"] = ""
+    path = tmp_path / "coverage.json"
+    path.write_text(json.dumps({"version": 1, "entries": [entry]}), encoding="utf-8")
+
+    found = c_coverage.problems(c_coverage.load(path))
+
+    assert any("needs a commit" in item for item in found)
+    assert any("needs a corpus_hash" in item for item in found)
+
+
+def test_entrada_nao_medida_nao_pode_reivindicar_cobertura(tmp_path: Path) -> None:
+    entry = dict(c_coverage.entries(_ledger())[0])
+    entry["cases_identical"] = 10
+    path = tmp_path / "coverage.json"
+    path.write_text(json.dumps({"version": 1, "entries": [entry]}), encoding="utf-8")
+
+    found = c_coverage.problems(c_coverage.load(path))
+
+    assert any("unmeasured entry cannot claim coverage" in item for item in found)
 
 
 def test_divergencia_em_entrada_limpa_e_erro(tmp_path: Path) -> None:
