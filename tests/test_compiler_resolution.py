@@ -10,6 +10,7 @@ bug que o #407 fechou no probe.
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -19,15 +20,12 @@ from loxia_core.native_build import compiler_binary
 
 ROOT = Path(__file__).resolve().parents[1]
 
-#: Arquivos que já resolveram `cc` por conta própria; nenhum pode voltar a fazê-lo.
-RESOLUTION_SITES = (
-    ROOT / "loxia_core" / "backend" / "driver.py",
-    ROOT / "loxia" / "native_cache.py",
-    ROOT / "loxia" / "test_runner.py",
-    ROOT / "tests" / "thir_support.py",
-    ROOT / "tests" / "test_backend.py",
-    ROOT / "tests" / "test_abi.py",
-    ROOT / "tests" / "test_thir_stack.py",
+#: O único módulo autorizado a ler `$CC`/procurar o compilador C no PATH.
+ALLOWED = ROOT / "loxia_core" / "native_build.py"
+SCAN_ROOTS = (ROOT / "loxia", ROOT / "loxia_core", ROOT / "tests")
+DUPLICATE_RESOLUTION = (
+    re.compile(r"""shutil\.which\(\s*["'](?:cc|clang|gcc)["']"""),
+    re.compile(r"""environ(?:\.get)?[\[\(]\s*["']CC["']"""),
 )
 
 needs_llvmlite = pytest.mark.skipif(
@@ -89,7 +87,13 @@ def test_driver_honors_cc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
 
 
 def test_no_helper_resolves_the_c_compiler_on_its_own() -> None:
-    for path in RESOLUTION_SITES:
-        source = path.read_text(encoding="utf-8")
-        assert 'shutil.which("cc")' not in source, f"{path} voltou a resolver cc localmente"
-        assert "shutil.which('cc')" not in source, f"{path} voltou a resolver cc localmente"
+    offenders: list[str] = []
+    for root in SCAN_ROOTS:
+        for path in sorted(root.rglob("*.py")):
+            if path in {ALLOWED, Path(__file__)}:
+                continue
+            source = path.read_text(encoding="utf-8")
+            for pattern in DUPLICATE_RESOLUTION:
+                if pattern.search(source):
+                    offenders.append(f"{path.relative_to(ROOT)} ({pattern.pattern})")
+    assert not offenders, "resolução de compilador C duplicada: " + ", ".join(offenders)
