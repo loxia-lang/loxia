@@ -17,7 +17,6 @@ perder a margem.
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -26,6 +25,7 @@ import pytest
 from loxia import thir_eval
 from loxia.engine import Loxia
 from loxia_core.execution.limits import MAX_CALL_DEPTH
+from loxia_core.native_build import compiler_binary
 
 pytestmark = pytest.mark.backend
 
@@ -65,7 +65,7 @@ fn userCall(n: Int) -> Int { return execBlock(n) }
 print(execBlock(20000))
 """
 
-_COMPILER = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+_COMPILER = compiler_binary()
 if _COMPILER is None:  # pragma: no cover - ambiente sem cc
     pytestmark = pytest.mark.skip(reason="nenhum compilador C encontrado")
 

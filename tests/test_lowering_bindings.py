@@ -13,6 +13,7 @@ from llvmlite import ir as llvm_ir
 
 from loxia_core.backend.lower import BackendError, Lowerer
 from loxia_core.backend.lower_model import Binding, ValueType
+from loxia_core.frontend.ty import TyVar
 from loxia_core.thir import Ref, Storage, TModule
 
 pytestmark = pytest.mark.backend
@@ -54,3 +55,11 @@ def test_replace_binding_ignores_refs_without_a_slot() -> None:
     lowering._replace_binding(Ref(Storage.GLOBAL, None, "global"), binding)
     assert lowering._captures == {}
     assert lowering._globals == {}
+
+
+def test_recursive_type_substitution_is_a_declared_gap() -> None:
+    """`T -> T` no `_type_subst` é recusa explícita, nunca RecursionError (#409)."""
+    lowering = _lowering()
+    lowering._type_subst["T"] = TyVar("T", 1)
+    with pytest.raises(BackendError, match="Recursive type parameter 'T'"):
+        lowering._type_desc(TyVar("T", 1), 1)

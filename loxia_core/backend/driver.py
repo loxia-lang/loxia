@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,7 @@ from loxia_core.execution.limits import (
     TRACE_HEAD,
     TRACE_TAIL,
 )
+from loxia_core.native_build import compiler_binary
 from loxia_core.native_build import static_library as regex_static_library
 from loxia_core.semantics.layers import REGEX_PRIMITIVES
 from loxia_core.thir import (
@@ -393,16 +393,10 @@ def _with_gc_hint(error: BackendError) -> BackendError:
 
 
 def _compiler() -> str:
-    """Compilador C: `$CC` é um **executável**, sem flags (como no cache)."""
-    configured = os.environ.get("CC")
-    if configured:
-        # `$CC` é contrato do toolchain C e entra na identidade do cache
-        # (`loxia/native_cache.py`); ignorá-lo aqui deixaria a chave mentindo.
-        return configured
-    for candidate in ("cc", "clang", "gcc"):
-        found = shutil.which(candidate)
-        if found is not None:
-            return found
+    """Compilador C resolvido pela regra única de `native_build.compiler_binary`."""
+    compiler = compiler_binary()
+    if compiler is not None:
+        return compiler
 
     raise BackendError(
         "no C compiler found (tried cc, clang and gcc). "

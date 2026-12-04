@@ -98,6 +98,10 @@ class OptionalLowering(LoweringBase):
             mapped = self._type_subst.get(ty.name)
             if mapped is None:
                 raise _unsupported(f"Unbound type parameter '{ty.name}'", line)
+            if isinstance(mapped, TyVar) and mapped.name == ty.name:
+                # Um mapeamento `T -> T` é lacuna declarada, não erro interno: sem esta
+                # guarda `_type_desc` recursa até `RecursionError` (família do #409).
+                raise _unsupported(f"Recursive type parameter '{ty.name}'", line)
             return self._type_desc(mapped, line)
         if isinstance(ty, UnionTy):
             members = ty.members

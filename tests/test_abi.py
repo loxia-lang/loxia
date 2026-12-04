@@ -18,12 +18,13 @@ import ast
 import importlib.util
 import os
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+
+from loxia_core.native_build import compiler_binary
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "loxia_core" / "backend"
@@ -398,7 +399,7 @@ def _llvm_layout() -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
 def test_c_structs_and_constants_match_python_layout(tmp_path: Path) -> None:
     if importlib.util.find_spec("llvmlite") is None:
         _skip_or_fail("llvmlite não instalado; rode `uv sync --extra llvm`")
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = compiler_binary()
     if compiler is None:
         _skip_or_fail("nenhum compilador C encontrado (cc, clang ou gcc)")
         return
