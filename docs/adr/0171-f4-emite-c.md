@@ -206,6 +206,31 @@ exatamente o que esta decisão preserva.
      -Werror`, UBSan, `-O0` vs `-O2` e digest; o ledger `tests/c_backend/coverage.json` ganha
      `cases_emitted`/`front_end`, e a matriz `c-surface` roda o harness em gcc 11/clang 14.
 
+- **2026-12-04 — S3: representação, `Bytes` e a escada.** A S3 ([#425](https://github.com/loxia-lang/loxia/issues/425))
+  sobe a **21/31** com quatro construtos — interpolação (`TInterp`), ternário
+  (`TConditional`), optionais/união/`Any` e `Bytes`. Cinco decisões, sem sintaxe nova:
+  1. **Representação.** `T?` de `Int`/`Float`/`Bool` é `LoxOptInt`/`LoxOptFloat`/`LoxOptBool`
+     `{present, value}`, typedef **emitido pelo writer** (o runtime não conhece o layout, então
+     não há ABI nova nem `_Static_assert`); `String?`/`Bytes?` são o ponteiro com `NULL`;
+     união de ≥2 escalares e `Any`/`Any?` usam o `LoxValue` do runtime
+     (`lox_print_any`/`lox_str_from_any`/`lox_any_equal`). O emissor só escolhe a
+     representação a partir do `ty`/`storage_ty` publicado pelo checker (I4).
+  2. **`Bytes` sem literal.** O ADR-0125 exclui `b"..."`; a S3 aceita o caminho estreito
+     `Bytes.empty()`/`Bytes.fromText(...)` (namespace nativo já presente no THIR) e
+     print/`str`/`len`/`==`/`!=`/interpolação/`Bytes?`. Método de valor (`.toHex()`), outros
+     namespaces e `TGet` genérico continuam `E4001` (S4/S5).
+  3. **Curto-circuito com tipo largo.** `and`/`or` avaliam a veracidade na representação de
+     origem e só então convertem o ramo escolhido; `a or 3` com `a: Int?` devolve `3` sem
+     unwrap, e um resultado cujo tipo estático é estreito pode manter a representação
+     opcional — o consumidor coage. `??` checa a presença (`present`/`NULL`/tag `nil`).
+  4. **`R1009` no C.** Atribuição a `val` e redeclaração de `val` viram `lox_panic` com o
+     `code`/mensagem/site do nome iguais ao tree, em vez de recusa genérica.
+  5. **Métrica.** Medição: **156/434 idênticos = 52 emitidos (50 dos 309 diferenciais + 2
+     `PENDING`) + 104 de front-end**, 278 recusas, **21/31**, 0 divergências. Os casos S3 que
+     também usam S4/S5 (funções, classes, containers, métodos de valor) ficam **bloqueados**
+     na issue, não contados como recusa acidental. O denominador de 31 construtos continua; o
+     alvo de 30% **emitido** segue em S4.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

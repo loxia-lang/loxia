@@ -227,7 +227,7 @@ uv run main.py --check s.lx     # type check (does not run)
 uv run main.py --debug s.lx     # check Int overflow at runtime
 make test                       # full suite (includes native backend), xdist
 make test-serial                # full suite serial (investigate a failure)
-make test-fast                  # pytest without native/install tests, xdist (~15-20 s)
+make test-fast                  # pytest without backend/install/harness, xdist (~15-20 s)
 make test-backend               # native backend without slow Rust cases, xdist (~12 s)
 make test-backend-all           # native backend including the slow Rust/regex cases
 make smoke-backend              # one case per level, real-process path (~5 s)
@@ -303,7 +303,7 @@ a `dev` → `main` PR with a merge commit, then a tag from `main`. Never commit 
 ```bash
 make test                              # everything (unit + golden + native backend), xdist
 make test-serial                       # everything serial, to investigate a failure
-make test-fast                         # without backend/install; xdist (local loop)
+make test-fast                         # without backend/install/harness; xdist (local loop)
 make test-fast TEST_JOBS=0             # serial, to debug one case
 make test-backend                      # backend without slow Rust cases; xdist (~12 s)
 make test-backend TEST_JOBS=0          # backend serial, to debug one case
@@ -319,7 +319,9 @@ the oracle and the build **in the pytest process** (the binary itself in a subpr
 [ADR-0133](docs/adr/0133-suite-rapida-in-process-e-xdist.md)). Runtime units are cached by a
 hash of sources+headers/compiler/flags, so each build drops from ~0.55 s to ~0.15 s.
 `make test-fast` runs the ~1.8k non-backend tests in **parallel** (`-n auto`) and skips the
-wheel-install test; the loop is ~15-20 s. `make test-backend` runs the backend without the
+wheel-install test and the F4 harness (`c_harness`, which has its own `make c-harness`);
+the loop is ~15-20 s (49 s measured on a container with a cold-ish cache after the S3
+harness grew). `make test-backend` runs the backend without the
 `slow` Rust/regex cases with xdist (`-n auto`, `TEST_JOBS=0` for serial): ~12 s warm and
 ~13 s with an empty build cache (the Rust crate is not touched). `make test-backend-all`
 (also `make test`, `make check` and CI) runs the slow cases, and the first one pays the Rust
@@ -360,7 +362,7 @@ replace CI, and CI does not replace the matrix:
 
 ```bash
 make check-fast
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
 make test-backend            # or make test when the corpus is touched
 make coverage-ratchet
 uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q

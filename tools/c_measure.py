@@ -38,13 +38,15 @@ def git_commit() -> str:
 
 def notes(measurement: Measurement) -> str:
     return (
-        "S2 medido: ABI gerada com _Static_assert, modelo/writer C11 (blocos/goto), "
-        "subset escalar/controle e harness completo (flags estritas, UBSan, -O0/-O2, "
-        "digest). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; "
-        "o manifesto de digest cobre todos os casos emitidos (inclusive PENDING aceitos); "
-        f"cases_identical inclui os {measurement.front_end} casos de front-end (check/"
-        "sintaxe) que falham antes do compilador. O alvo de 30% do ADR-0171 foi "
-        "re-baselizado: o custo do THIR→C não é o do emissor ingênuo sobre IR."
+        "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` "
+        "(structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e "
+        "`Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); "
+        "panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou "
+        "idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING "
+        f"aceitos) e cases_identical inclui os {measurement.front_end} casos de front-end que "
+        "falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, "
+        "containers, métodos de valor) ficam declarados como bloqueados, não como recusa "
+        "acidental."
     )
 
 
@@ -86,7 +88,7 @@ def append_entry(measurement: Measurement, *, slice_name: str, text: str) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
-    parser.add_argument("--slice", default="S2", help="nome da fatia (default: S2)")
+    parser.add_argument("--slice", default="S3", help="nome da fatia (default: S3)")
     args = parser.parse_args(argv)
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")

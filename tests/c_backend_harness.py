@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness de verificação da S2 do compilador F4 (ADR-0171 §8).
+"""Harness de verificação do compilador F4, S2/S3 (ADR-0171 §8).
 
 O harness é o substituto do verificador do LLVM: ele classifica o corpus inteiro e, para
 cada caso que o compilador aceita, compara o binário C com o oráculo tree-walk nos três
@@ -31,9 +31,10 @@ CASES: tuple[Path, ...] = tuple(sorted((ROOT / "tests" / "cases").rglob("*.lx"))
 DIFFERENTIAL: tuple[Path, ...] = tuple(
     sorted({ROOT / case for level in LEVELS.values() for case in level})
 )
-# Registro dos 17 construtos da S2 (ADR-0171, ladder de 31). O fixture marca cada um
-# com `# construct: <nome>`; a contagem do ledger é derivada do fixture, nunca fixa.
-S2_CONSTRUCTS: tuple[str, ...] = (
+# Registro dos construtos do emissor (ADR-0171, ladder de 31): 17 da S2 + 4 da S3.
+# O fixture marca cada um com `# construct: <nome>`; a contagem do ledger é derivada do
+# fixture, nunca fixa.
+CONSTRUCTS: tuple[str, ...] = (
     "module",
     "global",
     "local",
@@ -51,6 +52,10 @@ S2_CONSTRUCTS: tuple[str, ...] = (
     "native-call",
     "control",
     "discard",
+    "interp",
+    "conditional",
+    "optional-any",
+    "bytes",
 )
 CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
@@ -143,6 +148,19 @@ def oracle(case: Path) -> Result:
         )
         return Result(completed.returncode, completed.stdout, completed.stderr)
     return run_cli("--engine=tree", str(case), cwd=ROOT)
+
+
+def emit_debug(case: Path) -> Result:
+    """`--emit=c --debug` (superfície legada): aritmética checada (`lox_int_*_checked`)."""
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "main.py"), "--emit=c", "--debug", str(case)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=180,
+        check=False,
+    )
+    return Result(completed.returncode, completed.stdout, completed.stderr)
 
 
 def emit(case: Path) -> Result:
@@ -342,10 +360,10 @@ def measure(toolchain: Toolchain | None = None) -> Measurement:
     fixture_ok = (
         fixture.status == "identical"
         and fixture.emitted
-        and markers == set(S2_CONSTRUCTS)
-        and len(markers) == len(S2_CONSTRUCTS)
+        and markers == set(CONSTRUCTS)
+        and len(markers) == len(CONSTRUCTS)
     )
-    constructs = len(S2_CONSTRUCTS) if fixture_ok else 0
+    constructs = len(CONSTRUCTS) if fixture_ok else 0
     findings = tuple(f"{item.case}: {item.detail}" for item in divergences)
     if fixture.status == "divergence":
         findings = (*findings, f"construct fixture: {fixture.detail}")

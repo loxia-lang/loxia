@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S2, #418)
+## What exists today (S3, #425)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -31,8 +31,9 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Payload accessors (total, never raise) | [`payload.lx`](../../loxia_core/c_backend/payload.lx) | S1 |
 | ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
-| C11 writer (`#line`, literals, escaping, ABI asserts) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S2** |
-| Emitter of the declared subset | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S2** |
+| C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S3** |
+| Type/representation mapping (`T?`, unions, `Any`, `Bytes`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S3** |
+| Emitter of the declared subset (interp/ternary/optionals/Any/`Bytes`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S3** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S2** |
@@ -80,35 +81,46 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S2)
+## Declared subset (S3)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
-  constants (UTF-8, exact lengths, `\xNN` escapes).
+  constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
+  `Bytes.empty` (never by literal: the language has no `b"..."`).
+- **Representation:** `T?` for `Int`/`Float`/`Bool` is the generated
+  `LoxOptInt`/`LoxOptFloat`/`LoxOptBool` (`{present, value}`, ADR-0047); `String?`/`Bytes?`
+  are the pointer with `NULL`; a union of ≥2 scalars (or `Any`, `Any?`) is the runtime
+  `LoxValue` box (`lox_print_any`/`lox_str_from_any`/`lox_any_equal`). The emitter never
+  invents a type: the THIR `ty`/`storage_ty` decide the representation.
 - **Operators:** `TUnary` (`-`, `not`), `TBinary` (`+ - * / // % **`, bits and shifts,
-  comparisons, equality), `TLogical` (`and`/`or` with short-circuit; the result is a
-  value of the same coercible type, so a mixed/union result — `nil or 5`, `0 or "y"`,
-  `1 and true` — is outside the subset and `E4001`).
-  Promotion is only `Int → Float`; `/` always returns `Float`; `//` is Int-only; `%` and
-  `**` follow the Python lowering; string concat/compare/equality use the runtime.
-- **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested)
-  with an initializer; `val`/`var` runtime immutability (`R1009`) is not emitted yet and is
-  an explicit refusal.
-- **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`; `break`/`continue` are S4.
-- **Calls:** native `print`, `len` (String) and `str` (scalars/String).
-- **Errors:** division/modulo/pow/shift panics with the operator site (runtime helpers).
+  comparisons, equality), `TLogical` (`and`/`or` with short-circuit and `??` coalesce;
+  the result may be a union, boxed as `Any`), `TConditional` (`a if c else b`, nested and
+  with side effects). Promotion is only `Int → Float`; `/` always returns `Float`; `//`
+  is Int-only; `%` and `**` follow the Python lowering; string concat/compare/equality
+  use the runtime.
+- **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested);
+  `T?`/`Any` slots without initializer start at `nil`; `var x: Int` (a typed slot that
+  starts `nil` in the tree) is refused as the declared #388 gap.
+- **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`, `TConditional`; `break`/`continue`
+  are S4.
+- **Calls:** native `print`, `len` (String/Bytes) and `str` (scalars/String/Bytes, optional
+  and `Any`), plus the narrow `Bytes` namespace (`empty`, `fromText`). Value methods
+  (`.toHex()`), other native namespaces and `TGet` in general are S4/S5.
+- **Errors:** division/modulo/pow/shift panics with the operator site; assignment to a
+  `val` (and `val` redeclaration) is `R1009` with the name site, as in the tree.
 - **Out:** user functions/closures, containers, ranges, `for-in`, `match`, classes/enums/
-  interfaces, `try`/`raise`, entry `Result`, interpolation, optionals/`Any`, `is`/`as`.
-  Everything outside is `E4001`, never "roughly right" C.
+  interfaces, `try`/`raise`, entry `Result`, `is`/`as`, dynamic arithmetic on `Any`
+  (`lox_any_*`), interpolation of non-scalars. Everything outside is `E4001`, never
+  "roughly right" C.
 
 ## Coverage by THIR group
 
 | Group | Nodes | Slice |
 | --- | --- | --- |
-| Scalars and interpolation | `TConst` (Nil/Bool/Int/Float/String) **S2**; `TInterp` | S3 |
-| Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2**; `TConditional` | S3 |
-| Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; optionals/`Any`/sem init | S3 |
+| Scalars and interpolation | `TConst` (Nil/Bool/Int/Float/String) **S2**; `TInterp` **S3**; `Bytes` values/namespace **S3** | S3 |
+| Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2** (incl. `??` **S3**); `TConditional` **S3** | S3 |
+| Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; `T?`/`Any`/`Any?`, sem init opcional **S3** | S3 |
 | Containers | `TList`, `TMap`, `TTuple`, `TRange` | S4 |
-| Calls, closures, classes in expressions | `TCall` nativo **S2**; `TCall` de usuário, `TLambda`, `TGet`, `TSet`, `TIndex`, `TIndexSet`, `TThis`, `TSuper` | S4/S5 |
+| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall` de usuário, `TLambda`, `TGet`/`TSet`, `TIndex`, `TIndexSet`, `TThis`, `TSuper` | S4/S5 |
 | Casts and tests | `TIs`, `TAs` | S4 |
 | Pattern matching | `TMatch` (+ patterns) | S4 |
 | Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue`, `TReturn` | S4 |
@@ -116,30 +128,53 @@ to compile.
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S2 supports 17 of them. The fixture
-[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 17 and
+the ADR ladder); S3 supports 21 of them (17 from S2 + `interp`, `conditional`,
+`optional-any`, `bytes`). The fixture
+[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 21 and
 must be identical to the oracle.
+
+## S3 cases blocked by later slices
+
+These exercise S3 surface but also need S4/S5/#388 constructs. They stay `E4001` with the
+node site and are **declared blocked** in #425, not left as accidental refusals:
+
+| Case | Blocked by |
+| --- | --- |
+| `ternary.lx` | user function/`return` (S4); `ternary_scalars.lx` covers the operator |
+| `optional_functions.lx` | `fn`/lambda (S4) |
+| `optional_string_equality.lx` | `List[Int]?` (S4); `optional_equality_scalars.lx` covers `String?`/`Bytes?` |
+| `bytes_truthy.lx` | value method `.toHex()` (S4/S5) |
+| `bytes_empty.lx` | `match` + `.toText`/`.toBase64` (S4/S5) |
+| `bytes_core.lx`, `bytes_shapes.lx`, `bytes_any.lx` | `fn`/class/`List`/`is`/`as` (S4/S5) |
+| `var_uninitialized_int.lx` | `var x: Int` starting `nil` (declared gap, #388 family) |
+| `global_redeclare_no_init.lx`, `global_redeclare_annotation.lx`, `global_redeclare_typed_use.lx` | #388 (the redeclaration annotation does not reach the THIR) |
+| `native_module_value.lx` | native module as a value (S6) |
+| `string_concat_rope.lx` | `chars` returns `List` (S4) |
 
 ## Progress and verification
 
-Measured on 2026-12-04 (`make c-measure`, ledger S2):
+Measured on 2026-12-04 (`make c-measure`, ledger S3):
 
 | Cases | Count |
 | --- | --- |
-| total | 430 |
-| identical (three channels) | 142 = **38 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 288 |
+| total | 434 |
+| identical (three channels) | 156 = **52 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 278 |
 | divergences | 0 |
-| constructs | 17/31 |
+| constructs | 21/31 |
 
-The emitter coverage is the **38 emitted** cases: **36 of the 305 differential cases
-(11.8%)** plus 2 `PENDING` cases the C emitter accepts (`38/430 = 8.8%` of the whole
-corpus). `cases_identical` counts emitted + front-end; the ledger keeps `cases_emitted`
-as the emitter coverage and never conflates the two. The 142 also counts the
-compile-error/syntax cases, which never reach the compiler. The ADR's
-"17 constructs ⇒ ~30% of the corpus" was measured over the textual IR of 288 cases with a
-naive IR-to-C emitter; the THIR→C compiler reconstructs the lowering, so the S2 subset is
-smaller and the 30%-emitted milestone moves to S3/S4 (ADR-0171 amendment, 2026-12-04).
+The emitter coverage is the **52 emitted** cases: **50 of the 309 differential cases
+(16.2%)** plus 2 `PENDING` cases the C emitter accepts (`52/434 = 12.0%` of the whole
+corpus). S3 added 14 emitted cases: 10 from the existing corpus (interpolation, ternary,
+optionals/`Any`, `R1009`) and 4 new golden cases (`ternary_scalars`, `number_edges`,
+`optional_equality_scalars`, `bytes_basic`). `cases_identical` counts emitted + front-end;
+the ledger keeps `cases_emitted` as the emitter coverage and never conflates the two. The
+156 also counts the compile-error/syntax cases, which never reach the compiler. The S3
+cases that also need S4/S5 (functions, classes, containers, value methods) are declared as
+blocked in #425, not left as accidental refusals. The ADR's "17 constructs ⇒ ~30% of the
+corpus" was measured over the textual IR of 288 cases with a naive IR-to-C emitter; the
+THIR→C compiler reconstructs the lowering, so the subset is smaller and the 30%-emitted
+milestone moves to S4 (ADR-0171 amendments, 2026-12-04).
 
 The verification harness is a deliverable, not a good intention:
 

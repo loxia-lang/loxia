@@ -91,3 +91,7 @@ fn opSite(node: Any) -> Site {
 fn parenSite(node: Any) -> Site {
   return siteOfSpan(field(node, "paren_span"))
 }
+
+fn nameSite(node: Any) -> Site {
+  return siteOfSpan(field(node, "name_span"))
+}

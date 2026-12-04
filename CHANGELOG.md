@@ -14,6 +14,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S3 — interpolação, ternário, optionais/`Any` e `Bytes`**
+  ([#425](https://github.com/loxia-lang/loxia/issues/425), emenda do
+  [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir `"Oi, ${nome}"`
+  (incluindo strings multilinha), `a if c else b`, `T?` escalares, uniões de escalares e
+  `Any` (box `LoxValue` do runtime) e o namespace estreito de `Bytes`
+  (`Bytes.empty`/`Bytes.fromText`) com `print`, `str`, `len`, igualdade e interpolação;
+  atribuição e redeclaração de `val` viram `R1009` com o site do tree. O harness cobre
+  **21/31** construtos e a medição vai a **156/434 idênticos (52 emitidos + 104 de
+  front-end), 278 recusas, 0 divergências**; o que depende de S4/S5 (funções, classes,
+  containers, métodos de valor) continua `E4001` com o site.
 - **F4/S2 — ABI, emissor C11 e harness** ([#418](https://github.com/loxia-lang/loxia/issues/418),
   [ADR-0171](docs/adr/0171-f4-emite-c.md)): `loxia build --emit=c` passa a emitir C11 do
   compilador em Loxia para o subset declarado (escalares, strings, variáveis, `if`/`while`,
