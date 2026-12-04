@@ -19,24 +19,32 @@ Scanner ───────────────► list[Token]
    │                    Resolver ────────► Interpreter.locals: {Expr: depth}
    │                       │                (binding scope errors)
    │                       ▼
-   │                    Checker ─────────► type errors (`--check`; `run` checa gradual)
+   │                    Checker ─────────► type errors (`--check`; `run` AOT e `build` estritos)
    │                       │
    ▼                       ▼
-   └──────────────────► Interpreter ──────► effects (print, variables, objects)
+   └──────────────────► Interpreter ──────► effects (`--engine=tree`, REPL, oráculo)
 
-   (path `--emit`)        Checker ─────────► Lowerer ──► llvmlite.ir ──► .o ──► cc
-                                                                    └─► `--emit=ll`
+   (path `run`/`--emit`)  Checker ─────────► Lowerer ──► Control IR ──► llvmlite.ir ──► .o ──► cc
+                                     └─────► THIR (thir_build) ──► JSON v1 (`build --emit=thir`)
+                                                                        └─► `--emit=ll`
 ```
 
 Each phase depends only on the previous one. The **resolver** is mandatory: without it, the
 interpreter does not know the distance of local variables. The **checker** is strict under
-`--check` and runs on the normal path in gradual mode (`run` blocks a real type error,
-missing annotations are silent); types are erased before execution.
+`--check`, `run` (AOT) and `build`; `run --engine=tree` keeps the gradual mode (a real type
+error blocks, missing annotations are silent). Types are erased before execution.
 
-On the backend path (`--emit`, [ADR-0031](../adr/0031-backend-nativo.md)) the checker is
-**mandatory**: lowering consumes concrete types. What has no representation yet
+On the backend path (`loxia run` by default and `--emit`,
+[ADR-0031](../adr/0031-backend-nativo.md), [ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md))
+the checker is **mandatory** and strict: lowering consumes concrete types. What has no representation yet
 (`Float`, `String`, variables, functions, classes, `Any`) fails with an explicit compilation
 error — the backend never generates "roughly right" code.
+
+Control flow in lowered functions goes through the backend-internal **control IR**
+([ADR-0153](../adr/0153-ir-de-controle-desenho.md), [`control-ir.md`](control-ir.md)): blocks,
+phi, terminators and the cleanup depth are recorded while the `llvmlite` builder runs, and
+C1-C7 are verified before emission. It is not a public IR and does not replace the future
+THIR.
 
 ## Modules
 
@@ -45,21 +53,25 @@ Packages by phase (dependency only downward):
 | Package | Phase |
 | --- | --- |
 | [`loxia_core/frontend/`](../../loxia_core/frontend) | lexing → tokens → AST → parser; annotation types (`ty.py`), `ast_printer` (debug) and `ast_json` (oracle, ADR-0129) |
-| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141) and gradual `checker` |
+| [`loxia_core/thir/`](../../loxia_core/thir) | THIR model (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
+| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), gradual `checker` and `thir_build` (AST + checker tables → THIR) |
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
-| [`loxia_core/backend/`](../../loxia_core/backend) | lowering and LLVM emission (opt-in via `--emit`) |
+| [`loxia_core/backend/`](../../loxia_core/backend) | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
 
 | Module | Responsibility |
 | --- | --- |
 | [`main.py`](../../main.py) | compatibility shim (`python main.py`) |
 | [`loxia_core/bundle.py`](../../loxia_core/bundle.py) | resources shipped with the package: resolves `std/`, `bundled/`, `runtime/` and `native/` in the clone and in the wheel (ADR-0088) |
-| [`loxia_core/native_build.py`](../../loxia_core/native_build.py) | builds the Rust regex crate on demand (ADR-0131): finds `cargo`, caches the `cdylib` under `$XDG_CACHE_HOME/loxia`, always `--locked --offline` |
+| [`loxia_core/native_build.py`](../../loxia_core/native_build.py) | builds the Rust regex crate on demand (ADR-0131): finds `cargo`, caches the `cdylib` under `$XDG_CACHE_HOME/loxia`, always `--locked --offline`; also owns `compiler_binary`, the single C compiler resolution (`$CC` then cc/clang/gcc) shared by driver, native cache, test runner and tests (#408) |
 | [`loxia/cli.py`](../../loxia/cli.py) | CLI entry point: picks a subcommand or compatibility mode and dispatches to `HANDLERS` |
 | [`loxia/cli_args.py`](../../loxia/cli_args.py) | CLI surface: `COMMANDS`, `build_parser`/`_build_subcommand_parser`, option groups, per-command help and `_validate*` |
 | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | subcommand runners (`run`, `check`, `build`, `fmt`, `doc`, `lock`, `fetch`, `capabilities`, ...), timeout/watch and the `HANDLERS` table |
-| [`loxia/engine.py`](../../loxia/engine.py) | `Loxia` engine: parse + modules, resolver, checker, execution, `build` and diagnostic flushing |
+| [`loxia/engine.py`](../../loxia/engine.py) | `Loxia` engine: parse + modules, resolver, checker, execution, `prepare`/`compile_prepared` (build) and diagnostic flushing |
+| [`loxia/native_cache.py`](../../loxia/native_cache.py) | content-addressed binary cache for `run`/`test --native` (ADR-0152): closure key, toolchain fingerprint with a memoized `cc` identity, atomic store, size limit and `prune` |
+| [`loxia/thir_eval.py`](../../loxia/thir_eval.py) | THIR eval front door (F3, ADR-0157): locates `loxia_core/thir_eval/main.lx`, builds it with the native backend and caches the binary by the evaluator's own closure (never by the user program) |
+| [`loxia_core/thir_eval/`](../../loxia_core/thir_eval) | the evaluator written in Loxia: no parser, reads the `canonical` THIR payload. `main.lx` is only the entry/payload wiring; `payload` is the leaf, `errors`/`values` sit above it, `state` tops that DAG, and `eval`/`exec`/`call` are mutually recursive and declare no types (ADR-0164/0165). `state.lx` owns `EvalState` |
 | [`loxia/scaffold.py`](../../loxia/scaffold.py) | `loxia new`/`init` (ADR-0106): minimal deterministic template, name normalization, `git init` and empty lock |
 | [`loxia/fixer.py`](../../loxia/fixer.py) | `loxia fix`: applies only `safe` fixes, with reparse/check per round (ADR-0093) |
 | [`loxia/manifest_edit.py`](../../loxia/manifest_edit.py) | scoped `loxia.toml` editing for `loxia add`/`remove` (ADR-0118) |
@@ -87,14 +99,17 @@ Packages by phase (dependency only downward):
 | [`loxia_core/frontend/destructuring.py`](../../loxia_core/frontend/destructuring.py) | destructuring patterns (`val (a, (b, c)) = t`), recursive (ADR-0069) |
 | [`loxia_core/frontend/source_index.py`](../../loxia_core/frontend/source_index.py) | index of node/type spans (expressions, declarations, annotations, exact type/declaration names; offset → smallest node; text/line per file) for the LSP, checker and provenance `notes` |
 | [`loxia_core/frontend/trivia.py`](../../loxia_core/frontend/trivia.py) | scanner side table for comments/whitespace, normalized round-trip and deterministic attachment (ADR-0134) |
-| [`loxia_core/loader/loader.py`](../../loxia_core/loader/loader.py) | module loader (ADR-0073/0100): file = module, folder = namespace, inlining, import cycles and isolation |
+| [`loxia_core/loader/loader.py`](../../loxia_core/loader/loader.py) | module loader (ADR-0073/0100): file = module, folder = namespace, inlining, cycle rules (ADR-0165) and isolation |
 | [`loxia_core/loader/manifest.py`](../../loxia_core/loader/manifest.py) | `loxia.toml`: discovery, `[package]` (name/version), `[dependencies]` specs and `[modules].paths` |
 | [`loxia_core/loader/lock.py`](../../loxia_core/loader/lock.py) | `loxia.lock` (ADR-0104): strict parse and canonical rendering (sorted, relative posix paths, no timestamp) |
 | [`loxia_core/loader/deps.py`](../../loxia_core/loader/deps.py) | dependency resolution: `.lx` tree hash, lock generation, `--frozen` verification, `fetch`, git mirror/checkout cache and `C0002` |
 | [`loxia_core/loader/gitenv.py`](../../loxia_core/loader/gitenv.py) | clean environment for the `git` calls Loxia spawns (product and tests) |
-| [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file) |
+| [`loxia_core/backend/control_ir/`](../../loxia_core/backend/control_ir) | backend-internal control IR (ADR-0153): blocks, phi, terminators, cleanup depth and the C1-C7 verifier |
+| [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of the checker's per-node tables (`types`, `flow_types`, instantiations); assigns `DeclId`, resolves bindings/captures and preserves spans |
+| [`loxia_core/thir/model.py`](../../loxia_core/thir/model.py) | THIR nodes, `Decl`/`Ref`/`Storage`, `TModule`; documented in [`thir.md`](thir.md) |
+| [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file); no language ABI |
 | [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py) | lowering coordination: program, statements, expressions, arithmetic and control flow |
-| [`loxia_core/backend/lower_model.py`](../../loxia_core/backend/lower_model.py) | types, values, bindings and field/class layouts (ABI from ADR-0048) |
+| [`loxia_core/backend/lower_model.py`](../../loxia_core/backend/lower_model.py) | types, values, bindings, field/class layouts and the ABI mirror (ADR-0048/ADR-0171), gated by `tests/test_abi.py` |
 | [`loxia_core/backend/lower_base.py`](../../loxia_core/backend/lower_base.py) | context shared by the lowering mixins |
 | [`loxia_core/backend/lower_functions.py`](../../loxia_core/backend/lower_functions.py) | functions, lambdas, capture and closure ABI |
 | [`loxia_core/backend/lower_variables.py`](../../loxia_core/backend/lower_variables.py) | slots, cells, assignment and scope |
@@ -120,6 +135,7 @@ Packages by phase (dependency only downward):
 | [`runtime/containers.c`](../../runtime/containers.c) | `Range`, `List`, `Map`, tuple, enum and equality |
 | [`runtime/numeric.c`](../../runtime/numeric.c) | guards for `//`/`%`/division, `**`, shifts, `math.*` and parse |
 | [`runtime/kernel.c`](../../runtime/kernel.c) | kernel 13.2 (ADR-0071): `args`, `io.*`, `fs.*`, `os.*`, `time.*` |
+| [`runtime/term.c`](../../runtime/term.c) | terminal capability (ADR-0166): size, raw mode, byte reads and restore |
 | [`runtime/proc.c`](../../runtime/proc.c) | processes/streams (ADR-0095): `posix_spawnp`, pipes, `poll(2)` and handles |
 | [`runtime/regex.c`](../../runtime/regex.c) | `regex_engine.*` adapters over the Rust ABI (ADR-0131); compiled and linked only when the program uses the primitive |
 | [`native/regex/`](../../native/regex) | Rust engine (ADR-0131): `regex` + `fancy-regex`, C ABI in `include/lox_regex.h`, vendored crates and offline builds |
@@ -518,9 +534,9 @@ Python's `repr` conventions (`1.0`, `-0.0`, `1e-05`, `1e+16`); `lox_init` pins
 `LC_NUMERIC=C` so it does not depend on the locale (I3). Parity is policed by fuzzing against
 `repr()` in `tests/test_backend.py`.
 
-Variables use `alloca` (locals) and LLVM globals (top level); the resolver's `depth` decides
-the scope (`depths`), and the slot type is the type of the **value** at runtime, not the
-annotation's — as in the interpreter, `val f: Float = 2` stores an `Int`. Variables captured
+Variables use `alloca` (locals) and LLVM globals (top level); the THIR `Ref.storage`
+decides the scope (the lowering no longer walks resolver depths), and the slot type is the
+type of the **value** at runtime, not the annotation's — as in the interpreter, `val f: Float = 2` stores an `Int`. Variables captured
 by closures become **cells** on the collected heap (`{ value }`) and are referenced by
 pointer; the others remain in `alloca`.
 
@@ -528,10 +544,11 @@ User functions have the ABI `(i8* env, params...)`; a closure is `{ fnptr, env, 
 allocated on the collected heap. Top-level functions have their signature pre-declared
 (mutual recursion), but the global binding is only initialized when the statement runs —
 using it earlier becomes `lox_panic` with `Undefined variable`, as in the interpreter. The
-[`loxia_core/backend/captures.py`](../../loxia_core/backend/captures.py) pass decides what
-each function captures and what becomes a cell
-([ADR-0046](../adr/0046-closures-celulas-l4.md)); local functions, lambdas with a concrete
-type and indirect calls use the same closure.
+THIR already carries the decision: `TFunction.captures` (canonical order) is the `env` and
+`Decl.cell` marks what becomes a cell
+([ADR-0046](../adr/0046-closures-celulas-l4.md)); the producer
+(`loxia_core/semantics/thir_build.py`) takes it once, and local functions, lambdas with a
+concrete type and indirect calls use the same closure.
 
 Direct calls still fill defaults at the call site; a function with defaults as a **value** is
 rejected with exit 65 in L4. `return` and arguments must match (no implicit coercion) and
@@ -543,10 +560,11 @@ The L6 spike represents `Any` and scalar unions as `{i64 tag, i64 payload}`, wit
 `lox_print_any`; it is a 16-byte box only on the dynamic path (ADR-0049).
 
 L5 uses a single method ABI `(i8* env, i8* this, params...)`, a vtable of closures, a class
-descriptor `{super, id, name, vtable, n_fields, init, init_min, init_max}` and an instance
+descriptor `{super, id, name, vtable, field_count, init, init_min, init_max, interface_count,
+interfaces}` and an instance
 `{classe, bitmap, slots i64}`; bound methods are thunks. Inheritance copies the vtable,
 prefixes the fields and resolves `super` through the class where the method was declared
-([ADR-0048](../adr/0048-abi-classes-l5.md)). `String?`/instance `T?` use a null pointer;
+([ADR-0048](../adr/0048-abi-classes-l5.md), [ADR-0080](../adr/0080-interfaces-nominais-implementacao.md)). `String?`/instance `T?` use a null pointer;
 class `is`/`as` and empty local classes work. `?.` with an optional receiver already works;
 general local classes and `nil_aware` (union/`Any`) stay in L6.
 
@@ -600,9 +618,9 @@ The table also carries the **budget**
 ([ADR-0123](../adr/0123-orcamento-do-kernel-por-grupo.md)): a primitive's group is its
 namespace (`io.*`, `fs.*`, `process.*` → `proc`) or `core` when there is no prefix.
 `GROUP_BUDGET` caps each group and `KERNEL_BUDGET` caps the total (core 5, io 8, fs 11,
-os 2, proc 10, time 2, digest 2; total 40). `tests/test_primitives.py` fails when a group
+os 2, proc 10, term 3, time 2, digest 2; total 43). `tests/test_primitives.py` fails when a group
 or the total overflows, and `loxia capabilities --json` publishes the table with the group
-and the budget. Native modules keep their own `NATIVE_MODULE_BUDGET`, outside the 40
+and the budget. Native modules keep their own `NATIVE_MODULE_BUDGET`, outside the 43
 ([ADR-0126](../adr/0126-modulo-nativo-embutido-sqlite.md)).
 
 Each primitive also carries its **layer** ([ADR-0128](../adr/0128-contrato-de-motores.md)),

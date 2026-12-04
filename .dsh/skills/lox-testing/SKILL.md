@@ -19,6 +19,8 @@ make test-backend                  # backend sem os casos lentos (Rust), xdist (
 make test-backend TEST_JOBS=0      # backend serial (depurar um caso)
 make test-backend-all              # backend completo, incluindo os casos lentos
 make smoke-backend                 # um caso por nível, processo real (~5 s)
+# Simula o job Unit (sem o link nativo): pega teste não marcado que compila binário
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
 uv run pytest -k block             # subconjunto
 make case                          # runner golden sem pytest
 uv run python -m tests.runner for  # um caso (filtro por substring)
@@ -65,6 +67,11 @@ existia, ele falhou antes do fix — cite isso na mensagem de commit.
 - Scanner/parser: prefira helpers pequenos (`scan`, `parse`, `ast`) a duplicar setup.
 - Interpreter: `run(source, capsys)` captura stdout/stderr; não use `print` no teste.
 - Para AST, compare com `AstPrinter` — é o snapshot canônico da árvore.
+- `run` sem `--engine` compila no nativo desde ADR-0149. Se o teste exercita semântica do
+  interpretador, force `--engine=tree` (ou `--engine=thir`); se precisa do binário, marque
+  `backend`/`requires_toolchain`. O `.venv` local tem `libgc` e o job Unit do CI não tem,
+  então `make test-fast` sozinho esconde esse acoplamento — o `CC=/bin/false` acima é o
+  detector.
 
 ## Suíte oficial do livro
 
@@ -106,3 +113,5 @@ local descrito no `AGENTS.md` §4.
 - Teste de REPL usa `Parser(tokens, repl=True)`; sem isso o `;` é obrigatório.
 - Não "conserte" a expectativa para o teste passar. Se o comportamento está errado,
   o código está errado.
+- Teste de CLI não marcado que assume o binário passa local e quebra no Unit (CI); force o
+  motor explícito ou marque `backend`.

@@ -1,0 +1,617 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR eval: statements, declarations and control flow.
+#
+# Executes statements, loops, destructuring, classes/interfaces/enums and the
+# `try`/`raise` machinery, plus the entry runner. One side of the eval/exec/call
+# cycle (ADR-0165).
+from state import EvalState
+from errors import BreakSignal, ContinueSignal, RaiseSignal, ReturnSignal, ThirError, gap
+from payload import asList, boolField, field, intField, kindOf, spanColumn
+from payload import spanFile, spanLine, textField
+from values import BoundMethod, ClassValue, EnumObject, EnumValue, ExceptionValue, FieldDef
+from values import Func, InstanceValue, InterfaceValue, ListValue, MapValue, RangeValue
+from values import TupleValue, classIsSubclass, classIsSubclassOfName, funcMinArity, isTruthy, render
+from eval import eval, index, instanceGet
+from call import callFunc, callMethod
+
+fn run(state: EvalState) -> Nil {
+  state.pushScope()
+  try {
+    execStatements(state, asList(field(state.module, "statements")))
+    runEntry(state)
+  } finally {
+    state.popScope()
+  }
+}
+
+fn execStatements(state: EvalState, statements: List[Any]) -> Nil {
+  for statement in statements {
+    exec(state, statement)
+  }
+}
+
+fn exec(state: EvalState, stmt: Any) -> Nil {
+  val kind = kindOf(stmt)
+  if kind == "TExprStmt" {
+    eval(state, field(stmt, "expression"))
+    return
+  }
+  if kind == "TVarStmt" {
+    val id = intField(field(stmt, "decl"))
+    val initializer = field(stmt, "initializer")
+    var value: Any = nil
+    if initializer != nil {
+      value = eval(state, initializer)
+    }
+    state.declare(id, value, boolField(field(stmt, "mutable")), field(stmt, "name_span"))
+    return
+  }
+  if kind == "TBlock" {
+    # A block at unit level is a local scope (its declarations are frame slots, not
+    # globals), matching the resolver: only the top-level scope is global. Blocks also
+    # open a name scope for `super`/`is` lookups.
+    val unitLevel = not state.inFunction and state.unitDepth == 0
+    if unitLevel {
+      state.unitDepth = state.unitDepth + 1
+    }
+    state.pushScope()
+    try {
+      execStatements(state, asList(field(stmt, "body")))
+    } finally {
+      state.popScope()
+      if unitLevel {
+        state.unitDepth = state.unitDepth - 1
+      }
+    }
+    return
+  }
+  if kind == "TIf" {
+    if isTruthy(eval(state, field(stmt, "condition"))) {
+      exec(state, field(stmt, "then_branch"))
+    } else {
+      val otherwise = field(stmt, "else_branch")
+      if otherwise != nil {
+        exec(state, otherwise)
+      }
+    }
+    return
+  }
+  if kind == "TWhile" {
+    whileLoop(state, stmt)
+    return
+  }
+  if kind == "TForIn" {
+    forIn(state, stmt)
+    return
+  }
+  if kind == "TClassDecl" {
+    declareClass(state, field(stmt, "klass"))
+    return
+  }
+  if kind == "TInterfaceDecl" {
+    declareInterface(state, field(stmt, "interface"))
+    return
+  }
+  if kind == "TDestructureStmt" {
+    val value = eval(state, field(stmt, "initializer"))
+    destructure(state, field(stmt, "pattern"), value)
+    return
+  }
+  if kind == "TEnumDecl" {
+    declareEnum(state, field(stmt, "enum"))
+    return
+  }
+  if kind == "TRaise" {
+    raiseStmt(state, stmt)
+    return
+  }
+  if kind == "TTry" {
+    tryStmt(state, stmt)
+    return
+  }
+  if kind == "TFnDecl" {
+    val function = field(stmt, "fn")
+    val id = intField(field(function, "id"))
+    val value = state.makeFunc(function, state.closureSuper())
+    state.fnValues[id] = value
+    state.declare(id, value, true, field(state.declOf(id), "span"))
+    if state.genericDecls.has(id) {
+      # A generic function is resolved by `Decl`, not by name: keep this activation's
+      # value addressable even when the declaration is a global.
+      state.frame.slots[id] = value
+    }
+    return
+  }
+  if kind == "TReturn" {
+    val node = field(stmt, "value")
+    var value: Any = nil
+    if node != nil {
+      value = eval(state, node)
+    }
+    raise ReturnSignal(value)
+  }
+  if kind == "TBreak" {
+    raise BreakSignal()
+  }
+  if kind == "TContinue" {
+    raise ContinueSignal()
+  }
+  if kind == "TTypeAlias" {
+    return
+  }
+  gap(state.diagnostics, kind, field(stmt, "span"))
+}
+
+fn whileLoop(state: EvalState, stmt: Any) -> Nil {
+  while isTruthy(eval(state, field(stmt, "condition"))) {
+    try {
+      exec(state, field(stmt, "body"))
+    } except BreakSignal as _broken {
+      return
+    } except ContinueSignal as _continued {
+      continue
+    }
+  }
+}
+
+fn inRange(state: EvalState, index: Int, range: RangeValue) -> Bool {
+  if range.step > 0 {
+    if range.inclusive {
+      return index <= range.end
+    }
+    return index < range.end
+  }
+  if range.step < 0 {
+    if range.inclusive {
+      return index >= range.end
+    }
+    return index > range.end
+  }
+  # Passo 0 nunca itera (o `range()` valida antes de criar o valor).
+  return false
+}
+
+# Site dos erros de iteração: o nome da variável do laço (`Decl.span`), como o oráculo.
+fn loopSpan(state: EvalState, id: Int) -> Any {
+  return field(state.declOf(id), "span")
+}
+
+fn destructure(state: EvalState, pattern: Any, value: Any) -> Nil {
+  val kind = kindOf(pattern)
+  if kind == "TNamePattern" {
+    val decl = intField(field(pattern, "decl"))
+    state.declare(
+      decl,
+      value,
+      boolField(field(state.declOf(decl), "mutable")),
+      field(state.declOf(decl), "span"),
+    )
+    return
+  }
+  if kind == "TTuplePattern" {
+    val span = field(pattern, "span")
+    if not (value is TupleValue) {
+      state.fail("R1014", "Can only destructure a tuple.", span)
+    }
+    val tuple = value as TupleValue
+    val elements = asList(field(pattern, "elements"))
+    if len(elements) != len(tuple.items) {
+      state.fail(
+        "R1005",
+        "Destructuring expects ${len(elements)} values, found ${len(tuple.items)}.",
+        span,
+      )
+    }
+    var index = 0
+    while index < len(elements) {
+      destructure(state, elements[index], tuple.items[index])
+      index = index + 1
+    }
+    return
+  }
+  gap(state.diagnostics, "TDestructure/${kind}", field(pattern, "span"))
+}
+
+# Uma iteração de `for-in` abre um escopo de nomes: a variável é um binding novo por
+# volta (o `Environment` do oráculo), o que também restaura nomes de classe sombreados.
+# Devolve `true` quando o corpo deu `break`.
+fn runLoopIteration(state: EvalState, stmt: Any, id: Int, value: Any) -> Bool {
+  state.pushScope()
+  var broken = false
+  try {
+    state.bindLoop(id, value)
+    try {
+      exec(state, field(stmt, "body"))
+    } except ContinueSignal as _continued {
+      # `continue` cai no passo/checagem do laço, como no oráculo.
+    } except BreakSignal as _broken {
+      broken = true
+    }
+  } finally {
+    state.popScope()
+  }
+  return broken
+}
+
+fn forIn(state: EvalState, stmt: Any) -> Nil {
+  val id = intField(field(stmt, "decl"))
+  val iterable = eval(state, field(stmt, "iterable"))
+  if iterable is RangeValue {
+    val range = iterable as RangeValue
+    var index = range.start
+    while inRange(state, index, range) {
+      if runLoopIteration(state, stmt, id, index) {
+        return
+      }
+      # `index + step` wraps at the i64 edge; stop *before* incrementing on the last
+      # inclusive value (the tree-walk iterates with Python ints, no wrap).
+      if range.inclusive and index == range.end {
+        return
+      }
+      index = index + range.step
+    }
+    return
+  }
+  if iterable is String {
+    for character in chars(iterable as String) {
+      if runLoopIteration(state, stmt, id, character) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is ListValue {
+    val list = iterable as ListValue
+    val version = list.version
+    var position = 0
+    while position < len(list.items) {
+      if list.version != version {
+        state.fail("R1012", "Can't modify a list while iterating over it.", loopSpan(state, id))
+      }
+      if runLoopIteration(state, stmt, id, list.items[position]) {
+        return
+      }
+      position = position + 1
+    }
+    if list.version != version {
+      state.fail("R1012", "Can't modify a list while iterating over it.", loopSpan(state, id))
+    }
+    return
+  }
+  if iterable is MapValue {
+    val map = iterable as MapValue
+    val version = map.version
+    val keys = map.entries.keys()
+    var position = 0
+    while position < len(keys) {
+      if map.version != version {
+        state.fail("R1012", "Can't modify a map while iterating over it.", loopSpan(state, id))
+      }
+      if runLoopIteration(state, stmt, id, keys[position]) {
+        return
+      }
+      position = position + 1
+    }
+    if map.version != version {
+      state.fail("R1012", "Can't modify a map while iterating over it.", loopSpan(state, id))
+    }
+    return
+  }
+  if iterable is TupleValue {
+    for item in (iterable as TupleValue).items {
+      if runLoopIteration(state, stmt, id, item) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is Bytes {
+    for byte in iterable as Bytes {
+      if runLoopIteration(state, stmt, id, byte) {
+        return
+      }
+    }
+    return
+  }
+  if iterable is InstanceValue {
+    # Protocolo estrutural (ADR-0082): `iter()` uma vez, `next()` até nil.
+    val iterator = iteratorMethod(state, iterable as InstanceValue, "iter", id)
+    if not (iterator is InstanceValue) {
+      state.fail("R1012", "iter() must return an instance with next() -> T?.", loopSpan(state, id))
+    }
+    while true {
+      val nextValue = iteratorMethod(state, iterator as InstanceValue, "next", id)
+      if nextValue == nil {
+        return
+      }
+      if runLoopIteration(state, stmt, id, nextValue) {
+        return
+      }
+    }
+  }
+  gap(state.diagnostics, "TForIn", field(stmt, "span"))
+}
+
+fn iteratorMethod(state: EvalState, instance: InstanceValue, name: String, id: Int) -> Any {
+  val span = loopSpan(state, id)
+  val found = instanceGet(state, instance, name, span)
+  if found is BoundMethod {
+    val method = found as BoundMethod
+    if method.func != nil and funcMinArity(method.func as Func) != 0 {
+      state.fail("R1012", "${name}() must take no arguments.", span)
+    }
+    return callMethod(state, method, [], span)
+  }
+  if found is Func {
+    if funcMinArity(found as Func) != 0 {
+      state.fail("R1012", "${name}() must take no arguments.", span)
+    }
+    return callFunc(state, found as Func, [], span, nil)
+  }
+  state.fail("R1012", "${name}() must take no arguments.", span)
+  return nil
+}
+
+# --- classes ----------------------------------------------------------------
+
+fn declareClass(state: EvalState, node: Any) -> Nil {
+  val decl = intField(field(node, "decl"))
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  var superclass: ClassValue? = nil
+  if field(node, "superclass") != nil {
+    val superName = textField(field(node, "superclass"))
+    # A superclasse é sempre um identificador: o tree-walk avalia a variável (R1003
+    # quando o nome não está ligado) e só depois exige que seja classe (R1014).
+    if not state.hasName(superName) and not state.nativeClasses.has(superName) {
+      state.fail("R1003", "Undefined variable '${superName}'.", field(node, "superclass_span"))
+    }
+    superclass = state.classForName(superName)
+    if superclass == nil {
+      state.fail("R1014", "Superclass must be a class.", field(node, "superclass_span"))
+    }
+  }
+  val interfaces: List[InterfaceValue] = []
+  for interfaceName in asList(field(node, "interfaces")) {
+    val text = textField(interfaceName)
+    if not state.interfaces.has(text) {
+      state.fail("R1014", "Unknown interface '${text}'.", field(node, "span"))
+    }
+    interfaces.push(state.interfaces[text])
+  }
+  # `LoxClass` achata os campos da superclasse na declaração (inclusive para o
+  # `assert_initialized` e para os inicializadores rodarem na construção da subclasse).
+  val fields: List[FieldDef] = []
+  if superclass != nil {
+    for field in (superclass as ClassValue).fields {
+      fields.push(field)
+    }
+  }
+  for fieldNode in asList(field(node, "fields")) {
+    fields.push(
+      FieldDef(
+        intField(field(fieldNode, "decl")),
+        textField(field(fieldNode, "name")),
+        boolField(field(fieldNode, "mutable")),
+        field(fieldNode, "initializer"),
+        field(fieldNode, "span"),
+      ),
+    )
+  }
+  val methods: Map[String, Func] = {}
+  for methodNode in asList(field(node, "methods")) {
+    methods[textField(field(methodNode, "name"))] = state.makeFunc(methodNode, superclass)
+  }
+  val klass = ClassValue(decl, name, displayName, superclass, interfaces, fields, methods, false)
+  state.declare(decl, klass, true, field(state.declOf(decl), "span"))
+}
+
+fn declareInterface(state: EvalState, node: Any) -> Nil {
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  val methods: Map[String, Func] = {}
+  for methodNode in asList(field(node, "methods")) {
+    # Assinaturas abstratas são contrato do checker; só os defaults têm corpo.
+    if not boolField(field(methodNode, "abstract")) {
+      methods[textField(field(methodNode, "name"))] = state.makeFunc(methodNode, nil)
+    }
+  }
+  val value = InterfaceValue(name, displayName, methods)
+  state.interfaces[name] = value
+  if displayName != name {
+    state.interfaces[displayName] = value
+  }
+}
+
+# --- enums, try/raise e match -----------------------------------------------
+
+fn declareEnum(state: EvalState, node: Any) -> Nil {
+  val decl = intField(field(node, "decl"))
+  val name = textField(field(node, "name"))
+  var displayName = textField(field(node, "display_name"))
+  if displayName == "" {
+    displayName = name
+  }
+  val variants: Map[String, Int] = {}
+  for variant in asList(field(node, "variants")) {
+    variants[textField(field(variant, "name"))] = len(asList(field(variant, "payload")))
+  }
+  val value = EnumObject(displayName, name, variants)
+  state.enums[name] = value
+  if displayName != name {
+    state.enums[displayName] = value
+  }
+  state.declare(decl, value, false, field(state.declOf(decl), "span"))
+}
+
+# `e.site`/`e.message` de um valor de exceção nativo.
+fn raiseStmt(state: EvalState, stmt: Any) -> Nil {
+  val span = field(stmt, "span")
+  var value: Any = nil
+  if field(stmt, "value") != nil {
+    value = eval(state, field(stmt, "value"))
+  } else {
+    value = state.currentException
+  }
+  if value == nil {
+    state.fail("R1014", "No exception to re-raise.", span)
+  }
+  var site = state.currentSite()
+  if site == "" {
+    site = "${spanFile(span)}:${spanLine(span)}:${spanColumn(span)}"
+  }
+  if value is ExceptionValue {
+    val exception = value as ExceptionValue
+    var finalSite = site
+    if finalSite == "" {
+      finalSite = exception.site
+    }
+    val signal = RaiseSignal(
+      ExceptionValue(exception.typeName, exception.message, finalSite),
+      spanFile(span),
+      spanLine(span),
+      spanColumn(span),
+    )
+    signal.trace = state.snapshotTrace()
+    raise signal
+  }
+  if value is InstanceValue {
+    val instance = value as InstanceValue
+    if classIsSubclassOfName(instance.klass, "Exception") {
+      instance.exceptionSite = site
+      val signal = RaiseSignal(instance, spanFile(span), spanLine(span), spanColumn(span))
+      signal.trace = state.snapshotTrace()
+      raise signal
+    }
+  }
+  state.fail("R1014", "Can only raise exceptions.", span)
+}
+
+# Corpo de try/catch/finally é um bloco léxico mesmo sem `TBlock`: no topo, as
+# declarações são locais (o lowering as resolve como LOCAL), como o `Environment` novo
+# do oráculo. `unitDepth` é o mesmo interruptor do `TBlock` de topo.
+fn execLocalBlock(state: EvalState, statements: List[Any]) -> Nil {
+  state.unitDepth = state.unitDepth + 1
+  try {
+    execStatements(state, statements)
+  } finally {
+    state.unitDepth = state.unitDepth - 1
+  }
+}
+
+fn tryStmt(state: EvalState, stmt: Any) -> Nil {
+  val finallyBody = field(stmt, "finally_body")
+  try {
+    try {
+      state.pushScope()
+      try {
+        execLocalBlock(state, asList(field(stmt, "body")))
+      } finally {
+        state.popScope()
+      }
+    } except RaiseSignal as raised {
+      if not runHandlers(state, stmt, raised.value) {
+        raise raised
+      }
+    } except ThirError as error {
+      val value = ExceptionValue(
+        "RuntimeError",
+        error.message,
+        "${error.file}:${error.line}:${error.column}",
+      )
+      if not runHandlers(state, stmt, value) {
+        raise error
+      }
+    }
+  } finally {
+    if finallyBody != nil {
+      state.pushScope()
+      try {
+        execStatements(state, asList(finallyBody))
+      } finally {
+        state.popScope()
+      }
+    }
+  }
+}
+
+fn runHandlers(state: EvalState, stmt: Any, value: Any) -> Bool {
+  for handler in asList(field(stmt, "handlers")) {
+    val typeName = textField(field(handler, "type_name"))
+    val klass = state.classForName(typeName)
+    if klass == nil {
+      state.fail("R1014", "Exception type must be a class.", field(handler, "span"))
+    }
+    if not matchesException(state, value, klass as ClassValue) {
+      continue
+    }
+    state.pushScope()
+    val previous = state.currentException
+    state.currentException = value
+    try {
+      state.declareLocal(intField(field(handler, "decl")), value, false)
+      execLocalBlock(state, asList(field(handler, "body")))
+    } finally {
+      state.currentException = previous
+      state.popScope()
+    }
+    return true
+  }
+  return false
+}
+
+fn matchesException(state: EvalState, value: Any, klass: ClassValue) -> Bool {
+  if value is InstanceValue {
+    return classIsSubclass((value as InstanceValue).klass, klass)
+  }
+  if value is ExceptionValue {
+    val name = (value as ExceptionValue).typeName
+    return name == klass.name or klass.name == "Exception"
+  }
+  return false
+}
+
+# `main -> Result` do ADR-0148: só o retorno do entry conta; `Err` vira R1016.
+fn runEntry(state: EvalState) -> Nil {
+  val raw = field(state.module, "entry")
+  if raw == nil {
+    return
+  }
+  val id = intField(raw)
+  if id == 0 {
+    return
+  }
+  if not state.fnValues.has(id) {
+    return
+  }
+  val value = state.fnValues[id]
+  if not (value is Func) {
+    return
+  }
+  val result = callFunc(state, value as Func, [], field(state.declOf(id), "span"), nil)
+  if not (result is EnumValue) {
+    return
+  }
+  val enumValue = result as EnumValue
+  if enumValue.key != "Result" or enumValue.variant != "Err" {
+    return
+  }
+  var payload: Any = nil
+  if len(enumValue.payload) > 0 {
+    payload = enumValue.payload[0]
+  }
+  var message = ""
+  if payload is String {
+    message = payload as String
+  } else {
+    message = render(payload)
+  }
+  state.diagnostics.report("R1016", "runtime", message, "", 0, 0, [], nil)
+  os.exit(70)
+}

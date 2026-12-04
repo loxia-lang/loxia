@@ -1,0 +1,11 @@
+# Lambda genérica dentro de função genérica com o mesmo nome de parâmetro (`T`).
+# O argumento de `id(v)` chega como o `T` do chamador; o lowering precisa substituí-lo
+# antes de montar o `_type_subst` da lambda, senão `T -> T` recursa até RecursionError
+# (#409). As duas chamadas também exercitam duas instanciações do mesmo nó.
+fn apply[T](v: T) -> T {
+  val id = fn(x) => x
+  return id(v)
+}
+
+print(apply(1))    # expect: 1
+print(apply("a"))  # expect: a

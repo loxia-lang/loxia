@@ -1,0 +1,307 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR eval: diagnostics and internal control-flow signals.
+#
+# Payload/diagnostic failures belong to the engine, not to the evaluated program; the
+# control-flow signals are caught only by the evaluator's own loops/calls. The classes
+# live outside the eval/exec/call cycle (ADR-0165), so a diagnostic raised in one module
+# can be caught in another.
+import std.fs as fs
+import std.json as json
+
+from payload import spanColumn, spanFile, spanLine
+
+# --- internal control flow ----------------------------------------------------
+
+# One active activation: the callee's display name and the call site (the paren that
+# called it), same shape as the tree-walk's frame table (ADR-0089).
+class TraceFrame {
+  val name: String
+  val file: String
+  val line: Int
+  val column: Int
+
+  fn init(name: String, file: String, line: Int, column: Int) {
+    this.name = name
+    this.file = file
+    this.line = line
+    this.column = column
+  }
+}
+
+# Language errors. `message`/`site` come from the native `Exception` base; declaring them
+# again would be E2007 (and the tree-walk's R1014). `trace` is snapshotted at the throw
+# point, before the frames unwind.
+class ThirError(Exception) {
+  val code: String
+  val file: String
+  val line: Int
+  val column: Int
+  var trace: List[Any]
+
+  fn init(code: String, message: String, file: String, line: Int, column: Int) {
+    this.code = code
+    this.message = message
+    this.file = file
+    this.line = line
+    this.column = column
+    this.trace = []
+  }
+}
+
+# Non-local control flow of the evaluated program. They are evaluator exceptions, caught
+# only by the evaluator's own loops/calls, so a user `except` can never see them.
+class BreakSignal(Exception) {
+  fn init() {
+    this.message = ""
+  }
+}
+
+class ContinueSignal(Exception) {
+  fn init() {
+    this.message = ""
+  }
+}
+
+class ReturnSignal(Exception) {
+  val value: Any
+
+  fn init(value: Any) {
+    this.message = ""
+    this.value = value
+  }
+}
+
+# `raise` da linguagem: separado dos erros de runtime (ThirError), como o `LoxRaise`.
+# `trace` é o snapshot no ponto do throw; sem ele o R1010 não tem a linha `at ...` que o
+# tree-walk imprime.
+class RaiseSignal(Exception) {
+  val value: Any
+  val file: String
+  val line: Int
+  val column: Int
+  var trace: List[Any]
+
+  fn init(value: Any, file: String, line: Int, column: Int) {
+    this.message = ""
+    this.value = value
+    this.file = file
+    this.line = line
+    this.column = column
+    this.trace = []
+  }
+}
+
+# Diagnóstico do avaliador: humano/curto no stderr ou registro JSONL no canal privado
+# (ADR-0169). O envelope é renderizado só pelo CLI, nunca aqui.
+class Diagnostics {
+  val format: String
+  val file: String
+
+  fn init(format: String, file: String) {
+    this.format = format
+    this.file = file
+  }
+
+  # Marca que o avaliador chegou a rodar. Sem ela, um exit 65 com o arquivo vazio é
+  # falha do canal (E4002); com ela, um `os.exit(65)` do programa é um exit normal.
+  fn begin() -> Nil {
+    if this.format != "json" {
+      return
+    }
+    val record: Map[String, Any] = { "kind": "start" }
+    val failed = match fs.appendText(this.file, json.stringify(record) + "\n") {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      os.exit(65)
+    }
+  }
+
+  fn report(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    trace: List[Any],
+    help: String?,
+  ) -> Nil {
+    if this.format == "json" {
+      this.reportJson(code, phase, message, file, line, column, trace, help)
+      return
+    }
+    io.writeErr("${sitePrefix(file, line, column)}error[${code}]: ${message}\n")
+    if this.format == "short" {
+      return
+    }
+    for item in traceLinesOf(trace) {
+      io.writeErr(item)
+    }
+    if help != nil {
+      io.writeErr("help: ${help}\n")
+    }
+  }
+
+  fn reportJson(
+    code: String,
+    phase: String,
+    message: String,
+    file: String,
+    line: Int,
+    column: Int,
+    trace: List[Any],
+    help: String?,
+  ) -> Nil {
+    val record: Map[String, Any] = {}
+    record["kind"] = "diagnostic"
+    record["code"] = code
+    record["phase"] = phase
+    record["severity"] = "error"
+    record["message"] = message
+    if line > 0 {
+      record["file"] = file
+      record["line"] = line
+      record["column"] = column
+    }
+    if len(trace) > 0 {
+      val tracePayload = traceRecord(trace)
+      record["trace"] = tracePayload["frames"]
+      record["omitted"] = tracePayload["omitted"]
+      record["head"] = tracePayload["head"]
+    }
+    if help != nil {
+      record["help"] = help
+    }
+    val text = json.stringify(record) + "\n"
+    val failed = match fs.appendText(this.file, text) {
+      Result.Ok(_) => false
+      Result.Err(_error) => true
+    }
+    if failed {
+      # Em `json` o stderr é o canal do envelope; o CLI já emite o E4002 interno.
+      os.exit(65)
+    }
+  }
+}
+
+# `frames` chega na ordem de push (mais externo primeiro); o envelope usa a mesma
+# elisão do tree-walk: 5 internos, `omitted`, `head = 5`, 5 externos (ADR-0089).
+fn traceRecord(frames: List[Any]) -> Map[String, Any] {
+  var kept: List[Any] = []
+  var omitted = 0
+  var head = 0
+  val total = len(frames)
+  if total <= 10 {
+    var index = total - 1
+    while index >= 0 {
+      kept.push(frameRecord(frames[index]))
+      index = index - 1
+    }
+  } else {
+    omitted = total - 10
+    head = 5
+    var inner = total - 1
+    val innerStop = total - 6
+    while inner > innerStop {
+      kept.push(frameRecord(frames[inner]))
+      inner = inner - 1
+    }
+    var outer = 4
+    while outer >= 0 {
+      kept.push(frameRecord(frames[outer]))
+      outer = outer - 1
+    }
+  }
+  val payload: Map[String, Any] = {}
+  payload["frames"] = kept
+  payload["omitted"] = omitted
+  payload["head"] = head
+  return payload
+}
+
+fn frameRecord(frame: Any) -> Map[String, Any] {
+  val record: Map[String, Any] = {}
+  if frame is TraceFrame {
+    val item = frame as TraceFrame
+    record["name"] = item.name
+    record["file"] = item.file
+    record["line"] = item.line
+    record["column"] = item.column
+  }
+  return record
+}
+
+# Payload/diagnostic failures are the engine's own contract, not the program's: exit 65
+# and a stable code, like the CLI diagnostics they replace.
+fn abort(diagnostics: Diagnostics, code: String, message: String) -> Nil {
+  diagnostics.report(code, "backend", message, "", 0, 0, [], nil)
+  os.exit(65)
+}
+
+# A node the evaluator does not implement yet is a declared gap, not a divergence.
+fn gap(diagnostics: Diagnostics, kind: String, span: Any) -> Nil {
+  diagnostics.report(
+    "E4001",
+    "backend",
+    "THIR node '${kind}' is not supported by the evaluator yet.",
+    spanFile(span),
+    spanLine(span),
+    spanColumn(span),
+    [],
+    nil,
+  )
+  os.exit(65)
+}
+
+# Same no-site rule as the tree-walk (`_location`: line < 1 => no prefix).
+fn sitePrefix(file: String, line: Int, column: Int) -> String {
+  if line < 1 {
+    return ""
+  }
+  return "${file}:${line}:${column}: "
+}
+
+fn traceLines(error: ThirError) -> List[String] {
+  return traceLinesOf(error.trace)
+}
+
+# Same trimming as the tree-walk/runtime (ADR-0089): the 5 innermost frames, an elision
+# line, the 5 outermost. The snapshot is in push order (outermost first).
+fn traceLinesOf(frames: List[Any]) -> List[String] {
+  val total = len(frames)
+  var lines: List[String] = []
+  if total == 0 {
+    return lines
+  }
+  if total <= 10 {
+    var index = total - 1
+    while index >= 0 {
+      lines.push(traceLine(frames[index]))
+      index = index - 1
+    }
+    return lines
+  }
+  var inner = total - 1
+  val innerStop = total - 6
+  while inner > innerStop {
+    lines.push(traceLine(frames[inner]))
+    inner = inner - 1
+  }
+  lines.push("  ... ${total - 10} frames omitted\n")
+  var outer = 4
+  while outer >= 0 {
+    lines.push(traceLine(frames[outer]))
+    outer = outer - 1
+  }
+  return lines
+}
+
+fn traceLine(frame: Any) -> String {
+  if frame is TraceFrame {
+    val item = frame as TraceFrame
+    return "  at ${item.name} (${item.file}:${item.line}:${item.column})\n"
+  }
+  return ""
+}

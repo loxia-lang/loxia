@@ -12,7 +12,7 @@ fn normal(x: Int) -> Int {
 print(normal(42))
 
 fn broken(x: Int) -> Int {
-  while (true) {
+  while true {
     try {
       raise Exception("b")
     } except Exception as e {

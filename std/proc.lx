@@ -38,40 +38,33 @@ class Stream {
   /// Reading stops at a UTF-8 boundary, so the returned text is always valid even when
   /// `n` lands inside a multi-byte code point.
   fn read(n: Int) -> Result[String?, ProcError] {
-    var out: Result[String?, ProcError]
     try {
-      out = Result.Ok(process.read(this.id, n))
+      return Result.Ok(process.read(this.id, n))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Writes all text; `pipeClosed` when the other side closed the pipe.
   fn write(text: String) -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
-      if (process.write(this.id, text)) {
-        out = Result.Ok(nil)
-      } else {
-        out = Result.Err(ProcError("pipeClosed", "process.write: the pipe is closed."))
+      if process.write(this.id, text) {
+        return Result.Ok(nil)
       }
+      return Result.Err(ProcError("pipeClosed", "process.write: the pipe is closed."))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Closes the descriptor; closing twice is a no-op.
   fn close() -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
       process.close(this.id)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 }
 
@@ -98,13 +91,11 @@ class Process {
   ///
   /// A negative status means the child was terminated by a signal.
   fn wait() -> Result[Int, ProcError] {
-    var out: Result[Int, ProcError]
     try {
-      out = Result.Ok(process.wait(this.id))
+      return Result.Ok(process.wait(this.id))
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 
   /// Sends `SIGKILL`, returning `false` when the process already exited.
@@ -114,14 +105,12 @@ class Process {
 
   /// Closes the channels and releases the handle; closing twice is a no-op.
   fn close() -> Result[Nil, ProcError] {
-    var out: Result[Nil, ProcError]
     try {
       process.close(this.id)
-      out = Result.Ok(nil)
+      return Result.Ok(nil)
     } except RuntimeError as error {
-      out = Result.Err(_failure(error.message))
+      return Result.Err(_failure(error.message))
     }
-    return out
   }
 }
 
@@ -147,18 +136,15 @@ class Output {
 /// `argv[0]` is resolved by the OS, not by a shell, so no quoting or command
 /// interpolation happens.
 fn spawn(argv: List[String]) -> Result[Process, ProcError] {
-  var out: Result[Process, ProcError]
   try {
     val id = process.spawn(argv)
-    if (id == 0) {
-      out = Result.Err(ProcError("spawnFailed", "process.spawn: can't start the process."))
-    } else {
-      out = Result.Ok(Process(id))
+    if id == 0 {
+      return Result.Err(ProcError("spawnFailed", "process.spawn: can't start the process."))
     }
+    return Result.Ok(Process(id))
   } except RuntimeError as error {
-    out = Result.Err(_failure(error.message))
+    return Result.Err(_failure(error.message))
   }
-  return out
 }
 
 /// Runs `argv` to completion and returns its exit code and captured output.
@@ -169,13 +155,13 @@ fn spawn(argv: List[String]) -> Result[Process, ProcError] {
 fn run(argv: List[String], stdin: String = "", timeoutMs: Int = 0) -> Result[Output, ProcError] {
   val spawned = spawn(argv)
   val child = results.toOptional(spawned)
-  if (child == nil) {
+  if child == nil {
     return Result.Err(results.errorOf(spawned) ?? ProcError("spawnFailed", "can't start."))
   }
   val childProcess = child as Process
-  if (stdin != "") {
+  if stdin != "" {
     val wrote = childProcess.stdin.write(stdin)
-    if (not results.isOk(wrote)) {
+    if not results.isOk(wrote) {
       _discard(childProcess)
       return Result.Err(results.errorOf(wrote) ?? ProcError("io", "stdin write failed."))
     }
@@ -192,65 +178,65 @@ fn run(argv: List[String], stdin: String = "", timeoutMs: Int = 0) -> Result[Out
   var code = 0
   var deadline = 0
   var failure: ProcError? = nil
-  if (timeoutMs > 0) {
+  if timeoutMs > 0 {
     deadline = time.now() + timeoutMs
   }
 
-  while (not done or outOpen or errOpen) {
-    if (failure != nil) {
+  while not done or outOpen or errOpen {
+    if failure != nil {
       done = true
       outOpen = false
       errOpen = false
     } else {
       val handles: List[Int] = []
-      if (not done) {
+      if not done {
         handles.push(childProcess.id)
       }
-      if (outOpen) {
+      if outOpen {
         handles.push(outId)
       }
-      if (errOpen) {
+      if errOpen {
         handles.push(errId)
       }
       var timeout = -1
-      if (deadline != 0) {
+      if deadline != 0 {
         timeout = deadline - time.now()
-        if (timeout < 0) {
+        if timeout < 0 {
           timeout = 0
         }
       }
       val ready = process.poll(handles, timeout)
-      if (len(ready) == 0) {
+      if len(ready) == 0 {
         failure = ProcError("timeout", "process.run: timed out.")
       } else {
         for id in ready {
-          if (id == childProcess.id) {
+          if id == childProcess.id {
             val waited = childProcess.wait()
-            if (results.isOk(waited)) {
+            if results.isOk(waited) {
               code = results.unwrapOr(waited, 0)
             } else {
               failure = results.errorOf(waited) ?? ProcError("io", "wait failed.")
             }
             done = true
-          } elif (id == outId) {
+          } elif id == outId {
             val chunk = childProcess.stdout.read(4096)
-            if (not results.isOk(chunk)) {
+            if not results.isOk(chunk) {
               failure = results.errorOf(chunk) ?? ProcError("io", "stdout read failed.")
             } else {
               val text = results.unwrapOr(chunk, "")
-              if (text == nil or text == "") {
+              if text == nil or text == "" {
                 outOpen = false
               } else {
                 outParts.push(text)
               }
             }
-          } elif (id == errId) {
+          } elif id == errId {
             val chunk = childProcess.stderr.read(4096)
-            if (not results.isOk(chunk)) {
+            if not results.isOk(chunk) {
               failure = results.errorOf(chunk) ?? ProcError("io", "stderr read failed.")
             } else {
               val text = results.unwrapOr(chunk, "")
-              if (text == nil or text == "") {
+              if text == nil or text == "" {
                 errOpen = false
               } else {
                 errParts.push(text)
@@ -261,7 +247,7 @@ fn run(argv: List[String], stdin: String = "", timeoutMs: Int = 0) -> Result[Out
       }
     }
   }
-  if (failure != nil) {
+  if failure != nil {
     childProcess.kill()
     childProcess.wait()
     _discard(childProcess)
@@ -279,8 +265,8 @@ fn _discard(target: Process) -> Nil {
 
 fn _failure(message: String) -> ProcError {
   var index = 0
-  while (index + 1 < len(message)) {
-    if (charCodeAt(message, index) == 58 and charCodeAt(message, index + 1) == 32) {
+  while index + 1 < len(message) {
+    if charCodeAt(message, index) == 58 and charCodeAt(message, index + 1) == 32 {
       return ProcError(substr(message, 0, index), substr(message, index + 2, len(message)))
     }
     index = index + 1

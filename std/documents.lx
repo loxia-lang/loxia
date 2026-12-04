@@ -70,10 +70,10 @@ class DocumentStore {
     version: Int,
     text: String,
   ) -> Result[Bool, DocumentError] {
-    if (this.docs.has(uri)) {
+    if this.docs.has(uri) {
       return _fail("already_open", "Document is already open: ${uri}")
     }
-    if (version < 0) {
+    if version < 0 {
       return _fail("invalid_version", "Document version must be non-negative: ${uri}")
     }
     this.docs[uri] = Document(uri, languageId, version, text)
@@ -85,11 +85,11 @@ class DocumentStore {
   /// `version` must be strictly greater than the stored one; otherwise the change is
   /// rejected and the stored text is left untouched.
   fn change(uri: String, version: Int, text: String) -> Result[Bool, DocumentError] {
-    if (not this.docs.has(uri)) {
+    if not this.docs.has(uri) {
       return _fail("not_open", "Document is not open: ${uri}")
     }
     val current = this.docs[uri]
-    if (version <= current.version) {
+    if version <= current.version {
       return _fail("stale_version", "Document version did not increase: ${uri}")
     }
     this.docs[uri] = Document(uri, current.languageId, version, text)
@@ -98,7 +98,7 @@ class DocumentStore {
 
   /// Removes an open document; fails when the URI is unknown.
   fn close(uri: String) -> Result[Bool, DocumentError] {
-    if (not this.docs.has(uri)) {
+    if not this.docs.has(uri) {
       return _fail("not_open", "Document is not open: ${uri}")
     }
     this.docs.remove(uri)
@@ -107,7 +107,7 @@ class DocumentStore {
 
   /// Returns the document snapshot, or `nil` when the URI is not open.
   fn get(uri: String) -> Document? {
-    if (not this.docs.has(uri)) {
+    if not this.docs.has(uri) {
       return nil
     }
     return this.docs[uri]
@@ -116,7 +116,7 @@ class DocumentStore {
   /// Returns the current text, or `nil` when the URI is not open.
   fn text(uri: String) -> String? {
     val document = this.get(uri)
-    if (document == nil) {
+    if document == nil {
       return nil
     }
     return document.text
@@ -125,7 +125,7 @@ class DocumentStore {
   /// Returns the last version, or `nil` when the URI is not open.
   fn version(uri: String) -> Int? {
     val document = this.get(uri)
-    if (document == nil) {
+    if document == nil {
       return nil
     }
     return document.version
@@ -134,7 +134,7 @@ class DocumentStore {
   /// Returns the language id, or `nil` when the URI is not open.
   fn languageId(uri: String) -> String? {
     val document = this.get(uri)
-    if (document == nil) {
+    if document == nil {
       return nil
     }
     return document.languageId

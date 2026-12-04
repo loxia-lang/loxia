@@ -11,21 +11,21 @@ class P {
   }
 
   fn tem() -> Bool {
-    if (this.alvo != nil) {
+    if this.alvo != nil {
       return true
     }
     return false
   }
 
   fn valor() -> Int {
-    if (this.alvo != nil) {
+    if this.alvo != nil {
       return this.alvo.n
     }
     return 0
   }
 
   fn negado() -> Int {
-    if (this.alvo == nil) {
+    if this.alvo == nil {
       return -1
     }
     return this.alvo.n

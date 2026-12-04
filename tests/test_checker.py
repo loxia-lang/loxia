@@ -714,6 +714,44 @@ def test_field_redeclare_superclass(
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        # Subclasse direta de uma classe nativa.
+        """
+        class E(Exception) {
+          val message: String
+        }
+        """,
+        # Herança transitiva: E não declara campos, mas herda os de `Exception`.
+        """
+        class E(Exception) {
+          fn init(m: String) { this.message = m }
+        }
+        class F(E) {
+          var site: String
+        }
+        """,
+    ],
+)
+def test_field_redeclare_builtin_superclass(
+    source: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`Exception`/`RuntimeError` também têm campos para o E2007 (I1).
+
+    Antes, o resolver só conhecia classes do fonte: `val message` numa subclasse de
+    `Exception` passava no `--check` e os motores divergiam — a árvore dava `R1014` na
+    declaração e o binário `R1013` na construção.
+    """
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "already declared." in captured.err
+    assert "E2007" in captured.err
+
+
+@pytest.mark.parametrize(
     "source,message",
     [
         (
@@ -3873,6 +3911,61 @@ def test_class_used_before_its_declaration_sees_the_methods() -> None:
     lox = check(
         "fn f() -> Int {\n  val p = P()\n  return p.m()\n}\n"
         "class P {\n  fn m() -> Int { return 1 }\n}\n"
+        "print(f())\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_superclass_declared_later_is_a_checker_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # ADR-0165: the false accept used to be clean --check plus R1003 at runtime.
+    lox = check("class Sub(Base) {}\nclass Base {}\n")
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "Superclass 'Base' must be declared before class 'Sub'." in captured.err
+    diagnostic = next(
+        item for item in lox.reporter.batch().diagnostics if item.code is Code.DECLARATION_ORDER
+    )
+    assert diagnostic.code is Code.DECLARATION_ORDER
+
+
+def test_superclass_declared_before_is_accepted() -> None:
+    lox = check("class Base {}\nclass Sub(Base) {}\n")
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_interface_declared_later_is_E3028(capsys: pytest.CaptureFixture[str]) -> None:
+    lox = check("class C implements I { }\ninterface I { fn m() -> Int }")
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "Interface 'I' must be declared before class 'C'." in captured.err
+    diagnostic = next(
+        item for item in lox.reporter.batch().diagnostics if item.code is Code.DECLARATION_ORDER
+    )
+    assert diagnostic.code is Code.DECLARATION_ORDER
+
+
+def test_nested_class_may_inherit_from_a_class_declared_later() -> None:
+    # A class declared inside a function is created when the function runs, after the
+    # flattened program; E3028 must not reject a valid superclass declared later.
+    lox = check(
+        "fn f() -> Int {\n"
+        "  class Inner(Base) {\n"
+        "    fn m() -> Int { return 1 }\n"
+        "  }\n"
+        "  return Inner().m()\n"
+        "}\n"
+        "class Base {\n"
+        "}\n"
         "print(f())\n"
     )
 

@@ -20,7 +20,8 @@ atualizado **no portão**, não a cada commit.
    oráculo. Dev e prod usam o mesmo backend.
 2. **Congela-se o motor, não o Python inteiro.** O checker é serviço de build e a última
    peça; enquanto ele for Python, "Python congelado" tem uma fronteira declarada.
-3. **THIR é o eixo.** Uma árvore tipada e desugarada; não é CFG. O AST fica para tooling.
+3. **THIR é o eixo.** Uma árvore tipada e resolvida, sem desugaring de controle
+   ([ADR-0156](adr/0156-sem-desugaring-no-thir.md)); não é CFG. O AST fica para tooling.
 4. **IR de controle é interna ao backend.** Blocos/phi/cleanup; não é pública.
 5. **Um interpretador.** THIR eval em Loxia; VM só com decisão explícita.
 6. **O oráculo migra.** Python congelado → corpus dourado + spec; o diferencial vira
@@ -46,10 +47,10 @@ As janelas são ilustrativas (meses a partir do início). O que decide é o port
 | Fase | Janela | Entrega | Portão para avançar | Congela | Issue |
 | --- | --- | --- | --- | --- | --- |
 | **F0** | 0–1 | `run` AOT+cache; `--interpret`; medição | paridade de canais + latência aceitável + docs | — | [#244](https://github.com/loxia-lang/loxia/issues/244) |
-| **F1** | 1–2 | IR de controle (blocos/phi/cleanup) | ADR-0065 honrado; corpus verde; I4 | — | [#245](https://github.com/loxia-lang/loxia/issues/245) |
-| **F2** | 2–5 | THIR + serialização; lowering consome THIR | 100% do corpus via THIR; side tables removidas; snapshot | — | a abrir no fim de F1 |
-| **F3** | 5–8 | THIR eval em Loxia (`loxvm`) | G1–G4 + soak 4 sem + fuzz 24 h | interpretador (+resolver) | a abrir no fim de F2 |
-| **F4** | 8–12 | compilador Loxia (THIR → `.ll` → `cc`) | G1–G4 + I4 + erros | lowering+driver | a abrir no fim de F3 |
+| **F1** | 1–2 | IR de controle (blocos/phi/cleanup; [ADR-0153](adr/0153-ir-de-controle-desenho.md)) | ADR-0065 honrado; corpus verde; I4 | — | [#245](https://github.com/loxia-lang/loxia/issues/245) |
+| **F2** | 2–5 | THIR + serialização; lowering consome THIR | **concluída em 2026-11-28**: 100% do corpus via THIR; side tables removidas; snapshot | — | [#270](https://github.com/loxia-lang/loxia/issues/270) |
+| **F3** | 5–8 | THIR eval em Loxia (codename `loxvm`) | G1–G4 + soak contínuo + fuzz manual | interpretador (+resolver) | [#284](https://github.com/loxia-lang/loxia/issues/284) |
+| **F4** | 8–12 | compilador Loxia (THIR → C11 → `cc`) | G1–G4 + I4 + erros | lowering+driver | [#338](https://github.com/loxia-lang/loxia/issues/338) |
 | **F5** | 12–15 | front Loxia + ponte AST JSON | AST/JSON/diagnósticos 100% | frontend (+loader) | a abrir no fim de F4 |
 | **F6** | 15–18+ | checker Loxia | paridade de `--check` + bootstrap | checker | a abrir no fim de F5 |
 
@@ -57,6 +58,44 @@ Dependências que não podem ser ignoradas:
 
 - **F3 precisa do THIR serializado.** O `loxvm` não tem parser: ele consome THIR produzido
   pelo checker Python. É isso que permite congelar o interpretador **antes** do front.
+- **F3 tem invocação decidida** ([ADR-0157](adr/0157-invocacao-e-distribuicao-do-thir-eval.md)):
+  uma chamada só (`run --interpret`, THIR eval no G3; `--engine=thir|tree|native` na
+  transição), payload em arquivo temporário e avaliador empacotado no wheel; a REPL fica no
+  tree-walk congelado até a F5 e o G3 cobre execução one-shot.
+- **F3 tem harness entregue (S7, 2026-11-30)** ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)):
+  G1 em dois blocos (avaliador **281** + recusas **112**, retrato de 2026-11-30), corpus inteiro
+  desde o primeiro relatório, processo por caso via `run --engine=thir`, relatório com
+  `pass`/`divergence`/`gap`/`internal`/`skip`, ledger de soak e fuzz por mutação de fonte. O
+  harness canônico é [`tests/thir_eval_parity.py`](../tests/thir_eval_parity.py); `make thir-eval`
+  roda o corpus completo e `make thir-parity` é alias histórico. No bloco de recusas, o
+  `build --emit=thir` separa **101 refusal** (exit 65, avaliador nunca chamado) de **11
+  deferred** (erro *lowerable* rebaixado, compara com `--interpret`); `tools/thir_eval_parity.py`
+  é shim. O ledger `tests/thir_eval/soak.json`, a robustez de payload
+  (`tests/test_thir_eval_payload.py`) e o fuzz (`tests/thir_eval_fuzz.py`,
+  `make thir-eval-fuzz`) fecham o S7; o S8 trocou a campanha de 24 h e o N=28 pelo sinal
+  contínuo (uma corrida diária + fuzz manual), como registra a emenda de 2026-11-30 da ADR-0159.
+- **Composição do avaliador** ([ADR-0164](adr/0164-composicao-do-thir-eval.md),
+  [ADR-0165](adr/0165-ciclos-de-import.md)): **entregue (#321, 2026-11-30)**. O
+  `loxia_core/thir_eval/main.lx` (4.516 linhas em 2026-11-29, `Evaluator` ~3.150) virou
+  `errors`/`payload`/`values`/`state`/`eval`/`exec`/`call`; `EvalState` dono dos 23 campos
+  fica em `state.lx` e os tipos ficam fora do ciclo eval/exec/call (regra do folha).
+  `main.lx` ficou com 145 linhas (entry + payload). A premissa de `mod.Type` foi corrigida:
+  `from mod import T` já cobre anotações, `is`/`as`, alias e genéricos; `#320` segue aberta
+  como ergonomia. Paridade 281/281 em cada fatia; a guarda é
+  `tests/test_thir_eval_structure.py`.
+- **#291 entra antes do G1/G2**: parênteses opcionais em `if`/`while`
+  ([ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md)) mudam corpus e snapshots; a janela
+  é antes do congelamento e a versão congelada no G4 é **1.4**, não 2.0 — a 2.0 fica para o LTS
+  ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)).
+- **S6 fechado no THIR eval (2026-11-29).** `make thir-parity` fecha **281/281 `same`**,
+  0 `gap`, 0 `divergence`; builtins de valor, `Bytes`, namespaces nativos (`Int`/`Float`,
+  `math`, `io`, `os`, `time`, `fs`, `digest`, `regex_engine`), iterador de usuário e
+  `--sandbox` aplicado pelo avaliador. **S7 entregue em 2026-11-30**: harness/relatório
+  (`281/281` avaliador + `101/101` refusal + `11/11` deferred), ledger com a entrada gênese,
+  robustez de payload e fuzz smoke (207 casos/0 divergências). **S8** entrega o smoke por PR,
+  o soak diário na branch `soak` e o `make thir-eval-status` do G2 contínuo; o runner diário é
+  `tools/soak_daily.sh` + timer local (`make soak-install`) enquanto o workflow não chega ao
+  `main`. A F4 pode começar em paralelo.
 - **F5 precisa da ponte AST JSON.** Sem ela, o checker Python não tem o que consumir e o
   front fica pinado; a fase não congela.
 - **F4 e F3 podem andar em paralelo** (ambas consomem THIR), mas F4 depende de F3 ser um
@@ -64,14 +103,55 @@ Dependências que não podem ser ignoradas:
 - **F6 é o maior risco.** Se escorregar, o Nível 1 do self-host já está entregue e o Python
   só não foi totalmente aposentado.
 
+### Triagem de issues vs freeze (2026-12-02)
+
+O [ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela a superfície
+na 1.4; issue que peça feature nela não entra no Python. A disposição de cada uma fica
+registrada aqui para a fila não prometer o que a fase não entrega:
+
+| Issue | Pedido | Disposição | Fase |
+| --- | --- | --- | --- |
+| [#320](https://github.com/loxia-lang/loxia/issues/320) | `mod.Type` em posição de tipo | aberta; gramática no front, resolução no checker | F5 + F6 |
+| [#322](https://github.com/loxia-lang/loxia/issues/322) | pré-declaração de campos e assinaturas | aberta; só depois da paridade (mudança de aceitação) | pós-F6 |
+| [#353](https://github.com/loxia-lang/loxia/issues/353) | import do módulo raiz | B (docs/scaffold) agora; A/C no loader | pós-F5 |
+| [#378](https://github.com/loxia-lang/loxia/issues/378) | `loxia test` no THIR | espera a exceção declarada do ADR-0168 §4 | F5 |
+| [#386](https://github.com/loxia-lang/loxia/issues/386) | cast `Any` → container parametrizado confia no tipo estático (I1/I3) | adiada; witness de elementos nos três motores ([ADR-0170](adr/0170-witness-de-containers-adiado.md)) | pós-F5/F6 |
+| [#413](https://github.com/loxia-lang/loxia/issues/413) | atribuição definitiva para devolver os casos seguros do slot `Any` local | recusa conservadora da #403 mantida; análise nova pós-freeze | pós-freeze |
+
+A 1.4 também pagou uma exceção de soundness que **não** é adiamento: a #403 (nomes de módulo
+nativo no escopo global e slot `Any` local em posição tipada) foi corrigida antes do F4, com a
+reserva no checker ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md), `E3014` nos três
+motores) e a recusa conservadora do slot local (`E4001`, caso `PENDING`). A #390 (ABI) também
+saiu da fila de dívida: o header é a fonte única e o gate é `tests/test_abi.py` (§2 do
+[ADR-0171](adr/0171-f4-emite-c.md)).
+
+## Medição F0 (2026-11-27)
+
+`run` AOT com cache ([#244](https://github.com/loxia-lang/loxia/issues/244),
+[ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)), 8 núcleos físicos, cache limpo,
+N=15 por cenário:
+
+| Caso | `--interpret` P50/P95 | cold (runtime frio) | cold (runtime quente, `--no-cache`) P50/P95 | hit P50/P95 |
+| --- | --- | --- | --- | --- |
+| `examples/fizzbuzz.lx` | 94/97 ms | 1,27 s | 167/169 ms | 100/101 ms |
+| `examples/fib.lx` | 96/97 ms | 1,27 s | 169/170 ms | 100/101 ms |
+| `bench/cases/loop_sum.lx` | 581/589 ms | 1,26 s | 164/166 ms | 100/101 ms |
+
+O hit paga ~5 ms sobre o interpretado em programa minúsculo (parse + chave + exec) e ganha
+~5,8× no `loop_sum`. A primeira execução da máquina paga ~1,1 s das unidades de runtime
+(cache por conteúdo, uma vez por versão/toolchain) — acima do gatilho de 1 s do ADR-0149;
+registrado como candidato a aquecer o runtime no primeiro `build`/install, não resolvido na
+F0. `make bench` continua medindo o interpretador (`--interpret`); `bench/run.py --native`
+mede o binário.
+
 ## Portões
 
 Um módulo congela quando **todos** valem. O portão é verificável; a data não.
 
 | Portão | Critério | Como medir |
 | --- | --- | --- |
-| **G1 Paridade** | 100% dos casos do módulo (positivos + `NEGATIVE` + `COMPILE_ERRORS`) batem byte a byte | `tests/corpus_manifest.py` + golden |
-| **G2 Soak** | 4 semanas / N execuções sem divergência; fuzz de 24 h sem diff | contador de divergências + campanha de fuzz |
+| **G1 Paridade** | 100% do corpus declarado em dois blocos: **avaliador** (`LEVELS`+`PENDING`, 281 em 2026-11-30) e **recusas** (`NEGATIVE`+`COMPILE_ERRORS`, 112 = 101 refusal + 11 deferred), byte a byte | `tests/corpus_manifest.py` + `tests/thir_eval_parity.py` (ADR-0159) |
+| **G2 Soak** | sinal contínuo: **X dias verdes + Y h de fuzz** (owner; recomendação 7 + 2), com `corpus_hash`/`engine_hash` fixos; sem bloqueio de 28 dias/24 h | `make thir-eval-status` + ledger na branch `soak` |
 | **G3 Default** | o substituto é o caminho padrão; o antigo só roda no corpus congelado | flag/engine padrão |
 | **G4 Docs** | `spec/garantias.md` + ADR + CHANGELOG registram o congelamento e a cobertura ("linguagem ≤ versão N") | diff de docs revisado |
 | **G5 Remoção** | após 2 releases sem rollback, mover para `oracle/` (read-only) ou remover | release notes |
@@ -87,8 +167,8 @@ Não use LOC como progresso. Use:
 | --- | --- | --- |
 | `parity_<módulo>` | casos que batem / total | 100% |
 | `open_divergences` | divergências abertas | 0, tendência zero |
-| `soak_days` | dias desde a última divergência | ≥ 28 |
-| `fuzz_hours` | horas de diferencial aleatório sem diff | ≥ 24 |
+| `soak_days` | dias verdes consecutivos com os mesmos hashes | X do owner (recomendação 7) |
+| `fuzz_hours` | horas de diferencial manual sem diff | Y do owner (recomendação 2) |
 | `default_engine` | qual motor `run`/`build` usa | substituto = verdadeiro |
 | `python_imports_from_<módulo>` | acoplamento residual | 0 (teste de camadas) |
 | `pending` | lacunas declaradas no corpus | ≤ 5% (ADR-0064) |
@@ -142,6 +222,8 @@ Python. "Self-hosted" é o objetivo pessoal; o checker é a conta.
 | Port do checker escorrega | F6 sem paridade | Nível 1 entregue; checker Python como build service; issue separada |
 | Front pinado pelo checker | F5 não congela | ponte AST JSON antes de F5; round-trip testado |
 | THIR vira CFG | nós de fluxo/phi no THIR | THIR é árvore; controle desce para a IR do backend |
+| Avaliador estoura a pilha do host antes das 10k chamadas Lox | R1015 cedo demais, ou crash | contador de chamadas Lox no avaliador + limite de host próprio (medido: ~1M frames na reserva de 128 MiB); guarda vira diagnóstico estável |
+| Parse do payload domina a latência | caso de 2,4 MB ≈ 0,46 s e ~106 MB | processo por caso (ADR-0159); medição no primeiro relatório; lote só com ADR |
 | Tentação da VM | "o REPL precisa ser rápido" | decisão explícita; um interpretador; medir antes |
 | Golden drift | expectation muda "para passar" | golden do núcleo gerado pelo Python congelado; diff revisado |
 | Cache do `run` erra | binário velho/stale | chave cobre fonte+deps+compilador+flags+plataforma+heap; teste de invalidação |
@@ -160,9 +242,11 @@ Python. "Self-hosted" é o objetivo pessoal; o checker é a conta.
 
 | Fase | Issue | Estado |
 | --- | --- | --- |
-| F0 | [#244](https://github.com/loxia-lang/loxia/issues/244) `tooling: run compila com cache (AOT) e --interpret` | aberta |
-| F1 | [#245](https://github.com/loxia-lang/loxia/issues/245) `backend: IR de controle (blocos, phi, cleanup)` | aberta |
-| F2–F6 | — | a abrir no fim da fase anterior |
+| F0 | [#244](https://github.com/loxia-lang/loxia/issues/244) `tooling: run compila com cache (AOT) e --interpret` | entregue (2026-11-27) |
+| F1 | [#245](https://github.com/loxia-lang/loxia/issues/245) `backend: IR de controle (blocos, phi, cleanup)` | entregue (2026-11-27, [#275](https://github.com/loxia-lang/loxia/pull/275)) |
+| F2 | [#270](https://github.com/loxia-lang/loxia/issues/270) `backend: THIR + serialization` | **concluída** (2026-11-28) |
+| F3 | [#284](https://github.com/loxia-lang/loxia/issues/284) `loxvm: THIR eval in Loxia` | aberta |
+| F4–F6 | — | a abrir no fim da fase anterior |
 
 ## Referências
 

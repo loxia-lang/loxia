@@ -15,6 +15,7 @@ sources:
   - loxia/cli_args.py
   - loxia/cli_commands.py
   - loxia/engine.py
+  - schema/diagnostics-v2.json
   - tests/test_diagnostics.py
   - tests/test_provenance.py
 ---
@@ -51,21 +52,34 @@ example.lx:3:7: error[E2001]: Already a variable with this name in this scope.
 Backend internal errors (`E4002`) are prefixed with `internal lowering error:` or
 `internal error:`; `E4001` is reserved for declared gaps (`... is not supported by
 the backend yet.`). C compiler failures are sanitized so temporary paths are not leaked.
+An ABI divergence between the lowering and `runtime/lox_runtime.h` is also an internal
+build error, not a new language diagnostic: `tests/test_abi.py` compares `sizeof`/
+`offsetof` and the `LOX_*` constants before a program runs. No `E4xxx` code below is
+introduced by an ABI mismatch.
 
 - `human` (default) shows header + snippet; `short` shows only the header; `json` shows
-  the v1 envelope; `--json-lines` emits `start`/`diagnostic`/`summary` per line. Em `fmt`
-  com vários alvos, `--json` agrega num único envelope (com o total no `summary`) e
-  `--json-lines` num único `start` + um único `summary`. Flags:
-  `--error-format=human|short|json`, `--json`, `--color=auto|always|never` (respects
-  `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
+  the **v2 envelope** (`schema_version: 2`): `engine` is present when a program ran
+  (`native`/`thir`/`tree`), and a runtime diagnostic produced by an engine may omit
+  `span.end`/`offset` (the engine only knows the start position). `--json-lines` emits
+  `start`/`diagnostic`/`summary` per line; in `run`, `start` comes **before** execution,
+  so a killed program still has it. `run --json` always emits the envelope, success
+  included, once the source is read; all three engines emit it (the native runtime writes
+  private JSONL records that the CLI validates, like the THIR evaluator, and may omit
+  `span.end`/`offset` as well).
+  `--json-out=PATH` writes it to a file and leaves the program's stdout/stderr untouched.
+  In `fmt` with multiple targets, `--json` aggregates into one envelope (with the total in
+  `summary`) and `--json-lines` into one `start` + one `summary`. Flags:
+  `--error-format=human|short|json`, `--json`, `--json-out`, `--color=auto|always|never`
+  (respects `NO_COLOR`) and `--max-errors N` (default 20; `0` = unlimited).
 - **Warnings** (`W1xxx`, today `W1001` local never read) have `severity: warning`, exit 0 and
   appear in the `summary`; `-Werror` turns them into an error (exit 65) only in `check`/`build`.
   `run` does not emit warnings to preserve I1 (the binary does not have them).
 - `--timeout=MS` applies to `run`/`check`; the timeout is `C0001` + exit 124. `--watch` only in
   `check`; changes re-emit diagnostics with an incremental `revision`.
 - Compilation errors go to **stderr** (`check`'s JSON goes to stdout). In `run`, stdout is the
-  program's; in `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands
-  stays on stderr.
+  program's; the envelope stays on stderr unless `--json-out=PATH` gives it a dedicated file.
+  In `build --emit=ll`, stdout is the IR's — that is why the JSON of these commands stays on
+  stderr.
 - Compilation (lexing, parser, resolver and checker): the program **does not execute**. The
   parser recovers (`synchronize`) and the resolver walks the whole AST, so one run can list
   several errors; they come out sorted by `(file, offset, code)` and without duplicates.
@@ -166,15 +180,19 @@ provenance.
 `--error-format=short` remains one line (without labels/notes/help); `json` always includes
 all three. A label without the source loaded degrades to `note: file:line:col: message`.
 
-### JSON envelope (v1)
+### JSON envelope (v2)
 
-`schema_version` is an integer and changes only on a breaking change. `span.start`/`end` are
-half-open; `column` is 1-based in code points and `offset` is 0-based in UTF-8 bytes.
-`summary.suppressed` counts the diagnostics cut by `--max-errors`.
+`schema_version` is an integer and changes only on a breaking change. v2 adds `engine`
+(`native`/`thir`/`tree`) to commands that run a program, and makes `span.end`/`offset`
+optional for a runtime diagnostic produced by an engine (the engine may know only the start
+position). `span.start` is present whenever there is a span; `column` is 1-based in code
+points and `offset` is 0-based in UTF-8 bytes. `summary.suppressed` counts the diagnostics
+cut by `--max-errors`. The shape is validated against
+[`schema/diagnostics-v2.json`](../../schema/diagnostics-v2.json) (a closed schema).
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "check",
   "success": false,
   "exit_code": 65,
@@ -200,11 +218,18 @@ half-open; `column` is 1-based in code points and `offset` is 0-based in UTF-8 b
 }
 ```
 
+In `run`, `engine` names the motor and a successful run has `diagnostics: []`. A missing
+input file (exit 66) is reported before the envelope exists; `run --json` has no envelope in
+that case and `--json-out` is not written.
+
 `fixes` is an additive list (it may stay empty): each item has `applicability`
 (`safe`/`unsafe`), `message` and `edits[]` with `span` + `new_text`. W1001/W1002 and local
-E3004 emit `safe`; E3003, E2001, E2002, E2009, E3002, E3015, E3016, E3018 and E3004 in a
-public API emit `unsafe`; `safe` is only applied automatically when there is proof of
-behavior preservation
+E3004 emit `safe`; E3016 emits a `safe` wiring fix when an existing `init` parameter can be
+assigned to the field without changing the signature (the field is never assigned, the
+parameter is not reassigned or shadowed, the type is assignable, and no `return` leaves the
+field missing); E3003, E2001, E2002, E2009, E3002, E3015, E3018, E3016's default/generated
+repairs and E3004 in a public API emit `unsafe`; `safe` is only applied automatically when
+there is proof of behavior preservation
 ([ADR-0093](../adr/0093-cli-agent-friendly-e-reparo.md), analysis in
 [`tech/fixes.md`](../tech/fixes.md)).
 
@@ -316,6 +341,7 @@ missing member on a valid receiver is `E3003`; `is` on an unsupported type is `E
 | `E3025` | dynamic access on `Any` requires narrowing (`is`/`as`) |
 | `E3026` | entry point `main` signature (parameters, generics, return type) |
 | `E3027` | duplicate top-level declaration (function, class or enum) |
+| `E3028` | declaration order (superclass/interface after the class or in a later module) |
 
 ### Backend
 
@@ -324,6 +350,7 @@ missing member on a valid receiver is `E3003`; `is` on an unsupported type is `E
 | `E4001` | not supported by the backend yet |
 | `E4002` | backend internal error/verification/link |
 | `E4003` | generic instantiation budget exceeded |
+| `E4004` | native toolchain unavailable (llvmlite, libgc or cc) |
 
 ### Runtime
 
@@ -390,11 +417,10 @@ Messages in the `Expect … .` pattern; the most common ones:
 | `Expect ';' after return value.` | `return` followed by another statement on the same line (before `}` or a new line, the `;` is optional) |
 | `Expect ';' after 'break'.` | `break` followed by another statement on the same line |
 | `Expect ';' after 'continue'.` | `continue` followed by another statement on the same line |
-| `Expect ')' after if condition.` | `if`/`elif` without `)` |
-| `Expect ')' after condition.` | `while` without `)` |
 | `Expect ')' after arguments.` | call without `)` |
 | `Expect ')' after expression.` | grouping without `)` |
-| `Expect '(' after ...` | `if`, `while`, function/method declaration |
+| `Expect '(' after ...` | `fn`, method or function-type declaration |
+| `A body starting with '(' on the same line is parsed as a call; use a block, put the body on the next line, or drop the grouping around the callee.` | `if (a) (b)` / `while (a) (b)` (same-line body) |
 | `C-style 'for' was removed; use \`for x in range(n)\` or a \`while\` loop.` | `for (init; cond; incr)` |
 | `Float patterns are not supported; use Int, String, Bool or nil.` | `match x { 1.5 => ... }` |
 | `Expect '{' before function body.` / `method body.` | function without `{` |
@@ -451,7 +477,7 @@ Messages in the `Expect … .` pattern; the most common ones:
 | --- | --- |
 | `Undefined variable 'x'.` | read/assignment of a nonexistent name |
 | `'x' is immutable; declare it with 'var' to allow assignment.` | assignment to a global `val` |
-| `Can't redeclare immutable variable 'x'.` | redeclaring a global `val` **or a builtin** (`len`, `str`, `repr`, `range`) |
+| `Can't redeclare immutable variable 'x'.` | redeclaring a global `val` **or a prelude name** (`len`, `str`, `fs`, `digest`) with the check disabled |
 | `Operand must be a number.` | `-"a"` |
 | `Operand must be an integer.` | `~1.0` |
 | `Operands must be numbers.` | `1 < "a"` |
@@ -509,11 +535,28 @@ diagnostic suggests the explicit `as` cast. The `loxia test` pre-check always ru
 ([ADR-0142](../adr/0142-check-por-fases.md)). The expected type is also propagated into
 `match` arms, so generic enum constructors infer their arguments there.
 
-`loxia run` also checks, in gradual mode, **before executing**: a real type error blocks
-with exit 65, a missing annotation stays silent (`Any`), and an error the interpreter would
-raise anyway (`lowerable`, e.g. `1 + true`) is deferred and becomes the same `Rxxxx`/exit 70
-as before. There is no escape flag: `run` always checks. The REPL
-checks each snippet and only warns, so an interactive snippet never blocks.
+`loxia run` compiles with the backend by default ([ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md),
+[ADR-0152](../adr/0152-run-aot-aceitacao-flags-e-cache.md)): the AOT path uses the **strict**
+check of `build`, so a missing annotation (`E3004`) is exit 65 with a hint pointing at
+`--engine=tree`; a real type error blocks the same way; an error the interpreter would raise
+anyway (`lowerable`, e.g. `1 + true`) is deferred and becomes the same `Rxxxx`/exit 70 in the
+binary. `run --engine=tree` keeps the gradual check: a missing annotation stays silent (`Any`),
+and the same deferral applies. There is no silent fallback between engines.
+
+`--json`, `--json-lines`, `--error-format` other than `human`, `--stdin` and
+`--color` work on all three engines (native is the default). `--color` colors the CLI's
+front-end diagnostics; runtime diagnostics are not colored in any engine — the tree-walk is
+the oracle for I1. `--sandbox` is a build profile in the native engine (the binary is
+compiled with the denied primitives replaced by the same `R1000`, and `sandbox=1` enters the
+cache key) and an argv profile in the THIR evaluator (it applies the profile before the
+primitive); the denial message and exit are the same as the tree-walk's. `--stdin` builds a
+native entry from the text, with `--file-name`/`<stdin>` as the display path. Without
+`llvmlite`/`libgc`/`cc` the AOT path and the THIR evaluator refuse with `E4004` and an
+install hint, and `--engine=tree` still runs; a **cache hit does not consult
+the toolchain** (the stored binary is standalone), so that refusal applies to a cold build and
+to `--no-cache`. `run` does not print warnings in either engine (I1 compares stderr); `-Werror`
+therefore does not change `run` acceptance, only `check`/`build`. The REPL checks each
+snippet and only warns, so an interactive snippet never blocks.
 
 | Message | When |
 | --- | --- |
@@ -562,7 +605,7 @@ checks each snippet and only warns, so an interactive snippet never blocks.
 | `Type parameter can't be named 'Int'.` | reserved type name as a parameter |
 | `Polymorphic recursion is not supported yet; ...` | `grow[T]` calling `grow([x])` |
 | `Type arguments on a call aren't supported; ...` | `id[Int] (1)` (use inference) |
-| `Can't redefine builtin 'x'.` | `fn len`, `val str`, `class range`, `val math` in global scope |
+| `Can't redefine builtin 'x'.` | `fn len`, `val str`, `class range`, `val math`, `val digest`, `fn process` in global scope |
 | `Can't cast X to Y.` | `"1" as Int` in `--check` |
 | `as doesn't support union types yet; narrow first.` | `1 as Int \| String` |
 | `as doesn't support this type yet.` | `x as fn(Int) -> Int` |

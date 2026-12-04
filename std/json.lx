@@ -3,8 +3,9 @@
 #
 # Deterministic: objects keep insertion order, `Int` and `Float` stay distinct, and no
 # locale is consulted. `parse` returns `nil` both for JSON `null` and for invalid input;
-# there is no separate null sentinel. Nesting is capped at 16 levels (`parse` returns
-# `nil` above that) to keep recursion bounded (ADR-0077).
+# there is no separate null sentinel. The reader uses an explicit stack (ADR-0158): no
+# nesting cap, bounded only by memory; the writers stay recursive and are bounded by the
+# call-depth contract (ADR-0077).
 
 class _Parser {
   val text: String
@@ -16,16 +17,16 @@ class _Parser {
   }
 
   fn _peek() -> Int? {
-    if (this.index >= len(this.text)) {
+    if this.index >= len(this.text) {
       return nil
     }
     return charCodeAt(this.text, this.index)
   }
 
   fn _skipSpace() -> Nil {
-    while (this.index < len(this.text)) {
+    while this.index < len(this.text) {
       val code = charCodeAt(this.text, this.index)
-      if (code == 32 or code == 9 or code == 10 or code == 13) {
+      if code == 32 or code == 9 or code == 10 or code == 13 {
         this.index = this.index + 1
       } else {
         return
@@ -34,12 +35,12 @@ class _Parser {
   }
 
   fn _matches(literal: String) -> Bool {
-    if (this.index + len(literal) > len(this.text)) {
+    if this.index + len(literal) > len(this.text) {
       return false
     }
     var offset = 0
-    while (offset < len(literal)) {
-      if (charCodeAt(this.text, this.index + offset) != charCodeAt(literal, offset)) {
+    while offset < len(literal) {
+      if charCodeAt(this.text, this.index + offset) != charCodeAt(literal, offset) {
         return false
       }
       offset = offset + 1
@@ -48,126 +49,184 @@ class _Parser {
   }
 
   fn _consume(literal: String) -> Nil {
-    if (not this._matches(literal)) {
+    if not this._matches(literal) {
       raise RuntimeError("Invalid JSON: expected '${literal}'.")
     }
     this.index = this.index + len(literal)
   }
 
-  fn _parseValue(depth: Int) -> Any {
-    this._skipSpace()
+  fn _parseScalar() -> Any {
     val code = this._peek()
-    if (code == nil) {
+    if code == nil {
       raise RuntimeError("Invalid JSON: unexpected end of input.")
     }
-    if (code == 123) {
-      return this._parseObject(depth)
-    }
-    if (code == 91) {
-      return this._parseArray(depth)
-    }
-    if (code == 34) {
+    if code == 34 {
       return this._parseString()
     }
-    if (this._matches("true")) {
+    if this._matches("true") {
       this.index = this.index + 4
       return true
     }
-    if (this._matches("false")) {
+    if this._matches("false") {
       this.index = this.index + 5
       return false
     }
-    if (this._matches("null")) {
+    if this._matches("null") {
       this.index = this.index + 4
       return nil
     }
-    if (code == 45 or (code >= 48 and code <= 57)) {
+    if code == 45 or (code >= 48 and code <= 57) {
       return this._parseNumber()
     }
     raise RuntimeError("Invalid JSON: unexpected character.")
   }
 
-  fn _parseArray(depth: Int) -> Any {
-    if (depth >= 16) {
-      raise RuntimeError("Invalid JSON: nesting is too deep.")
-    }
-    this.index = this.index + 1
-    val result: List[Any] = []
-    this._skipSpace()
-    if (this._peek() == 93) {
-      this.index = this.index + 1
-      return result
-    }
-    while (true) {
-      result.push(this._parseValue(depth + 1))
+  fn _parseDocument() -> Any {
+    # Pilha explícita (ADR-0158): sem recursão por aninhamento e sem cap fixo. Cada
+    # frame é `List[Any]` ou `Map[String, Any]`; `keys` guarda a chave pendente de cada
+    # objeto. Estado: 0 = valor, 1 = chave, 2 = ':', 3 = ',' ou fechamento.
+    val stack: List[Any] = []
+    val keys: List[String] = []
+    var result: Any = nil
+    var done = false
+    var state = 0
+    while not done {
       this._skipSpace()
-      val separator = this._peek()
-      if (separator == nil) {
-        raise RuntimeError("Invalid JSON: unterminated array.")
-      }
-      this.index = this.index + 1
-      if (separator == 93) {
-        return result
-      }
-      if (separator != 44) {
-        raise RuntimeError("Invalid JSON: expected ',' or ']'.")
+      if state == 0 {
+        val code = this._peek()
+        if code == nil {
+          raise RuntimeError("Invalid JSON: unexpected end of input.")
+        }
+        if code == 91 {
+          this.index = this.index + 1
+          val items: List[Any] = []
+          stack.push(items)
+          this._skipSpace()
+          if this._peek() == 93 {
+            this.index = this.index + 1
+            stack.pop()
+            if this._finish(stack, keys, items) {
+              result = items
+              done = true
+            } else {
+              state = 3
+            }
+          }
+        } elif code == 123 {
+          this.index = this.index + 1
+          val map: Map[String, Any] = {}
+          stack.push(map)
+          keys.push("")
+          this._skipSpace()
+          if this._peek() == 125 {
+            this.index = this.index + 1
+            stack.pop()
+            keys.pop()
+            if this._finish(stack, keys, map) {
+              result = map
+              done = true
+            } else {
+              state = 3
+            }
+          } else {
+            state = 1
+          }
+        } else {
+          val value = this._parseScalar()
+          if this._finish(stack, keys, value) {
+            result = value
+            done = true
+          } else {
+            state = 3
+          }
+        }
+      } elif state == 1 {
+        if this._peek() == 34 {
+          keys[len(keys) - 1] = this._parseString()
+          state = 2
+        } else {
+          raise RuntimeError("Invalid JSON: expected a string key.")
+        }
+      } elif state == 2 {
+        if this._peek() != 58 {
+          raise RuntimeError("Invalid JSON: expected ':'.")
+        }
+        this.index = this.index + 1
+        state = 0
+      } else {
+        val top = stack[len(stack) - 1]
+        val code = this._peek()
+        if code == nil {
+          if top is List[Any] {
+            raise RuntimeError("Invalid JSON: unterminated array.")
+          }
+          raise RuntimeError("Invalid JSON: unterminated object.")
+        }
+        if top is List[Any] {
+          if code == 93 {
+            this.index = this.index + 1
+            stack.pop()
+            if this._finish(stack, keys, top) {
+              result = top
+              done = true
+            }
+          } elif code == 44 {
+            this.index = this.index + 1
+            state = 0
+          } else {
+            raise RuntimeError("Invalid JSON: expected ',' or ']'.")
+          }
+        } else {
+          if code == 125 {
+            this.index = this.index + 1
+            stack.pop()
+            keys.pop()
+            if this._finish(stack, keys, top) {
+              result = top
+              done = true
+            }
+          } elif code == 44 {
+            this.index = this.index + 1
+            state = 1
+          } else {
+            raise RuntimeError("Invalid JSON: expected ',' or '}'.")
+          }
+        }
       }
     }
+    return result
   }
 
-  fn _parseObject(depth: Int) -> Any {
-    if (depth >= 16) {
-      raise RuntimeError("Invalid JSON: nesting is too deep.")
+  fn _finish(stack: List[Any], keys: List[String], value: Any) -> Bool {
+    if len(stack) == 0 {
+      return true
     }
-    this.index = this.index + 1
-    val result: Map[String, Any] = {}
-    this._skipSpace()
-    if (this._peek() == 125) {
-      this.index = this.index + 1
-      return result
+    val top = stack[len(stack) - 1]
+    if top is List[Any] {
+      val items = top as List[Any]
+      items.push(value)
+      return false
     }
-    while (true) {
-      this._skipSpace()
-      if (this._peek() != 34) {
-        raise RuntimeError("Invalid JSON: expected a string key.")
-      }
-      val key = this._parseString()
-      this._skipSpace()
-      if (this._peek() != 58) {
-        raise RuntimeError("Invalid JSON: expected ':'.")
-      }
-      this.index = this.index + 1
-      result[key] = this._parseValue(depth + 1)
-      this._skipSpace()
-      val separator = this._peek()
-      if (separator == nil) {
-        raise RuntimeError("Invalid JSON: unterminated object.")
-      }
-      this.index = this.index + 1
-      if (separator == 125) {
-        return result
-      }
-      if (separator != 44) {
-        raise RuntimeError("Invalid JSON: expected ',' or '}'.")
-      }
-    }
+    val map = top as Map[String, Any]
+    map[keys[len(keys) - 1]] = value
+    return false
   }
 
   fn _parseString() -> String {
     this.index = this.index + 1
     val parts: List[String] = []
-    while (true) {
-      if (this.index >= len(this.text)) {
+    while true {
+      if this.index >= len(this.text) {
         raise RuntimeError("Invalid JSON: unterminated string.")
       }
       val code = charCodeAt(this.text, this.index)
       this.index = this.index + 1
-      if (code == 34) {
+      if code == 34 {
         return join(parts, "")
       }
-      if (code == 92) {
+      if code == 92 {
         parts.push(this._parseEscape())
-      } elif (code < 32) {
+      } elif code < 32 {
         raise RuntimeError("Invalid JSON: raw control character in string.")
       } else {
         parts.push(fromCodePoint(code))
@@ -177,65 +236,65 @@ class _Parser {
   }
 
   fn _parseEscape() -> String {
-    if (this.index >= len(this.text)) {
+    if this.index >= len(this.text) {
       raise RuntimeError("Invalid JSON: unterminated escape.")
     }
     val code = charCodeAt(this.text, this.index)
     this.index = this.index + 1
-    if (code == 34) {
+    if code == 34 {
       return "\""
     }
-    if (code == 92) {
+    if code == 92 {
       return "\\"
     }
-    if (code == 47) {
+    if code == 47 {
       return "/"
     }
-    if (code == 98) {
+    if code == 98 {
       return fromCodePoint(8)
     }
-    if (code == 102) {
+    if code == 102 {
       return fromCodePoint(12)
     }
-    if (code == 110) {
+    if code == 110 {
       return "\n"
     }
-    if (code == 114) {
+    if code == 114 {
       return "\r"
     }
-    if (code == 116) {
+    if code == 116 {
       return "\t"
     }
-    if (code != 117) {
+    if code != 117 {
       raise RuntimeError("Invalid JSON: unknown escape sequence.")
     }
     val first = this._hex4()
-    if (first >= 55296 and first <= 56319) {
-      if (not this._matches("\\u")) {
+    if first >= 55296 and first <= 56319 {
+      if not this._matches("\\u") {
         raise RuntimeError("Invalid JSON: unpaired surrogate.")
       }
       this.index = this.index + 2
       val second = this._hex4()
-      if (second < 56320 or second > 57343) {
+      if second < 56320 or second > 57343 {
         raise RuntimeError("Invalid JSON: unpaired surrogate.")
       }
       return fromCodePoint(65536 + (first - 55296) * 1024 + (second - 56320))
     }
-    if (first >= 56320 and first <= 57343) {
+    if first >= 56320 and first <= 57343 {
       raise RuntimeError("Invalid JSON: unpaired surrogate.")
     }
     return fromCodePoint(first)
   }
 
   fn _hex4() -> Int {
-    if (this.index + 4 > len(this.text)) {
+    if this.index + 4 > len(this.text) {
       raise RuntimeError("Invalid JSON: truncated \\u escape.")
     }
     var value = 0
     var offset = 0
-    while (offset < 4) {
+    while offset < 4 {
       val digit = _hexValue(charCodeAt(this.text, this.index + offset))
-      if (digit < 0) {
+      if digit < 0 {
         raise RuntimeError("Invalid JSON: bad \\u escape.")
       }
       value = value * 16 + digit
@@ -247,63 +306,63 @@ class _Parser {
 
   fn _parseNumber() -> Any {
     val start = this.index
-    if (this._peek() == 45) {
+    if this._peek() == 45 {
       this.index = this.index + 1
     }
-    if (this._peek() == 48) {
+    if this._peek() == 48 {
       this.index = this.index + 1
-    } elif (this._isDigit(this._peek())) {
-      while (this._isDigit(this._peek())) {
+    } elif this._isDigit(this._peek()) {
+      while this._isDigit(this._peek()) {
         this.index = this.index + 1
       }
     } else {
       raise RuntimeError("Invalid JSON: expected a digit.")
     }
     var isFloat = false
-    if (this._peek() == 46) {
+    if this._peek() == 46 {
       isFloat = true
       this.index = this.index + 1
-      if (not this._isDigit(this._peek())) {
+      if not this._isDigit(this._peek()) {
         raise RuntimeError("Invalid JSON: expected a digit after '.'.")
       }
-      while (this._isDigit(this._peek())) {
+      while this._isDigit(this._peek()) {
         this.index = this.index + 1
       }
     }
     val exponent = this._peek()
-    if (exponent == 101 or exponent == 69) {
+    if exponent == 101 or exponent == 69 {
       isFloat = true
       this.index = this.index + 1
       val sign = this._peek()
-      if (sign == 43 or sign == 45) {
+      if sign == 43 or sign == 45 {
         this.index = this.index + 1
       }
-      if (not this._isDigit(this._peek())) {
+      if not this._isDigit(this._peek()) {
         raise RuntimeError("Invalid JSON: expected a digit in exponent.")
       }
-      while (this._isDigit(this._peek())) {
+      while this._isDigit(this._peek()) {
         this.index = this.index + 1
       }
     }
     val raw = substr(this.text, start, this.index)
-    if (not isFloat) {
+    if not isFloat {
       val integer = Int.parse(raw)
-      if (integer != nil) {
+      if integer != nil {
         return integer
       }
     }
     val number = Float.parse(raw)
-    if (number == nil) {
+    if number == nil {
       raise RuntimeError("Invalid JSON: number out of range.")
     }
-    if (not _isFinite(number)) {
+    if not _isFinite(number) {
       raise RuntimeError("Invalid JSON: number out of range.")
     }
     return number
   }
 
   fn _isDigit(code: Int?) -> Bool {
-    if (code == nil) {
+    if code == nil {
       return false
     }
     return code >= 48 and code <= 57
@@ -311,13 +370,13 @@ class _Parser {
 }
 
 fn _hexValue(code: Int) -> Int {
-  if (code >= 48 and code <= 57) {
+  if code >= 48 and code <= 57 {
     return code - 48
   }
-  if (code >= 65 and code <= 70) {
+  if code >= 65 and code <= 70 {
     return code - 65 + 10
   }
-  if (code >= 97 and code <= 102) {
+  if code >= 97 and code <= 102 {
     return code - 97 + 10
   }
   return -1
@@ -333,7 +392,7 @@ fn _hex4Digits(value: Int) -> String {
 }
 
 fn _isFinite(value: Float) -> Bool {
-  if (value != value) {
+  if value != value {
     return false
   }
   return value <= 1.7976931348623157e308 and value >= -1.7976931348623157e308
@@ -342,23 +401,23 @@ fn _isFinite(value: Float) -> Bool {
 fn _quote(text: String) -> String {
   val parts: List[String] = ["\""]
   var index = 0
-  while (index < len(text)) {
+  while index < len(text) {
     val code = charCodeAt(text, index)
-    if (code == 34) {
+    if code == 34 {
       parts.push("\\\"")
-    } elif (code == 92) {
+    } elif code == 92 {
       parts.push("\\\\")
-    } elif (code == 8) {
+    } elif code == 8 {
       parts.push("\\b")
-    } elif (code == 12) {
+    } elif code == 12 {
       parts.push("\\f")
-    } elif (code == 10) {
+    } elif code == 10 {
       parts.push("\\n")
-    } elif (code == 13) {
+    } elif code == 13 {
       parts.push("\\r")
-    } elif (code == 9) {
+    } elif code == 9 {
       parts.push("\\t")
-    } elif (code < 32) {
+    } elif code < 32 {
       parts.push("\\u" + _hex4Digits(code))
     } else {
       parts.push(fromCodePoint(code))
@@ -372,7 +431,7 @@ fn _quote(text: String) -> String {
 fn _spaces(count: Int) -> String {
   val parts: List[String] = []
   var index = 0
-  while (index < count) {
+  while index < count {
     parts.push(" ")
     index = index + 1
   }
@@ -391,9 +450,9 @@ enum JsonResult { Ok(Any), Err(String) }
 /// Accepts `null`, booleans, numbers, strings, arrays and objects. A number without a
 /// fraction or exponent stays `Int` when it fits, otherwise it becomes `Float`;
 /// non-finite values are rejected. Objects preserve key order and a repeated key keeps
-/// the last value. Invalid input (bad escapes, trailing characters, nesting deeper than
-/// 16) returns `nil`; a valid JSON `null` also returns `nil`. Use `parseResult` when the
-/// caller must distinguish malformed text from a valid `null`.
+/// the last value. Invalid input (bad escapes, trailing characters) returns `nil`; a
+/// valid JSON `null` also returns `nil`. Use `parseResult` when the caller must
+/// distinguish malformed text from a valid `null`.
 fn parse(text: String) -> Any {
   return match parseResult(text) {
     JsonResult.Ok(value) => value
@@ -404,14 +463,15 @@ fn parse(text: String) -> Any {
 /// Parses JSON text, preserving the difference between `null` and invalid text.
 ///
 /// Returns `JsonResult.Ok(nil)` for the JSON literal `null` and `JsonResult.Err(message)`
-/// for malformed input, including the 16-level nesting cap. The message is the same one
-/// `parse` used to hide and never contains a path, timestamp or address.
+/// for malformed input. Nesting is not capped (the reader uses an explicit stack,
+/// ADR-0158). The message is the same one `parse` used to hide and never contains a
+/// path, timestamp or address.
 fn parseResult(text: String) -> JsonResult {
   try {
     val parser = _Parser(text)
-    val value = parser._parseValue(0)
+    val value = parser._parseDocument()
     parser._skipSpace()
-    if (parser.index != len(text)) {
+    if parser.index != len(text) {
       raise RuntimeError("Invalid JSON: trailing characters.")
     }
     return JsonResult.Ok(value)
@@ -452,30 +512,32 @@ fn error(result: JsonResult) -> String? {
 /// Supports `nil`, `Bool`, `Int`, `Float`, `String`, `List[Any]` and
 /// `Map[String, Any]`. `Int` is emitted without a decimal point and `Float` with one;
 /// a non-finite float raises `RuntimeError`. Object keys keep insertion order, and any
-/// other type raises `RuntimeError`.
+/// other type raises `RuntimeError`. The writer is recursive: depth is bounded by the
+/// call-depth contract (10,000 calls, `R1015`), unlike `parse`, which accepts any depth
+/// that fits memory (ADR-0158).
 fn stringify(value: Any) -> String {
-  if (value == nil) {
+  if value == nil {
     return "null"
   }
-  if (value is Bool) {
-    if (value as Bool) {
+  if value is Bool {
+    if value as Bool {
       return "true"
     }
     return "false"
   }
-  if (value is Int) {
+  if value is Int {
     return str(value as Int)
   }
-  if (value is Float) {
-    if (not _isFinite(value as Float)) {
+  if value is Float {
+    if not _isFinite(value as Float) {
       raise RuntimeError("Cannot serialize a non-finite Float as JSON.")
     }
     return str(value as Float)
   }
-  if (value is String) {
+  if value is String {
     return _quote(value as String)
   }
-  if (value is List[Any]) {
+  if value is List[Any] {
     val items = value as List[Any]
     val parts: List[String] = []
     for item in items {
@@ -483,7 +545,7 @@ fn stringify(value: Any) -> String {
     }
     return "[" + join(parts, ",") + "]"
   }
-  if (value is Map[String, Any]) {
+  if value is Map[String, Any] {
     val entries = value as Map[String, Any]
     val parts: List[String] = []
     for key in entries {
@@ -495,30 +557,29 @@ fn stringify(value: Any) -> String {
 }
 
 fn _pretty(value: Any, indent: Int, level: Int) -> String {
-  if (value is List[Any]) {
+  if value is List[Any] {
     val items = value as List[Any]
-    if (len(items) == 0) {
+    if len(items) == 0 {
       return "[]"
     }
     val parts: List[String] = []
     for item in items {
-      parts.push(_spaces(indent * (level + 1)) + _pretty(item, indent, level + 1))
+      # A recursão vem antes da indentação (ADR-0158/#297): um valor acima do contrato
+      # de chamadas falha com R1015 sem alocar `_spaces` em cada nível.
+      val child = _pretty(item, indent, level + 1)
+      parts.push(_spaces(indent * (level + 1)) + child)
     }
     return "[\n" + join(parts, ",\n") + "\n" + _spaces(indent * level) + "]"
   }
-  if (value is Map[String, Any]) {
+  if value is Map[String, Any] {
     val entries = value as Map[String, Any]
-    if (len(entries) == 0) {
+    if len(entries) == 0 {
       return "{}"
     }
     val parts: List[String] = []
     for key in entries {
-      parts.push(
-        _spaces(indent * (level + 1)) +
-          _quote(key) +
-          ": " +
-          _pretty(entries[key], indent, level + 1),
-      )
+      val child = _pretty(entries[key], indent, level + 1)
+      parts.push(_spaces(indent * (level + 1)) + _quote(key) + ": " + child)
     }
     return "{\n" + join(parts, ",\n") + "\n" + _spaces(indent * level) + "}"
   }
@@ -529,9 +590,10 @@ fn _pretty(value: Any, indent: Int, level: Int) -> String {
 ///
 /// Uses `indent` spaces per nesting level and the same value rules as `stringify`.
 /// `indent <= 0` falls back to compact output. Non-empty containers are always broken
-/// across lines; empty ones render as `[]` or `{}`.
+/// across lines; empty ones render as `[]` or `{}`. Like `stringify`, it is recursive and
+/// bounded by the call-depth contract (10,000 calls, `R1015`).
 fn pretty(value: Any, indent: Int = 2) -> String {
-  if (indent <= 0) {
+  if indent <= 0 {
     return stringify(value)
   }
   return _pretty(value, indent, 0)

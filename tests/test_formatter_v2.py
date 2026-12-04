@@ -126,7 +126,7 @@ def test_comments_inside_call_and_empty_block() -> None:
     # two
     2,
   )
-  if (true) {
+  if true {
     # only comment
   }
 }
@@ -178,13 +178,13 @@ class C {}
 
 
 def test_for_in_and_while_stay_canonical() -> None:
-    source = "fn f(xs: List[Int]) {\n  for x in xs { print(x) }\n  while (false) { print(0) }\n}\n"
+    source = "fn f(xs: List[Int]) {\n  for x in xs { print(x) }\n  while false { print(0) }\n}\n"
 
     expected = """fn f(xs: List[Int]) {
   for x in xs {
     print(x)
   }
-  while (false) {
+  while false {
     print(0)
   }
 }
@@ -194,7 +194,7 @@ def test_for_in_and_while_stay_canonical() -> None:
 
 
 def test_break_and_continue_stay_canonical() -> None:
-    source = "while (true) {\n  break\n  continue\n}\n"
+    source = "while true {\n  break\n  continue\n}\n"
 
     assert assert_roundtrip(source) == source
 

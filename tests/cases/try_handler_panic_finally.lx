@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Panic dentro do handler também roda o finally do try.
+fn f() -> Int {
+  try {
+    raise RuntimeError("a")
+  } except RuntimeError as e {
+    print(e.message)
+    print(1 / 0)
+  } finally {
+    print("fin")
+  }
+  return 0
+}
+
+print(f())
+
+# expect: a
+# expect: fin
+# expect runtime error: Division by zero not allowed

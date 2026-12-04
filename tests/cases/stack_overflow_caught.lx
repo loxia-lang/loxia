@@ -1,6 +1,6 @@
 # R1015 é capturável: o contador volta ao valor anterior e o programa continua.
 fn f(n: Int) -> Int {
-  if (n <= 0) {
+  if n <= 0 {
     return 0
   }
   return 1 + f(n - 1)

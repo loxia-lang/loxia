@@ -23,8 +23,14 @@ ENTRYPOINT = ROOT / "main.py"
 
 
 def _run(path: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    # O contrato destes testes é o do interpretador; `--check` não executa.
+    engine = (
+        ()
+        if any(flag in {"--check", "--dump-ast"} or flag.startswith("--emit") for flag in flags)
+        else ("--engine=tree",)
+    )
     return subprocess.run(
-        [sys.executable, str(ENTRYPOINT), *flags, str(path)],
+        [sys.executable, str(ENTRYPOINT), *engine, *flags, str(path)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -116,16 +122,142 @@ def test_pasta_nao_e_modulo(tmp_path: Path) -> None:
     assert "Module 'dtos' not found." in result.stderr
 
 
-def test_ciclo_e_erro(tmp_path: Path) -> None:
-    (tmp_path / "a.lx").write_text("import b\n", encoding="utf-8")
-    (tmp_path / "b.lx").write_text("import a\n", encoding="utf-8")
-    main = tmp_path / "main.lx"
-    main.write_text("import a\n", encoding="utf-8")
+def test_ciclo_de_funcoes_e_permitido(tmp_path: Path) -> None:
+    # ADR-0165: the evaluator split needs mutually recursive modules; the shared
+    # types stay in a leaf module so field lookup never crosses the cycle.
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "avaliador.lx").write_text(
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "executor.lx").write_text(
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    main = tmp_path / "principal.lx"
+    main.write_text(
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        encoding="utf-8",
+    )
 
-    result = _run(main)
+    checked = _run(main, "--check")
+    assert checked.returncode == 0, checked.stderr
+
+    first = _run(main)
+    second = _run(main)
+    assert first.returncode == 0, first.stderr
+    assert first.stdout == second.stdout == "10\n"
+    assert first.stderr == second.stderr == ""
+
+    dumped = _run(main, "--dump-ast")
+    assert dumped.returncode == 0, dumped.stderr
+    functions = [line.split()[1] for line in dumped.stdout.splitlines() if line.startswith("(fn ")]
+    assert functions.index("executor$executa") < functions.index("avaliador$avalia")
+    assert dumped.stdout.splitlines()[-1].startswith("(expr ")
+
+
+def test_ordem_achatada_e_pos_ordem(tmp_path: Path) -> None:
+    (tmp_path / "c.lx").write_text("fn c() -> Int { return 1 }\n", encoding="utf-8")
+    (tmp_path / "a.lx").write_text("import c\n\nfn a() -> Int { return c.c() }\n", encoding="utf-8")
+    (tmp_path / "b.lx").write_text("import c\n\nfn b() -> Int { return c.c() }\n", encoding="utf-8")
+    main = tmp_path / "principal.lx"
+    main.write_text("import a\nimport b\n\nprint(a.a() + b.b())\n", encoding="utf-8")
+
+    checked = _run(main, "--check")
+    assert checked.returncode == 0, checked.stderr
+    interpreted = _run(main)
+    assert interpreted.returncode == 0, interpreted.stderr
+    assert interpreted.stdout == "2\n"
+
+    dumped = _run(main, "--dump-ast")
+    assert dumped.returncode == 0, dumped.stderr
+    declarations = [
+        line.split()[1]
+        for line in dumped.stdout.splitlines()
+        if line.startswith("(fn ") or line.startswith("(class ")
+    ]
+    assert declarations == ["c$c", "a$a", "b$b"]
+    assert dumped.stdout.splitlines()[-1].startswith("(expr ")
+
+
+def test_ciclo_superclasse_fora_de_ordem(tmp_path: Path) -> None:
+    (tmp_path / "base.lx").write_text(
+        "import sub\n\nclass Base {\n  var b: Int = 1\n}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "sub.lx").write_text(
+        "from base import Base\n\nclass Sub(Base) {\n  var s: Int = 2\n}\n",
+        encoding="utf-8",
+    )
+    main = tmp_path / "principal.lx"
+    # Importing `base` first puts `sub` before `base` in the flattened program.
+    main.write_text(
+        "from base import Base\nfrom sub import Sub\n\nprint(Sub().b)\n",
+        encoding="utf-8",
+    )
+
+    result = _run(main, "--check")
 
     assert result.returncode == 65
-    assert "cycle" in result.stderr.lower()
+    assert "error[E3028]" in result.stderr
+    assert "Superclass 'Base' must be declared before class 'Sub'." in result.stderr
+    assert "R1003" not in result.stderr
+
+
+def test_campo_cross_ciclo_aponta_folha(tmp_path: Path) -> None:
+    (tmp_path / "avaliador.lx").write_text(
+        "import executor\n"
+        "\n"
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "\n"
+        "fn avalia(e: Estado) -> Int {\n"
+        "  return executor.executa(e)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "executor.lx").write_text(
+        "from avaliador import Estado\n\nfn executa(e: Estado) -> Int {\n  return e.n\n}\n",
+        encoding="utf-8",
+    )
+    main = tmp_path / "principal.lx"
+    main.write_text(
+        "from avaliador import Estado, avalia\n\nprint(avalia(Estado()))\n",
+        encoding="utf-8",
+    )
+
+    result = _run(main, "--check")
+
+    assert result.returncode == 65
+    assert "Undefined property 'n'." in result.stderr
+    assert "move it to a module outside the cycle" in result.stderr
 
 
 def test_modulo_so_declara(tmp_path: Path) -> None:

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: o nil do slot `Any` (`var g: Int` sem inicializador) flui para um
+# parâmetro tipado no interpretador; o binário recusa com E4001 (#388).
+var g: Int
+
+fn take(x: Int) -> Int {
+  return x
+}
+
+print(take(g)) # expect: nil

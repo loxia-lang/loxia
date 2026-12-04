@@ -122,7 +122,9 @@ def _last_commit(files: list[str]) -> int:
 def _commits_since(files: list[str], timestamp: int) -> list[str]:
     if not files or timestamp == 0:
         return _git("log", "--format=%h %s", "--", *files).splitlines()
-    return _git("log", "--format=%h %s", f"{timestamp + 1}..HEAD", "--", *files).splitlines()
+    # `--since` compara data de commit; um range `<epoch>..HEAD` não é revisão
+    # válida e o git devolvia vazio ("0 commit(s)").
+    return _git("log", "--format=%h %s", f"--since=@{timestamp + 1}", "--", *files).splitlines()
 
 
 def _dirty(files: list[str]) -> list[str]:
@@ -141,7 +143,13 @@ def _triaged_floor() -> int:
     if not matches:
         return 0
     stamp = _git("show", "-s", "--format=%ct", matches[-1])
-    return int(stamp) if stamp.isdigit() else 0
+    if not stamp.isdigit():
+        sys.stderr.write(
+            f"docs/log.md: marcador de triagem {matches[-1]} não é um commit deste clone; "
+            "o piso volta a 0 (use um SHA de dev)\n"
+        )
+        return 0
+    return int(stamp)
 
 
 def _date(timestamp: int) -> str:

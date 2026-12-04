@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Build sob demanda do crate Rust do motor de regex (ADR-0131).
+"""Build sob demanda do crate Rust e descoberta do toolchain nativo (ADR-0131).
 
-Dois consumidores: o interpretador carrega a `cdylib` por `ctypes`, e o backend
-linka a `staticlib` em `--emit=exe`. Aqui ficam só: achar o `cargo`, calcular a
-chave do cache, compilar uma vez e devolver os artefatos (e as libs nativas que o
+Dois consumidores do crate: o interpretador carrega a `cdylib` por `ctypes`, e o
+backend linka a `staticlib` em `--emit=exe`. Aqui ficam só: achar o `cargo`, calcular
+a chave do cache, compilar uma vez e devolver os artefatos (e as libs nativas que o
 Rust exige no link estático).
+
+O compilador C da plataforma também é resolvido aqui (`compiler_binary`): driver,
+cache, runner de testes e os helpers da suíte precisam da **mesma** regra (`$CC`
+primeiro), e um módulo folha evita que cada um importe `llvmlite` para achá-la.
 
 O build é sempre `--locked --offline` contra `native/regex/vendor`: nada de rede,
 nada de descoberta de ambiente além do próprio toolchain.
@@ -49,6 +53,22 @@ def cargo_binary() -> str | None:
         path = Path(override)
         return str(path) if path.is_file() else None
     return shutil.which("cargo")
+
+
+def compiler_binary() -> str | None:
+    """Compilador C: `$CC` (um executável, sem flags) ou cc/clang/gcc no `PATH`.
+
+    O `$CC` entra na identidade do cache nativo; ignorá-lo aqui deixaria a chave
+    mentindo. Devolve `None` quando nenhum compilador foi encontrado.
+    """
+    configured = os.environ.get("CC")
+    if configured:
+        return configured
+    for candidate in ("cc", "clang", "gcc"):
+        found = shutil.which(candidate)
+        if found is not None:
+            return found
+    return None
 
 
 def crate_dir() -> Path:

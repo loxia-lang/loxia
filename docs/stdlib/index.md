@@ -27,7 +27,7 @@ Reference generated from `///` in `std/*.lx` and the builtins registry.
 | [`std.hash`](hash.md) | Non-cryptographic hashes (FNV-1a, djb2) over UTF-8 bytes. |
 | [`std.io`](io.md) | Standard input/output. The read functions are ambient where they block. |
 | [`std.iter`](iter.md) | Iteration helpers (`enumerate`, `zip`, `sum`, `contains`, `Step`). |
-| [`std.json`](json.md) | RFC 8259 JSON with insertion-ordered objects and a 16-level nesting cap. |
+| [`std.json`](json.md) | RFC 8259 JSON with insertion-ordered objects; the reader has no nesting cap. |
 | [`std.jsonrpc`](jsonrpc.md) | JSON-RPC 2.0 envelopes: validation, construction, error codes and `Map` messages. |
 | [`std.lists`](lists.md) | Generic list combinators; every function leaves the input unchanged. |
 | [`std.log`](log.md) | Leveled logging to stderr, without timestamps. |
@@ -40,6 +40,7 @@ Reference generated from `///` in `std/*.lx` and the builtins registry.
 | [`std.results`](results.md) | Combinators for `Result[T, E]`. |
 | [`std.sets`](sets.md) | `Set[T]` backed by `Map[Any, Bool]`, preserving insertion order. |
 | [`std.strings`](strings.md) | UTF-8 text operations over code points, not bytes or UTF-16 units. |
+| [`std.term`](term.md) | Terminal size, raw mode and raw byte reads (POSIX, ambient). |
 | [`std.test`](test.md) | Mini test harness with TAP output, hooks, matchers and a recorder. |
 | [`std.timex`](timex.md) | UTC date/time helpers over integer epoch milliseconds; no timezones. |
 | [`std.utf8`](utf8.md) | UTF-8 and UTF-16 widths (bytes, code units, columns). |

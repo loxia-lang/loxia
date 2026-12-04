@@ -5,6 +5,238 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ## [Unreleased]
 
+> **Política de versão:** a 2.0 fica adiada para o LTS
+> ([ADR-0160](docs/adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)); a próxima 1.x (1.5)
+> leva o compilador em Loxia (F4, THIR → C11 → `cc`,
+> [ADR-0171](docs/adr/0171-f4-emite-c.md)) e a 1.4 congelou a linguagem e o interpretador
+> ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). As quebras da
+> 1.3.0 continuam documentadas na seção dela.
+
+## [1.4.0] - 2026-12-03
+
+Loxia 1.4.0 é a release do congelamento. A linguagem e o interpretador param na cobertura
+1.4 ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)) e o
+segundo motor — o avaliador THIR escrito em Loxia — assume `--interpret` no G3, com o
+tree-walk congelado em `--engine=tree` como oráculo
+([ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). Os diagnósticos
+estruturados chegam aos três motores (envelope v2, `--json-out`/`--json-lines`, `--sandbox`
+de build e `--stdin`, [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)),
+a ABI do runtime ganha fonte única e gate mecânico ([ADR-0171](docs/adr/0171-f4-emite-c.md) §2),
+os parênteses de `if`/`while` viram opcionais
+([#291](https://github.com/loxia-lang/loxia/issues/291),
+[ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)) e as divergências de I1
+abertas na véspera do freeze (#384–#388 e
+[#403](https://github.com/loxia-lang/loxia/issues/403)) são fechadas. A 1.4 sai com duas
+limitações declaradas: o cast `Any` → container parametrizado
+([ADR-0170](docs/adr/0170-witness-de-containers-adiado.md)) e a recusa conservadora do slot
+`Any` local ([#413](https://github.com/loxia-lang/loxia/issues/413)). A 1.5 leva o
+compilador em Loxia (F4, THIR → C11 → `cc`).
+
+### Mudado
+
+- **Diagnósticos no runtime nativo, sandbox de build e `--stdin`** ([#376](https://github.com/loxia-lang/loxia/issues/376),
+  [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o runtime C
+  implementa `--json`/`--json-lines` e `--error-format` (registros JSONL no arquivo privado
+  via `LOX_DIAGNOSTICS*`, envelope montado pelo CLI), com trace `head`/`omitted` e `R1010`/
+  `R1016`/`R1000`/`R1015`. `run --json`/`--sandbox`/`--stdin` passam a compilar no motor
+  nativo (default); o sandbox vira perfil de build (`sandbox=1` na chave; as primitivas
+  negadas viram o mesmo `R1000` no sítio da chamada) e o `--stdin` cria um entry virtual com
+  `--file-name`/`<stdin>`. `_native_requested` não desvia mais para o THIR. O runtime não
+  colore (I1); o `--color` segue no front end. Restam recusados por significado só
+  `--max-heap`/`--no-cache` fora do nativo e `--keep-thir` fora do THIR.
+- **Envelope de diagnóstico v2 e `run --json` sempre** ([#374](https://github.com/loxia-lang/loxia/issues/374),
+  [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o envelope JSON
+  passa a `schema_version: 2`, com `engine` em `run` e `end`/`offset` **opcionais** para
+  diagnóstico de runtime produzido pelo motor (que só conhece a posição inicial). `run
+  --json`/`--json-lines` passam a emitir **sempre** (sucesso incluso) no tree-walk e no
+  avaliador THIR; o nativo entra em #376. O `run` ganha `--json-out=PATH`, que grava o
+  envelope num arquivo e deixa o stdout/stderr do programa intactos; em `--json-lines`, o
+  evento `start` sai **antes** de executar (sobrevive a timeout/kill). O `loxia_run` do MCP
+  passa a consumir o envelope por `--json-out` e a devolvê-lo em
+  `structuredContent.result` (o conteúdo da tool fica só com o stdout/stderr do programa).
+- **THIR com diagnósticos estruturados e MCP no avaliador** ([#375](https://github.com/loxia-lang/loxia/issues/375),
+  [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): o avaliador
+  implementa `--json`/`--json-lines` e `--error-format`; o `--color` segue sendo do front
+  end e o runtime não colore, como no tree (I1). Os registros vão por um
+  arquivo privado `0600`, lido e validado pelo CLI; registro inválido vira `E4002`, nunca
+  silêncio) e `--sandbox`/`--stdin` continuam valendo. `run --engine=thir` aceita os mesmos
+  programas graduais do tree-walk (o `build --emit=thir` continua estrito) e recusa só
+  `--debug` por significado (aritmética checada é dos motores compilados). O `loxia_run` do
+  MCP passa a rodar no THIR (`--engine=thir`), constrói o avaliador fora dos rlimits do
+  filho e exige o extra `llvm` (`E4004` sem ele); o `structuredContent.result` é o envelope
+  v2 com `engine: "thir"`. `run --json` passa a cobrir também `os.exit` nos dois
+  motores: o tree captura o `SystemExit` (sem duplicar o envelope do timeout) e o avaliador
+  grava um marcador `start`, então `os.exit(65)` é um envelope vazio e não um `E4002`.
+- **G3: `--interpret` é o avaliador THIR** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)): `--interpret` virou alias
+  de `--engine=thir`; o tree-walk congelado só roda com `--engine=tree` (oráculo) e o REPL
+  fica nele até a F5. As flags que implicam interpretação passam pelo avaliador e são
+  **recusadas pelo nome** enquanto ele não as implementa — `--json`, `--json-lines`,
+  `--error-format` ≠ `human`, `--color=always` e `--debug` exigem `--engine=tree`; `--sandbox`
+  e `--stdin` funcionam no THIR. **Quebra:** a superfície interpretada passa a depender do
+  extra `llvm` (sem ele, `E4004` + dica `--engine=tree`) e um programa sem anotações que rodava
+  com `--interpret` agora sai 65 (anote ou use `--engine=tree`). `loxia test` e o `run` do MCP
+  ficam no oráculo congelado até a F5 (testes não exigem anotação; o MCP precisa de `--json`).
+
+
+- **Congelamento do interpretador Python na 1.4** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)): a linguagem
+  congela em **1.4** (`language ≤ 1.4`); `loxia_core/execution/interpreter.py`,
+  `loxia_core/semantics/resolver.py` e o checker que os alimenta **não recebem feature nova** —
+  só correção de regressão que mantenha o corpus byte a byte igual e endurecimento sem
+  mudança observável. O corpus congelado (`tests/cases/`, `tests/official/`, snapshots e a
+  suíte diferencial) passa a ser a especificação executável. O G3 (mover `--interpret` e
+  `loxia test` para o avaliador THIR) segue pendente e é a única mudança de comportamento
+  prevista; até ele, `--interpret` continua sendo o tree-walk.
+
+### Adicionado
+
+- **Ciclos de import entre módulos** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0165](docs/adr/0165-ciclos-de-import.md)): o loader aceita ciclo e achata os módulos em
+  DFS pós-ordem determinística (dependências antes dos importadores, entry por último).
+  `class X(Y)`/`implements I` com `Y`/`I` declarado depois vira `E3028` (exit 65) em vez de
+  `--check` limpo seguido de `R1003`, e campo de classe declarada depois (tipo que cruza
+  ciclo) mantém `E3003` com nota apontando a regra do módulo folha. Sem sintaxe, THIR, ABI ou
+  runtime novos; o split do THIR eval pode manter `EvalState` e os valores no folha e as
+  funções em módulos mutuamente recursivos. O checker em duas fases
+  ([#322](https://github.com/loxia-lang/loxia/issues/322)) e `mod.Type`
+  ([#320](https://github.com/loxia-lang/loxia/issues/320)) seguem fora.
+
+- **`--engine=native|thir|tree` e `--keep-thir` no `run`** ([#284](https://github.com/loxia-lang/loxia/issues/284),
+  [ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)): a rota `thir`
+  serializa o THIR do checker Python na forma `canonical` num arquivo `0600` de vida curta e
+  o entrega ao avaliador em Loxia (`loxia_core/thir_eval/`), compilado na primeira execução e
+  cacheado por conteúdo (nunca por programa). `--keep-thir PATH` preserva o payload para
+  debug. O default continua `native`; `tree` é o `--interpret` de hoje. O avaliador ainda
+  cobre o subconjunto de S1 (print/const/unária/binária) e recusa o resto com `E4001` (gap
+  declarado); as flags que ele ainda não implementa (`--json`, `--json-lines`, `--sandbox`,
+  `--stdin`, `--debug`, `--error-format` não-human e `--color=always`) são recusadas por
+  nome, nunca redirecionadas para outro motor.
+- **E3016 com reparo de wiring** ([#281](https://github.com/loxia-lang/loxia/issues/281),
+  [ADR-0162](docs/adr/0162-reparos-de-e3016-wiring-e-geracao.md)): o diagnóstico de campo não
+  inicializado agora oferece um fix `safe` que liga um parâmetro existente de `init`
+  (`this.<campo> = <param>`) e um fix `unsafe` que gera o parâmetro e a ligação (ou o `init`
+  inteiro quando ele não existe). O `loxia fix` aplica só o `safe`; o editor mostra os dois; o
+  `= <default>` continua `unsafe` e só aparece quando o tipo tem default. O caso com `return`
+  que deixa o campo faltando não ganha wiring (o append no fim não cobre esse caminho).
+
+
+- **`run` compila com cache e `--interpret` mantém o tree-walk**
+  ([#244](https://github.com/loxia-lang/loxia/issues/244),
+  [ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),
+  [ADR-0152](docs/adr/0152-run-aot-aceitacao-flags-e-cache.md)): `loxia run prog.lx`
+  compila com o backend e executa o binário, com cache content-addressed por closure +
+  manifesto/lock + flags + identidade da toolchain. Binário de runtime e de programa são
+  reaproveitados por conteúdo; `--no-cache` força o build e `--max-heap` escolhe o teto do
+  binário. Medição (8 núcleos, N=15): hit P50 **~100 ms** (vs 94 ms do interpretado em
+  programa minúsculo) e **581 ms → 100 ms** no `bench/cases/loop_sum.lx`; primeira execução
+  da máquina ~1,27 s (compila as unidades de runtime uma vez).
+- **`loxia cache path` / `loxia cache prune`**: inspeciona a raiz do cache e remove os
+  binários mais antigos por `mtime` até o limite (`--max-size`, default 1 GiB ou
+  `LOX_BUILD_CACHE_MAX`), com `--dry-run` e `--json`; o limite também é aplicado depois de
+  cada build do `run` (melhor esforço, sem afetar o resultado).
+- **`E4004` (toolchain nativa indisponível)**: sem `llvmlite`/`libgc`/`cc`, o `run` AOT
+  recusa com exit 65, instrução de instalação e a alternativa `--interpret` — em vez de
+  traceback ou "internal lowering error".
+
+### Mudado (quebra)
+
+- **Superclasse/interface declarada depois**: agora é `E3028` no `--check`. Antes o programa
+  passava no check e morria em `R1003` no runtime; classes declaradas dentro de função ficam
+  fora da regra de superclasse (são criadas na chamada)
+  ([ADR-0165](docs/adr/0165-ciclos-de-import.md)).
+
+- **Parênteses opcionais em `if`/`elif`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291),
+  [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)): a forma canônica passa a ser
+  `if expr` / `while expr` (e `elif expr`); `if (expr)` continua válido como expressão
+  agrupada. Uma exceção: corpo na mesma linha começando por um token que continua a expressão
+  (`(`, `[`, `-`, `+`, ...) é lido como parte da condição; o shape antigo de chamada agrupada
+  com um argumento (`if (a) (b)`) recebe diagnóstico dirigido — use um bloco, quebre a linha ou
+  remova o agrupamento do callee. O formatter remove o
+  grupo externo e os grupos em torno de primárias (`if (a) and b` → `if a and b`), preserva
+  grupos de operadores (`if (a or b) and c`), canoniza o scrutinee do `match` (`match (x)` →
+  `match x`), põe corpo sem bloco na linha seguinte e mantém o grupo quando a condição tem
+  comentário; fora de condições nada muda (`print((1))` fica). O parser desembrulha o grupo
+  externo, então a AST de `if (a)` continua a mesma e o THIR não ganha nó; o corpus inteiro e
+  os snapshots `.ll`/THIR/oracle foram regenerados.
+- **`std.json` sem cap de aninhamento** ([ADR-0158](docs/adr/0158-json-sem-cap-de-aninhamento.md)):
+  o leitor virou iterativo (pilha explícita) e `parse`/`parseResult` aceitam qualquer
+  profundidade que caiba na memória; o erro `Invalid JSON: nesting is too deep.` deixa de
+  existir. `stringify`/`pretty` continuam recursivos e limitados pela profundidade de
+  chamadas (10.000, `R1015`): um valor pode ser lido e não escrito, e isso é documentado.
+  Um documento de 17+ níveis que antes virava `nil` agora parseia.
+- **`loxia run` compila por padrão**: usa o check **estrito** do `build`, então programa sem
+  anotação (`E3004`) deixa de rodar e recebe uma dica apontando `--interpret`; o
+  interpretador (gradual) continua disponível em `run --interpret`, no REPL e como oráculo.
+  `--json`, `--json-lines`, `--error-format` diferente de `human`, `--sandbox`, `--stdin` e
+  `--color=always` também executam no tree-walk enquanto o binário não tiver esses contratos
+  ([#261](https://github.com/loxia-lang/loxia/issues/261)). Capacidade native-only passa a
+  rodar no `run` (o `--interpret` continua recusando com `E3021`). O `loxia test` sem
+  `--native` e o `make bench` continuam medindo o interpretador.
+
+### Corrigido
+
+- **Nomes de módulo nativo reservados no escopo global** ([#403](https://github.com/loxia-lang/loxia/issues/403),
+  [ADR-0172](docs/adr/0172-nomes-de-modulo-nativo-reservados.md)): `digest`, `process`,
+  `term` e `regex_engine` entram em `BUILTIN_NAMES` junto de `fs`/`io`/`os`/`time`;
+  `val`/`var`/`fn`/`class`/`enum` com um desses nomes no escopo global passa a ser `E3014`
+  (`Can't redefine builtin 'x'.`, exit 65) **nos três motores**, e locais/parâmetros
+  continuam podendo sombreá-los. A opção de rebaixar só o backend deixaria o THIR
+  divergente; a regra fica no checker. **Quebra:** o tree deixa de sair 70 (R1009) e passa a
+  sair 65 nesse caso; o caminho de runtime continua testado com `check_on_run=False`. No
+  backend, a leitura de um slot `Any` **local** possivelmente `nil` em posição tipada
+  (inclusive capturado por closure) passa a ser recusada com `E4001` (lacuna declarada,
+  `PENDING`); a recusa é conservadora — `var g: Int; g = 5; take(g)` também é recusada até a
+  análise de atribuição definitiva. O `std` foi migrado para `return` direto dentro de
+  `try`/`except`.
+- **Rename/references do LSP pulavam importadores**: quando a declaração top-level era usada
+  no próprio módulo, ou estava num ciclo de import, o caminho rápido montava edições só com o
+  documento atual. Declarações top-level agora passam pelo workspace semântico; locais e
+  parâmetros mantêm o caminho rápido ([ADR-0165](docs/adr/0165-ciclos-de-import.md)).
+
+- **Payload do THIR eval: contrato e higiene** ([#284](https://github.com/loxia-lang/loxia/issues/284)):
+  um payload corrompido/legado sem `k`/`schema_version`/`statements` agora é `E4002` (exit 65),
+  nunca `R1008` com traceback do avaliador; a mensagem de falha de escrita é estável (sem o
+  caminho do temporário, I3) e um Ctrl-C no meio da escrita remove o arquivo. O `args()` do
+  programa avaliado continua vendo só os argumentos do programa (ADR-0157 §5).
+- **Campo herdado de classe nativa entra no E2007**: o resolver só conhecia as classes
+  declaradas no fonte, então `val message` numa subclasse de `Exception` passava no
+  `--check` e os motores divergiam — a árvore dava `R1014` na declaração, o binário dava
+  `R1013` na construção (e, dentro de um `try`, imprimia a mensagem no stdout com exit 0).
+  A tabela de campos nativos agora vem do prelúdio (`Interpreter.known_class_fields()`),
+  a herança é transitiva e o caso é `E2007` estático, como a spec já prometia para "a mesma
+  classe ou a subclasse".
+- **`return` de valor lido no `except` atravessa o `finally` no backend**
+  ([#308](https://github.com/loxia-lang/loxia/issues/308)): o valor era gerado no bloco do
+  handler (profundidade de cleanup > 0) e o `ret` saía em profundidade 0 depois de rodar o
+  `finally`, violando o C6 do control IR (erro interno `E4002`). O lowering agora derrama o
+  valor num `alloca` antes dos cleanups e recarrega depois; nenhum programa muda de saída, e
+  a regressão está em `tests/cases/try_handler_value_return.lx`.
+- **`std.json.pretty` falha rápido em valores profundos** ([#297](https://github.com/loxia-lang/loxia/issues/297)):
+  a indentação de cada nível era montada antes da chamada recursiva, então um valor acima do
+  contrato de profundidade de chamadas gastava tempo (e memória) antes de chegar ao
+  `Stack overflow.`. A recursão agora vem primeiro e o erro `R1015` é imediato; a saída para
+  valores normais não muda.
+- **`run` não imprime warnings e o stderr bate com o interpretador**: o caminho AOT roda o
+  resolver com `warn_unused=False` (antes o build check vazava `W1001` no stderr do `run`, e
+  `--interpret` era silencioso — violação do I1). `build` continua reportando os avisos e
+  `-Werror` vale para `check`/`build`, não muda a aceitação do `run`.
+- **`$CC` passa a ser respeitado pelo backend**: antes o driver sempre escolhia
+  `cc`/`clang`/`gcc`, embora a identidade do cache já considerasse `CC`; agora o compilador
+  configurado é usado e um `CC` inválido vira `E4004` acionável, não erro interno.
+- **Chave do cache cobre `CPATH`/`LIBRARY_PATH`**: eles mudam headers/bibliotecas que o `cc`
+  enxerga (outra `libgc`, por exemplo) e podem mudar o binário; com um hit a toolchain não é
+  consultada (o binário guardado é autossuficiente).
+- **Ctrl-C sai 130 nos dois motores, sem traceback**: o interpretador imprimia
+  `KeyboardInterrupt` do Python; o CLI agora trata a interrupção e o binário é encerrado com
+  130, como o `--timeout` já fazia com 124.
+- **Erro estático adiado em fronteira tipada vira panic site, não erro interno**: um valor
+  `<error>` (ex.: variável indefinida) chegando a retorno/argumento/atribuição de tipo
+  `String`/`Enum` estourava `E4002 internal lowering error` e o binário recusava um programa
+  que o interpretador executa. Agora a coerção devolve um zero do tipo esperado no bloco
+  inalcançável e o runtime produz o mesmo `Rxxxx`/exit 70 do tree-walk (regressão em
+  `tests/test_backend.py`, quatro casos).
+
 ## [1.3.0] - 2026-11-27
 
 Loxia 1.3.0 fecha o ciclo aberto depois da 1.2.0. O destaque de linguagem é o ponto de

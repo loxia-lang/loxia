@@ -112,6 +112,26 @@ class ItemKind(StrEnum):
     STMT = "stmt"
 
 
+_PRIMARY_EXPRS = (
+    Variable,
+    Literal,
+    Call,
+    Get,
+    Index,
+    This,
+    Super,
+    ListLiteral,
+    MapLiteral,
+    TupleLiteral,
+    InterpolatedString,
+)
+
+
+def _is_primary(expr: Expr) -> bool:
+    """Expressão que nunca precisa de parênteses como operando (ADR-0161)."""
+    return isinstance(expr, _PRIMARY_EXPRS)
+
+
 type Policy = Callable[[int, ItemKind, ItemKind | None, int, int | None, int | None], int]
 
 
@@ -227,6 +247,7 @@ class Printer:
         self.last_token_line = 0
         self.last_token_end = 0
         self._starts: dict[object, int] = {}
+        self._in_condition = False
 
     # --- entrada ---------------------------------------------------------
 
@@ -721,6 +742,8 @@ class Printer:
         if isinstance(expr, Range):
             return concat(self._expr(expr.start), self._token(expr.operator), self._expr(expr.end))
         if isinstance(expr, Grouping):
+            if self._in_condition and _is_primary(expr.expression):
+                return self._expr(expr.expression)
             start = self._token(expr.start) if expr.start is not None else text("(")
             inner = self._expr(expr.expression)
             end = self._token(expr.end) if expr.end is not None else text(")")
@@ -971,7 +994,7 @@ class Printer:
         return concat(
             self._token(expr.keyword),
             text(" "),
-            self._expr(expr.scrutinee),
+            self._condition(expr.scrutinee),
             self._braced(body, expr.end),
         )
 
@@ -1010,31 +1033,38 @@ class Printer:
         return concat(*parts)
 
     def _lambda(self, expr: Lambda) -> Doc:
-        params_doc = self._delimited(
-            concat(self._token(expr.keyword), text("(")),
-            [(self._start(param), self._deferred(param, self._param)) for param in expr.params],
-            None,
-            ")",
-            trailing_comma=True,
-            spaced=False,
-        )
-        return_doc = text("")
-        if expr.return_type is not None:
-            return_doc = concat(
-                text(" ->"), self._type_after(expr.return_type, expr.return_type_span)
+        # Um lambda dentro de uma condição não é a condição: o agrupamento do corpo
+        # (e dos defaults) segue a regra normal, sem o strip de primárias.
+        previous = self._in_condition
+        self._in_condition = False
+        try:
+            params_doc = self._delimited(
+                concat(self._token(expr.keyword), text("(")),
+                [(self._start(param), self._deferred(param, self._param)) for param in expr.params],
+                None,
+                ")",
+                trailing_comma=True,
+                spaced=False,
             )
-        if (
-            len(expr.body) == 1
-            and isinstance(expr.body[0], Return)
-            and _is_arrow_return(expr.body[0])
-        ):
-            synthetic = expr.body[0]
-            assert synthetic.value is not None
-            arrow = self._token(synthetic.keyword)
-            value = self._value_after(self._start(synthetic.value), self._expr(synthetic.value))
-            return group(concat(params_doc, return_doc, text(" "), arrow, value))
-        body = self._block_config(expr.body, expr.end, _stmt_policy)
-        return concat(params_doc, return_doc, self._braced(body, expr.end))
+            return_doc = text("")
+            if expr.return_type is not None:
+                return_doc = concat(
+                    text(" ->"), self._type_after(expr.return_type, expr.return_type_span)
+                )
+            if (
+                len(expr.body) == 1
+                and isinstance(expr.body[0], Return)
+                and _is_arrow_return(expr.body[0])
+            ):
+                synthetic = expr.body[0]
+                assert synthetic.value is not None
+                arrow = self._token(synthetic.keyword)
+                value = self._value_after(self._start(synthetic.value), self._expr(synthetic.value))
+                return group(concat(params_doc, return_doc, text(" "), arrow, value))
+            body = self._block_config(expr.body, expr.end, _stmt_policy)
+            return concat(params_doc, return_doc, self._braced(body, expr.end))
+        finally:
+            self._in_condition = previous
 
     # --- statements ------------------------------------------------------
 
@@ -1325,7 +1355,9 @@ class Printer:
     def _raise(self, stmt: Raise) -> Doc:
         keyword = self._token(stmt.keyword)
         if stmt.value is None:
-            return keyword
+            # O `;` é obrigatório aqui: sem ele o parser consome o statement
+            # seguinte como expressão do `raise` e o fmt deixa de ser idempotente.
+            return concat(keyword, text(";"))
         return concat(
             keyword,
             self._value_after(self._start(stmt.value), self._expr(stmt.value)),
@@ -1351,6 +1383,34 @@ class Printer:
         parts.append(text("]"))
         return concat(*parts)
 
+    def _condition(self, expr: Expr) -> Doc:
+        """Condição de `if`/`elif`/`while`/`match` (ADR-0161), sem o grupo externo.
+
+        O `Grouping` externo é da grafia antiga (`if (a)`) e não aparece na forma
+        canônica; grupos em torno de primárias também são redundantes. Grupos em torno
+        de operadores ficam (`if (a or b) and c`). Fora de condição nada muda.
+
+        Se a condição consome algum comentário, o grupo externo é **mantido**: dentro
+        de `()` um operador pode iniciar a linha, fora não, e o comentário pode forçar
+        essa quebra. É a exceção documentada da forma canônica.
+        """
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        previous = self._in_condition
+        self._in_condition = True
+        before = self.trivia_index
+        try:
+            cond = self._expr(expr)
+        finally:
+            self._in_condition = previous
+        consumed = self.trivia[before : self.trivia_index]
+        if any(
+            item.kind in (TriviaKind.LINE_COMMENT, TriviaKind.BLOCK_COMMENT, TriviaKind.DOC_COMMENT)
+            for item in consumed
+        ):
+            return concat(text("("), cond, text(")"))
+        return cond
+
     def _if_stmt(self, stmt: If, *, as_elif: bool = False) -> Doc:
         if as_elif:
             keyword: Doc = text("elif")
@@ -1358,12 +1418,12 @@ class Printer:
             keyword = self._token(stmt.keyword)
         else:
             keyword = text("if")
-        header = concat(keyword, text(" ("), self._expr(stmt.condition), text(")"))
+        header = concat(keyword, text(" "), self._condition(stmt.condition))
         if isinstance(stmt.then_branch, Block):
             body = self._block(stmt.then_branch)
             head = concat(header, self._braced(body, stmt.then_branch.end))
             return concat(head, self._else_part(stmt.else_branch, after_block=True))
-        head = group(concat(header, indent(concat(line(), self._stmt(stmt.then_branch)))))
+        head = concat(header, indent(concat(hardline(), self._stmt(stmt.then_branch))))
         return concat(head, self._else_part(stmt.else_branch, after_block=False))
 
     def _else_part(self, branch: Stmt | None, *, after_block: bool) -> Doc:
@@ -1383,10 +1443,10 @@ class Printer:
 
     def _while(self, stmt: While) -> Doc:
         keyword = self._token(stmt.keyword) if stmt.keyword is not None else text("while")
-        header = concat(keyword, text(" ("), self._expr(stmt.condition), text(")"))
+        header = concat(keyword, text(" "), self._condition(stmt.condition))
         if isinstance(stmt.body, Block):
             return concat(header, self._braced(self._block(stmt.body), stmt.body.end))
-        return group(concat(header, indent(concat(line(), self._stmt(stmt.body)))))
+        return concat(header, indent(concat(hardline(), self._stmt(stmt.body))))
 
     def _for_in(self, stmt: ForIn) -> Doc:
         keyword = self._token(stmt.keyword) if stmt.keyword is not None else text("for")

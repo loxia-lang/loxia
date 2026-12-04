@@ -1,9 +1,9 @@
 # `}` também termina o statement: o `;` é opcional antes da chave de fechamento.
 
-if (true) {
+if true {
   print("if")
 } # expect: if
-while (false) {
+while false {
   print("nunca")
 }
 
@@ -29,7 +29,7 @@ for i in 0..1 {
   print(i)
 } # expect: 0
 
-if (false) {
+if false {
   print("nao")
 } else {
   print("else")

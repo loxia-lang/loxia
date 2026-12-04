@@ -18,16 +18,16 @@ class _Parser {
   }
 
   fn _parseField() -> String {
-    if (this.index < len(this.text) and charCodeAt(this.text, this.index) == 34) {
+    if this.index < len(this.text) and charCodeAt(this.text, this.index) == 34 {
       return this._parseQuoted()
     }
     val parts: List[String] = []
-    while (this.index < len(this.text)) {
+    while this.index < len(this.text) {
       val code = charCodeAt(this.text, this.index)
-      if (code == 44 or code == 13 or code == 10) {
+      if code == 44 or code == 13 or code == 10 {
         return join(parts, "")
       }
-      if (code == 34) {
+      if code == 34 {
         raise RuntimeError("Invalid CSV: stray quote in an unquoted field.")
       }
       parts.push(fromCodePoint(code))
@@ -39,14 +39,14 @@ class _Parser {
   fn _parseQuoted() -> String {
     this.index = this.index + 1
     val parts: List[String] = []
-    while (true) {
-      if (this.index >= len(this.text)) {
+    while true {
+      if this.index >= len(this.text) {
         raise RuntimeError("Invalid CSV: unterminated quoted field.")
       }
       val code = charCodeAt(this.text, this.index)
       this.index = this.index + 1
-      if (code == 34) {
-        if (this.index < len(this.text) and charCodeAt(this.text, this.index) == 34) {
+      if code == 34 {
+        if this.index < len(this.text) and charCodeAt(this.text, this.index) == 34 {
           parts.push("\"")
           this.index = this.index + 1
         } else {
@@ -62,15 +62,15 @@ class _Parser {
   fn _parseRow() -> List[String] {
     val fields: List[String] = []
     var finished = false
-    while (not finished) {
+    while not finished {
       fields.push(this._parseField())
-      if (this.index >= len(this.text)) {
+      if this.index >= len(this.text) {
         finished = true
       } else {
         val code = charCodeAt(this.text, this.index)
-        if (code == 44) {
+        if code == 44 {
           this.index = this.index + 1
-        } elif (code == 13 or code == 10) {
+        } elif code == 13 or code == 10 {
           this._endLine()
           finished = true
         } else {
@@ -82,10 +82,10 @@ class _Parser {
   }
 
   fn _endLine() -> Nil {
-    if (this.index < len(this.text) and charCodeAt(this.text, this.index) == 13) {
+    if this.index < len(this.text) and charCodeAt(this.text, this.index) == 13 {
       this.index = this.index + 1
     }
-    if (this.index < len(this.text) and charCodeAt(this.text, this.index) == 10) {
+    if this.index < len(this.text) and charCodeAt(this.text, this.index) == 10 {
       this.index = this.index + 1
     }
   }
@@ -120,13 +120,13 @@ fn parse(text: String) -> List[List[String]]? {
 /// Empty text is `Ok([])`; a stray quote or an unterminated quoted field is
 /// `Err(CsvError("invalidCsv", ...))`.
 fn parseResult(text: String) -> Result[List[List[String]], CsvError] {
-  if (len(text) == 0) {
+  if len(text) == 0 {
     return Result.Ok([])
   }
   try {
     val parser = _Parser(text)
     val rows: List[List[String]] = []
-    while (parser.index < len(text)) {
+    while parser.index < len(text) {
       rows.push(parser._parseRow())
     }
     return Result.Ok(rows)
@@ -137,9 +137,9 @@ fn parseResult(text: String) -> Result[List[List[String]], CsvError] {
 
 fn _needsQuotes(field: String) -> Bool {
   var index = 0
-  while (index < len(field)) {
+  while index < len(field) {
     val code = charCodeAt(field, index)
-    if (code == 44 or code == 34 or code == 13 or code == 10) {
+    if code == 44 or code == 34 or code == 13 or code == 10 {
       return true
     }
     index = index + 1
@@ -148,14 +148,14 @@ fn _needsQuotes(field: String) -> Bool {
 }
 
 fn _quoteField(field: String) -> String {
-  if (not _needsQuotes(field)) {
+  if not _needsQuotes(field) {
     return field
   }
   val parts: List[String] = ["\""]
   var index = 0
-  while (index < len(field)) {
+  while index < len(field) {
     val code = charCodeAt(field, index)
-    if (code == 34) {
+    if code == 34 {
       parts.push("\"\"")
     } else {
       parts.push(fromCodePoint(code))
@@ -172,12 +172,12 @@ fn _quoteField(field: String) -> String {
 /// doubled. Every row ends with CRLF, including the last one; an empty row raises
 /// `RuntimeError` because RFC 4180 has no representation for it. `[]` yields `""`.
 fn stringify(rows: List[List[String]]) -> String {
-  if (len(rows) == 0) {
+  if len(rows) == 0 {
     return ""
   }
   val parts: List[String] = []
   for row in rows {
-    if (len(row) == 0) {
+    if len(row) == 0 {
       raise RuntimeError("stringify() can't represent an empty CSV row.")
     }
     val fields: List[String] = []

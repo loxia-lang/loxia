@@ -1,0 +1,13 @@
+# Unhandled property failure: R1010 carries the `at forAll` trace (fuzz #341/#347).
+from std.property import forAll, intRange
+from std.test import expect
+
+forAll(
+  intRange(0, 5),
+  fn(n: Int) {
+    expect(n << 0).toBe(true)
+  },
+  10,
+  1,
+)
+# expect runtime error: at forAll (

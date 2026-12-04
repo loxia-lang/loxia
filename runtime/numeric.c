@@ -13,7 +13,7 @@
  *  - `%` follows the dividend sign; division/modulo by zero is R1002;
  *  - `**` with a negative exponent is R1006; the result wraps as i64;
  *  - `math.*` consults neither locale nor global state;
- *  - `Int.parse`/`Float.parse` return `nil` (tag 0) for invalid input.
+ *  - `Int.parse`/`Float.parse` return `nil` (LOX_TAG_NIL) for invalid input.
  *
  * ADRs: 0006 (Int/Float), 0028 (overflow/wrapping), 0029 (conversions/math).
  */
@@ -67,35 +67,48 @@ double lox_math_clamp(double value, double low, double high, int32_t line,
     return high < lower ? high : lower;
 }
 
-/* `floor`/`ceil`/`round`/`trunc` return Int through `lox_float_to_int`, with
- * R1011 for NaN, infinity or values outside the i64 range. */
+/* `floor`/`ceil`/`round`/`trunc` return Int with the oracle's per-function
+ * message (R1000) for NaN, infinity or values outside the i64 range. */
+static int64_t lox_math_to_int(double value, int32_t line, int32_t column,
+                               const char *message) {
+    if (isnan(value) || isinf(value) || value < -9223372036854775808.0 ||
+        value >= 9223372036854775808.0) {
+        lox_panic(line, column, "R1000", message);
+    }
+    return (int64_t)value;
+}
+
 int64_t lox_math_floor(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(floor(value), line, column);
+    return lox_math_to_int(floor(value), line, column,
+                           "math.floor() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_ceil(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(ceil(value), line, column);
+    return lox_math_to_int(ceil(value), line, column,
+                           "math.ceil() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_round(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(round(value), line, column);
+    return lox_math_to_int(round(value), line, column,
+                           "math.round() requires a finite Float in Int range.");
 }
 
 int64_t lox_math_trunc(double value, int32_t line, int32_t column) {
-    return lox_float_to_int(trunc(value), line, column);
+    return lox_math_to_int(trunc(value), line, column,
+                           "math.trunc() requires a finite Float in Int range.");
 }
 
 /* ---------------------------------------------------------------------------
  * Numeric parsing (ADR-0029)
  * --------------------------------------------------------------------------- */
 
-/* `Int.parse`: optional sign and digits only; returns `nil` (tag 0) for empty
+/* `Int.parse`: optional sign and digits only; returns `nil` (LOX_TAG_NIL) for empty
  * input, an invalid character or i64 overflow. */
 LoxValue lox_parse_int(const void *pointer) {
     const LoxStr *string = pointer;
     const char *data = lox_str_bytes(string);
     size_t size = (size_t)string->byte_len;
-    LoxValue nil = {0, 0};
+    LoxValue nil = {LOX_TAG_NIL, 0};
     if (size == 0) {
         return nil;
     }
@@ -125,7 +138,7 @@ LoxValue lox_parse_int(const void *pointer) {
         return nil;
     }
     int64_t result = negative ? (int64_t)(0u - value) : (int64_t)value;
-    LoxValue some = {1, result};
+    LoxValue some = {LOX_TAG_INT, result};
     return some;
 }
 
@@ -133,7 +146,7 @@ LoxValue lox_parse_int(const void *pointer) {
  * and inf. Returns a boxed `{tag 2, bit pattern}`. */
 LoxValue lox_parse_float(const void *pointer) {
     const LoxStr *string = pointer;
-    LoxValue nil = {0, 0};
+    LoxValue nil = {LOX_TAG_NIL, 0};
     size_t size = (size_t)string->byte_len;
     if (size == 0) {
         return nil;
@@ -186,7 +199,7 @@ LoxValue lox_parse_float(const void *pointer) {
         return nil;
     }
     LoxValue some;
-    some.tag = 2;
+    some.tag = LOX_TAG_FLOAT;
     memcpy(&some.payload, &value, sizeof(value));
     return some;
 }
@@ -219,7 +232,7 @@ int64_t lox_int_pow(int64_t base, int64_t exponent, int32_t line,
     return (int64_t)result;
 }
 
-/* Int shifts: kind 0 = `<<`, 1 = arithmetic `>>`, 2 = logical `>>>`.
+/* Int shifts: LOX_SHIFT_LEFT, LOX_SHIFT_RIGHT, LOX_SHIFT_RIGHT_LOGICAL.
  * A count outside 0..63 is R1006. */
 int64_t lox_shift(int64_t value, int64_t count, int32_t kind, int32_t line,
                   int32_t column) {
@@ -227,10 +240,10 @@ int64_t lox_shift(int64_t value, int64_t count, int32_t kind, int32_t line,
         lox_panic(line, column, "R1006",
                   "Shift count must be between 0 and 63.");
     }
-    if (kind == 0) {
+    if (kind == LOX_SHIFT_LEFT) {
         return (int64_t)((uint64_t)value << (uint64_t)count);
     }
-    if (kind == 1) {
+    if (kind == LOX_SHIFT_RIGHT) {
         return value >> (uint64_t)count;
     }
     return (int64_t)((uint64_t)value >> (uint64_t)count);
@@ -412,14 +425,14 @@ double lox_float_pow(double base, double exponent, int32_t line,
 
 static LoxValue box_int(int64_t value) {
     LoxValue result;
-    result.tag = 1;
+    result.tag = LOX_TAG_INT;
     result.payload = value;
     return result;
 }
 
 static LoxValue box_float(double value) {
     LoxValue result;
-    result.tag = 2;
+    result.tag = LOX_TAG_FLOAT;
     memcpy(&result.payload, &value, sizeof(value));
     return result;
 }
@@ -432,13 +445,13 @@ static double unbox_float(int64_t payload) {
 
 static int any_number(LoxValue value, int *is_float, int64_t *integer,
                       double *real) {
-    if (value.tag == 1) {
+    if (value.tag == LOX_TAG_INT) {
         *is_float = 0;
         *integer = value.payload;
         *real = (double)value.payload;
         return 1;
     }
-    if (value.tag == 2) {
+    if (value.tag == LOX_TAG_FLOAT) {
         *is_float = 1;
         *integer = 0;
         *real = unbox_float(value.payload);
@@ -448,7 +461,7 @@ static int any_number(LoxValue value, int *is_float, int64_t *integer,
 }
 
 static int any_integer(LoxValue value, int64_t *integer) {
-    if (value.tag != 1) {
+    if (value.tag != LOX_TAG_INT) {
         return 0;
     }
     *integer = value.payload;
@@ -468,43 +481,44 @@ LoxValue lox_any_binary(int32_t op, int64_t left_tag, int64_t left_payload,
     double right_real = 0.0;
 
     /* +, -, *, /, %, //, ** */
-    if (op <= 6) {
-        if (op == 0 && left.tag == 4 && right.tag == 4) {
-            return (LoxValue){4, (int64_t)(intptr_t)lox_str_concat(
+    if (op <= LOX_OP_STAR_STAR) {
+        if (op == LOX_OP_PLUS && left.tag == LOX_TAG_STRING &&
+            right.tag == LOX_TAG_STRING) {
+            return (LoxValue){LOX_TAG_STRING, (int64_t)(intptr_t)lox_str_concat(
                                       (const void *)left.payload,
                                       (const void *)right.payload)};
         }
         if (!any_number(left, &left_float, &left_int, &left_real) ||
             !any_number(right, &right_float, &right_int, &right_real)) {
-            if (op == 0) {
+            if (op == LOX_OP_PLUS) {
                 lox_panic(line, column, "R1006",
                           "Operands must be two numbers or two strings.");
             }
             lox_panic(line, column, "R1006", "Operands must be numbers.");
         }
         switch (op) {
-            case 0:
+            case LOX_OP_PLUS:
                 if (!left_float && !right_float) {
                     return box_int((int64_t)((uint64_t)left_int +
                                              (uint64_t)right_int));
                 }
                 return box_float(left_real + right_real);
-            case 1:
+            case LOX_OP_MINUS:
                 if (!left_float && !right_float) {
                     return box_int((int64_t)((uint64_t)left_int -
                                              (uint64_t)right_int));
                 }
                 return box_float(left_real - right_real);
-            case 2:
+            case LOX_OP_STAR:
                 if (!left_float && !right_float) {
                     return box_int((int64_t)((uint64_t)left_int *
                                              (uint64_t)right_int));
                 }
                 return box_float(left_real * right_real);
-            case 3:
+            case LOX_OP_SLASH:
                 return box_float(lox_float_div(left_real, right_real, line,
                                                column));
-            case 4: {
+            case LOX_OP_SLASH_SLASH: {
                 int64_t a = 0;
                 int64_t b = 0;
                 if (!any_integer(left, &a) || !any_integer(right, &b)) {
@@ -513,7 +527,7 @@ LoxValue lox_any_binary(int32_t op, int64_t left_tag, int64_t left_payload,
                 }
                 return box_int(lox_int_div(a, b, line, column));
             }
-            case 5:
+            case LOX_OP_PERCENT:
                 if (!left_float && !right_float) {
                     return box_int(lox_int_mod(left_int, right_int, line,
                                                column));
@@ -540,18 +554,19 @@ LoxValue lox_any_binary(int32_t op, int64_t left_tag, int64_t left_payload,
             lox_panic(line, column, "R1006", "Operands must be integers.");
         }
         switch (op) {
-            case 7:
+            case LOX_OP_AMPERSAND:
                 return box_int(a & b);
-            case 8:
+            case LOX_OP_PIPE:
                 return box_int(a | b);
-            case 9:
+            case LOX_OP_CARET:
                 return box_int(a ^ b);
-            case 10:
-                return box_int(lox_shift(a, b, 0, line, column));
-            case 11:
-                return box_int(lox_shift(a, b, 1, line, column));
-            case 12:
-                return box_int(lox_shift(a, b, 2, line, column));
+            case LOX_OP_LESS_LESS:
+                return box_int(lox_shift(a, b, LOX_SHIFT_LEFT, line, column));
+            case LOX_OP_GREATER_GREATER:
+                return box_int(lox_shift(a, b, LOX_SHIFT_RIGHT, line, column));
+            case LOX_OP_GREATER_GREATER_GREATER:
+                return box_int(lox_shift(a, b, LOX_SHIFT_RIGHT_LOGICAL, line,
+                                         column));
             default:
                 lox_panic(line, column, "R1006", "Operands must be integers.");
         }
@@ -590,15 +605,15 @@ int32_t lox_any_compare(int32_t op, int64_t left_tag, int64_t left_payload,
                         int32_t line, int32_t column) {
     LoxValue left = {left_tag, left_payload};
     LoxValue right = {right_tag, right_payload};
-    if (left.tag == 4 && right.tag == 4) {
+    if (left.tag == LOX_TAG_STRING && right.tag == LOX_TAG_STRING) {
         int32_t comparison = lox_str_compare((const void *)left.payload,
                                              (const void *)right.payload);
         switch (op) {
-            case 0:
+            case LOX_CMP_LESS:
                 return comparison < 0;
-            case 1:
+            case LOX_CMP_LESS_EQUAL:
                 return comparison <= 0;
-            case 2:
+            case LOX_CMP_GREATER:
                 return comparison > 0;
             default:
                 return comparison >= 0;
@@ -623,11 +638,11 @@ int32_t lox_any_compare(int32_t op, int64_t left_tag, int64_t left_payload,
         return 0;
     }
     switch (op) {
-        case 0:
+        case LOX_CMP_LESS:
             return left_real < right_real;
-        case 1:
+        case LOX_CMP_LESS_EQUAL:
             return left_real <= right_real;
-        case 2:
+        case LOX_CMP_GREATER:
             return left_real > right_real;
         default:
             return left_real >= right_real;

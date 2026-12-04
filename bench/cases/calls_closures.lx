@@ -10,7 +10,7 @@ fn makeAdder(n: Int) -> fn(Int) -> Int {
 val add5 = makeAdder(5)
 var i = 0
 var acc = 0
-while (i < 50000) {
+while i < 50000 {
   acc = add5(add(i, 1))
   i = i + 1
 }

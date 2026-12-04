@@ -56,20 +56,36 @@ void *lox_str_from_function(const void *pointer) {
     return result;
 }
 
+/* Instances of `Exception` and its subclasses print `Name: message`; every
+ * other instance prints `Name instance`. The synthetic `Exception` base owns
+ * class id 900 (`lower_exceptions.py`), bitmap bit 0 and word slot 2 for
+ * `message`. The bitmap may be clear while `init` runs, and then the tree-walk
+ * prints `Name instance`, so the fallback is the same. This is the single rule
+ * for `print`, `str`, `repr`, interpolation and containers. */
+static void *instance_display(const void *pointer) {
+    void *descriptor = ((void **)pointer)[0];
+    const LoxStr *name = ((void **)descriptor)[2];
+    if (lox_class_id_matches(descriptor, 900)) {
+        int64_t bitmap = ((const int64_t *)pointer)[1];
+        const LoxStr *message =
+            (const LoxStr *)(intptr_t)((const int64_t *)pointer)[2];
+        if ((bitmap & 1) != 0 && message != NULL) {
+            void *prefix = lox_str_concat(name, lox_str_from_cstr(": "));
+            return lox_str_concat(prefix, message);
+        }
+    }
+    return lox_str_concat(name, lox_str_from_cstr(" instance"));
+}
+
 /* `print(instance)`: the concrete class name comes from the descriptor, not from
  * the static type (an interface value has no class name in the lowering). */
 void lox_print_instance(const void *pointer) {
-    const void *descriptor = ((void **)pointer)[0];
-    const LoxStr *name = ((void **)descriptor)[2];
-    fwrite(lox_str_bytes(name), 1, (size_t)name->byte_len, stdout);
-    fputs(" instance\n", stdout);
+    lox_print_str(instance_display(pointer));
 }
 
-/* `str(instance)`/interpolation: same concrete name from the descriptor. */
+/* `str(instance)`/interpolation: same rule as `print`/`repr`. */
 void *lox_str_from_instance(const void *pointer) {
-    const void *descriptor = ((void **)pointer)[0];
-    const LoxStr *name = ((void **)descriptor)[2];
-    return lox_str_concat(name, lox_str_from_cstr(" instance"));
+    return instance_display(pointer);
 }
 
 /* ---------------------------------------------------------------------------
@@ -108,6 +124,10 @@ int32_t lox_str_compare(const void *left_pointer, const void *right_pointer) {
 
 /* Equality by content (`memcmp`), not by identity. */
 int32_t lox_str_equal(const void *left_pointer, const void *right_pointer) {
+    /* Payload nulo é nil (optional de tipo ponteiro); não desreferenciar. */
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     const LoxStr *left = left_pointer;
     const LoxStr *right = right_pointer;
     if (left->byte_len != right->byte_len) {
@@ -709,16 +729,16 @@ void format_list(LoxBuffer *buffer, const LoxList *list) {
  * goes through `memcpy` because the payload is the bit pattern. */
 void format_value(LoxBuffer *buffer, LoxValue value) {
     switch (value.tag) {
-        case 0:
+        case LOX_TAG_NIL:
             buffer_text(buffer, "nil");
             break;
-        case 1: {
+        case LOX_TAG_INT: {
             char text[32];
             int length = snprintf(text, sizeof text, "%" PRId64, value.payload);
             buffer_bytes(buffer, text, (size_t)length);
             break;
         }
-        case 2: {
+        case LOX_TAG_FLOAT: {
             double number;
             memcpy(&number, &value.payload, sizeof(number));
             char text[64];
@@ -726,30 +746,28 @@ void format_value(LoxBuffer *buffer, LoxValue value) {
             buffer_text(buffer, text);
             break;
         }
-        case 3:
+        case LOX_TAG_BOOL:
             buffer_text(buffer, value.payload ? "true" : "false");
             break;
-        case 4: {
+        case LOX_TAG_STRING: {
             void *quoted = lox_str_quote((const void *)value.payload);
             const LoxStr *string = quoted;
             buffer_bytes(buffer, lox_str_bytes(string), (size_t)string->byte_len);
             break;
         }
-        case 5: {
+        case LOX_TAG_CLASS: {
             void *descriptor = (void *)value.payload;
             const LoxStr *name = ((void **)descriptor)[2];
             buffer_bytes(buffer, lox_str_bytes(name), (size_t)name->byte_len);
             break;
         }
-        case 6: {
-            void *instance = (void *)value.payload;
-            void *descriptor = ((void **)instance)[0];
-            const LoxStr *name = ((void **)descriptor)[2];
-            buffer_bytes(buffer, lox_str_bytes(name), (size_t)name->byte_len);
-            buffer_text(buffer, " instance");
+        case LOX_TAG_INSTANCE: {
+            void *text = instance_display((const void *)value.payload);
+            const LoxStr *string = text;
+            buffer_bytes(buffer, lox_str_bytes(string), (size_t)string->byte_len);
             break;
         }
-        case 7: {
+        case LOX_TAG_FUNCTION: {
             if (lox_function_is_nil((const void *)(intptr_t)value.payload)) {
                 buffer_text(buffer, "nil");
                 break;
@@ -758,7 +776,7 @@ void format_value(LoxBuffer *buffer, LoxValue value) {
             buffer_text(buffer, closure->display);
             break;
         }
-        case 8: {
+        case LOX_TAG_RANGE: {
             const LoxRange *range = (const void *)value.payload;
             const char *operator = range->inclusive ? "..=" : "..";
             char text[128];
@@ -776,19 +794,19 @@ void format_value(LoxBuffer *buffer, LoxValue value) {
             buffer_bytes(buffer, text, (size_t)length);
             break;
         }
-        case 9:
+        case LOX_TAG_LIST:
             format_list(buffer, (const void *)value.payload);
             break;
-        case 10:
+        case LOX_TAG_MAP:
             format_map(buffer, (const void *)value.payload);
             break;
-        case 11:
+        case LOX_TAG_TUPLE:
             format_tuple(buffer, (const void *)value.payload);
             break;
-        case 12:
+        case LOX_TAG_ENUM:
             format_enum(buffer, (const void *)value.payload);
             break;
-        case 13:
+        case LOX_TAG_BYTES:
             format_bytes(buffer, (const LoxBytes *)value.payload);
             break;
         default:
@@ -872,7 +890,7 @@ void *lox_str_from_list(const void *pointer) {
 /* `str`/interpolation of a boxed `Any`: same formatting as dynamic `print`.
  * String is the only case that does not allocate (it returns the LoxStr itself). */
 void *lox_str_from_any(int64_t tag, int64_t payload) {
-    if (tag == 4) {
+    if (tag == LOX_TAG_STRING) {
         return (void *)payload;
     }
     LoxBuffer buffer;
@@ -900,57 +918,53 @@ void *lox_repr_from_any(int64_t tag, int64_t payload) {
  * format_value/LoxValue; an unknown tag is R1000. */
 void lox_print_any(int64_t tag, int64_t payload) {
     switch (tag) {
-        case 0:
+        case LOX_TAG_NIL:
             lox_print_nil();
             break;
-        case 1:
+        case LOX_TAG_INT:
             lox_print_int(payload);
             break;
-        case 2: {
+        case LOX_TAG_FLOAT: {
             double value;
             memcpy(&value, &payload, sizeof(value));
             lox_print_float(value);
             break;
         }
-        case 3:
+        case LOX_TAG_BOOL:
             lox_print_bool(payload != 0);
             break;
-        case 4:
+        case LOX_TAG_STRING:
             lox_print_str((const void *)payload);
             break;
-        case 5: {
+        case LOX_TAG_CLASS: {
             void *descriptor = (void *)payload;
             void *name = ((void **)descriptor)[2];
             lox_print_str(name);
             break;
         }
-        case 6: {
-            void *instance = (void *)payload;
-            void *descriptor = ((void **)instance)[0];
-            const LoxStr *name = ((void **)descriptor)[2];
-            fwrite(lox_str_bytes(name), 1, (size_t)name->byte_len, stdout);
-            fputs(" instance\n", stdout);
+        case LOX_TAG_INSTANCE: {
+            lox_print_instance((const void *)payload);
             break;
         }
-        case 7:
+        case LOX_TAG_FUNCTION:
             lox_print_function((const void *)payload);
             break;
-        case 8:
+        case LOX_TAG_RANGE:
             lox_print_range((const void *)payload);
             break;
-        case 9:
+        case LOX_TAG_LIST:
             lox_print_list((const void *)payload);
             break;
-        case 10:
+        case LOX_TAG_MAP:
             lox_print_map((const void *)payload);
             break;
-        case 11:
+        case LOX_TAG_TUPLE:
             lox_print_tuple((const void *)payload);
             break;
-        case 12:
+        case LOX_TAG_ENUM:
             lox_print_enum((const void *)payload);
             break;
-        case 13:
+        case LOX_TAG_BYTES:
             lox_print_bytes((const void *)payload);
             break;
         default:

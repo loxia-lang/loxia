@@ -88,7 +88,7 @@ class Loop {
 
 val bag = Loop()
 var i = 0
-while (i < 1000) {
+while i < 1000 {
   bag.a = i
   bag.b = i / 2.0
   bag.c = "x"
@@ -141,7 +141,7 @@ class BoxHolder {
 
 val bh = BoxHolder()
 bh.t = Target()
-if (bh.t is Target) {
+if bh.t is Target {
   print(bh.t.m()) # expect: 7
 }
 print((bh.t as Target).m()) # expect: 7

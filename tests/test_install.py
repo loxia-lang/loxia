@@ -36,6 +36,17 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
         names = archive.namelist()
 
     assert any(name.endswith("loxia_core/std/json.lx") for name in names)
+    # O avaliador THIR é fonte Loxia dentro do pacote (ADR-0157): sem qualquer dos
+    # módulos a rota `--engine=thir` quebra fora do clone (ADR-0164/0165). Descobrir a
+    # lista local evita que um módulo novo fique de fora do wheel em silêncio.
+    evaluator_sources = sorted(
+        path.name for path in (ROOT / "loxia_core" / "thir_eval").glob("*.lx")
+    )
+    assert evaluator_sources, "no THIR evaluator sources found"
+    for module in evaluator_sources:
+        assert any(name.endswith(f"loxia_core/thir_eval/{module}") for name in names), (
+            f"wheel is missing thir_eval/{module}"
+        )
     assert any(name.endswith("loxia_core/runtime/lox_runtime.h") for name in names)
     assert any(name.endswith("loxia_core/runtime/kernel.c") for name in names)
     # Módulo embutido e fontes do crate (ADR-0126/0131): sem eles o `import regex`
@@ -91,8 +102,37 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
+    # O install mínimo não tem llvmlite/libgc: o `run` AOT recusa com E4004 e a
+    # alternativa documentada é `--interpret` (ADR-0152).
+    blocked = subprocess.run(
+        [str(venv / "bin" / "loxia"), "run", str(work / "programa.lx")],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert blocked.returncode == 65
+    assert "E4004" in blocked.stderr
+    assert "--engine=tree" in blocked.stderr
+
+    # A rota THIR também recusa sem toolchain e aponta a saída explícita; nunca cai
+    # no tree-walk em silêncio (ADR-0157 §4).
+    thir_blocked = subprocess.run(
+        [str(venv / "bin" / "loxia"), "run", "--engine=thir", str(work / "programa.lx")],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert thir_blocked.returncode == 65
+    assert thir_blocked.stdout == ""
+    assert "E4004" in thir_blocked.stderr
+    assert "--engine=tree" in thir_blocked.stderr
+
     result = subprocess.run(
-        [str(venv / "bin" / "loxia"), str(work / "programa.lx")],
+        [str(venv / "bin" / "loxia"), "run", "--engine=tree", str(work / "programa.lx")],
         cwd=work,
         capture_output=True,
         text=True,

@@ -7,13 +7,13 @@
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](pyproject.toml)
 
 **Loxia** is a small, statically checked language **descended from Lox**, with a tree-walk
-interpreter that serves as the executable specification and an optional **LLVM** backend.
-The interpreter and the compiled binary are tested for byte-identical
+interpreter that serves as the executable specification and a native **LLVM** backend that
+`run` uses by default. The interpreter and the compiled binary are tested for byte-identical
 stdout, stderr and exit codes on a declared corpus. The lineage is declared, not a
 compatibility claim — Loxia has its own syntax, semantics and standard library.
 
 > **Status:** 1.x, released. The language semantics are frozen; tooling and packaging are
-> still moving. **1.3.0** is the current release. The specification is in English; the ADRs
+> still moving. **1.4.0** is the current release. The specification is in English; the ADRs
 > and roadmap are in Portuguese (pt-BR). See [Documentation](#documentation).
 
 ## Why Loxia
@@ -27,8 +27,8 @@ compatibility claim — Loxia has its own syntax, semantics and standard library
   absolute paths in diagnostics.
 - **I4 — a clean check compiles.** If `--check` accepts a program, the backend compiles it;
   the only acceptable refusal is a declared `not supported by the backend yet` gap.
-- **Two engines, one language.** Start with the interpreter, then use the optional LLVM
-  backend for a native binary.
+- **Two engines, one language.** `run` compiles with the LLVM backend by default; `--engine=tree`
+  runs the frozen interpreter, the executable oracle.
 - **Batteries included.** A standard library built on a small native kernel: JSON, CSV,
   paths, files, processes, collections, hashing, property-based testing and more.
 
@@ -68,9 +68,9 @@ area = 6.0
 | Native backend | L0–L6 + T7: strings, classes, closures, containers, enums, exceptions |
 | Standard library | T1–T3: `json`, `fmt`, `fs`, `io`, `proc`, `sets`, `csv`, `hash`, `property`… |
 | Tooling | formatter, LSP, MCP, test runner, `fix`, `doc`, `explain`, `capabilities` |
-| Packaging | on PyPI (1.1.0, 1.2.0 and 1.3.0) |
+| Packaging | on PyPI (1.1.0, 1.2.0, 1.3.0 and 1.4.0) |
 
-Current version: **1.3.0**. The detailed, generated status by level is in
+Current version: **1.4.0**. The detailed, generated status by level is in
 [`docs/spec/garantias.md`](docs/spec/garantias.md).
 
 ## Install
@@ -92,9 +92,13 @@ uv run loxia --version
 The wheel carries the interpreter, `loxia_core/std/` and the C runtime, which is what makes
 `import std.*` and `--emit` work outside the clone ([ADR-0088](docs/adr/0088-distribuicao-e-raizes-de-modulo.md)).
 
-The interpreter has no runtime dependencies. The native backend is opt-in: `--emit` needs
-`llvmlite` (`uv sync --extra llvm`); `--emit=exe` also needs a C compiler and the Boehm GC
-development headers (`libgc-dev` on Debian/Ubuntu, `brew install bdw-gc` on macOS).
+The interpreter has no runtime dependencies. `loxia run` compiles with the native backend by
+default ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md)), so this path needs
+the `llvm` extra (`pip install "loxia[llvm]"`, or `uv sync --extra llvm` in a checkout) plus a
+C compiler and the Boehm GC development headers (`libgc-dev` on Debian/Ubuntu,
+`brew install bdw-gc` on macOS) — the same toolchain as `build --emit=exe`. `--engine=tree`
+runs the frozen tree-walk oracle and needs nothing extra; `--emit=ll`/`--emit=thir` are
+inspection output, not a second execution path.
 
 Linux x86_64 is the supported platform for the native backend. The non-backend suite runs
 on Linux (blocking) and Windows (experimental; known platform failures); macOS is not in
@@ -113,7 +117,7 @@ loxia run hello/src/main.lx
 loxia hello.lx                     # run a file
 loxia check hello.lx               # type-check only
 loxia build hello.lx --emit=exe -o hello
-loxia --version                    # loxia 1.3.0
+loxia --version                    # loxia 1.4.0
 ```
 
 ## CLI
@@ -126,7 +130,7 @@ command's flags (grouped by purpose) and examples. The legacy invocation
 
 | Command | Purpose | Main flags |
 | --- | --- | --- |
-| `loxia run FILE` | Execute a program (type-checks in gradual mode first) | `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
+| `loxia run FILE` | Compile with the native backend and run the binary (content-addressed cache); `--engine=thir` (or `--interpret`) runs the THIR eval, `--engine=tree` runs the frozen tree-walk (oracle) | `--engine=native\|thir\|tree`, `--keep-thir`, `--interpret`, `--no-cache`, `--max-heap`, `--debug`, `--sandbox`, `--stdin`, `--file-name`, `--module-path`, `--timeout`, `--frozen`, `--offline`, `--cache-dir`, `--error-format`, `--json`, `--json-lines`, `--json-out`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia repl` | Interactive session (`loxia` alone does the same) | `--debug`, `--module-path`, `--error-format`, `--json`, `--json-lines`, `--max-errors`, `--no-progress`, `--color` |
 | `loxia new NAME` | Create a project (`loxia.toml`, `.gitignore`, `src/main.lx`, `loxia.lock`) | `--name`, `--no-git`, `--lib`, `--json` |
 | `loxia init [DIR]` | Initialize a project in an existing directory | `--name`, `--no-git`, `--lib`, `--json` |
@@ -139,6 +143,7 @@ command's flags (grouped by purpose) and examples. The legacy invocation
 | `loxia doc FILE` | Generate Markdown/JSON from `///` | `--stdin`, `--file-name`, `--json`, `--error-format`, `--max-errors`, `--color` |
 | `loxia explain CODE` | Explain a diagnostic family | `--json` |
 | `loxia capabilities` | Machine-readable version, commands and limits | `--json` |
+| `loxia cache path\|prune` | Inspect the native binary cache or drop the oldest entries | `--max-size`, `--dry-run`, `--json` |
 | `loxia lsp` | Language server over stdio | `--stdio` |
 | `loxia mcp` | MCP server over stdio (tools) | — |
 | `loxia test [PATH…]` | Run `*_test.lx` suites (type-checked in gradual mode first) | `--filter`, `--only`, `--jobs`, `--isolate`, `--timeout`, `--fail-fast`, `--require-tests`, `--capture`, `--changed[=REF]`, `--shard=INDEX/TOTAL`, `--native`, `--no-cache`, `--frozen`, `--offline`, `--cache-dir`, `--json`, `--json-lines`, `--junit` |
@@ -174,8 +179,8 @@ on an uncaught runtime error.
 MCP `2026-07-28` on stdio and exposes:
 
 - `loxia_check` — type-check a source and return the CLI JSON diagnostics;
-- `loxia_run` — run a source in the sandbox profile (no filesystem/process primitives,
-  timeout and resource limits);
+- `loxia_run` — run a source on the THIR evaluator (gradual, like `--engine=tree`) in the
+  sandbox profile (no filesystem/process primitives, timeout and resource limits);
 - `loxia_ast` — parse and return the S-expression AST;
 - `loxia_format` — format a source or a read-only `.lx` path, returning the text and
   exact `TextEdit[]` (optional line range and diff; never writes);
@@ -208,7 +213,9 @@ Or let the client fetch the package from PyPI:
 The MCP Registry manifest is [`server.json`](https://github.com/loxia-lang/loxia/blob/main/server.json); the PyPI package
 `loxia` carries the `loxia-mcp` console script and the packaged docs index.
 
-The server is zero-dependency; check/run/ast results are byte-identical to the CLI. See
+The server itself is zero-dependency; `loxia_run` builds and runs the THIR evaluator, so it
+needs the `llvm` extra (llvmlite, libgc and `cc`) and returns `E4004` without it.
+Check/run/ast results are byte-identical to the CLI. See
 [`docs/tech/mcp.md`](docs/tech/mcp.md) for the protocol, sandbox and limits (ADR-0112).
 
 ## Packages
@@ -260,13 +267,27 @@ source .lx
    ├─ scanner → tokens
    ├─ parser → AST
    ├─ resolver → lexical depths
-   ├─ checker (--check; run checks gradually) → type errors before execution
-   ├─ interpreter → effects
-   └─ backend (--emit) → LLVM IR → object → cc → native binary
+   ├─ checker (--check) → type errors before execution
+   ├─ backend (run; --emit) → LLVM IR → object → cc → native binary
+   └─ THIR eval (--interpret) / tree-walk (--engine=tree, REPL) → effects
 ```
 
-The interpreter is the normative specification; the backend consumes the same checker
-types. This is what makes the differential corpus meaningful instead of cosmetic.
+`loxia run` compiles by default (ADR-0149); the interpreter is the normative
+specification (`--engine=tree`, REPL and the differential oracle) and the backend consumes
+the same checker types. This is what makes the differential corpus meaningful instead of
+cosmetic.
+
+The engines are selectable for the transition: `--engine=native` (default) compiles,
+`--engine=tree` is the frozen tree-walk (the oracle) and `--engine=thir`/`--interpret` feeds
+the serialized THIR to the evaluator written in Loxia ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md),
+[ADR-0157](docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md)); `--keep-thir PATH`
+writes the payload for debugging. The native runtime and the THIR route implement
+`--json`/`--json-lines`, `--error-format`, `--sandbox` and `--stdin`; the native sandbox is a
+build profile (the denied primitives become `R1000` at the call site) and `--stdin` builds a
+native entry from the text. `--debug` is native/tree by meaning (checked arithmetic). The THIR
+route accepts the same gradual programs as the tree-walk and refuses only `--debug` by
+meaning. `--color` colors the CLI's front-end diagnostics; runtime diagnostics are not
+colored in any engine. Nothing falls back to another engine silently.
 
 ## Documentation
 

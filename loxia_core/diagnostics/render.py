@@ -7,6 +7,7 @@ Nenhum deles imprime; todos devolvem a string. O `Lox` decide o stream e o exit 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 
 from loxia_core.diagnostics.diagnostic import (
     Diagnostic,
@@ -19,7 +20,7 @@ from loxia_core.diagnostics.diagnostic import (
 )
 from loxia_core.diagnostics.source import SourceMap, display_text
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _RESET = "\x1b[0m"
 _BOLD_RED = "\x1b[1;31m"
@@ -200,7 +201,12 @@ def render_batch(
 ) -> str:
     """Renderiza um lote em `human` ou `short` (o JSON tem envelope próprio)."""
     if error_format == "short":
-        return "".join(render_short(item, color=color) for item in batch.diagnostics)
+        # Diagnóstico de runtime não é colorido em nenhum motor (I1; o tree é o
+        # oráculo). O `--color` vale para o front end.
+        return "".join(
+            render_short(item, color=color and item.phase is not Phase.RUNTIME)
+            for item in batch.diagnostics
+        )
 
     parts: list[str] = []
     for item in batch.diagnostics:
@@ -212,11 +218,10 @@ def render_batch(
 
 
 def _position_json(position: Position) -> dict[str, int | None]:
-    return {
-        "line": position.line,
-        "column": position.column,
-        "offset": position.offset,
-    }
+    payload: dict[str, int | None] = {"line": position.line, "column": position.column}
+    if position.offset is not None:
+        payload["offset"] = position.offset
+    return payload
 
 
 def _span_json(span: Span) -> dict[str, object]:
@@ -279,24 +284,61 @@ def diagnostic_json(diagnostic: Diagnostic) -> dict[str, object]:
     }
 
 
+def build_envelope(
+    *,
+    command: str,
+    success: bool,
+    exit_code: int,
+    diagnostics: Sequence[Mapping[str, object]],
+    errors: int,
+    warnings: int,
+    suppressed: int,
+    engine: str | None = None,
+) -> dict[str, object]:
+    """Envelope v2, determinístico (ordem de chaves fixa, sem dados voláteis).
+
+    `engine` só existe em comandos que executam um programa (`run`); `end`/`offset`
+    podem faltar num diagnóstico de runtime produzido por um motor que só conhece a
+    posição inicial (o schema v2 os declara opcionais).
+    """
+    payload: dict[str, object] = {
+        "schema_version": SCHEMA_VERSION,
+        "command": command,
+        "success": success,
+        "exit_code": exit_code,
+    }
+    if engine is not None:
+        payload["engine"] = engine
+    payload["diagnostics"] = list(diagnostics)
+    payload["summary"] = {
+        "errors": errors,
+        "warnings": warnings,
+        "suppressed": suppressed,
+    }
+    return payload
+
+
+def dumps_envelope(payload: Mapping[str, object]) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
 def render_json(
     batch: DiagnosticBatch,
     *,
     command: str,
     success: bool,
     exit_code: int,
+    engine: str | None = None,
 ) -> str:
-    """Envelope JSON v1, determinístico (ordem de chaves fixa, sem dados voláteis)."""
-    payload: dict[str, object] = {
-        "schema_version": SCHEMA_VERSION,
-        "command": command,
-        "success": success,
-        "exit_code": exit_code,
-        "diagnostics": [diagnostic_json(item) for item in batch.diagnostics],
-        "summary": {
-            "errors": batch.errors,
-            "warnings": batch.warnings,
-            "suppressed": batch.suppressed,
-        },
-    }
-    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    """Envelope JSON v2 para um lote de diagnósticos da CLI."""
+    payload = build_envelope(
+        command=command,
+        success=success,
+        exit_code=exit_code,
+        diagnostics=[diagnostic_json(item) for item in batch.diagnostics],
+        errors=batch.errors,
+        warnings=batch.warnings,
+        suppressed=batch.suppressed,
+        engine=engine,
+    )
+    return dumps_envelope(payload)

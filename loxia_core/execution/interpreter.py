@@ -217,6 +217,27 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
         )
         self.globals.define("Bytes", bytes_module(), mutable=False)
 
+    def known_class_fields(self) -> dict[str, dict[str, bool]]:
+        """Campos das classes nativas (`Exception`, `RuntimeError`) e mutabilidade.
+
+        O resolver só conhece as classes declaradas no fonte; sem esta tabela um
+        campo redeclarado numa subclasse de `Exception` escapava do `E2007` (que a
+        spec promete para "a mesma classe ou a subclasse") e os motores divergiam:
+        a árvore dava `R1014` na declaração e o binário `R1013` na construção.
+        A tabela é lida do prelúdio (fonte única dos campos nativos), não duplicada
+        no resolver; a herança é transitiva porque o resolver copia os campos da
+        superclasse para a subclasse. No REPL o interpretador persiste entre entradas,
+        então entram também as classes já definidas na sessão.
+        """
+        fields: dict[str, dict[str, bool]] = {}
+        for name, value in self.globals.values.items():
+            if isinstance(value, LoxClass) and value.fields:
+                fields[name] = {
+                    field_name: field.mutable for field_name, field in value.fields.items()
+                }
+
+        return fields
+
     def interpret(self, statements: list[Stmt], entry: Function | None = None) -> None:
         self._call_depth = 0
         self._frames.clear()

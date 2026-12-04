@@ -111,7 +111,7 @@ int64_t lox_proc_spawn(const void *argv_pointer) {
         lox_alloc_atomic(sizeof(char *) * (size_t)(argv->count + 1));
     for (int64_t index = 0; index < argv->count; index++) {
         LoxValue item = lox_list_value_at(argv, index);
-        if (item.tag != 4) {
+        if (item.tag != LOX_TAG_STRING) {
             return 0;
         }
         const LoxStr *text = (const LoxStr *)item.payload;
@@ -426,7 +426,7 @@ void *lox_proc_poll(const void *ids_pointer, int64_t timeout_ms, int32_t line,
 
     for (size_t index = 0; index < count; index++) {
         LoxValue item = lox_list_value_at(ids, index);
-        if (item.tag != 1) {
+        if (item.tag != LOX_TAG_INT) {
             lox_panic(line, column, "R1000",
                       "process.poll() expects List[Int].");
             return NULL;

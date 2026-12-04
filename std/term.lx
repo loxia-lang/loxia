@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# std.term — terminal size, raw mode and raw byte reads (ADR-0166).
+#
+# Ambient: this module talks to the controlling terminal. It is outside the I1/I3
+# corpus and denied by `--sandbox`. The parser and the event loop live in the app.
+
+/// Host failure of a terminal operation.
+class TermError {
+  /// Stable token: `invalidArgument`, `notTty` or `io`.
+  val kind: String
+  /// Human-readable detail; never contains a path, PID or timestamp.
+  val message: String
+
+  /// Builds a failure from a stable kind and a message.
+  fn init(kind: String, message: String) {
+    this.kind = kind
+    this.message = message
+  }
+}
+
+/// Current terminal size as `[columns, rows]`.
+///
+/// Returns `[0, 0]` when stdout is not a terminal; the app chooses its fallback.
+fn size() -> List[Int] {
+  return term.size()
+}
+
+/// Enters (`enabled = true`) or leaves raw mode.
+///
+/// Idempotent. The runtime also restores the terminal on exit, panic and
+/// SIGTERM/SIGHUP/SIGQUIT.
+fn raw(enabled: Bool) -> Result[Nil, TermError] {
+  try {
+    term.raw(enabled)
+    return Result.Ok(nil)
+  } except RuntimeError as error {
+    return Result.Err(TermError(_kind(error.message), error.message))
+  }
+}
+
+/// Reads up to `maxBytes` raw bytes, waiting at most `timeoutMs`.
+///
+/// `Ok(nil)` is a timeout, `Ok(Bytes)` with length 0 is EOF (or a hangup), and a
+/// non-empty `Bytes` is data (possibly a partial escape sequence). The caller
+/// buffers and parses; this function never decodes UTF-8.
+fn read(timeoutMs: Int, maxBytes: Int) -> Result[Bytes?, TermError] {
+  try {
+    return Result.Ok(term.read(timeoutMs, maxBytes))
+  } except RuntimeError as error {
+    return Result.Err(TermError(_kind(error.message), error.message))
+  }
+}
+
+fn _kind(message: String) -> String {
+  if message == "term.raw() requires a terminal." {
+    return "notTty"
+  }
+  if message == "term.read() expects a non-negative timeout." or
+    message == "term.read() expects a positive maxBytes." {
+    return "invalidArgument"
+  }
+  return "io"
+}

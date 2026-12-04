@@ -1,0 +1,996 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# THIR eval: expressions, patterns and runtime types.
+#
+# Evaluates expression nodes and the `is`/`as`/`match` family. It is one side of
+# the eval/exec/call cycle (ADR-0165): the other modules import these functions
+# directly, and all types live in values/state outside the cycle.
+from state import EvalState
+from errors import gap
+from payload import asList, boolField, field, intField, kindOf, textField
+from values import BoundMethod, Builtin, ClassValue, EnumObject, EnumValue, EnumVariant
+from values import ExceptionValue, FieldDef, Func, InstanceValue, ListValue, MapValue
+from values import RangeValue, TupleValue, classFindField, classFindMethod, classImplements, classIsSubclass
+from values import classIsSubclassOfName, constant, fnAbiCompatible, isEqual, isNumber, isTruthy
+from values import isValidKey, render, toFloat, tyDisplay
+from call import call, fnAssignable
+
+fn eval(state: EvalState, node: Any) -> Any {
+  val kind = kindOf(node)
+  if kind == "TConst" {
+    return constant(field(node, "value"))
+  }
+  if kind == "TUnary" {
+    return unary(state, node)
+  }
+  if kind == "TBinary" {
+    return binary(state, node)
+  }
+  if kind == "TLogical" {
+    return logical(state, node)
+  }
+  if kind == "TConditional" {
+    if isTruthy(eval(state, field(node, "condition"))) {
+      return eval(state, field(node, "then_branch"))
+    }
+    return eval(state, field(node, "else_branch"))
+  }
+  if kind == "TVar" {
+    return state.lookup(field(node, "ref"), field(node, "span"))
+  }
+  if kind == "TAssign" {
+    val value = eval(state, field(node, "value"))
+    state.assign(field(node, "ref"), value, node)
+    return value
+  }
+  if kind == "TCall" {
+    return call(state, node)
+  }
+  if kind == "TList" {
+    return makeList(state, node)
+  }
+  if kind == "TMap" {
+    return makeMap(state, node)
+  }
+  if kind == "TTuple" {
+    return makeTuple(state, node)
+  }
+  if kind == "TIndex" {
+    return index(state, node)
+  }
+  if kind == "TIndexSet" {
+    return indexSet(state, node)
+  }
+  if kind == "TGet" {
+    return get(state, node)
+  }
+  if kind == "TSet" {
+    return setField(state, node)
+  }
+  if kind == "TSuper" {
+    return superGet(state, node)
+  }
+  if kind == "TIs" {
+    return isTest(state, node)
+  }
+  if kind == "TAs" {
+    return asCast(state, node)
+  }
+  if kind == "TMatch" {
+    return matchExpr(state, node)
+  }
+  if kind == "TLambda" {
+    return state.makeFunc(field(node, "fn"), state.closureSuper())
+  }
+  if kind == "TInterp" {
+    return interpolate(state, node)
+  }
+  if kind == "TRange" {
+    return rangeExpr(state, node)
+  }
+  if kind == "TThis" {
+    return state.lookup(field(node, "ref"), field(node, "span"))
+  }
+  gap(state.diagnostics, kind, field(node, "span"))
+  return nil
+}
+
+fn unary(state: EvalState, node: Any) -> Any {
+  val operand = eval(state, field(node, "operand"))
+  val op = textField(field(node, "op"))
+  if op == "NOT" {
+    return not isTruthy(operand)
+  }
+  if op == "MINUS" {
+    if operand is Int {
+      return -(operand as Int)
+    }
+    if operand is Float {
+      return -(operand as Float)
+    }
+    state.fail("R1006", "Operand must be a number.", field(node, "op_span"))
+  }
+  if op == "TILDE" {
+    if operand is Int {
+      return ~(operand as Int)
+    }
+    state.fail("R1006", "Operand must be an integer.", field(node, "op_span"))
+  }
+  gap(state.diagnostics, "TUnary/${op}", field(node, "op_span"))
+}
+
+fn binary(state: EvalState, node: Any) -> Any {
+  val left = eval(state, field(node, "left"))
+  val right = eval(state, field(node, "right"))
+  val op = textField(field(node, "op"))
+  val span = field(node, "op_span")
+  if op == "PLUS" {
+    if left is Int and right is Int {
+      return (left as Int) + (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      return toFloat(left) + toFloat(right)
+    }
+    if left is String and right is String {
+      return (left as String) + (right as String)
+    }
+    state.fail("R1006", "Operands must be two numbers or two strings.", span)
+  }
+  if op == "MINUS" or op == "STAR" {
+    if left is Int and right is Int {
+      if op == "MINUS" {
+        return (left as Int) - (right as Int)
+      }
+      return (left as Int) * (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      if op == "MINUS" {
+        return toFloat(left) - toFloat(right)
+      }
+      return toFloat(left) * toFloat(right)
+    }
+    state.fail("R1006", "Operands must be numbers.", span)
+  }
+  if op == "SLASH" {
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    if toFloat(right) == 0.0 {
+      state.fail("R1002", "Division by zero not allowed", span)
+    }
+    return toFloat(left) / toFloat(right)
+  }
+  if op == "SLASH_SLASH" {
+    if left is Int and right is Int {
+      if (right as Int) == 0 {
+        state.fail("R1002", "Division by zero not allowed", span)
+      }
+      return (left as Int) // (right as Int)
+    }
+    state.fail("R1006", "Operands must be integers.", span)
+  }
+  if op == "PERCENT" {
+    if left is Int and right is Int {
+      if (right as Int) == 0 {
+        state.fail("R1002", "Modulo by zero not allowed", span)
+      }
+      return (left as Int) % (right as Int)
+    }
+    if isNumber(left) and isNumber(right) {
+      if toFloat(right) == 0.0 {
+        state.fail("R1002", "Modulo by zero not allowed", span)
+      }
+      return toFloat(left) % toFloat(right)
+    }
+    state.fail("R1006", "Operands must be numbers.", span)
+  }
+  if op == "STAR_STAR" {
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    if left is Int and right is Int {
+      if (right as Int) < 0 {
+        state.fail("R1006", "Negative exponent not allowed for integer power.", span)
+      }
+      return (left as Int) ** (right as Int)
+    }
+    # O host recusa 0.0 ** -1.0 e overflow de Float com mensagens estáveis; o oráculo
+    # as emite no `op_span` com R1006/R1014, não como falha do avaliador.
+    try {
+      return toFloat(left) ** toFloat(right)
+    } except RuntimeError as error {
+      if error.message == "Exponentiation overflow." {
+        state.fail("R1014", error.message, span)
+      }
+      state.fail("R1006", error.message, span)
+    }
+    return nil
+  }
+  if op == "AMPERSAND" or op == "PIPE" or op == "CARET" {
+    if not (left is Int) or not (right is Int) {
+      state.fail("R1006", "Operands must be integers.", span)
+    }
+    if op == "AMPERSAND" {
+      return (left as Int) & (right as Int)
+    }
+    if op == "PIPE" {
+      return (left as Int) | (right as Int)
+    }
+    return (left as Int) ^ (right as Int)
+  }
+  if op == "LESS_LESS" or op == "GREATER_GREATER" or op == "GREATER_GREATER_GREATER" {
+    if not (left is Int) or not (right is Int) {
+      state.fail("R1006", "Operands must be integers.", span)
+    }
+    val count = right as Int
+    if count < 0 or count > 63 {
+      state.fail("R1006", "Shift count must be between 0 and 63.", span)
+    }
+    if op == "LESS_LESS" {
+      return (left as Int) << count
+    }
+    if op == "GREATER_GREATER" {
+      return (left as Int) >> count
+    }
+    return (left as Int) >>> count
+  }
+  if op == "LESS" or op == "LESS_EQUAL" or op == "GREATER" or op == "GREATER_EQUAL" {
+    if left is String and right is String {
+      val firstText = left as String
+      val secondText = right as String
+      if op == "LESS" {
+        return firstText < secondText
+      }
+      if op == "LESS_EQUAL" {
+        return firstText <= secondText
+      }
+      if op == "GREATER" {
+        return firstText > secondText
+      }
+      return firstText >= secondText
+    }
+    if left is Int and right is Int {
+      val firstInt = left as Int
+      val secondInt = right as Int
+      if op == "LESS" {
+        return firstInt < secondInt
+      }
+      if op == "LESS_EQUAL" {
+        return firstInt <= secondInt
+      }
+      if op == "GREATER" {
+        return firstInt > secondInt
+      }
+      return firstInt >= secondInt
+    }
+    if not isNumber(left) or not isNumber(right) {
+      state.fail("R1006", "Operands must be numbers.", span)
+    }
+    val first = toFloat(left)
+    val second = toFloat(right)
+    if op == "LESS" {
+      return first < second
+    }
+    if op == "LESS_EQUAL" {
+      return first <= second
+    }
+    if op == "GREATER" {
+      return first > second
+    }
+    return first >= second
+  }
+  if op == "EQUAL_EQUAL" {
+    return isEqual(left, right)
+  }
+  if op == "BANG_EQUAL" or op == "NOT_EQUAL" {
+    return not isEqual(left, right)
+  }
+  gap(state.diagnostics, "TBinary/${op}", span)
+}
+
+fn logical(state: EvalState, node: Any) -> Any {
+  val left = eval(state, field(node, "left"))
+  val op = textField(field(node, "op"))
+  if op == "QUESTION_QUESTION" {
+    if left != nil {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  if op == "OR" {
+    if isTruthy(left) {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  if op == "AND" {
+    if not isTruthy(left) {
+      return left
+    }
+    return eval(state, field(node, "right"))
+  }
+  gap(state.diagnostics, "TLogical/${op}", field(node, "span"))
+}
+
+fn rangeExpr(state: EvalState, node: Any) -> Any {
+  val start = eval(state, field(node, "start"))
+  val end = eval(state, field(node, "end"))
+  if not (start is Int) or not (end is Int) {
+    state.fail("R1006", "Range bounds must be integers.", field(node, "op_span"))
+  }
+  return RangeValue(start as Int, end as Int, 1, boolField(field(node, "inclusive")))
+}
+
+fn interpolate(state: EvalState, node: Any) -> Any {
+  var text = ""
+  for part in asList(field(node, "parts")) {
+    if part is String {
+      text = text + (part as String)
+    } else {
+      text = text + render(eval(state, part))
+    }
+  }
+  return text
+}
+
+# --- containers ---------------------------------------------------------------
+
+fn makeList(state: EvalState, node: Any) -> Any {
+  var items: List[Any] = []
+  for item in asList(field(node, "items")) {
+    items.push(eval(state, item))
+  }
+  return ListValue(items, state.newSerial())
+}
+
+fn makeTuple(state: EvalState, node: Any) -> Any {
+  var items: List[Any] = []
+  for item in asList(field(node, "items")) {
+    items.push(eval(state, item))
+  }
+  return TupleValue(items, state.newSerial())
+}
+
+fn makeMap(state: EvalState, node: Any) -> Any {
+  val result = MapValue(state.newSerial())
+  # O oráculo usa o token `{` no erro de chave repetida/inválida; o `span` do TMap começa nele.
+  val brace = field(node, "span")
+  for entry in asList(field(node, "entries")) {
+    val pair = entry as List[Any]
+    val entryKey = eval(state, pair[0])
+    if not isValidKey(entryKey) {
+      state.fail("R1014", "Map keys must be strings, integers or booleans.", brace)
+    }
+    if result.entries.has(entryKey) {
+      state.fail("R1014", "Duplicate key in map literal.", brace)
+    }
+    val entryValue = eval(state, pair[1])
+    result.entries[entryKey] = entryValue
+    result.version = result.version + 1
+  }
+  return result
+}
+
+fn index(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val bracket = field(node, "bracket_span")
+  # A ordem é a do oráculo: o índice só é avaliado depois de o receptor decidir o tipo.
+  if receiver is ListValue {
+    return listGet(state, receiver as ListValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is MapValue {
+    return mapGet(state, receiver as MapValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is TupleValue {
+    return tupleGet(state, receiver as TupleValue, eval(state, field(node, "index")), bracket)
+  }
+  if receiver is Bytes {
+    val bytes = receiver as Bytes
+    val position = eval(state, field(node, "index"))
+    if not (position is Int) {
+      state.fail("R1006", "Bytes index must be an integer.", bracket)
+    }
+    val index = position as Int
+    if index < 0 or index >= len(bytes) {
+      state.fail("R1007", "Bytes index ${index} out of bounds for length ${len(bytes)}.", bracket)
+    }
+    return bytes[index]
+  }
+  state.fail("R1006", "Only lists and maps can be indexed.", bracket)
+  return nil
+}
+
+fn indexSet(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val bracket = field(node, "bracket_span")
+  if receiver is ListValue {
+    val position = eval(state, field(node, "index"))
+    val value = eval(state, field(node, "value"))
+    return listSet(state, receiver as ListValue, position, value, bracket)
+  }
+  if receiver is MapValue {
+    val entryKey = eval(state, field(node, "index"))
+    val value = eval(state, field(node, "value"))
+    return mapSet(state, receiver as MapValue, entryKey, value, bracket)
+  }
+  state.fail("R1006", "Only lists and maps can be indexed.", bracket)
+  return nil
+}
+
+fn listGet(state: EvalState, list: ListValue, index: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    val length = len(list.items)
+    if position >= 0 and position < length {
+      return list.items[position]
+    }
+    state.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+    return nil
+  }
+  state.fail("R1006", "List index must be an integer.", span)
+  return nil
+}
+
+fn listSet(state: EvalState, list: ListValue, index: Any, value: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    val length = len(list.items)
+    if position < 0 or position >= length {
+      state.fail("R1007", "List index ${position} out of bounds for length ${length}.", span)
+    }
+    list.items[position] = value
+    list.version = list.version + 1
+    return value
+  }
+  state.fail("R1006", "List index must be an integer.", span)
+  return nil
+}
+
+fn mapGet(state: EvalState, map: MapValue, key: Any, span: Any) -> Any {
+  if not isValidKey(key) {
+    state.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+  }
+  if not map.entries.has(key) {
+    state.fail("R1008", "Key not found in map.", span)
+  }
+  return map.entries[key]
+}
+
+fn mapSet(state: EvalState, map: MapValue, key: Any, value: Any, span: Any) -> Any {
+  if not isValidKey(key) {
+    state.fail("R1014", "Map keys must be strings, integers or booleans.", span)
+  }
+  map.entries[key] = value
+  map.version = map.version + 1
+  return value
+}
+
+fn tupleGet(state: EvalState, tuple: TupleValue, index: Any, span: Any) -> Any {
+  if index is Int {
+    val position = index as Int
+    if position < 0 or position >= len(tuple.items) {
+      state.fail(
+        "R1007",
+        "Tuple index ${position} out of bounds for length ${len(tuple.items)}.",
+        span,
+      )
+    }
+    return tuple.items[position]
+  }
+  state.fail("R1006", "Tuple index must be an integer.", span)
+  return nil
+}
+
+# `TGet` de lista/mapa vira um método ligado (o oráculo também devolve um callable); campo
+# de instância e namespace nativo entram com classes/S6.
+fn get(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  if receiver == nil and boolField(field(node, "optional")) {
+    return nil
+  }
+  val name = textField(field(node, "name"))
+  val nameSpan = field(node, "name_span")
+  if receiver is ListValue or receiver is MapValue {
+    return BoundMethod(receiver, name, nameSpan, nil)
+  }
+  if receiver is InstanceValue {
+    return instanceGet(state, receiver as InstanceValue, name, nameSpan)
+  }
+  if receiver is ExceptionValue {
+    return exceptionGet(state, receiver as ExceptionValue, name, nameSpan)
+  }
+  if receiver is EnumObject {
+    return enumGet(state, receiver as EnumObject, name, nameSpan)
+  }
+  if receiver is Builtin or receiver is Bytes {
+    return BoundMethod(receiver, name, nameSpan, nil)
+  }
+  # Namespaces nativos, enums e bytes entram na S4/S6; até lá é gap, não um erro de
+  # runtime (o `Only instances have properties.` só vale quando o valor realmente não
+  # tem propriedades, e o avaliador ainda não distingue os casos).
+  gap(state.diagnostics, "TGet/${name}", nameSpan)
+  return nil
+}
+
+# `obj.field = v` avalia o receptor, valida que é instância e só então o valor, como o
+# `visit_set_expr` do oráculo.
+fn setField(state: EvalState, node: Any) -> Any {
+  val receiver = eval(state, field(node, "receiver"))
+  val nameSpan = field(node, "name_span")
+  if not (receiver is InstanceValue) {
+    state.fail("R1014", "Only instances have fields.", nameSpan)
+  }
+  val value = eval(state, field(node, "value"))
+  return instanceSet(
+    state,
+    receiver as InstanceValue,
+    textField(field(node, "name")),
+    value,
+    nameSpan,
+  )
+}
+
+fn instanceGet(state: EvalState, instance: InstanceValue, name: String, span: Any) -> Any {
+  # `e.site` de uma exceção levantada é o throw point, não o campo (ADR-0120).
+  if name == "site" and classIsSubclassOfName(instance.klass, "Exception") {
+    return instance.exceptionSite
+  }
+  if instance.fields.has(name) {
+    return instance.fields[name]
+  }
+  val method = classFindMethod(instance.klass, name)
+  if method != nil {
+    return BoundMethod(instance, name, span, method)
+  }
+  state.fail("R1004", "Undefined property '${name}'.", span)
+  return nil
+}
+
+fn exceptionGet(state: EvalState, exception: ExceptionValue, name: String, span: Any) -> Any {
+  if name == "message" {
+    return exception.message
+  }
+  if name == "site" {
+    return exception.site
+  }
+  state.fail("R1004", "Undefined property '${name}'.", span)
+  return nil
+}
+
+fn instanceSet(
+  state: EvalState,
+  instance: InstanceValue,
+  name: String,
+  value: Any,
+  span: Any,
+) -> Any {
+  val found = classFindField(instance.klass, name)
+  if found == nil {
+    state.fail("R1004", "Undefined field '${name}'.", span)
+  }
+  val fieldDef = found as FieldDef
+  if not fieldDef.mutable and instance.initialized.has(name) {
+    state.fail("R1009", "Can't assign to immutable field '${name}'.", span)
+  }
+  instance.fields[name] = value
+  instance.initialized[name] = true
+  return value
+}
+
+fn superGet(state: EvalState, node: Any) -> Any {
+  val methodSpan = field(node, "method_span")
+  val func = state.closure
+  if func == nil or (func as Func).superValue == nil {
+    state.fail("R1014", "No superclass to call.", methodSpan)
+  }
+  val superclass = (func as Func).superValue as ClassValue
+  val name = textField(field(node, "method"))
+  val receiver = state.lookup(field(node, "receiver"), methodSpan)
+  if not (receiver is InstanceValue) {
+    state.fail("R1014", "Only instances have properties.", methodSpan)
+  }
+  val method = classFindMethod(superclass, name)
+  if method == nil {
+    state.fail("R1004", "Undefined property '${name}'.", methodSpan)
+  }
+  return BoundMethod(receiver, name, methodSpan, method)
+}
+
+fn enumForName(state: EvalState, name: String) -> EnumObject? {
+  if state.hasName(name) {
+    val value = state.findName(name)
+    if value is EnumObject {
+      return value as EnumObject
+    }
+  }
+  if state.enums.has(name) {
+    return state.enums[name]
+  }
+  if state.nativeEnums.has(name) {
+    return state.nativeEnums[name]
+  }
+  return nil
+}
+
+fn enumGet(state: EvalState, enumObject: EnumObject, name: String, span: Any) -> Any {
+  if not enumObject.variants.has(name) {
+    state.fail("R1004", "Undefined variant '${name}'.", span)
+  }
+  val arity = enumObject.variants[name]
+  if arity == 0 {
+    return EnumValue(enumObject.name, enumObject.key, name, [], state.newSerial())
+  }
+  return EnumVariant(enumObject.name, enumObject.key, name, arity)
+}
+
+fn isMatchValue(state: EvalState, value: Any) -> Bool {
+  if value == nil {
+    return true
+  }
+  if value is Bool or value is String or value is Int or value is EnumValue {
+    return true
+  }
+  return false
+}
+
+fn literalMatches(state: EvalState, value: Any, expected: Any) -> Bool {
+  if expected == nil {
+    return value == nil
+  }
+  if expected is Bool {
+    return value is Bool and (value as Bool) == (expected as Bool)
+  }
+  if expected is Int {
+    return value is Int and (value as Int) == (expected as Int)
+  }
+  if expected is String {
+    return value is String and (value as String) == (expected as String)
+  }
+  return false
+}
+
+fn matchExpr(state: EvalState, node: Any) -> Any {
+  val keyword = field(node, "span")
+  val value = eval(state, field(node, "scrutinee"))
+  if not isMatchValue(state, value) {
+    state.fail("R1014", "match requires an enum, Int, String, Bool or nil value.", keyword)
+  }
+  for arm in asList(field(node, "arms")) {
+    val pattern = field(arm, "pattern")
+    val kind = kindOf(pattern)
+    if kind == "TWildcardPattern" {
+      return eval(state, field(arm, "body"))
+    }
+    if kind == "TLiteralPattern" {
+      if literalMatches(state, value, field(pattern, "value")) {
+        return eval(state, field(arm, "body"))
+      }
+      continue
+    }
+    if kind == "TVariantPattern" {
+      if not (value is EnumValue) {
+        state.fail("R1014", "match requires an enum value.", keyword)
+      }
+      val enumValue = value as EnumValue
+      if enumValue.key != textField(field(pattern, "enum")) or
+        enumValue.variant != textField(field(pattern, "variant")) {
+        continue
+      }
+      state.pushScope()
+      try {
+        val bindings = asList(field(pattern, "bindings"))
+        var index = 0
+        while index < len(bindings) and index < len(enumValue.payload) {
+          state.declareLocal(intField(bindings[index]), enumValue.payload[index], false)
+          index = index + 1
+        }
+        return eval(state, field(arm, "body"))
+      } finally {
+        state.popScope()
+      }
+    }
+    gap(state.diagnostics, "TMatch/${kind}", field(pattern, "span"))
+  }
+  state.fail("R1014", "No match arm matched.", keyword)
+  return nil
+}
+
+# --- tipos em runtime (`is`/`as`) -------------------------------------------
+
+# O THIR guarda o `Ty` cru; aliases são transparentes e precisam ser expandidos como o
+# `_expand_type_aliases` do oráculo (`UserId` vira `Int`, `Par` vira tupla).
+fn expandTy(state: EvalState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = textField(field(map, "k"))
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if state.typeAliases.has(name) {
+      return expandTy(state, state.typeAliases[name])
+    }
+    return map
+  }
+  if kind == "list" {
+    map["element"] = expandTy(state, map["element"])
+    return map
+  }
+  if kind == "map" {
+    map["key"] = expandTy(state, map["key"])
+    map["value"] = expandTy(state, map["value"])
+    return map
+  }
+  if kind == "tuple" {
+    var items: List[Any] = []
+    for item in asList(field(map, "items")) {
+      items.push(expandTy(state, item))
+    }
+    map["items"] = items
+    return map
+  }
+  if kind == "union" {
+    var members: List[Any] = []
+    for member in asList(field(map, "members")) {
+      members.push(expandTy(state, member))
+    }
+    map["members"] = members
+    return map
+  }
+  if kind == "fn" {
+    var params: List[Any] = []
+    for param in asList(field(map, "params")) {
+      params.push(expandTy(state, param))
+    }
+    map["params"] = params
+    map["ret"] = expandTy(state, map["ret"])
+    return map
+  }
+  return map
+}
+
+fn tyKind(state: EvalState, ty: Any) -> String {
+  return textField(field(ty, "k"))
+}
+
+fn tyName(state: EvalState, ty: Any) -> String {
+  return textField(field(ty, "name"))
+}
+
+fn tyArgs(state: EvalState, ty: Any) -> List[Any] {
+  return asList(field(ty, "args"))
+}
+
+# Espelha `matches_type` (`execution/type_test.py`) para os tipos que a linguagem
+# realmente produz hoje; tipos de função continuam gap declarado.
+fn matchesTy(state: EvalState, value: Any, ty: Any) -> Bool {
+  val kind = tyKind(state, ty)
+  if kind == "prim" {
+    val name = tyName(state, ty)
+    if name == "Any" {
+      return true
+    }
+    if name == "Never" or name == "<error>" {
+      return false
+    }
+    if name == "Nil" {
+      return value == nil
+    }
+    if name == "Bool" {
+      return value is Bool
+    }
+    if name == "Int" {
+      return value is Int
+    }
+    if name == "Float" {
+      return value is Float
+    }
+    if name == "String" {
+      return value is String
+    }
+    if name == "Range" {
+      return value is RangeValue
+    }
+    if name == "Bytes" {
+      return value is Bytes
+    }
+    return false
+  }
+  if kind == "list" {
+    if not (value is ListValue) {
+      return false
+    }
+    for item in (value as ListValue).items {
+      if not matchesTy(state, item, field(ty, "element")) {
+        return false
+      }
+    }
+    return true
+  }
+  if kind == "map" {
+    if not (value is MapValue) {
+      return false
+    }
+    val map = value as MapValue
+    for entryKey in map.entries.keys() {
+      if not matchesTy(state, entryKey, field(ty, "key")) {
+        return false
+      }
+      if not matchesTy(state, map.entries[entryKey], field(ty, "value")) {
+        return false
+      }
+    }
+    return true
+  }
+  if kind == "tuple" {
+    if not (value is TupleValue) {
+      return false
+    }
+    val tuple = value as TupleValue
+    val items = asList(field(ty, "items"))
+    if len(tuple.items) != len(items) {
+      return false
+    }
+    var index = 0
+    while index < len(items) {
+      if not matchesTy(state, tuple.items[index], items[index]) {
+        return false
+      }
+      index = index + 1
+    }
+    return true
+  }
+  if kind == "class" or kind == "enum" {
+    val name = tyName(state, ty)
+    # O THIR serializa interface e enum como `class` (o parser não distingue); o
+    # ambiente resolve o nome, como o `_runtime_type` do oráculo.
+    if enumForName(state, name) != nil {
+      if not (value is EnumValue) {
+        return false
+      }
+      val enumValue = value as EnumValue
+      return enumValue.enumName == name or enumValue.key == name
+    }
+    if kind == "enum" {
+      return false
+    }
+    if state.interfaces.has(name) {
+      return value is InstanceValue and classImplements((value as InstanceValue).klass, name)
+    }
+    if value is ExceptionValue {
+      val exception = value as ExceptionValue
+      return exception.typeName == name or name == "Exception"
+    }
+    if value is InstanceValue {
+      val klass = state.classForName(name)
+      val actual = (value as InstanceValue).klass
+      if klass != nil {
+        return classIsSubclass(actual, klass as ClassValue)
+      }
+      return classIsSubclassOfName(actual, name)
+    }
+    return false
+  }
+  if kind == "class_object" {
+    return value is ClassValue and classIsSubclassOfName(value as ClassValue, tyName(state, ty))
+  }
+  if kind == "enum_object" {
+    return value is EnumObject and
+      ((value as EnumObject).key == tyName(state, ty) or
+        (value as EnumObject).name == tyName(state, ty))
+  }
+  if kind == "interface" {
+    return value is InstanceValue and
+      classImplements((value as InstanceValue).klass, tyName(state, ty))
+  }
+  if kind == "union" {
+    for member in asList(field(ty, "members")) {
+      if matchesTy(state, value, member) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" or kind == "generic_fn" {
+    var target = ty
+    if kind == "generic_fn" {
+      target = field(ty, "fn")
+    }
+    var actual: Any = nil
+    if value is Func {
+      actual = field((value as Func).function, "fn_ty")
+    } elif value is BoundMethod {
+      val method = value as BoundMethod
+      if method.func != nil {
+        actual = field((method.func as Func).function, "fn_ty")
+      }
+    }
+    if actual == nil {
+      return false
+    }
+    return fnAssignable(state, target, actual) and fnAbiCompatible(target, actual)
+  }
+  return false
+}
+
+fn isTest(state: EvalState, node: Any) -> Any {
+  val opSpan = field(node, "op_span")
+  val target = expandTy(state, field(node, "test_type"))
+  val kind = tyKind(state, target)
+  if (kind == "class" or kind == "enum") and len(tyArgs(state, target)) > 0 {
+    if kind == "enum" {
+      state.fail("R1014", "is doesn't support type arguments on enums yet.", opSpan)
+    }
+    state.fail("R1014", "is doesn't support type arguments on classes yet.", opSpan)
+  }
+  val value = eval(state, field(node, "operand"))
+  return matchesTy(state, value, target)
+}
+
+fn asCast(state: EvalState, node: Any) -> Any {
+  val opSpan = field(node, "op_span")
+  val target = expandTy(state, field(node, "target_type"))
+  val value = eval(state, field(node, "operand"))
+  val kind = tyKind(state, target)
+  if (kind == "class" or kind == "enum") and len(tyArgs(state, target)) > 0 {
+    if kind == "enum" {
+      state.fail("R1011", "as doesn't support type arguments on enums yet.", opSpan)
+    }
+    state.fail("R1011", "as doesn't support type arguments on classes yet.", opSpan)
+  }
+  if kind == "var" {
+    # Tipo apagado: o cast dinâmico para um parâmetro de tipo é identidade.
+    return value
+  }
+  if (kind == "class" or kind == "enum") and enumForName(state, tyName(state, target)) != nil {
+    if value is EnumValue {
+      val enumValue = value as EnumValue
+      val name = tyName(state, target)
+      if enumValue.enumName == name or enumValue.key == name {
+        return value
+      }
+    }
+    state.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
+  }
+  if kind == "class" and
+    not state.interfaces.has(tyName(state, target)) and
+    state.classForName(tyName(state, target)) == nil {
+    # Nome de classe sem binding também é parâmetro apagado (o checker já validou).
+    return value
+  }
+  if kind == "prim" {
+    val name = tyName(state, target)
+    if name == "Any" {
+      return value
+    }
+    if name == "Int" {
+      if value is Int {
+        return value
+      }
+      if value is Float {
+        try {
+          return (value as Float) as Int
+        } except RuntimeError as _error {
+          state.fail("R1011", "Can't cast this Float to Int.", opSpan)
+        }
+      }
+      state.fail("R1011", "Can't cast value to Int.", opSpan)
+    }
+    if name == "Float" {
+      if value is Float {
+        return value
+      }
+      if value is Int {
+        return (value as Int) as Float
+      }
+      state.fail("R1011", "Can't cast value to Float.", opSpan)
+    }
+  }
+  if kind == "union" {
+    state.fail("R1011", "as doesn't support union types yet; narrow first.", opSpan)
+  }
+  if matchesTy(state, value, target) {
+    return value
+  }
+  state.fail("R1011", "Can't cast value to ${tyDisplay(target)}.", opSpan)
+  return nil
+}

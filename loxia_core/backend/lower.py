@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Coordenação do lowering da AST para IR do LLVM.
+"""Coordenação do lowering do THIR para IR do LLVM.
 
 O lowering é dividido por responsabilidade: `lower_model` (tipos/valores/layouts),
 `lower_functions` (ABI de closure), `lower_variables` (slots/células), `lower_optionals`
@@ -14,6 +14,7 @@ representação falha com 65 explícito, nunca com lowering silencioso.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 from loxia_core.diagnostics.codes import Code
@@ -21,8 +22,8 @@ from loxia_core.diagnostics.codes import Code
 __all__ = ["BackendError", "Lowerer", "lower_program"]
 
 from loxia_core.backend import llvm_ir
-from loxia_core.backend.captures import CaptureAnalysis, analyze_captures
-from loxia_core.backend.lower_base import CleanupContext, LoopContext
+from loxia_core.backend.control_ir import ControlIR
+from loxia_core.backend.lower_base import BindingKey, CleanupContext, LoopContext
 from loxia_core.backend.lower_bytes import BytesLowering
 from loxia_core.backend.lower_calls import CallLowering
 from loxia_core.backend.lower_class_codegen import ClassCodegenLowering
@@ -42,8 +43,29 @@ from loxia_core.backend.lower_model import (
     _INT,
     _OPERAND_MESSAGES,
     _VOID,
+    ANY_TAG_BOOL,
     ANY_TAG_NIL,
+    BINARY_OP_AMPERSAND,
+    BINARY_OP_CARET,
+    BINARY_OP_GREATER_GREATER,
+    BINARY_OP_GREATER_GREATER_GREATER,
+    BINARY_OP_LESS_LESS,
+    BINARY_OP_MINUS,
+    BINARY_OP_PERCENT,
+    BINARY_OP_PIPE,
+    BINARY_OP_PLUS,
+    BINARY_OP_SLASH,
+    BINARY_OP_SLASH_SLASH,
+    BINARY_OP_STAR,
+    BINARY_OP_STAR_STAR,
+    COMPARE_OP_GREATER,
+    COMPARE_OP_GREATER_EQUAL,
+    COMPARE_OP_LESS,
+    COMPARE_OP_LESS_EQUAL,
     NUMERIC,
+    SHIFT_OP_LEFT,
+    SHIFT_OP_RIGHT,
+    SHIFT_OP_RIGHT_LOGICAL,
     BackendError,
     Binding,
     ClassLayout,
@@ -52,6 +74,7 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    desc_name,
     merge_callable_metadata,
 )
 from loxia_core.backend.lower_optionals import OptionalLowering
@@ -59,60 +82,150 @@ from loxia_core.backend.lower_range import RangeLowering
 from loxia_core.backend.lower_strings import StringLowering
 from loxia_core.backend.lower_tuples import TupleLowering
 from loxia_core.backend.lower_variables import VariableLowering
-from loxia_core.frontend.expr import (
-    As,
-    Assign,
-    Binary,
-    Call,
-    Conditional,
-    Expr,
-    Get,
-    Grouping,
-    Index,
-    IndexSet,
-    InterpolatedString,
-    Is,
-    Lambda,
-    ListLiteral,
-    Literal,
-    Logical,
-    MapLiteral,
-    Match,
-    Range,
-    Set,
-    Super,
-    This,
-    TupleLiteral,
-    Unary,
-    Variable,
-)
-from loxia_core.frontend.stmt import (
-    Block,
-    Break,
-    Class,
-    Continue,
-    Destructure,
-    EnumDecl,
-    Expression,
-    ForIn,
-    Function,
-    If,
-    Interface,
-    Raise,
-    Return,
-    Stmt,
-    Try,
-    TypeAlias,
-    Var,
-    While,
-)
+from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.tokens import Token
+from loxia_core.frontend.ty import (
+    ANY as TY_ANY,
+)
 from loxia_core.frontend.ty import (
     NIL as TY_NIL,
 )
 from loxia_core.frontend.ty import (
     Ty,
+)
+from loxia_core.thir import (
+    Decl,
+    DeclId,
+    FnId,
+    Storage,
+    TClass,
+    TExpr,
+    TFunction,
+    TModule,
+    TStmt,
+    TVar,
+    decl_table,
+)
+from loxia_core.thir import (
+    TAs as As,
+)
+from loxia_core.thir import (
+    TAssign as Assign,
+)
+from loxia_core.thir import (
+    TBinary as Binary,
+)
+from loxia_core.thir import (
+    TBlock as Block,
+)
+from loxia_core.thir import (
+    TBreak as Break,
+)
+from loxia_core.thir import (
+    TCall as Call,
+)
+from loxia_core.thir import (
+    TClassDecl as Class,
+)
+from loxia_core.thir import (
+    TConditional as Conditional,
+)
+from loxia_core.thir import (
+    TConst as Literal,
+)
+from loxia_core.thir import (
+    TContinue as Continue,
+)
+from loxia_core.thir import (
+    TDestructureStmt as Destructure,
+)
+from loxia_core.thir import (
+    TEnumDecl as EnumDecl,
+)
+from loxia_core.thir import (
+    TExprStmt as Expression,
+)
+from loxia_core.thir import (
+    TFnDecl as Function,
+)
+from loxia_core.thir import (
+    TForIn as ForIn,
+)
+from loxia_core.thir import (
+    TGet as Get,
+)
+from loxia_core.thir import (
+    TIf as If,
+)
+from loxia_core.thir import (
+    TIndex as Index,
+)
+from loxia_core.thir import (
+    TIndexSet as IndexSet,
+)
+from loxia_core.thir import (
+    TInterfaceDecl as Interface,
+)
+from loxia_core.thir import (
+    TInterp as InterpolatedString,
+)
+from loxia_core.thir import (
+    TIs as Is,
+)
+from loxia_core.thir import (
+    TLambda as Lambda,
+)
+from loxia_core.thir import (
+    TList as ListLiteral,
+)
+from loxia_core.thir import (
+    TLogical as Logical,
+)
+from loxia_core.thir import (
+    TMap as MapLiteral,
+)
+from loxia_core.thir import (
+    TMatch as Match,
+)
+from loxia_core.thir import (
+    TRaise as Raise,
+)
+from loxia_core.thir import (
+    TRange as Range,
+)
+from loxia_core.thir import (
+    TReturn as Return,
+)
+from loxia_core.thir import (
+    TSet as Set,
+)
+from loxia_core.thir import (
+    TSuper as Super,
+)
+from loxia_core.thir import (
+    TThis as This,
+)
+from loxia_core.thir import (
+    TTry as Try,
+)
+from loxia_core.thir import (
+    TTuple as TupleLiteral,
+)
+from loxia_core.thir import (
+    TTypeAlias as TypeAlias,
+)
+from loxia_core.thir import (
+    TUnary as Unary,
+)
+from loxia_core.thir import (
+    TVar as Variable,
+)
+from loxia_core.thir import (
+    TVarStmt as Var,
+)
+from loxia_core.thir import (
+    TWhile as While,
 )
 
 
@@ -138,34 +251,21 @@ class Lowerer(
         self,
         module: Any,
         *,
-        types: dict[Expr, Ty],
-        depths: dict[Expr, int],
-        flow_types: dict[Expr, Ty] | None = None,
-        generic_instances: Any = None,
-        generic_classes: Any = None,
-        generic_class_sites: Any = None,
-        type_aliases: dict[str, Ty] | None = None,
-        function_types: dict[Any, Any] | None = None,
+        thir: TModule,
         source_path: str = "<lox>",
         debug: bool = False,
-        entry: Function | None = None,
+        sandbox: bool = False,
     ) -> None:
+        # `module` é o módulo llvmlite; `thir` é a árvore de entrada tipada.
         self.module: Any = module
-        # `main -> Result` do arquivo de entrada (ADR-0148); `None` para scripts.
-        self.entry = entry
+        self.thir: TModule = thir
+        self.decls: dict[DeclId, Decl] = decl_table(thir)
         self.source_path: str = source_path
         self.debug = debug
-        self.types = types
-        # Tipo de fluxo (com narrowing) por expressão; `types` guarda a
-        # representação declarada (ADR-0045). O unbox de `Any` usa este mapa.
-        self.flow_types = flow_types if flow_types is not None else types
-        self.depths = depths
-        self.generic_instances = generic_instances or {}
-        self.generic_classes = generic_classes or set()
-        self.generic_class_sites = generic_class_sites or {}
-        self.type_aliases = type_aliases or {}
-        self._function_types = function_types or {}
+        self.sandbox: bool = sandbox
+        self.type_aliases: dict[str, Ty] = dict(thir.type_aliases)
         self.main: Any = None
+        self._control = ControlIR()
         self.builder: Any = None
         self._runtime: dict[str, Any] = {}
         self._extern_values: dict[str, Any] = {}
@@ -175,10 +275,12 @@ class Lowerer(
         self._poison_count = 0
         self._string_count = 0
         self._function_counter = 0
-        self._scopes: list[dict[str, Binding]] = [{}]
-        self._captures: dict[str, Binding] = {}
-        self._globals: dict[str, Binding] = {}
-        self._top_level: dict[int, FunctionInfo] = {}
+        self._scopes: list[dict[DeclId, Binding]] = [{}]
+        self._captures: dict[DeclId, Binding] = {}
+        self._globals: dict[BindingKey, Binding] = {}
+        self._class_keys: dict[str, BindingKey] = {}
+        self._interface_decls: dict[str, DeclId] = {}
+        self._top_level: dict[FnId, FunctionInfo] = {}
         self._class_names: set[str] = set()
         self._classes: dict[str, ClassLayout] = {}
         self._local_class_counter = 0
@@ -186,29 +288,31 @@ class Lowerer(
         self._return_type_desc = TypeDesc(ValueType.NIL)
         self._in_init = False
         self._method_class: str | None = None
-        self._analysis = CaptureAnalysis({}, frozenset())
         self._type_subst: dict[str, Ty] = {}
         self._enum_layouts: dict[str, Any] = {}
         self._enum_names: dict[str, Any] = {}
         self._cleanup_stack: list[CleanupContext] = []
         self._loop_stack: list[LoopContext] = []
-        self._emitting_finally: set[int] = set()
         self._handler_exception: Any | None = None
         self._list_expected_element: Ty | None = None
         self._map_expected_key: Ty | None = None
         self._map_expected_value: Ty | None = None
-        self._generic_fns: dict[str, Function] = {}
-        self._generic_fn_cache: dict[tuple[str, tuple[str, ...]], FunctionInfo] = {}
+        self._generic_fns: dict[DeclId, TFunction] = {}
+        self._generic_fn_cache: dict[tuple[FnId, tuple[Ty, ...]], FunctionInfo] = {}
+        self._generic_symbols: dict[str, DeclId] = {}
         self._generic_class_layouts: dict[str, ClassLayout] = {}
         self._generic_class_by_source: dict[str, list[ClassLayout]] = {}
-        self._generic_class_nodes: dict[str, Class] = {}
+        self._generic_class_nodes: dict[str, TClass] = {}
         self._generic_descriptors: dict[str, Any] = {}
         self._interface_ids: dict[str, int] = {}
-        self._interface_nodes: dict[str, Interface] = {}
+        self._interface_nodes: dict[str, Any] = {}
         self._interface_method_names: dict[str, tuple[str, ...]] = {}
         self._interface_method_infos: dict[str, dict[str, FunctionInfo]] = {}
         self._interface_default_closures: dict[str, dict[str, Value]] = {}
-        self._interface_default_globals: dict[str, dict[str, Any]] = {}
+        self._interface_default_globals: dict[DeclId, dict[str, Any]] = {}
+        # Nome global cujas leituras são todas `Any`: é dinâmico, então qualquer
+        # redeclaração cabe no slot (não há leitura tipada para divergir).
+        self._global_reads_all_any: dict[DeclId, bool] = {}
         self._interface_thunks: dict[tuple[str, str], Any] = {}
         self._emitted_generic_classes: set[str] = set()
         self._pending_generic_classes: list[ClassLayout] = []
@@ -221,8 +325,9 @@ class Lowerer(
 
     # --- programa ---
 
-    def lower(self, statements: list[Stmt]) -> None:
-        self._analysis = analyze_captures(statements)
+    def lower(self) -> None:
+        statements = self.thir.statements
+        self._global_reads_all_any = _global_reads_all_any(self.thir)
         self._prepare_generics(statements)
         self._prepare_enums(statements)
         self._prepare_exception_classes()
@@ -232,6 +337,7 @@ class Lowerer(
         self._prepare_interface_signatures()
         self._predeclare_functions(statements)
 
+        self._control.reset()
         main = llvm_ir.define_main(self.module)
         self.main = main
         self._function_ir = main
@@ -239,7 +345,7 @@ class Lowerer(
         self._scopes = [{}]
         self._captures = {}
         self._cleanup_stack = []
-        self.builder = llvm_ir.builder(llvm_ir.block_of(main, "entry"))
+        self.builder = llvm_ir.builder(self._control.new_block(main, "entry"))
         init_path = llvm_ir.cstring_pointer(self.builder, self._cstring(self.source_path))
         self.builder.call(
             self._function("lox_init", _VOID, [_I8_PTR, _I32, llvm_ir.pointer_pointer()]),
@@ -256,20 +362,21 @@ class Lowerer(
             if self._function_ir is self.main:
                 self._drain_pending_generic_classes()
 
-        if self.entry is not None and not self.builder.block.is_terminated:
-            self._call_entry(self.entry)
+        if self.thir.entry is not None and not self.builder.block.is_terminated:
+            self._call_entry(self.thir.entry)
 
         if not self.builder.block.is_terminated:
             self.builder.ret(llvm_ir.constant(_I32, 0))
         self._seal_blocks(main)
 
         for statement in statements:
-            if not isinstance(statement, Function) or statement.type_params:
+            if not isinstance(statement, Function) or statement.fn.type_params:
                 continue
-            info = self._top_level[id(statement)]
-            self._emit_function(info, statement, ())
+            info = self._top_level[statement.fn.id]
+            self._emit_function(info, statement.fn, ())
+        self._control.verify_all()
 
-    def _call_entry(self, entry: Function) -> None:
+    def _call_entry(self, entry: FnId) -> None:
         """Chama o `main -> Result` do arquivo de entrada (ADR-0148).
 
         O entry é uma função de topo sem capturas: o closure tem env nulo e o símbolo
@@ -277,19 +384,19 @@ class Lowerer(
         `Err` delega ao runtime (`error[R1016]: <msg>` + exit 70), com os mesmos bytes
         do tree-walk.
         """
-        info = self._top_level.get(id(entry))
+        info = self._top_level.get(entry)
         if info is None:
-            raise _unsupported("Entry point 'main'", entry.name.line)
+            raise _unsupported("Entry point 'main'", self._decl_line(entry))
 
-        self._set_call_site(entry.name)
+        self._set_call_site(self._decl_span(entry))
         result = self.builder.call(info.ir, [llvm_ir.null_pointer()])
         is_err = self.builder.call(
             self._function("lox_enum_variant_index", _INT, [_I8_PTR, _I8_PTR]),
             [result, self._cstring_ptr("Err")],
         )
         failed = self.builder.icmp_signed("!=", is_err, llvm_ir.constant(_INT, 0))
-        error_block = llvm_ir.append_block(self._function_ir, "entry.err")
-        ok_block = llvm_ir.append_block(self._function_ir, "entry.ok")
+        error_block = self._control.new_block(self._function_ir, "entry.err")
+        ok_block = self._control.new_block(self._function_ir, "entry.ok")
         self.builder.cbranch(failed, error_block, ok_block)
 
         self.builder = llvm_ir.builder(error_block)
@@ -303,11 +410,11 @@ class Lowerer(
 
     # --- statements ---
 
-    def _stmt(self, stmt: Stmt) -> None:
+    def _stmt(self, stmt: TStmt) -> None:
         if isinstance(stmt, Block):
             self._scopes.append({})
             try:
-                for inner in stmt.statements:
+                for inner in stmt.body:
                     if self.builder.block.is_terminated:
                         break
                     self._stmt(inner)
@@ -320,15 +427,17 @@ class Lowerer(
         elif isinstance(stmt, Continue):
             self._loop_transfer(stmt, "continue")
         elif isinstance(stmt, Function):
-            if stmt.type_params:
+            fn = stmt.fn
+            if fn.type_params:
+                self._generic_fns[fn.id] = fn
                 return
-            info = self._top_level.get(id(stmt))
+            info = self._top_level.get(fn.id)
             if info is not None:
-                self._define_top_level_function(stmt, info)
+                self._define_top_level_function(fn, info)
             else:
-                self._local_function(stmt)
+                self._local_function(fn)
         elif isinstance(stmt, Class):
-            self._class_declaration(stmt)
+            self._class_declaration(stmt.klass)
         elif isinstance(stmt, Interface):
             # Tipo apagado em runtime; defaults são emitidos no bootstrap.
             return
@@ -346,7 +455,7 @@ class Lowerer(
         elif isinstance(stmt, Destructure):
             self._destructure(stmt)
         elif isinstance(stmt, EnumDecl):
-            self._enum_decl(stmt)
+            self._enum_decl(stmt.enum)
         elif isinstance(stmt, Try):
             self._try(stmt)
         elif isinstance(stmt, Raise):
@@ -358,13 +467,13 @@ class Lowerer(
 
     def _if(self, stmt: If) -> None:
         condition = self._truthy(self._expr(stmt.condition))
-        then_block = llvm_ir.append_block(self._function_ir, "if.then")
-        end_block = llvm_ir.append_block(self._function_ir, "if.end")
+        then_block = self._control.new_block(self._function_ir, "if.then")
+        end_block = self._control.new_block(self._function_ir, "if.end")
 
         if stmt.else_branch is None:
             else_block = end_block
         else:
-            else_block = llvm_ir.append_block(self._function_ir, "if.else")
+            else_block = self._control.new_block(self._function_ir, "if.else")
 
         self.builder.cbranch(condition, then_block, else_block)
 
@@ -385,35 +494,43 @@ class Lowerer(
         """Emite os `finally` ativos sem consumir a pilha léxica.
 
         `limit` é a profundidade do laço alvo: um `break`/`continue` só roda os
-        `finally` abertos dentro dele. O `id` do contexto em emissão evita que um
+        `finally` abertos dentro dele. A flag `emitting` do contexto evita que um
         `break`/`return` dentro do próprio `finally` o emita de novo.
         """
         for cleanup in reversed(self._cleanup_stack[limit:]):
-            if id(cleanup) in self._emitting_finally:
+            if cleanup.emitting:
                 continue
+            if not cleanup.unwound:
+                cleanup.unwound = True
+                self._control.pop_cleanup()
             if cleanup.frame is not None:
                 self.builder.call(
                     self._function("lox_try_pop", _VOID, [_I8_PTR]),
                     [cleanup.frame],
+                )
+            if cleanup.handler is not None:
+                self.builder.call(
+                    self._function("lox_handler_pop", _VOID, [_I8_PTR]),
+                    [cleanup.handler],
                 )
             if cleanup.finally_body is not None:
                 # O `finally` é léxico: o corpo do `try` já saiu de escopo. Sem
                 # truncar, o `depth` gravado pelo resolver aponta para o slot errado.
                 saved_scopes = self._scopes
                 self._scopes = self._scopes[: cleanup.scopes_depth]
-                self._emitting_finally.add(id(cleanup))
+                cleanup.emitting = True
                 try:
                     self._lower_finally_body(cleanup.finally_body)
                 finally:
                     self._scopes = saved_scopes
-                    self._emitting_finally.discard(id(cleanup))
+                    cleanup.emitting = False
                 if self.builder.block.is_terminated:
                     return True
         return False
 
     def _loop_transfer(self, stmt: Break | Continue, kind: str) -> None:
         if not self._loop_stack:
-            raise _unsupported(kind, stmt.keyword.line)
+            raise _unsupported(kind, self._line(stmt.span))
 
         context = self._loop_stack[-1]
         target = context.break_block if kind == "break" else context.continue_block
@@ -422,9 +539,9 @@ class Lowerer(
         self.builder.branch(target)
 
     def _while(self, stmt: While) -> None:
-        header = llvm_ir.append_block(self._function_ir, "while.cond")
-        body = llvm_ir.append_block(self._function_ir, "while.body")
-        end = llvm_ir.append_block(self._function_ir, "while.end")
+        header = self._control.new_block(self._function_ir, "while.cond")
+        body = self._control.new_block(self._function_ir, "while.body")
+        end = self._control.new_block(self._function_ir, "while.end")
 
         self.builder.branch(header)
         self.builder = llvm_ir.builder(header)
@@ -472,13 +589,6 @@ class Lowerer(
                 )
             case ValueType.CLASS | ValueType.INSTANCE:
                 if value.ty is ValueType.INSTANCE:
-                    exception = self._exception_text(value)
-                    if exception is not None:
-                        self.builder.call(
-                            self._function("lox_print_str", _VOID, [_I8_PTR]),
-                            [exception.llvm],
-                        )
-                        return
                     # O nome concreto vem do descritor: um valor de interface não
                     # carrega `class_name` estático.
                     self.builder.call(
@@ -503,9 +613,9 @@ class Lowerer(
 
     def _print_optional(self, value: Value) -> None:
         tag = self._optional_tag(value)
-        some = llvm_ir.append_block(self._function_ir, "opt.print.some")
-        nothing = llvm_ir.append_block(self._function_ir, "opt.print.nil")
-        end = llvm_ir.append_block(self._function_ir, "opt.print.end")
+        some = self._control.new_block(self._function_ir, "opt.print.some")
+        nothing = self._control.new_block(self._function_ir, "opt.print.nil")
+        end = self._control.new_block(self._function_ir, "opt.print.end")
         self.builder.cbranch(tag, some, nothing)
 
         self.builder = llvm_ir.builder(nothing)
@@ -520,7 +630,7 @@ class Lowerer(
 
     # --- expressões ---
 
-    def _expr(self, expr: Expr) -> Value:
+    def _expr(self, expr: TExpr) -> Value:
         if isinstance(expr, Variable):
             return self._variable(expr)
         if isinstance(expr, Assign):
@@ -539,8 +649,6 @@ class Lowerer(
             return self._as_expr(expr)
         if isinstance(expr, Literal):
             return self._literal(expr)
-        if isinstance(expr, Grouping):
-            return self._expr(expr.expression)
         if isinstance(expr, Unary):
             return self._unary(expr)
         if isinstance(expr, Binary):
@@ -597,11 +705,11 @@ class Lowerer(
         raise _unsupported("Literal", None)
 
     def _unary(self, expr: Unary) -> Value:
-        operand = self._expr(expr.right)
-        line = expr.operator.line
-        column = expr.operator.column
+        operand = self._expr(expr.operand)
+        line = self._line(expr.op_span)
+        column = self._column(expr.op_span)
 
-        match expr.operator.type:
+        match expr.op:
             case TokenType.MINUS:
                 if operand.ty is ValueType.ANY and not operand.optional:
                     boxed = self._box_value(operand, line)
@@ -682,13 +790,13 @@ class Lowerer(
                     self.builder.xor(operand.llvm, llvm_ir.constant(_INT, -1)),
                 )
 
-        raise _unsupported(f"Unary operator '{expr.operator.lexeme}'", line)
+        raise _unsupported(f"Unary operator '{expr.op.name}'", line)
 
     def _binary(self, expr: Binary) -> Value:
         left = self._expr(expr.left)
         right = self._expr(expr.right)
-        operator = expr.operator
-        line = operator.line
+        op_span = expr.op_span
+        line = self._line(op_span)
 
         # `Any` é o escape dinâmico: o checker aceita as operações e o runtime
         # decide pela tag, como o tree-walk. `==`/`!=` já têm caminho próprio.
@@ -696,50 +804,52 @@ class Lowerer(
             (left.ty is ValueType.ANY or right.ty is ValueType.ANY)
             and not left.optional
             and not right.optional
-            and operator.type not in (TokenType.EQUAL_EQUAL, TokenType.NOT_EQUAL)
+            and expr.op not in (TokenType.EQUAL_EQUAL, TokenType.NOT_EQUAL)
         ):
-            return self._any_operator(left, right, operator)
+            return self._any_operator(left, right, expr.op, op_span)
 
-        match operator.type:
+        match expr.op:
             case TokenType.PLUS:
-                return self._arithmetic(left, right, "add", "fadd", operator.type, operator)
+                return self._arithmetic(left, right, "add", "fadd", expr.op, op_span)
             case TokenType.MINUS:
-                return self._arithmetic(left, right, "sub", "fsub", operator.type, operator)
+                return self._arithmetic(left, right, "sub", "fsub", expr.op, op_span)
             case TokenType.STAR:
-                return self._arithmetic(left, right, "mul", "fmul", operator.type, operator)
+                return self._arithmetic(left, right, "mul", "fmul", expr.op, op_span)
             case TokenType.SLASH:
-                return self._float_division(left, right, operator)
+                return self._float_division(left, right, op_span)
             case TokenType.SLASH_SLASH:
-                return self._integer_division(left, right, operator)
+                return self._integer_division(left, right, op_span)
             case TokenType.PERCENT:
-                return self._modulo(left, right, operator)
+                return self._modulo(left, right, op_span)
             case (
                 TokenType.LESS | TokenType.LESS_EQUAL | TokenType.GREATER | TokenType.GREATER_EQUAL
             ):
-                return self._comparison(left, right, operator.type, operator)
+                return self._comparison(left, right, expr.op, op_span)
             case TokenType.EQUAL_EQUAL | TokenType.NOT_EQUAL:
-                return self._equality(left, right, operator.type)
+                return self._equality(left, right, expr.op)
             case TokenType.STAR_STAR:
-                return self._power(left, right, operator)
+                return self._power(left, right, op_span)
             case TokenType.AMPERSAND:
-                return self._bitwise(left, right, "and", operator)
+                return self._bitwise(left, right, "and", op_span)
             case TokenType.PIPE:
-                return self._bitwise(left, right, "or", operator)
+                return self._bitwise(left, right, "or", op_span)
             case TokenType.CARET:
-                return self._bitwise(left, right, "xor", operator)
+                return self._bitwise(left, right, "xor", op_span)
             case TokenType.LESS_LESS:
-                return self._shift(left, right, 0, operator)
+                return self._shift(left, right, SHIFT_OP_LEFT, op_span)
             case TokenType.GREATER_GREATER:
-                return self._shift(left, right, 1, operator)
+                return self._shift(left, right, SHIFT_OP_RIGHT, op_span)
             case TokenType.GREATER_GREATER_GREATER:
-                return self._shift(left, right, 2, operator)
+                return self._shift(left, right, SHIFT_OP_RIGHT_LOGICAL, op_span)
 
-        raise _unsupported(f"Binary operator '{operator.lexeme}'", line)
+        raise _unsupported(f"Binary operator '{expr.op.name}'", line)
 
-    def _any_operator(self, left: Value, right: Value, operator: Token) -> Value:
+    def _any_operator(
+        self, left: Value, right: Value, operator: TokenType, op_span: Span | None
+    ) -> Value:
         """Operador binário com pelo menos um operando `Any` (L6 dinâmico)."""
-        line = operator.line
-        column = operator.column
+        line = self._line(op_span)
+        column = self._column(op_span)
         boxed_left = self._box_value(left, line)
         boxed_right = self._box_value(right, line)
         left_tag = self.builder.extract_value(boxed_left.llvm, 0)
@@ -747,18 +857,18 @@ class Lowerer(
         right_tag = self.builder.extract_value(boxed_right.llvm, 0)
         right_payload = self.builder.extract_value(boxed_right.llvm, 1)
 
-        if operator.type in (
+        if operator in (
             TokenType.LESS,
             TokenType.LESS_EQUAL,
             TokenType.GREATER,
             TokenType.GREATER_EQUAL,
         ):
             comparison_op = {
-                TokenType.LESS: 0,
-                TokenType.LESS_EQUAL: 1,
-                TokenType.GREATER: 2,
-                TokenType.GREATER_EQUAL: 3,
-            }[operator.type]
+                TokenType.LESS: COMPARE_OP_LESS,
+                TokenType.LESS_EQUAL: COMPARE_OP_LESS_EQUAL,
+                TokenType.GREATER: COMPARE_OP_GREATER,
+                TokenType.GREATER_EQUAL: COMPARE_OP_GREATER_EQUAL,
+            }[operator]
             call = self.builder.call(
                 self._function(
                     "lox_any_compare",
@@ -781,22 +891,22 @@ class Lowerer(
             )
 
         op = {
-            TokenType.PLUS: 0,
-            TokenType.MINUS: 1,
-            TokenType.STAR: 2,
-            TokenType.SLASH: 3,
-            TokenType.SLASH_SLASH: 4,
-            TokenType.PERCENT: 5,
-            TokenType.STAR_STAR: 6,
-            TokenType.AMPERSAND: 7,
-            TokenType.PIPE: 8,
-            TokenType.CARET: 9,
-            TokenType.LESS_LESS: 10,
-            TokenType.GREATER_GREATER: 11,
-            TokenType.GREATER_GREATER_GREATER: 12,
-        }.get(operator.type)
+            TokenType.PLUS: BINARY_OP_PLUS,
+            TokenType.MINUS: BINARY_OP_MINUS,
+            TokenType.STAR: BINARY_OP_STAR,
+            TokenType.SLASH: BINARY_OP_SLASH,
+            TokenType.SLASH_SLASH: BINARY_OP_SLASH_SLASH,
+            TokenType.PERCENT: BINARY_OP_PERCENT,
+            TokenType.STAR_STAR: BINARY_OP_STAR_STAR,
+            TokenType.AMPERSAND: BINARY_OP_AMPERSAND,
+            TokenType.PIPE: BINARY_OP_PIPE,
+            TokenType.CARET: BINARY_OP_CARET,
+            TokenType.LESS_LESS: BINARY_OP_LESS_LESS,
+            TokenType.GREATER_GREATER: BINARY_OP_GREATER_GREATER,
+            TokenType.GREATER_GREATER_GREATER: BINARY_OP_GREATER_GREATER_GREATER,
+        }.get(operator)
         if op is None:
-            raise _unsupported(f"Binary operator '{operator.lexeme}' on Any", line)
+            raise _unsupported(f"Binary operator '{operator.name}' on Any", line)
         call = self.builder.call(
             self._function(
                 "lox_any_binary",
@@ -815,9 +925,9 @@ class Lowerer(
         )
         return Value(ValueType.ANY, call)
 
-    def _power(self, left: Value, right: Value, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _power(self, left: Value, right: Value, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -863,9 +973,9 @@ class Lowerer(
         )
         return Value(ValueType.INT, llvm_ir.constant(_INT, 0))
 
-    def _bitwise(self, left: Value, right: Value, op: str, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _bitwise(self, left: Value, right: Value, op: str, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -895,9 +1005,9 @@ class Lowerer(
         }[op]
         return Value(ValueType.INT, operation(left.llvm, right.llvm))
 
-    def _shift(self, left: Value, right: Value, kind: int, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _shift(self, left: Value, right: Value, kind: int, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -939,10 +1049,10 @@ class Lowerer(
         integer_op: str,
         float_op: str,
         operator: TokenType,
-        token: Token,
+        op_span: Span | None,
     ) -> Value:
-        line = token.line
-        column = token.column
+        line = self._line(op_span)
+        column = self._column(op_span)
         message = _OPERAND_MESSAGES[operator]
         left = self._unwrap_operand(left, line, message, column=column, code=Code.RUNTIME_OPERANDS)
         right = self._unwrap_operand(
@@ -989,9 +1099,9 @@ class Lowerer(
         )
         return Value(ValueType.INT, llvm_ir.constant(_INT, 0))
 
-    def _float_division(self, left: Value, right: Value, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _float_division(self, left: Value, right: Value, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -1027,9 +1137,9 @@ class Lowerer(
         )
         return Value(ValueType.FLOAT, call)
 
-    def _integer_division(self, left: Value, right: Value, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _integer_division(self, left: Value, right: Value, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -1066,9 +1176,9 @@ class Lowerer(
         )
         return Value(ValueType.INT, call)
 
-    def _modulo(self, left: Value, right: Value, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _modulo(self, left: Value, right: Value, op_span: Span | None) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         left = self._unwrap_operand(
             left,
             line,
@@ -1118,9 +1228,11 @@ class Lowerer(
         )
         return Value(ValueType.INT, llvm_ir.constant(_INT, 0))
 
-    def _comparison(self, left: Value, right: Value, operator: TokenType, token: Token) -> Value:
-        line = token.line
-        column = token.column
+    def _comparison(
+        self, left: Value, right: Value, operator: TokenType, op_span: Span | None
+    ) -> Value:
+        line = self._line(op_span)
+        column = self._column(op_span)
         predicates = {
             TokenType.LESS: "<",
             TokenType.LESS_EQUAL: "<=",
@@ -1332,6 +1444,19 @@ class Lowerer(
             return value.llvm
         return self.builder.sitofp(value.llvm, _FLOAT)
 
+    def _value_inside_cleanup(self, llvm_value: Any) -> bool:
+        """O valor foi definido num bloco protegido por cleanup (C6 na saída)?
+
+        Só blocos registrados no control IR têm profundidade confiável; blocos criados
+        fora dele também ficam fora do C6 do verificador, então não forçam spill.
+        """
+        parent = getattr(llvm_value, "parent", None)
+        if parent is None:
+            return False
+        function = self._control.function_for(parent.function)
+        block = function.block_map.get(parent)
+        return block is not None and block.cleanup_depth > 0
+
     def _return(self, stmt: Return) -> None:
         value: Value | None
         if stmt.value is None:
@@ -1342,30 +1467,45 @@ class Lowerer(
             else:
                 raise BackendError(
                     "Returning nil from a non-Nil function is not supported by the backend yet.",
-                    stmt.keyword.line,
+                    self._line(stmt.span),
                     code=Code.BACKEND_UNSUPPORTED,
                 )
         else:
-            value = self._coerce(self._expr(stmt.value), self._return_type_desc, stmt.keyword.line)
+            value = self._coerce(
+                self._expr(stmt.value),
+                self._return_type_desc,
+                self._line(stmt.span),
+                source=stmt.value,
+            )
             if self._return_type_desc.ty is ValueType.NIL:
                 value = None
 
         # O valor é avaliado antes do finally (semântica do tree-walk); o `ret` só
-        # acontece depois de desempilhar os frames e rodar os cleanups ativos.
+        # acontece depois de desempilhar os frames e rodar os cleanups ativos. Quando
+        # há cleanup ativo, o valor pode ter sido definido dentro dele (ex.: leitura de
+        # campo no `except`, em profundidade 2); o `ret` roda em profundidade 0 e o C6
+        # rejeitaria o SSA. Spill/reload atravessa a fronteira por memória, não por SSA.
+        slot = None
+        if value is not None and self._value_inside_cleanup(value.llvm):
+            slot = self.builder.alloca(value.llvm.type, name="ret.spill")
+            self.builder.store(value.llvm, slot)
+
         if self._run_cleanups():
             return
 
         self._stack_leave()
         if value is None:
             self.builder.ret_void()
+        elif slot is not None:
+            self.builder.ret(self.builder.load(slot))
         else:
             self.builder.ret(value.llvm)
 
     def _conditional(self, expr: Conditional) -> Value:
         condition = self._truthy(self._expr(expr.condition))
-        then_block = llvm_ir.append_block(self._function_ir, "cond.then")
-        else_block = llvm_ir.append_block(self._function_ir, "cond.else")
-        end_block = llvm_ir.append_block(self._function_ir, "cond.end")
+        then_block = self._control.new_block(self._function_ir, "cond.then")
+        else_block = self._control.new_block(self._function_ir, "cond.else")
+        end_block = self._control.new_block(self._function_ir, "cond.end")
         self.builder.cbranch(condition, then_block, else_block)
 
         self.builder = llvm_ir.builder(then_block)
@@ -1464,14 +1604,14 @@ class Lowerer(
             return TypeDesc(ValueType.INSTANCE)
 
         raise BackendError(
-            f"Ternary branches are {left.ty.name} and {right.ty.name}; "
+            f"Ternary branches are {desc_name(left.desc)} and {desc_name(right.desc)}; "
             "union types are not supported by the backend yet.",
             line,
             code=Code.BACKEND_UNSUPPORTED,
         )
 
     def _logical(self, expr: Logical) -> Value:
-        if expr.operator.type is TokenType.QUESTION_QUESTION:
+        if expr.op is TokenType.QUESTION_QUESTION:
             return self._coalesce(expr)
         return self._short_circuit(expr)
 
@@ -1481,7 +1621,7 @@ class Lowerer(
             # `Any` carrega o próprio nil na tag: a otimização "não-opcional logo
             # não-nil" não vale e o lado direito não é morto.
             return self._coalesce_any(left, expr)
-        if self.types.get(expr.right) is TY_NIL:
+        if expr.right.storage_ty is TY_NIL:
             # `a ?? nil` é o próprio `a`: nil ou o valor, sem mudar a
             # representação (importante para a sentinela de função).
             return left
@@ -1499,11 +1639,11 @@ class Lowerer(
                 return left
             return self._expr(expr.right)
 
-        coalesced = self.types.get(expr)
+        coalesced = expr.storage_ty
         coalesced_desc: TypeDesc | None = None
         if coalesced is not None:
             try:
-                coalesced_desc = self._type_desc(coalesced, expr.operator.line)
+                coalesced_desc = self._type_desc(coalesced, self._line(expr.op_span))
             except BackendError:
                 # União de não-escalares (E4001 declarado): o caminho opcional
                 # abaixo ainda tenta coagir o direito e recusa com a mensagem.
@@ -1530,9 +1670,9 @@ class Lowerer(
         result_optional = coalesced_desc is not None and coalesced_desc.optional
         optional_struct = TypeDesc(inner.ty, inner.fn, True, inner.class_name, inner.interface_name)
 
-        some = llvm_ir.append_block(self._function_ir, "coalesce.some")
-        nothing = llvm_ir.append_block(self._function_ir, "coalesce.nil")
-        end = llvm_ir.append_block(self._function_ir, "coalesce.end")
+        some = self._control.new_block(self._function_ir, "coalesce.some")
+        nothing = self._control.new_block(self._function_ir, "coalesce.nil")
+        end = self._control.new_block(self._function_ir, "coalesce.end")
         self.builder.cbranch(self._optional_tag(left), some, nothing)
 
         self.builder = llvm_ir.builder(some)
@@ -1552,18 +1692,18 @@ class Lowerer(
                 else:
                     right_llvm = self._some(
                         optional_struct,
-                        self._coerce(right_value, inner, expr.operator.line),
+                        self._coerce(right_value, inner, self._line(expr.op_span)),
                     ).llvm
             else:
                 right_llvm = self._coerce(
                     right_value,
                     inner,
-                    expr.operator.line,
+                    self._line(expr.op_span),
                 ).llvm
         except BackendError:
             raise _unsupported(
                 "Coalesce with different types",
-                expr.operator.line,
+                self._line(expr.op_span),
             ) from None
         self.builder.branch(end)
         nothing_end = self.builder.block
@@ -1589,9 +1729,9 @@ class Lowerer(
         )
 
     def _coalesce_any(self, left: Value, expr: Logical) -> Value:
-        some = llvm_ir.append_block(self._function_ir, "coalesce.some")
-        nothing = llvm_ir.append_block(self._function_ir, "coalesce.nil")
-        end = llvm_ir.append_block(self._function_ir, "coalesce.end")
+        some = self._control.new_block(self._function_ir, "coalesce.some")
+        nothing = self._control.new_block(self._function_ir, "coalesce.nil")
+        end = self._control.new_block(self._function_ir, "coalesce.end")
 
         if left.ty is ValueType.ANY:
             tag = self.builder.extract_value(left.llvm, 0)
@@ -1599,7 +1739,7 @@ class Lowerer(
             some_value = left
         else:
             present = self._optional_tag(left)
-            some_value = self._box_value(self._optional_payload(left), expr.operator.line)
+            some_value = self._box_value(self._optional_payload(left), self._line(expr.op_span))
         self.builder.cbranch(present, some, nothing)
 
         self.builder = llvm_ir.builder(some)
@@ -1607,7 +1747,7 @@ class Lowerer(
         some_end = self.builder.block
 
         self.builder = llvm_ir.builder(nothing)
-        right = self._box_value(self._expr(expr.right), expr.operator.line)
+        right = self._box_value(self._expr(expr.right), self._line(expr.op_span))
         self.builder.branch(end)
         nothing_end = self.builder.block
 
@@ -1621,7 +1761,7 @@ class Lowerer(
         return Value(ValueType.ANY, merged)
 
     def _short_circuit(self, expr: Logical) -> Value:
-        operator = expr.operator.type
+        operator = expr.op
         left = self._expr(expr.left)
         if left.ty is ValueType.NIL:
             # Só `nil` é falsy: `nil and x` é nil; `nil or x` é x.
@@ -1641,8 +1781,8 @@ class Lowerer(
 
         condition = self._truthy(left)
         short_block = self.builder.block
-        right_block = llvm_ir.append_block(self._function_ir, "logical.right")
-        end_block = llvm_ir.append_block(self._function_ir, "logical.end")
+        right_block = self._control.new_block(self._function_ir, "logical.right")
+        end_block = self._control.new_block(self._function_ir, "logical.end")
 
         if operator is TokenType.AND:
             self.builder.cbranch(condition, right_block, end_block)
@@ -1656,7 +1796,7 @@ class Lowerer(
         if left.ty is ValueType.ANY:
             # O checker tipa o resultado como `Any`; encaixa o direito e funde dois
             # agregados (o esquerdo já é `{tag, payload}`).
-            right = self._box_value(right, expr.operator.line)
+            right = self._box_value(right, self._line(expr.op_span))
             common = TypeDesc(ValueType.ANY)
         elif left.optional:
             common = left.desc
@@ -1664,9 +1804,9 @@ class Lowerer(
             if not self._compatible(right.desc, inner):
                 raise _unsupported(
                     "and/or with an optional left operand and an incompatible right",
-                    expr.operator.line,
+                    self._line(expr.op_span),
                 )
-            right = self._coerce(right, common, expr.operator.line)
+            right = self._coerce(right, common, self._line(expr.op_span))
         elif left.desc.same_as(right.desc):
             common = left.desc
         else:
@@ -1681,10 +1821,10 @@ class Lowerer(
 
         if common is None:
             raise BackendError(
-                f"Operands of '{expr.operator.lexeme}' are {left.ty.name} and "
-                f"{right.ty.name}; union types are not supported by the backend "
+                f"Operands of '{operator.name.lower()}' are {desc_name(left.desc)} and "
+                f"{desc_name(right.desc)}; union types are not supported by the backend "
                 "yet.",
-                expr.operator.line,
+                self._line(expr.op_span),
             )
 
         if not right_open:
@@ -1718,9 +1858,9 @@ class Lowerer(
             case ValueType.ANY:
                 tag = self.builder.extract_value(value.llvm, 0)
                 payload = self.builder.extract_value(value.llvm, 1)
-                is_nil = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, 0))
+                is_nil = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_NIL))
                 is_false = self.builder.and_(
-                    self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, 3)),
+                    self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_BOOL)),
                     self.builder.icmp_signed("==", payload, llvm_ir.constant(_INT, 0)),
                 )
                 return self.builder.not_(self.builder.or_(is_nil, is_false))
@@ -1752,7 +1892,7 @@ class Lowerer(
 
     def _poison(
         self,
-        target: Token | int,
+        target: Token | int | Span | None,
         message: str,
         *,
         column: int = 0,
@@ -1764,9 +1904,14 @@ class Lowerer(
         espelhar o erro que o tree-walk levantaria em runtime (mesmo ponto, mesma
         família), senão o stderr do binário diverge do interpretado e o I1 quebra.
         """
-        if isinstance(target, Token):
+        if isinstance(target, Span):
+            line = target.start.line
+            column = target.start.column or 0
+        elif isinstance(target, Token):
             line = target.line
             column = target.column
+        elif target is None:
+            line = 0
         else:
             line = target
         function = self._panic_function()
@@ -1784,7 +1929,7 @@ class Lowerer(
         )
         self.builder.unreachable()
 
-        block = llvm_ir.append_block(self._function_ir, f"poison{self._poison_count}")
+        block = self._control.new_block(self._function_ir, f"poison{self._poison_count}")
         self._poison_count += 1
         self.builder = llvm_ir.builder(block)
 
@@ -1809,6 +1954,15 @@ class Lowerer(
         if function is None:
             function = llvm_ir.declare(self.module, name, result, params)
             self._runtime[name] = function
+        # `llvm_ir.declare` devolve a primeira declaração do módulo. Duas assinaturas
+        # para o mesmo símbolo (o caso do `lox_list_push`) passariam silenciosas; o
+        # gate estático pega o header, esta guarda pega o lowering.
+        expected = str(llvm_ir.function_type(result, params))
+        if str(function.function_type) != expected:
+            raise BackendError(
+                f"runtime symbol '{name}' declared as {expected}, "
+                f"but the module already has {function.function_type}"
+            )
         return function
 
     def _trace_string(self, text: str, kind: str) -> Any:
@@ -1844,21 +1998,36 @@ class Lowerer(
         )
 
     def _stack_enter_class(self, layout: ClassLayout) -> None:
-        token = layout.decl_token
-        if token is None:
+        span = layout.decl_token
+        if span is None:
             self._emit_stack_enter(layout.display, self.source_path, 0, 1)
             return
-        self._emit_stack_enter(layout.display, token.file, token.line, token.column)
-
-    def _set_call_site(self, token: Token) -> None:
-        """Grava o call site para o prologue do chamado (lido em `lox_stack_enter`)."""
-        file_ptr = llvm_ir.cstring_pointer(
-            self.builder,
-            self._trace_string(token.file or self.source_path, "file"),
+        self._emit_stack_enter(
+            layout.display,
+            span.file,
+            span.start.line,
+            span.start.column or 0,
         )
+
+    def _set_call_site(self, span: Span | None) -> None:
+        """Grava o call site para o prologue do chamado (lido em `lox_stack_enter`)."""
+        if span is None:
+            file_ptr = llvm_ir.cstring_pointer(
+                self.builder,
+                self._trace_string(self.source_path, "file"),
+            )
+            line = 0
+            column = 0
+        else:
+            file_ptr = llvm_ir.cstring_pointer(
+                self.builder,
+                self._trace_string(span.file or self.source_path, "file"),
+            )
+            line = span.start.line
+            column = span.start.column or 0
         self.builder.store(file_ptr, self._call_file_global)
-        self.builder.store(llvm_ir.constant(_I32, token.line), self._call_line_global)
-        self.builder.store(llvm_ir.constant(_I32, max(1, token.column)), self._call_column_global)
+        self.builder.store(llvm_ir.constant(_I32, line), self._call_line_global)
+        self.builder.store(llvm_ir.constant(_I32, max(1, column)), self._call_column_global)
 
     def _restore_call_site(self) -> None:
         """Devolve o call site do frame atual (ctor → init, após inicializadores)."""
@@ -1869,33 +2038,43 @@ class Lowerer(
 
 
 def lower_program(
-    statements: list[Stmt],
+    module: TModule,
     *,
-    types: dict[Expr, Ty],
-    depths: dict[Expr, int],
-    flow_types: dict[Expr, Ty] | None = None,
-    generic_instances: Any = None,
-    generic_classes: Any = None,
-    generic_class_sites: Any = None,
-    type_aliases: dict[str, Ty] | None = None,
-    function_types: dict[Any, Any] | None = None,
     source_path: str = "<lox>",
     debug: bool = False,
-    entry: Function | None = None,
+    sandbox: bool = False,
 ) -> Any:
-    module = llvm_ir.new_module()
+    ir_module = llvm_ir.new_module()
     Lowerer(
-        module,
-        types=types,
-        depths=depths,
-        flow_types=flow_types,
-        generic_instances=generic_instances,
-        generic_classes=generic_classes,
-        generic_class_sites=generic_class_sites,
-        type_aliases=type_aliases,
-        function_types=function_types,
+        ir_module,
+        thir=module,
         source_path=source_path,
         debug=debug,
-        entry=entry,
-    ).lower(statements)
-    return module
+        sandbox=sandbox,
+    ).lower()
+    return ir_module
+
+
+def _global_reads_all_any(module: TModule) -> dict[DeclId, bool]:
+    """Mapeia `DeclId` global -> True quando toda leitura é `Any` (nome dinâmico)."""
+    seen: dict[DeclId, bool] = {}
+
+    def walk(node: object) -> None:
+        if isinstance(node, TVar):
+            ref = node.ref
+            if ref.storage is Storage.GLOBAL and ref.decl is not None:
+                concrete = node.ty is not None and node.ty != TY_ANY
+                seen[ref.decl] = seen.get(ref.decl, True) and not concrete
+        if node is None or isinstance(node, (str, bytes, int, float, bool)):
+            return
+        if isinstance(node, (tuple, list)):
+            for item in node:
+                walk(item)
+            return
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for field in dataclasses.fields(node):
+                walk(getattr(node, field.name))
+
+    for statement in module.statements:
+        walk(statement)
+    return seen

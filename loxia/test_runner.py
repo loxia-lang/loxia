@@ -16,7 +16,6 @@ import os
 import platform
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -38,6 +37,7 @@ from loxia_core.diagnostics.diagnostic import Severity
 from loxia_core.diagnostics.render import render_short
 from loxia_core.loader.loader import ModuleError
 from loxia_core.loader.manifest import ManifestError, discover_manifest, parse_manifest
+from loxia_core.native_build import compiler_binary
 
 if TYPE_CHECKING:
     import argparse
@@ -291,7 +291,9 @@ def _invoke(
     command = (
         [binary]
         if binary is not None
-        else [sys.executable, "-m", "loxia", "run", *deps, str(path), "--"]
+        # Test files are not required to pass the strict check (no annotations), so the
+        # runner stays on the frozen oracle; `--interpret` (THIR eval) refuses E3004.
+        else [sys.executable, "-m", "loxia", "run", "--engine=tree", *deps, str(path), "--"]
     )
     command = [*command, *script_args]
     process = subprocess.Popen(
@@ -800,7 +802,7 @@ def _cache_files(deps: tuple[str, ...] = ()) -> list[Path]:
 
 
 def _compiler_identity() -> str:
-    compiler = os.environ.get("CC") or shutil.which("cc") or "cc"
+    compiler = compiler_binary() or "cc"
     try:
         process = subprocess.run(
             [compiler, "--version"],

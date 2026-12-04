@@ -84,6 +84,15 @@ collector). The **stack** has a separate contract
 `Stack overflow.` catchable. The interpreter has no ceiling — the asymmetry is declared, and
 I1 holds **inside** the budget.
 
+**Freeze (1.4)** ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)):
+the Python interpreter and resolver are frozen — no new features, only regression fixes that
+keep the corpus byte-identical and hardening with no observable change. New features are
+Loxia code (F5+); the frozen corpus is the executable specification. The only pending
+behavioural change — G3 — landed (`--interpret` is the THIR evaluator, `--engine=tree` the
+explicit oracle; [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). An issue that
+asks for a feature on the frozen surface is triaged as regression/hardening, F5–F6 rescope, or
+closed with a justification (ADR-0167 amendment, 2026-12-02).
+
 **Admission gate** (needs all four): does not violate I1–I4 · fits semantics the LLVM backend
 can reproduce (or comes with a verifiable plan) · the absence genuinely hurts (not symmetry
 with another language) · ships with a test that polices it. A feature that only buys surface
@@ -110,22 +119,24 @@ source .lx
    │ Checker (--check) → type errors before execution
    │ Interpreter       → effects (print, variables)
    │
-   └─(--emit)→ backend: lower → llvmlite.ir → .o → cc → binary
+   └─(run default / --emit)→ backend: lower → llvmlite.ir → .o → cc → binary
 ```
 
 | Package | Phase |
 | --- | --- |
 | `loxia_core/frontend/` | lexing → tokens → AST → parser; `ty.py` (annotations) and `ast_printer` |
+| `loxia_core/thir/` | THIR model and serialization (ADR-0149/ADR-0154): the typed tree the checker publishes for the engines; no layout, no CFG, no target values |
 | `loxia_core/semantics/` | `resolver` (scopes/`depth`) and the gradual `checker` |
 | `loxia_core/execution/` | values, environment, objects, natives and `interpreter` |
 | `loxia_core/diagnostics/` | `errors`, `error_reporter` |
 | `loxia_core/loader/` | module loader (`import a.b` → `a/b.lx`), cycles (ADR-0073) |
-| `loxia_core/backend/` | lowering and LLVM emission (opt-in via `--emit`) |
+| `loxia_core/backend/` | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
 | `loxia/` | CLI, engine, LSP, MCP, formatter, test runner, docgen (tooling layer) |
 
 **Layer rule** (policed by `tests/test_package_layers.py`): `diagnostics` and `frontend` are
-the base; `loader` may import both plus the top-level `bundle` leaf; `execution` may import
-the base; `semantics` may import base + execution; `backend` may import any of them;
+the base; `loader` may import both plus the top-level `bundle` leaf; `thir` may import the
+base only (it is the contract between checker and engines); `execution` may import the base;
+`semantics` may import base + execution + `thir`; `backend` may import any of them;
 top-level modules (`bundle`, `numeric_bounds`) are leaves; `loxia_core` **never** imports
 `loxia/`. One declared exception:
 `frontend/ast_printer.py` → `execution.values` (the debug dump formats dynamic values).
@@ -186,11 +197,24 @@ cause bugs when forgotten:
 
 Python **3.13** (`.python-version`, `pyproject.toml`). The code uses PEP 695 generics.
 
+`loxia run` compiles with the native backend by default (ADR-0149/ADR-0152); the
+tree-walk is the oracle and runs under `--engine=tree` (G3: `--interpret` is the THIR
+evaluator, [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). Programs that do not pass the strict
+check (missing annotations, declared backend gaps) are refused by the **native** `run` with
+a hint, never silently interpreted; `--engine=thir`/`--engine=tree` accept the same gradual
+programs as the oracle (ADR-0169). `--engine=native|thir|tree` selects the engine during the
+transition (ADR-0157): `thir` serializes the THIR to the Loxia evaluator
+(`loxia_core/thir_eval/`), implements the diagnostics flags (`--json`, `--json-lines`,
+`--error-format`, `--sandbox`, `--stdin`) and refuses only `--debug` by meaning; the native
+runtime (default) implements them too, with `--sandbox` as a build profile and `--stdin`
+building an entry from the text. `--color` colors the CLI's front-end diagnostics and runtime
+diagnostics are not colored (the tree is the oracle). Nothing falls back.
+
 ```bash
 uv run main.py                  # REPL
-uv run main.py script.lx        # run a script
+uv run main.py script.lx        # run a script (compiles; --interpret = THIR eval)
 uv run python -m loxia          # same, via package
-uv run main.py --version        # loxia 1.3.0
+uv run main.py --version        # loxia 1.4.0
 uv run main.py --dump-ast s.lx  # AST as S-expression, no execution
 uv run main.py --check s.lx     # type check (does not run)
 uv run main.py --debug s.lx     # check Int overflow at runtime
@@ -204,7 +228,7 @@ make check                      # full gate: lint + format + types + tests (~30 
 make check-serial               # same gate serial (investigate a failure)
 make check-fast                 # local loop: lint + format + types + tests + backend smoke
 make bench                      # benchmarks vs baseline
-uv sync --extra llvm            # enable the native backend (llvmlite)
+uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
 uv run main.py --emit=exe -o app prog.lx # native binary (needs libgc + cc)
 ```
@@ -217,8 +241,9 @@ Environment rules:
 - If `uv` fails with `Could not acquire lock`/`Read-only file system`, use
   `UV_CACHE_DIR=$PWD/.uv-cache uv run ...` (already gitignored).
 - `.venv/` and caches are not committed; `uv.lock` **is** versioned.
-- The native backend needs `libgc` (Boehm, ADR-0074) for `--emit=exe`; without it the link
-  fails with an install hint. On CI the runner installs `libgc-dev`.
+- The native backend needs `libgc` (Boehm, ADR-0074) for any build (`run` default and
+  `--emit=exe`); without it the link fails with an install hint. On CI the runner installs
+  `libgc-dev`.
 - The 7 runtime units are compiled once and cached under `$TMPDIR/loxia-build-<uid>/runtime-<key>/`
   (`LOX_BUILD_CACHE=<dir>` isolates the cache).
 
@@ -322,6 +347,32 @@ uv run python bench/run.py --repeat 7       # more samples
 make baseline                               # rewrite (only when intentional)
 ```
 
+**Before opening or updating a PR, run the cheap gates in this order.** The converge does not
+replace CI, and CI does not replace the matrix:
+
+```bash
+make check-fast
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+make test-backend            # or make test when the corpus is touched
+make coverage-ratchet
+uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q
+make bench                   # when CLI/engine/diagnostics/routing is touched
+```
+
+- The local `.venv` has `libgc`; the CI **Unit** job does not have the native link. A green
+  `make test-fast` does **not** prove that an untagged test may compile a binary. The
+  `CC=/bin/false` run simulates the Unit job; a test of interpreter semantics must force
+  `--engine=tree`/`--engine=thir`, and a test of the native engine must be
+  `-m backend`/`requires_toolchain`.
+- Flags that interact (`--color` x `--error-format`, `--json`/`--json-lines`, engines) need a
+  combined matrix; testing each flag alone lets a divergence pass (the tree coloring runtime
+  in `short` was exactly that).
+- `make bench` measures the frozen interpreter (`--engine=tree` since G3/ADR-0168);
+  `--interpret` is the THIR and has no baseline of its own. Run it before the PR, not after.
+- After a merge/rebuild in a stack, confirm the **final HEAD** has a check suite. If the PR's
+  `statusCheckRollup` is empty, run `gh workflow run ci.yml --ref <branch>` and wait for
+  `CI success`.
+
 Benchmarks measure the whole process (including ~40 ms Python boot), so cases should last
 >100 ms. Median of N runs; regression is >1.35× baseline. Benchmarks do **not** run on CI
 (runner noise). Updating the baseline to "make it green" is forbidden.
@@ -349,6 +400,10 @@ Benchmarks measure the whole process (including ~40 ms Python boot), so cases sh
 - [ ] `make grammar` run if a keyword, operator or builtin name changed.
 - [ ] Went through `lox-converge` (claim × delivery matrix) or declared in the PR what was
       left out.
+- [ ] Cheap gates run before the push: `check-fast`, fast without the native link
+      (`CC=/bin/false`), backend, coverage, docs, and `bench` when applicable; CI green on
+      the final HEAD.
+- [ ] Interacting CLI flags covered by a combined matrix when the change touches them.
 
 ---
 
@@ -424,8 +479,10 @@ Loadable procedures (`.dsh/skills/`), for specific tasks:
 
 Automation:
 
-- `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `docs-sync`,
+- `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
   `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`.
+  `regen` is the single entry point for every generated artifact; a new writer is added to
+  it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.
 - `pyproject.toml`: single source of config (pytest, ruff, mypy, dev deps).
 - `.pre-commit-config.yaml`: local hooks running ruff and mypy on commit and the pytest suite

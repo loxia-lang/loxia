@@ -1,0 +1,20 @@
+class Foo {}
+
+fn f() -> Int {
+  {
+    class Foo {}
+    val inner = Foo()
+    print(inner is Foo)
+  }
+  {
+    val b = Foo()
+    if b is Foo {
+      return 1
+    }
+    return 0
+  }
+}
+
+print(f())
+# expect: true
+# expect: 1

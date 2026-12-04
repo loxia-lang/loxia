@@ -10,8 +10,9 @@ diretamente (por isso a API pública `use_file`/`check`/`build`).
 import json
 import os
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TextIO, cast
 
 from loxia import __version__
 from loxia_core.diagnostics.codes import Code
@@ -19,9 +20,10 @@ from loxia_core.diagnostics.diagnostic import DiagnosticBatch, Span
 from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.diagnostics.render import (
     SCHEMA_VERSION,
+    build_envelope,
     diagnostic_json,
+    dumps_envelope,
     render_batch,
-    render_json,
 )
 from loxia_core.diagnostics.source import SourceMap, display_path
 from loxia_core.execution.interpreter import Interpreter
@@ -53,6 +55,7 @@ from loxia_core.semantics.resolver import Resolver
 
 if TYPE_CHECKING:
     from loxia_core.backend.driver import Emit
+    from loxia_core.thir.model import TModule
 
 # Comandos de inspeção: o JSON vai para stdout (não há saída de programa). `build` e
 # `run` podem escrever IR/programa em stdout, então o JSON deles vai para stderr.
@@ -107,6 +110,7 @@ class Loxia:
     ) -> None:
         self.reporter = ErrorReporter(max_errors=max_errors, werror=werror)
         self.debug = debug
+        self.sandbox = sandbox
         self.interpreter = Interpreter(
             self.reporter,
             checked_overflow=debug,
@@ -136,6 +140,9 @@ class Loxia:
         self._module_files: dict[str, Path] = {}
         self._warn_unused_imports = False
         self._jsonl_started = False
+        self._json_out: TextIO | None = None
+        self._diagnostic_engine: str | None = None
+        self._flushed = False
         self._revision = 0
         # Estado da última análise, consumido pelo LSP (hover/definition).
         self.last_statements: list[Stmt] | None = None
@@ -428,12 +435,19 @@ class Loxia:
 
     # -- comandos --------------------------------------------------------
 
-    def run(self, source: str) -> None:
+    def run(
+        self,
+        source: str,
+        *,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
+    ) -> None:
+        self._diagnostic_engine = engine
         statements = self._parse(source)
         if statements is not None:
             self._execute(statements)
 
-        self.flush("run", exit_code=self._exit_code())
+        self.flush("run", exit_code=self._exit_code(), always=True, engine=engine, extra=extra)
 
     def run_repl(self, source: str) -> None:
         self._file = "<repl>"
@@ -669,6 +683,21 @@ class Loxia:
             self.flush("check", exit_code=exit_code, always=True)
         return exit_code
 
+    def prepare(self, source: str) -> list[Stmt] | None:
+        """Primeiro estágio do build: parse + loader, sem resolver/checker.
+
+        O `run` AOT (#244) usa este estágio para conhecer o closure e calcular a
+        chave do cache antes de decidir entre executar o binário guardado ou
+        compilar. Não faz `flush`: quem chama decide o comando e o exit code.
+        """
+        self.last_resolver = None
+        self.last_checker = None
+        return self._parse(source)
+
+    def closure_texts(self) -> dict[str, str]:
+        """Fontes resolvidas pelo loader (entrada + módulos), por caminho exibido."""
+        return dict(self._sources.items())
+
     def build(
         self,
         source: str,
@@ -677,17 +706,56 @@ class Loxia:
         output: Path | None,
         stem: str,
         max_heap: int | None = None,
+        max_call_depth: int | None = None,
+        command: str = "build",
+        warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
     ) -> bool:
-        statements = self._parse(source)
+        statements = self.prepare(source)
         if statements is None:
-            self.flush("build", exit_code=65, always=True)
+            self.flush(command, exit_code=65, always=True)
             return False
 
-        resolver = Resolver(self.interpreter, self.reporter)
+        return self.compile_prepared(
+            statements,
+            emit=emit,
+            output=output,
+            stem=stem,
+            max_heap=max_heap,
+            max_call_depth=max_call_depth,
+            command=command,
+            warn_unused=warn_unused,
+        )
+
+    def prepare_thir(
+        self,
+        statements: list[Stmt],
+        *,
+        command: str = "build",
+        warn_unused: bool = True,
+        gradual: bool = False,
+    ) -> "TModule | None":
+        """Resolver + checker + THIR, sem lowering; vem de `prepare`.
+
+        É a metade "contrato" do `compile_prepared`: o `--emit=thir` serializa o
+        resultado e o `run --engine=thir` o entrega ao avaliador (ADR-0149/0154).
+        Erro de resolver/checker/TFIR é reportado e o retorno é `None`; quem chama
+        não faz um segundo `flush`.
+
+        `warn_unused=False` é o contrato do `run` (AOT ou THIR): o programa não
+        emite warnings e o stderr tem que bater com o do interpretador (I1). O
+        `build` mantém os avisos, que são úteis para quem está compilando.
+
+        `gradual=True` é a aceitação do `run --engine=thir` (ADR-0169): o programa
+        pode não ter anotações e o THIR carrega `Any`, como no tree-walk. O
+        `build --emit=thir`/`--emit` continua estrito.
+        """
+        resolver = Resolver(self.interpreter, self.reporter, warn_unused=warn_unused)
         resolver.resolve(statements)
         if self.reporter.had_error:
-            self.flush("build", exit_code=65, always=True)
-            return False
+            self.flush(command, exit_code=65, always=True)
+            return None
 
         # Erro que o interpretador só levantaria em runtime é rebaixável: não bloqueia
         # o build e não é impresso agora — vira `lox_panic` no ponto (ADR-0031).
@@ -697,12 +765,98 @@ class Loxia:
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
+            gradual=gradual,
+            warn_missing=not gradual,
             entry_file=self._file,
         )
         checker.check(statements)
         if self.reporter.had_fatal_error:
-            self.flush("build", exit_code=65, always=True)
+            self.flush(command, exit_code=65, always=True)
+            return None
+
+        # O THIR é construído **uma vez** por execução: é o contrato de entrada do
+        # lowering, o artefato do `--emit=thir` e o payload do THIR eval.
+        from loxia_core.semantics.thir_build import ThirBuildError, build_thir
+
+        try:
+            return build_thir(
+                statements,
+                storage_types=checker.storage_types,
+                flow_types=checker.types,
+                generic_instances=checker.generic_fn_instances,
+                generic_classes=checker.concrete_class_types(),
+                generic_class_sites=checker.generic_class_sites,
+                type_aliases=checker.type_aliases(),
+                function_types=checker.function_types,
+                entry=checker.entry,
+                globals_scope=checker.global_scope,
+                source_path=self._file,
+            )
+        except ThirBuildError as error:
+            self.reporter.backend_error(
+                None, f"internal THIR error: {error}", code=Code.BACKEND_INTERNAL
+            )
+            self.flush(command, exit_code=65, always=True)
+            return None
+
+    def compile_prepared(
+        self,
+        statements: list[Stmt],
+        *,
+        emit: str,
+        output: Path | None,
+        stem: str,
+        max_heap: int | None = None,
+        max_call_depth: int | None = None,
+        command: str = "build",
+        warn_unused: bool = True,
+        sandbox: bool = False,
+        emit_success: bool = True,
+    ) -> bool:
+        """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`.
+
+        `max_call_depth` é interno: só o build do avaliador THIR pede um orçamento de
+        pilha do host maior que o contrato da linguagem (ADR-0163).
+        """
+        thir_module = self.prepare_thir(
+            statements,
+            command=command,
+            warn_unused=warn_unused,
+        )
+        if thir_module is None:
             return False
+
+        # `--emit=thir` para no contrato tipado: não precisa de llvmlite nem de `cc`,
+        # e é o artefato que o snapshot revisa (F2).
+        if emit == "thir":
+            from loxia_core.thir.serialize import ThirFormatError
+            from loxia_core.thir.serialize import dumps as dump_thir
+
+            # Produção, serialização e escrita ficam sob o mesmo contrato de erro: um
+            # drift entre o modelo e o encoder ou um `-o` inválido é diagnóstico
+            # `E4002` com exit 65, nunca traceback/exit 1.
+            try:
+                text = dump_thir(thir_module)
+                if output is None:
+                    sys.stdout.write(text)
+                else:
+                    output.write_text(text, encoding="utf-8")
+            except ThirFormatError as error:
+                self.reporter.backend_error(
+                    None, f"internal THIR serialization error: {error}", code=Code.BACKEND_INTERNAL
+                )
+                self.flush(command, exit_code=65, always=True)
+                return False
+            except OSError as error:
+                self.reporter.backend_error(
+                    None,
+                    f"internal error: cannot write the THIR output: {error}",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                self.flush(command, exit_code=65, always=True)
+                return False
+            self.flush(command, exit_code=0, always=True)
+            return True
 
         # ADR-0131: sem cargo não há `staticlib` para linkar; falha antes do lowering.
         # A decisão olha só os usos de regex: `had_error` também fica verdadeiro para
@@ -713,38 +867,45 @@ class Loxia:
             for use in regex_uses:
                 self.reporter.error(use.token, TOOLCHAIN_MESSAGE, code=Code.TOOLCHAIN_MISSING)
             if regex_uses:
-                self.flush("build", exit_code=65, always=True)
+                self.flush(command, exit_code=65, always=True)
                 return False
 
         # Import tardio: `llvmlite` só é exigido quando o backend é usado.
-        from loxia_core.backend.driver import build as build_native
-        from loxia_core.backend.lower import BackendError
+        try:
+            from loxia_core.backend.driver import build as build_native
+            from loxia_core.backend.lower import BackendError
+        except ImportError as error:
+            # O `run` AOT (#244) transforma isso no caminho padrão: sem o extra
+            # `llvm` a recusa precisa ser acionável (E4004), não um traceback.
+            self.reporter.backend_error(
+                None,
+                "The native backend is unavailable: "
+                f"{error.name or 'llvmlite'} is not installed. Install the 'llvm' extra "
+                "(`uv sync --extra llvm`) or run with `--engine=tree`.",
+                code=Code.NATIVE_TOOLCHAIN,
+            )
+            self.flush(command, exit_code=65, always=True)
+            return False
 
         try:
             build_native(
-                statements,
+                thir_module,
                 emit=cast("Emit", emit),
                 output=output,
                 stem=stem,
-                types=checker.storage_types,
-                flow_types=checker.types,
-                depths=self.interpreter.locals,
-                generic_instances=checker.generic_fn_instances,
-                generic_classes=checker.concrete_class_types(),
-                generic_class_sites=checker.generic_class_sites,
-                type_aliases=checker.type_aliases(),
-                function_types=checker.function_types,
                 source_path=self._file,
                 max_heap=max_heap,
+                max_call_depth=max_call_depth,
                 debug=self.debug,
-                entry=checker.entry,
+                sandbox=sandbox,
             )
         except BackendError as error:
             self.reporter.backend_error(error.line, error.message, code=error.code)
-            self.flush("build", exit_code=65, always=True)
+            self.flush(command, exit_code=65, always=True)
             return False
 
-        self.flush("build", exit_code=0, always=True)
+        if emit_success:
+            self.flush(command, exit_code=0, always=True)
         return True
 
     def run_prompt(self) -> None:
@@ -784,7 +945,12 @@ class Loxia:
 
     def report_timeout(self, command: str, milliseconds: int) -> None:
         self.reporter.cli_error(f"Execution timed out after {milliseconds} ms.")
-        self.flush(command, exit_code=124, always=True)
+        self.flush(
+            command,
+            exit_code=124,
+            always=True,
+            engine=self._diagnostic_engine,
+        )
 
     # -- diagnóstico -----------------------------------------------------
 
@@ -795,6 +961,38 @@ class Loxia:
             return 70
         return 0
 
+    def set_json_out(self, stream: TextIO | None) -> None:
+        """Stream do envelope/eventos JSON (o `--json-out` do CLI); `None` = padrão."""
+        self._json_out = stream
+
+    def set_diagnostic_engine(self, engine: str | None) -> None:
+        """Motor que produziu o envelope (usado por timeout e pelos runners externos)."""
+        self._diagnostic_engine = engine
+
+    def _json_stream(self, command: str) -> TextIO:
+        if self._json_out is not None:
+            return self._json_out
+        return sys.stdout if command in JSON_ON_STDOUT else sys.stderr
+
+    def begin_json_lines(self, command: str) -> None:
+        """Escreve o evento `start` antes de executar (sobrevive a kill/timeout)."""
+        if not self.json_lines or self._jsonl_started:
+            return
+        stream = self._json_stream(command)
+        stream.write(self._start_event(command) + "\n")
+        stream.flush()
+
+    def _start_event(self, command: str) -> str:
+        self._jsonl_started = True
+        return self._jsonl(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "event": "start",
+                "command": command,
+                "version": __version__,
+            }
+        )
+
     def flush(
         self,
         command: str,
@@ -802,6 +1000,8 @@ class Loxia:
         exit_code: int,
         always: bool = False,
         revision: int | None = None,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
         self.flush_batch(
             self.reporter.batch(),
@@ -809,7 +1009,14 @@ class Loxia:
             exit_code=exit_code,
             always=always,
             revision=revision,
+            engine=self._diagnostic_engine if engine is None else engine,
+            extra=extra,
         )
+
+    @property
+    def flushed(self) -> bool:
+        """O envelope desta sessão já foi emitido (timeout, sucesso ou erro)."""
+        return self._flushed
 
     def flush_batch(
         self,
@@ -819,9 +1026,18 @@ class Loxia:
         exit_code: int,
         always: bool = False,
         revision: int | None = None,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
-        """Renderiza um batch já coletado (usado por comandos com vários alvos)."""
+        """Renderiza um batch já coletado (usado por comandos com vários alvos).
+
+        `extra` são diagnósticos já no formato do envelope (registros do motor);
+        entram depois dos da CLI e contam no `summary`.
+        """
         success = exit_code == 0
+        self._flushed = True
+        if engine is None:
+            engine = self._diagnostic_engine
 
         if self.json_lines:
             self._flush_json_lines(
@@ -830,15 +1046,28 @@ class Loxia:
                 success=success,
                 batch=batch,
                 revision=self._revision if revision is None else revision,
+                engine=engine,
+                extra=extra,
             )
             return
 
         if self.error_format == "json":
-            if not batch and not always:
+            diagnostics = self._envelope_diagnostics(batch, extra)
+            if not diagnostics and not always:
                 return
-            text = render_json(batch, command=command, success=success, exit_code=exit_code)
-            stream = sys.stdout if command in JSON_ON_STDOUT else sys.stderr
-            stream.write(text)
+            errors, warnings = self._count_severities(diagnostics)
+            payload = build_envelope(
+                command=command,
+                success=success,
+                exit_code=exit_code,
+                engine=engine,
+                diagnostics=diagnostics,
+                errors=errors,
+                warnings=warnings,
+                suppressed=batch.suppressed,
+            )
+            stream = self._json_stream(command)
+            stream.write(dumps_envelope(payload))
             stream.flush()
             return
 
@@ -853,6 +1082,23 @@ class Loxia:
         sys.stderr.write(text)
         sys.stderr.flush()
 
+    @staticmethod
+    def _envelope_diagnostics(
+        batch: DiagnosticBatch,
+        extra: Sequence[Mapping[str, object]],
+    ) -> list[dict[str, object]]:
+        diagnostics = [diagnostic_json(item) for item in batch.diagnostics]
+        diagnostics.extend(dict(item) for item in extra)
+        return diagnostics
+
+    @staticmethod
+    def _count_severities(
+        diagnostics: Sequence[Mapping[str, object]],
+    ) -> tuple[int, int]:
+        errors = sum(1 for item in diagnostics if item.get("severity") == "error")
+        warnings = sum(1 for item in diagnostics if item.get("severity") == "warning")
+        return errors, warnings
+
     def _flush_json_lines(
         self,
         command: str,
@@ -861,45 +1107,38 @@ class Loxia:
         success: bool,
         batch: DiagnosticBatch,
         revision: int,
+        engine: str | None = None,
+        extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
+        diagnostics = self._envelope_diagnostics(batch, extra)
         lines: list[str] = []
         if not self._jsonl_started:
-            lines.append(
-                self._jsonl(
-                    {
-                        "schema_version": SCHEMA_VERSION,
-                        "event": "start",
-                        "command": command,
-                        "version": __version__,
-                    }
-                )
-            )
-            self._jsonl_started = True
+            lines.append(self._start_event(command))
 
-        for diagnostic in batch.diagnostics:
+        for entry in diagnostics:
             payload: dict[str, object] = {
                 "schema_version": SCHEMA_VERSION,
                 "event": "diagnostic",
             }
-            payload.update(diagnostic_json(diagnostic))
+            payload.update(entry)
             lines.append(self._jsonl(payload))
 
-        lines.append(
-            self._jsonl(
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "event": "summary",
-                    "command": command,
-                    "success": success,
-                    "exit_code": exit_code,
-                    "errors": batch.errors,
-                    "warnings": batch.warnings,
-                    "suppressed": batch.suppressed,
-                    "revision": revision,
-                }
-            )
-        )
-        stream = sys.stdout if command in JSON_ON_STDOUT else sys.stderr
+        errors, warnings = self._count_severities(diagnostics)
+        summary: dict[str, object] = {
+            "schema_version": SCHEMA_VERSION,
+            "event": "summary",
+            "command": command,
+            "success": success,
+            "exit_code": exit_code,
+            "errors": errors,
+            "warnings": warnings,
+            "suppressed": batch.suppressed,
+            "revision": revision,
+        }
+        if engine is not None:
+            summary["engine"] = engine
+        lines.append(self._jsonl(summary))
+        stream = self._json_stream(command)
         stream.write("\n".join(lines) + "\n")
         stream.flush()
 

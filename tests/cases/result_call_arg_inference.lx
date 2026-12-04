@@ -6,7 +6,7 @@ fn h(r: Result[Int, String]) -> Int {
 }
 
 fn opt(r: Result[Int, String]?) -> Int {
-  if (r == nil) {
+  if r == nil {
     return -1
   }
   val c: Result[Int, String] = r

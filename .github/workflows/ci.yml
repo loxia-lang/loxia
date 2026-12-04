@@ -64,7 +64,7 @@ jobs:
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
       - name: Unit tests
         if: matrix.python != '3.13'
-        run: uv run pytest -m "not backend and not install" -n auto
+        run: uv run pytest -m "not backend and not install and not thir_eval" -n auto
       - name: Unit tests + coverage ratchet
         if: matrix.python == '3.13'
         run: make coverage-ratchet
@@ -85,7 +85,7 @@ jobs:
       - name: Non-backend suite
         id: suite
         continue-on-error: true
-        run: uv run pytest -m "not backend and not install" --maxfail=20 -ra
+        run: uv run pytest -m "not backend and not install and not thir_eval" --maxfail=20 -ra
       - name: Note experimental failures
         if: steps.suite.outcome == 'failure'
         shell: bash
@@ -124,6 +124,33 @@ jobs:
           LOX_REQUIRE_LLVM: "1"
           LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
         run: make coverage-ratchet-backend
+
+  thir-eval-smoke:
+    name: THIR eval smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the evaluator build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: thir-eval-${{ runner.os }}-${{ hashFiles('loxia_core/thir_eval/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            thir-eval-${{ runner.os }}-
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: THIR eval smoke (one per level + refusal + deferred)
+        env:
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make thir-eval-smoke
 
   docs:
     name: Docs and generated files
@@ -184,24 +211,21 @@ jobs:
   commits:
     name: Commits and DCO
     if: github.event_name == 'pull_request'
+    # Checks compartilhados da org (loxia-lang/ci): título de PR e DCO em Loxia.
+    uses: loxia-lang/ci/.github/workflows/checks.yml@f960b5a1b586bc9ad49ba201eab81faa0db7f534 # v1
+    with:
+      ref: f960b5a1b586bc9ad49ba201eab81faa0db7f534
+
+  dogfood:
+    name: Regex dogfood
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Conventional PR title
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python3 -m tools.check_pr_title
-      - name: Developer Certificate of Origin
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/check_dco.py
-      # Dogfood do `regex` (ADR-0131). O check em Python acima continua até este
-      # rodar verde por um release. O runner já traz Rust; o primeiro run compila
-      # o motor (~15 s, cacheado por conteúdo).
+      # Dogfood do `regex` (ADR-0131): este script só existe para exercitar o motor
+      # embutido; a validação de título do CI é a do `loxia-lang/ci`.
+      # O runner já traz Rust; o primeiro run compila o motor (~15 s, cacheado).
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
@@ -211,12 +235,16 @@ jobs:
       - name: Conventional PR title (Loxia, dogfood)
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: uv run main.py tools/check_pr_title.lx
+        # `--engine=tree`: este job não instala libgc/llvmlite (o G3 fez `--interpret`
+        # ser o avaliador THIR, que exige o extra `llvm`); o codegen já é exercitado no
+        # job `backend`. O dogfood aqui é o módulo `regex`.
+        run: uv run main.py --engine=tree tools/check_pr_title.lx
 
   ci-success:
     name: CI success
     if: always()
-    needs: [lint, typecheck, unit, backend, docs, site, package, commits]
+    needs:
+      [lint, typecheck, unit, backend, thir-eval-smoke, docs, site, package, commits, dogfood]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs

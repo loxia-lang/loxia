@@ -29,6 +29,27 @@ LoxFrame lox_frames[LOX_MAX_CALL_DEPTH];
 int64_t lox_call_depth = 0;
 LoxTryFrame *lox_current_try = NULL;
 
+/* Handler stack for `raise;`. Unlike `lox_current_try`, it must survive the try
+ * frame pop that runs before the handler body: a nested function called from
+ * `except` still re-raises the exception of the handler that is executing. */
+typedef struct LoxHandlerFrame {
+    LoxException exception;
+    struct LoxHandlerFrame *previous;
+} LoxHandlerFrame;
+
+static LoxHandlerFrame *lox_handler_stack = NULL;
+
+/* Private diagnostics channel (ADR-0169): set by the CLI through the environment. */
+static void lox_diag_begin(void);
+static void lox_diag_emit(const char *file, int32_t line, int32_t column,
+                          const char *code, const char *message,
+                          int64_t depth);
+static void lox_diag_unhandled(const char *file, int32_t line, int32_t column,
+                               const char *type_name, const char *message,
+                               int64_t depth);
+static void lox_diag_result(const char *bytes, int64_t length);
+static void lox_diag_oom(void);
+
 /* ---------------------------------------------------------------------------
  * Startup
  * --------------------------------------------------------------------------- */
@@ -42,6 +63,7 @@ void lox_init(const char *source_path, int32_t argc, char **argv) {
     setlocale(LC_NUMERIC, "C");
     /* `proc.write` on a closed pipe must return EPIPE, not kill the process. */
     signal(SIGPIPE, SIG_IGN);
+    lox_diag_begin();
     lox_reserve_stack();
     GC_set_all_interior_pointers(1);
     GC_INIT();
@@ -142,6 +164,221 @@ void lox_print_frames(int64_t depth) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Diagnostics channel (ADR-0169)
+ *
+ * The CLI creates a private file and passes `LOX_DIAGNOSTICS=json` +
+ * `LOX_DIAGNOSTICS_FILE`; in that mode the runtime writes one JSON object per
+ * line and never prints the human diagnostic. `short`/`human` stay in stderr.
+ * The envelope is rendered by the CLI, never here.
+ * --------------------------------------------------------------------------- */
+
+static FILE *lox_diag_file = NULL;
+static int lox_diag_mode = 0; /* 0 human, 1 short, 2 json */
+
+static void lox_diag_json_escape(const char *bytes, int64_t length) {
+    if (lox_diag_file == NULL) {
+        return;
+    }
+    for (int64_t index = 0; index < length; index++) {
+        unsigned char byte = (unsigned char)bytes[index];
+        switch (byte) {
+            case '"': fputs("\\\"", lox_diag_file); break;
+            case '\\': fputs("\\\\", lox_diag_file); break;
+            case '\b': fputs("\\b", lox_diag_file); break;
+            case '\f': fputs("\\f", lox_diag_file); break;
+            case '\n': fputs("\\n", lox_diag_file); break;
+            case '\r': fputs("\\r", lox_diag_file); break;
+            case '\t': fputs("\\t", lox_diag_file); break;
+            default:
+                if (byte < 0x20) {
+                    fprintf(lox_diag_file, "\\u%04x", byte);
+                } else {
+                    fputc(byte, lox_diag_file);
+                }
+                break;
+        }
+    }
+}
+
+static void lox_diag_json_bytes(const char *bytes, int64_t length) {
+    if (lox_diag_file == NULL) {
+        return;
+    }
+    fputc('"', lox_diag_file);
+    lox_diag_json_escape(bytes, length);
+    fputc('"', lox_diag_file);
+}
+
+static void lox_diag_json_cstr(const char *text) {
+    lox_diag_json_bytes(text != NULL ? text : "", text != NULL ? (int64_t)strlen(text) : 0);
+}
+
+static void lox_diag_trace(int64_t depth) {
+    if (lox_diag_file == NULL || depth <= 0) {
+        return;
+    }
+    int64_t head = LOX_TRACE_HEAD;
+    int64_t tail = LOX_TRACE_TAIL;
+    int64_t show_head = depth < head ? depth : head;
+    int64_t show_tail = depth <= head + tail ? depth - show_head : tail;
+    int64_t omitted = depth > head + tail ? depth - head - tail : 0;
+    fputs(",\"trace\":[", lox_diag_file);
+    int first = 1;
+    for (int64_t index = 0; index < show_head; index++) {
+        const LoxFrame *frame = &lox_frames[depth - 1 - index];
+        if (!first) {
+            fputc(',', lox_diag_file);
+        }
+        first = 0;
+        fputs("{\"name\":", lox_diag_file);
+        lox_diag_json_cstr(frame->name);
+        fputs(",\"file\":", lox_diag_file);
+        lox_diag_json_cstr(frame->call_file);
+        fprintf(lox_diag_file, ",\"line\":%" PRId32 ",\"column\":%" PRId32 "}",
+                frame->call_line, frame->call_column);
+    }
+    for (int64_t index = show_tail; index > 0; index--) {
+        const LoxFrame *frame = &lox_frames[index - 1];
+        if (!first) {
+            fputc(',', lox_diag_file);
+        }
+        first = 0;
+        fputs("{\"name\":", lox_diag_file);
+        lox_diag_json_cstr(frame->name);
+        fputs(",\"file\":", lox_diag_file);
+        lox_diag_json_cstr(frame->call_file);
+        fprintf(lox_diag_file, ",\"line\":%" PRId32 ",\"column\":%" PRId32 "}",
+                frame->call_line, frame->call_column);
+    }
+    fprintf(lox_diag_file, "],\"omitted\":%" PRId64 ",\"head\":%" PRId64,
+            omitted, omitted > 0 ? head : 0);
+}
+
+static void lox_diag_begin(void) {
+    const char *mode = getenv("LOX_DIAGNOSTICS");
+    if (mode == NULL || *mode == '\0') {
+        return;
+    }
+    if (strcmp(mode, "short") == 0) {
+        lox_diag_mode = 1;
+        return;
+    }
+    if (strcmp(mode, "json") != 0) {
+        return;
+    }
+    const char *path = getenv("LOX_DIAGNOSTICS_FILE");
+    if (path == NULL || *path == '\0') {
+        exit(65);
+    }
+    lox_diag_file = fopen(path, "a");
+    if (lox_diag_file == NULL) {
+        exit(65);
+    }
+    lox_diag_mode = 2;
+    fputs("{\"kind\":\"start\"}\n", lox_diag_file);
+    fflush(lox_diag_file);
+    /* O programa não deve herdar o canal: um filho Lox escreveria no mesmo arquivo. */
+    unsetenv("LOX_DIAGNOSTICS");
+    unsetenv("LOX_DIAGNOSTICS_FILE");
+}
+
+static void lox_diag_emit(const char *file, int32_t line, int32_t column,
+                          const char *code, const char *message,
+                          int64_t depth) {
+    const char *origin = file != NULL ? file : lox_source_path;
+    if (lox_diag_mode == 2) {
+        fputs("{\"kind\":\"diagnostic\",\"code\":", lox_diag_file);
+        lox_diag_json_cstr(code);
+        fputs(",\"phase\":\"runtime\",\"severity\":\"error\",\"message\":",
+              lox_diag_file);
+        lox_diag_json_cstr(message);
+        if (line > 0) {
+            fputs(",\"file\":", lox_diag_file);
+            lox_diag_json_cstr(origin);
+            fprintf(lox_diag_file, ",\"line\":%" PRId32, line);
+            if (column > 0) {
+                fprintf(lox_diag_file, ",\"column\":%" PRId32, column);
+            }
+        }
+        lox_diag_trace(depth);
+        fputs("}\n", lox_diag_file);
+        fflush(lox_diag_file);
+        return;
+    }
+    lox_print_prefix_at(file, line, column, code);
+    fprintf(stderr, "%s\n", message);
+    if (lox_diag_mode == 0) {
+        lox_print_frames(depth);
+    }
+    fflush(stderr);
+}
+
+static void lox_diag_unhandled(const char *file, int32_t line, int32_t column,
+                               const char *type_name, const char *message,
+                               int64_t depth) {
+    if (lox_diag_mode == 2) {
+        fputs("{\"kind\":\"diagnostic\",\"code\":\"R1010\",\"phase\":\"runtime\","
+              "\"severity\":\"error\",\"message\":\"Unhandled exception: ",
+              lox_diag_file);
+        lox_diag_json_escape(type_name, (int64_t)strlen(type_name));
+        if (message != NULL) {
+            lox_diag_json_escape(": ", 2);
+            lox_diag_json_escape(message, (int64_t)strlen(message));
+        }
+        fputc('"', lox_diag_file);
+        if (line > 0) {
+            fputs(",\"file\":", lox_diag_file);
+            lox_diag_json_cstr(file != NULL ? file : lox_source_path);
+            fprintf(lox_diag_file, ",\"line\":%" PRId32, line);
+            if (column > 0) {
+                fprintf(lox_diag_file, ",\"column\":%" PRId32, column);
+            }
+        }
+        lox_diag_trace(depth);
+        fputs("}\n", lox_diag_file);
+        fflush(lox_diag_file);
+        return;
+    }
+    lox_print_prefix_at(file, line, column, "R1010");
+    if (message != NULL) {
+        fprintf(stderr, "Unhandled exception: %s: %s\n", type_name, message);
+    } else {
+        fprintf(stderr, "Unhandled exception: %s\n", type_name);
+    }
+    if (lox_diag_mode == 0) {
+        lox_print_frames(depth);
+    }
+    fflush(stderr);
+}
+
+static void lox_diag_result(const char *bytes, int64_t length) {
+    if (lox_diag_mode == 2) {
+        fputs("{\"kind\":\"diagnostic\",\"code\":\"R1016\",\"phase\":\"runtime\","
+              "\"severity\":\"error\",\"message\":", lox_diag_file);
+        lox_diag_json_bytes(bytes, length);
+        fputs("}\n", lox_diag_file);
+        fflush(lox_diag_file);
+        return;
+    }
+    lox_print_prefix_at(NULL, 0, 0, "R1016");
+    fwrite(bytes, 1, (size_t)length, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+static void lox_diag_oom(void) {
+    if (lox_diag_mode == 2) {
+        fputs("{\"kind\":\"exit\",\"code\":\"R1000\",\"message\":\"Out of memory.\"}\n",
+              lox_diag_file);
+        fflush(lox_diag_file);
+        return;
+    }
+    lox_print_prefix_at(NULL, 0, 0, "R1000");
+    fputs("Out of memory.\n", stderr);
+    fflush(stderr);
+}
+
+/* ---------------------------------------------------------------------------
  * OS stack reserve
  * --------------------------------------------------------------------------- */
 
@@ -173,8 +410,7 @@ void lox_reserve_stack(void) {
 
 void lox_oom_exit(void) {
     fflush(stdout);
-    fputs("error[R1000]: Out of memory.\n", stderr);
-    fflush(stderr);
+    lox_diag_oom();
     exit(70);
 }
 
@@ -247,6 +483,7 @@ void *lox_try_push(void) {
     frame->previous = lox_current_try;
     frame->active = 1;
     frame->depth = lox_call_depth;
+    frame->handler_stack = lox_handler_stack;
     frame->exception.type_name = NULL;
     frame->exception.instance = NULL;
     frame->exception.message = NULL;
@@ -255,6 +492,7 @@ void *lox_try_push(void) {
     frame->exception.line = 0;
     frame->exception.column = 0;
     frame->exception.trace_depth = 0;
+    frame->exception.site = NULL;
     lox_current_try = frame;
     return frame;
 }
@@ -281,6 +519,24 @@ void lox_try_pop(void *pointer) {
 /* Exception captured by the frame (valid after the longjmp). */
 void *lox_try_exception(void *pointer) {
     return &((LoxTryFrame *)pointer)->exception;
+}
+
+/* Enters an `except` body: `raise;` (also from a nested function) re-raises
+ * this exception. The token returned is passed back to `lox_handler_pop`. */
+void *lox_handler_push(void *exception) {
+    LoxHandlerFrame *frame = lox_alloc(sizeof(LoxHandlerFrame));
+    frame->exception = *(const LoxException *)exception;
+    frame->previous = lox_handler_stack;
+    lox_handler_stack = frame;
+    return frame;
+}
+
+/* Leaves the handler; tolerant of a stack already unwound by a longjmp. */
+void lox_handler_pop(void *pointer) {
+    LoxHandlerFrame *frame = pointer;
+    if (lox_handler_stack == frame) {
+        lox_handler_stack = frame->previous;
+    }
 }
 
 /* User exception instance, or NULL for runtime panics. */
@@ -359,7 +615,16 @@ void *lox_exception_site(int32_t line, int32_t column) {
  * as a `RuntimeError` for `except`. */
 void *lox_exception_site_at(const void *pointer) {
     const LoxException *exception = pointer;
+    if (exception->site != NULL) {
+        return exception->site;
+    }
     return site_string(exception->file, exception->line, exception->column);
+}
+
+/* Non-NULL only for `raise;`: the lowering rewrites the instance `site` with it
+ * when the re-raised exception is caught (ADR-0120). */
+void *lox_exception_rethrow_site(const void *pointer) {
+    return ((const LoxException *)pointer)->site;
 }
 
 /* ---------------------------------------------------------------------------
@@ -388,26 +653,19 @@ void lox_print_prefix_at(const char *file, int32_t line, int32_t column,
  * `file`/`trace_depth` are from the throw point: the longjmp unwinds frames, but
  * the ones in the array remain valid for the trace (ADR-0089).
  */
-void lox_throw_internal_at(const char *file, const char *code,
-                                  void *instance, const char *type_name,
-                                  const char *message, int32_t line,
-                                  int32_t column, int64_t trace_depth) {
+static void lox_throw_at(const char *file, const char *code,
+                         void *instance, const char *type_name,
+                         const char *message, int32_t line,
+                         int32_t column, int64_t trace_depth, void *site) {
     LoxTryFrame *frame = lox_current_try;
     if (frame == NULL) {
         fflush(stdout);
         if (code != NULL) {
-            lox_print_prefix_at(file, line, column, code);
-            fprintf(stderr, "%s\n", message);
+            lox_diag_emit(file, line, column, code, message, trace_depth);
         } else {
-            lox_print_prefix_at(file, line, column, "R1010");
-            if (message != NULL) {
-                fprintf(stderr, "Unhandled exception: %s: %s\n", type_name,
-                        message);
-            } else {
-                fprintf(stderr, "Unhandled exception: %s\n", type_name);
-            }
+            lox_diag_unhandled(file, line, column, type_name, message,
+                               trace_depth);
         }
-        lox_print_frames(trace_depth);
         fflush(stderr);
         exit(70);
     }
@@ -419,7 +677,20 @@ void lox_throw_internal_at(const char *file, const char *code,
     frame->exception.line = line;
     frame->exception.column = column;
     frame->exception.trace_depth = trace_depth;
+    frame->exception.site = site;
+    /* Um longjmp abandona o corpo do handler em execução: restaura a pilha de
+     * handlers ao estado da entrada do frame de destino. Os `lox_handler_pop`
+     * gerados nesse caminho nunca rodam. */
+    lox_handler_stack = frame->handler_stack;
     longjmp(frame->env, 1);
+}
+
+void lox_throw_internal_at(const char *file, const char *code,
+                                  void *instance, const char *type_name,
+                                  const char *message, int32_t line,
+                                  int32_t column, int64_t trace_depth) {
+    lox_throw_at(file, code, instance, type_name, message, line, column,
+                 trace_depth, NULL);
 }
 
 void lox_throw_internal(const char *code, void *instance,
@@ -436,38 +707,35 @@ void lox_throw(void *instance, const char *type_name, const char *message,
 
 void lox_rethrow(void *exception_pointer, int32_t line, int32_t column) {
     LoxException *exception = exception_pointer;
-    const char *file = lox_current_file();
-    int64_t trace_depth = lox_call_depth;
-    if (exception->code != NULL) {
-        line = exception->line;
-        column = exception->column;
-        file = exception->file;
-        trace_depth = exception->trace_depth;
-    }
+    const char *file = exception->file != NULL ? exception->file : lox_current_file();
+    int32_t use_line = exception->line > 0 ? exception->line : line;
+    int32_t use_column = exception->line > 0 ? exception->column : column;
     lox_throw_internal_at(file, exception->code, exception->instance,
-                          exception->type_name, exception->message, line,
-                          column, trace_depth);
+                          exception->type_name, exception->message, use_line,
+                          use_column, exception->trace_depth);
 }
 
 /* `raise;` dentro de `except`: reemite a exceção como valor de usuário
- * (R1010), não como o panic original (R1002/R1014 etc.). */
+ * (R1010), não como o panic original (R1002/R1014 etc.). O site acompanha o
+ * ponto do `raise;` (o call site do frame atual), como no tree-walk (ADR-0120). */
 void lox_raise_value(void *pointer, int32_t line, int32_t column) {
     LoxException *exception = pointer;
-    lox_throw_internal_at(lox_current_file(), NULL, exception->instance,
-                          exception->type_name, exception->message, line,
-                          column, lox_call_depth);
+    void *site = lox_exception_site(line, column);
+    lox_throw_at(lox_current_file(), NULL, exception->instance,
+                 exception->type_name, exception->message, line, column,
+                 lox_call_depth, site);
 }
 
 void lox_raise_current(int32_t line, int32_t column) {
-    LoxTryFrame *frame = lox_current_try;
-    if (frame == NULL) {
+    LoxHandlerFrame *handler = lox_handler_stack;
+    if (handler == NULL) {
         lox_panic(line, column, "R1014", "No exception to re-raise.");
     }
     /* `raise;` re-emits as a user exception; the panic code does not survive. */
-    lox_throw_internal_at(lox_current_file(), NULL, frame->exception.instance,
-                          frame->exception.type_name,
-                          frame->exception.message, line, column,
-                          lox_call_depth);
+    void *site = lox_exception_site(line, column);
+    lox_throw_at(lox_current_file(), NULL, handler->exception.instance,
+                 handler->exception.type_name, handler->exception.message,
+                 line, column, lox_call_depth, site);
 }
 
 /* Entry point: `Err` returned by `main` (ADR-0148). The message is the `String`
@@ -479,9 +747,7 @@ void lox_unhandled_result(const void *pointer) {
     void *text = lox_str_from_any(value.tag, value.payload);
     const LoxStr *message = text;
     fflush(stdout);
-    fputs("error[R1016]: ", stderr);
-    fwrite(lox_str_bytes(message), 1, (size_t)message->byte_len, stderr);
-    fputc('\n', stderr);
+    lox_diag_result(lox_str_bytes(message), message->byte_len);
     fflush(stderr);
     exit(70);
 }
@@ -495,9 +761,7 @@ void lox_panic_at(const char *file, int32_t line, int32_t column,
                               column, lox_call_depth);
     }
     fflush(stdout);
-    lox_print_prefix_at(file, line, column, code);
-    fprintf(stderr, "%s\n", message);
-    lox_print_frames(lox_call_depth);
+    lox_diag_emit(file, line, column, code, message, lox_call_depth);
     fflush(stderr);
     exit(70);
 }

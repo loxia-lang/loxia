@@ -37,11 +37,11 @@ class Rand {
   ///
   /// Raises `RuntimeError` when `min > max` or when the span overflows an `Int`.
   fn int(min: Int, max: Int) -> Int {
-    if (min > max) {
+    if min > max {
       raise RuntimeError("rand.int() expects min <= max.")
     }
     val span = max - min + 1
-    if (span <= 0) {
+    if span <= 0 {
       raise RuntimeError("rand.int() range is too large.")
     }
     val raw = this.nextInt() & 9223372036854775807
@@ -66,7 +66,7 @@ class Rand {
 /// generator state.
 fn shuffle[T](items: List[T], generator: Rand) -> Nil {
   var index = len(items) - 1
-  while (index > 0) {
+  while index > 0 {
     val pick = generator.int(0, index)
     val value = items[index]
     items[index] = items[pick]

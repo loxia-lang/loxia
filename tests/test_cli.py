@@ -170,8 +170,8 @@ def test_debug_flag_checks_overflow(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    debug = run_cli("--debug", str(script))
-    release = run_cli(str(script))
+    debug = run_cli("run", "--engine=tree", "--debug", str(script))
+    release = run_cli("--engine=tree", str(script))
 
     assert debug.returncode == 70
     assert "Integer overflow." in debug.stderr
@@ -190,7 +190,7 @@ def test_error_format_short_is_one_line_per_diagnostic(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--error-format=short", str(script))
+    result = run_cli("--engine=tree", "--error-format=short", str(script))
 
     assert result.returncode == 65
     lines = result.stderr.strip().splitlines()
@@ -228,7 +228,7 @@ def test_error_format_json_goes_to_stdout_on_check(tmp_path: Path) -> None:
     assert result.returncode == 65
     assert result.stderr == ""
     payload = json.loads(result.stdout)
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == 2
     assert payload["command"] == "check"
     assert payload["success"] is False
     assert payload["exit_code"] == 65
@@ -261,7 +261,7 @@ def test_error_format_json_goes_to_stderr_on_run(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--error-format=json", str(script))
+    result = run_cli("--engine=tree", "--error-format=json", str(script))
 
     assert result.returncode == 70
     assert result.stdout == ""
@@ -269,6 +269,156 @@ def test_error_format_json_goes_to_stderr_on_run(tmp_path: Path) -> None:
     assert payload["command"] == "run"
     assert payload["diagnostics"][0]["code"] == "R1002"
     assert payload["diagnostics"][0]["message"] == "Division by zero not allowed"
+
+
+def test_run_json_emits_envelope_on_success(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text('print("hi");\n', encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 0
+    assert result.stdout == "hi\n"
+    payload = json.loads(result.stderr)
+    assert payload["schema_version"] == 2
+    assert payload["command"] == "run"
+    assert payload["engine"] == "tree"
+    assert payload["success"] is True
+    assert payload["exit_code"] == 0
+    assert payload["diagnostics"] == []
+    assert payload["summary"] == {"errors": 0, "warnings": 0, "suppressed": 0}
+
+
+def test_json_out_keeps_program_channels_and_writes_the_envelope(tmp_path: Path) -> None:
+    script = tmp_path / "io.lx"
+    script.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
+    envelope = tmp_path / "diag.json"
+
+    result = run_cli("run", "--engine=tree", "--json", "--json-out", str(envelope), str(script))
+
+    assert result.returncode == 0
+    assert result.stdout == "out\n"
+    assert result.stderr == "err\n"
+    payload = json.loads(envelope.read_text(encoding="utf-8"))
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"] == []
+
+
+def test_json_out_requires_a_json_format(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-out", str(tmp_path / "d.json"), str(script))
+
+    assert result.returncode == 2
+    assert (
+        "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        in result.stderr
+    )
+
+
+def test_json_out_write_failure_is_internal_and_hides_the_path(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+    target = tmp_path / "dir"
+    target.mkdir()
+
+    result = run_cli("run", "--engine=tree", "--json", "--json-out", str(target), str(script))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["diagnostics"][0]["code"] == "E4002"
+    assert str(target) not in result.stderr
+
+
+def test_json_lines_start_precedes_program_stderr(tmp_path: Path) -> None:
+    script = tmp_path / "err.lx"
+    script.write_text('io.writeErr("hello\\n");\n', encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-lines", str(script))
+
+    assert result.returncode == 0
+    lines = result.stderr.splitlines()
+    assert json.loads(lines[0])["event"] == "start"
+    assert lines[1] == "hello"
+    assert json.loads(lines[-1])["event"] == "summary"
+
+
+def test_json_lines_start_survives_a_timeout(tmp_path: Path) -> None:
+    script = tmp_path / "loop.lx"
+    script.write_text("while (true) {\n}\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json-lines", "--timeout=50", str(script))
+
+    assert result.returncode == 124
+    lines = result.stderr.splitlines()
+    assert json.loads(lines[0])["event"] == "start"
+    assert json.loads(lines[-1])["event"] == "summary"
+    assert json.loads(lines[-1])["exit_code"] == 124
+
+
+def test_run_json_front_end_error_keeps_the_engine(tmp_path: Path) -> None:
+    script = tmp_path / "bad.lx"
+    script.write_text("print(1 + );\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"][0]["code"] == "E1001"
+    assert isinstance(payload["diagnostics"][0]["span"]["end"], dict)
+
+
+def test_run_json_main_err_is_r1016(tmp_path: Path) -> None:
+    script = tmp_path / "main.lx"
+    script.write_text(
+        'fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n',
+        encoding="utf-8",
+    )
+
+    result = run_cli("run", "--engine=tree", "--json", str(script))
+
+    assert result.returncode == 70
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["diagnostics"][0]["code"] == "R1016"
+    assert payload["diagnostics"][0]["span"] is None
+
+
+def test_json_out_with_json_lines_keeps_program_stderr(tmp_path: Path) -> None:
+    script = tmp_path / "io.lx"
+    script.write_text('print("out");\nio.writeErr("err\\n");\n', encoding="utf-8")
+    envelope = tmp_path / "events.jsonl"
+
+    result = run_cli(
+        "run",
+        "--engine=tree",
+        "--json-lines",
+        "--json-out",
+        str(envelope),
+        str(script),
+    )
+
+    assert result.returncode == 0
+    assert result.stdout == "out\n"
+    assert result.stderr == "err\n"
+    events = [json.loads(line) for line in envelope.read_text(encoding="utf-8").splitlines()]
+    assert [event["event"] for event in events] == ["start", "summary"]
+
+
+def test_run_json_os_exit_emits_an_envelope(tmp_path: Path) -> None:
+    case = tmp_path / "exit.lx"
+    case.write_text("os.exit(65)\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", str(case))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
+    assert payload["exit_code"] == 65
+    assert payload["success"] is False
+    assert payload["diagnostics"] == []
 
 
 def test_runtime_human_uses_the_same_header_as_compilation(tmp_path: Path) -> None:
@@ -279,7 +429,7 @@ def test_runtime_human_uses_the_same_header_as_compilation(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    result = run_cli(str(script))
+    result = run_cli("--engine=tree", str(script))
 
     assert result.returncode == 70
     assert result.stderr == ("boom.lx:1:9: error[R1002]: Division by zero not allowed\n")
@@ -293,8 +443,8 @@ def test_color_always_emits_ansi_and_never_does_not(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    colored = run_cli("--color=always", str(script))
-    plain = run_cli("--color=never", str(script))
+    colored = run_cli("--engine=tree", "--color=always", str(script))
+    plain = run_cli("--engine=tree", "--color=never", str(script))
 
     assert "\x1b[" in colored.stderr
     assert "\x1b[" not in plain.stderr
@@ -339,7 +489,7 @@ def test_diagnostics_use_basename_for_files_outside_cwd(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("--error-format=short", str(script))
+    result = run_cli("--engine=tree", "--error-format=short", str(script))
 
     assert str(tmp_path) not in result.stderr
     assert result.stderr.startswith("fora.lx:1:11: ")
@@ -353,6 +503,41 @@ def test_max_heap_requires_emit_exe(tmp_path: Path) -> None:
 
     assert result.returncode == 2
     assert "--max-heap requires --emit=exe" in result.stderr
+
+
+def test_max_heap_requires_native_path_on_run(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--max-heap=64M", str(script))
+
+    assert result.returncode == 2
+    assert "--max-heap requires --engine=native" in result.stderr
+
+
+def test_no_cache_requires_native_path_on_run(tmp_path: Path) -> None:
+    script = tmp_path / "ok.lx"
+    script.write_text("print(1);\n", encoding="utf-8")
+
+    result = run_cli("run", "--engine=tree", "--json", "--no-cache", str(script))
+
+    assert result.returncode == 2
+    assert "--no-cache requires --engine=native" in result.stderr
+
+
+def test_keyboard_interrupt_sai_130(monkeypatch: pytest.MonkeyPatch) -> None:
+    from loxia import cli_commands as commands_module
+    from tests.inprocess import run_cli as run_inprocess
+
+    def boom(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setitem(commands_module.HANDLERS, "check", boom)
+
+    result = run_inprocess("check", "x.lx")
+
+    assert result.returncode == 130
+    assert "KeyboardInterrupt" not in result.stderr
 
 
 def test_parse_heap_size_accepts_units_and_bytes() -> None:
@@ -377,7 +562,7 @@ def test_subcommand_run_executes(tmp_path: Path) -> None:
     script = tmp_path / "run.lx"
     script.write_text("print(1 + 2)\n", encoding="utf-8")
 
-    result = run_cli("run", str(script))
+    result = run_cli("run", "--engine=tree", str(script))
 
     assert result.returncode == 0
     assert result.stdout.strip() == "3"
@@ -443,7 +628,7 @@ def test_capabilities_publishes_primitives_and_budget() -> None:
     payload = json.loads(run_cli("capabilities", "--json").stdout)
     primitives = payload["primitives"]
 
-    assert len(primitives) == 40
+    assert len(primitives) == 43
     assert primitives[0] == {
         "name": "substr",
         "group": "core",
@@ -452,14 +637,14 @@ def test_capabilities_publishes_primitives_and_budget() -> None:
         "native_only": False,
         "site": True,
     }
-    assert payload["kernel_budget"]["total"] == 40
+    assert payload["kernel_budget"]["total"] == 43
     assert payload["kernel_budget"]["groups"]["fs"] == 11
     assert payload["native_modules"] == [
         {"name": "regex_engine", "budget": 4, "used": 4},
         {"name": "sqlite3", "budget": 20, "used": 0},
     ]
     human = run_cli("capabilities").stdout
-    assert "primitives: 40 (" in human
+    assert "primitives: 43 (" in human
     assert "layers: " in human
     assert "native modules: regex_engine 4/4" in human
 
@@ -477,7 +662,7 @@ def test_explain_known_and_unknown_code() -> None:
 
 def test_stdin_run_and_check_use_file_name(tmp_path: Path) -> None:
     run_result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin"],
         cwd=ROOT,
         input="print(40 + 2)\n",
         capture_output=True,
@@ -503,7 +688,7 @@ def test_stdin_run_and_check_use_file_name(tmp_path: Path) -> None:
 
 def test_stdin_run_passes_script_args_after_double_dash() -> None:
     result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin", "--", "alpha", "beta"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin", "--", "alpha", "beta"],
         cwd=ROOT,
         input="print(args())\n",
         capture_output=True,
@@ -522,6 +707,7 @@ def test_stdin_run_keeps_file_name_and_args_together() -> None:
             sys.executable,
             str(ENTRYPOINT),
             "run",
+            "--engine=tree",
             "--stdin",
             "--file-name",
             "demo.lx",
@@ -558,7 +744,7 @@ def test_stdin_check_still_rejects_a_script_positional() -> None:
 
 def test_legacy_stdin_run_passes_script_args() -> None:
     result = subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "--stdin", "--", "alpha", "beta"],
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", "--stdin", "--", "alpha", "beta"],
         cwd=ROOT,
         input="print(args())\n",
         capture_output=True,
@@ -573,7 +759,7 @@ def test_legacy_stdin_run_passes_script_args() -> None:
 
 def _run_sandbox(source: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(ENTRYPOINT), "run", "--stdin", "--sandbox"],
+        [sys.executable, str(ENTRYPOINT), "run", "--engine=tree", "--stdin", "--sandbox"],
         cwd=ROOT,
         input=source,
         capture_output=True,
@@ -596,6 +782,7 @@ def test_sandbox_denies_filesystem_and_process_primitives() -> None:
         'io.readFile("README.md")\n': "io.readFile() is not available in sandbox mode.",
         'fs.exists("README.md")\n': "fs.exists() is not available in sandbox mode.",
         'process.spawn(["true"])\n': "process.spawn() is not available in sandbox mode.",
+        "term.size()\n": "term.size() is not available in sandbox mode.",
     }
     for source, message in cases.items():
         result = _run_sandbox(source)
@@ -633,10 +820,11 @@ def test_timeout_exits_124_with_c0001(tmp_path: Path) -> None:
     script = tmp_path / "loop.lx"
     script.write_text("while (true) {\n}\n", encoding="utf-8")
 
-    result = run_cli("run", str(script), "--timeout=50", "--json")
+    result = run_cli("run", "--engine=tree", str(script), "--timeout=50", "--json")
 
     assert result.returncode == 124
     payload = json.loads(result.stderr)
+    assert payload["engine"] == "tree"
     assert payload["exit_code"] == 124
     assert payload["diagnostics"][0]["code"] == "C0001"
 
@@ -645,7 +833,7 @@ def test_timeout_json_lines_emits_c0001(tmp_path: Path) -> None:
     script = tmp_path / "loop.lx"
     script.write_text("while (true) {\n}\n", encoding="utf-8")
 
-    result = run_cli("run", str(script), "--timeout=50", "--json-lines")
+    result = run_cli("run", "--engine=tree", str(script), "--timeout=50", "--json-lines")
 
     assert result.returncode == 124
     events = [json.loads(line) for line in result.stderr.splitlines()]
@@ -701,7 +889,7 @@ def test_run_never_emits_warnings(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    result = run_cli("run", str(script))
+    result = run_cli("run", "--engine=tree", str(script))
 
     assert result.returncode == 0
     assert "W1001" not in result.stderr

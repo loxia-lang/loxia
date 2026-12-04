@@ -10,27 +10,27 @@ fn show(result: Result[Map[String, Any], RpcFailure]) -> String {
 }
 
 fn describe(error: RpcFailure?) -> String {
-  if (error == nil) {
+  if error == nil {
     return "none"
   }
   val failure = error as RpcFailure
-  if (failure.data is Map[String, Any]) {
+  if failure.data is Map[String, Any] {
     val entry = failure.data as Map[String, Any]
     return "map:${entry["kind"]}"
   }
-  if (failure.data is List[Any]) {
+  if failure.data is List[Any] {
     val list = failure.data as List[Any]
     return "list:${len(list)}"
   }
-  if (failure.data is Int) {
+  if failure.data is Int {
     val number = failure.data as Int
     return "int:${number}"
   }
-  if (failure.data is String) {
+  if failure.data is String {
     val text = failure.data as String
     return "string:${text}"
   }
-  if (failure.data is Bool) {
+  if failure.data is Bool {
     val flag = failure.data as Bool
     return "bool:${flag}"
   }
@@ -46,7 +46,7 @@ fn describeBody(body: String) -> String {
 
 fn errorOfRaw(message: Map[String, Any]) -> String {
   val failure = rpc.errorOf(message)
-  if (failure == nil) {
+  if failure == nil {
     return "nil"
   }
   val typed = failure as RpcFailure

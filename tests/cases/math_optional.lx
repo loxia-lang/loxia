@@ -1,6 +1,6 @@
 # math.* em T? estreitado: o lowering desembrulha antes da chamada nativa.
 fn root(value: Float?) -> Float? {
-  if (value == nil) {
+  if value == nil {
     return nil
   }
   return math.sqrt(value)

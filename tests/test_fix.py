@@ -28,7 +28,7 @@ def run_fix(path: Path, *args: str) -> Result:
 
 
 def run_program(path: Path) -> Result:
-    return run_cli("run", str(path))
+    return run_cli("run", "--engine=tree", str(path))
 
 
 def test_dry_run_nao_escreve(tmp_path: Path) -> None:
@@ -233,3 +233,333 @@ def test_fixes_unsafe_produzem_codigo_valido(tmp_path: Path) -> None:
         path.write_text(fixed, encoding="utf-8")
         after = run_cli("check", str(path))
         assert after.returncode == 0, (name, fixed, after.stdout)
+
+
+def _e3016_fixes(source: str, tmp_path: Path, name: str = "case.lx") -> tuple[Path, dict[str, Any]]:
+    path = tmp_path / name
+    path.write_text(source, encoding="utf-8")
+    checked = run_cli("check", "--json", str(path))
+    payload = json.loads(checked.stdout)
+    diagnostic = next(item for item in payload["diagnostics"] if item["code"] == "E3016")
+    return path, diagnostic
+
+
+SAFE_WIRE = (
+    "class User {\n"
+    "  val id: Int\n"
+    "  val name: String\n"
+    "\n"
+    "  fn init(id: Int, name: String) {\n"
+    "    this.id = id\n"
+    "  }\n"
+    "}\n"
+)
+
+
+def test_e3016_wire_existing_parameter_is_safe(tmp_path: Path) -> None:
+    path, diagnostic = _e3016_fixes(SAFE_WIRE, tmp_path)
+
+    assert diagnostic["fixes"][0]["applicability"] == "safe"
+    assert "Wire parameter 'name'" in diagnostic["fixes"][0]["message"]
+
+    result = run_fix(path, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    fixed = path.read_text(encoding="utf-8")
+    assert "this.name = name" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+    again = run_fix(path, "--apply", "--json")
+    assert json.loads(again.stdout)["applied"] == 0
+
+
+USER_ADD = (
+    "class User {\n"
+    "  val id: Int\n"
+    "  val name: String\n"
+    "\n"
+    "  fn init(id: Int) {\n"
+    "    this.id = id\n"
+    "  }\n"
+    "}\n"
+)
+
+
+def test_e3016_generate_parameter_is_unsafe(tmp_path: Path) -> None:
+    path, diagnostic = _e3016_fixes(USER_ADD, tmp_path)
+    fix = diagnostic["fixes"][0]
+
+    assert fix["applicability"] == "unsafe"
+    assert "Add parameter 'name'" in fix["message"]
+    result = run_fix(path, "--apply")
+    assert result.returncode == 1
+    assert path.read_text(encoding="utf-8") == USER_ADD
+
+    fixed = _apply_fix_edits(USER_ADD, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(id: Int, name: String)" in fixed
+    assert "this.name = name" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+NO_INIT = "class C {\n  val x: Int\n}\n"
+
+
+def test_e3016_generate_init_when_missing(tmp_path: Path) -> None:
+    path, diagnostic = _e3016_fixes(NO_INIT, tmp_path)
+    fix = diagnostic["fixes"][0]
+
+    assert fix["applicability"] == "unsafe"
+    assert "Generate 'init' with 'x'" in fix["message"]
+    fixed = _apply_fix_edits(NO_INIT, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(x: Int)" in fixed
+    assert "this.x = x" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_does_not_generate_init_with_super_init(tmp_path: Path) -> None:
+    source = (
+        "class A {\n"
+        "  val x: Int\n"
+        "\n"
+        "  fn init(x: Int) {\n"
+        "    this.x = x\n"
+        "  }\n"
+        "}\n"
+        "\n"
+        "class B(A) {\n"
+        "  val y: Int\n"
+        "}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "b.lx")
+
+    assert all("Generate" not in fix["message"] for fix in diagnostic["fixes"])
+    assert any("Initialize" in fix["message"] for fix in diagnostic["fixes"])
+
+
+def test_e3016_multi_return_has_no_wiring_fix(tmp_path: Path) -> None:
+    source = (
+        "class C {\n"
+        "  val x: Int\n"
+        "\n"
+        "  fn init() {\n"
+        "    if (true) {\n"
+        "      return\n"
+        "    }\n"
+        "    this.x = 1\n"
+        "  }\n"
+        "}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "multi.lx")
+
+    assert all(fix["applicability"] == "unsafe" for fix in diagnostic["fixes"])
+    assert all("Initialize" in fix["message"] for fix in diagnostic["fixes"])
+
+
+def test_e3016_reassigned_parameter_has_no_safe_fix(tmp_path: Path) -> None:
+    source = "class C {\n  val y: Int\n\n  fn init(var y: Int) {\n    y = 2\n  }\n}\n"
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "reassigned.lx")
+
+    assert all(fix["applicability"] != "safe" for fix in diagnostic["fixes"])
+
+
+def test_e3016_top_level_binding_has_no_generated_parameter(tmp_path: Path) -> None:
+    source = "class C {\n  val y: Int\n\n  fn init() {\n    val y = 1\n  }\n}\n"
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "shadowed.lx")
+
+    assert all("Add parameter" not in fix["message"] for fix in diagnostic["fixes"])
+    assert all(fix["applicability"] != "safe" for fix in diagnostic["fixes"])
+
+
+def test_e3016_type_mismatch_has_no_safe_fix(tmp_path: Path) -> None:
+    source = "class C {\n  val y: String\n\n  fn init(y: Int) {\n  }\n}\n"
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "type.lx")
+
+    assert all(fix["applicability"] != "safe" for fix in diagnostic["fixes"])
+
+
+def test_e3016_add_parameter_before_optional(tmp_path: Path) -> None:
+    source = "class C {\n  val y: Int\n\n  fn init(a: Int = 1) {}\n}\n"
+    path, diagnostic = _e3016_fixes(source, tmp_path, "optional.lx")
+    fix = diagnostic["fixes"][0]
+
+    assert "Add parameter 'y'" in fix["message"]
+    fixed = _apply_fix_edits(source, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(y: Int, a: Int = 1)" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_same_line_init_body_stays_parseable(tmp_path: Path) -> None:
+    source = 'class C {\n  val x: Int\n\n  fn init(x: Int) { print("hi") }\n}\n'
+    path = tmp_path / "inline.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    fixed = path.read_text(encoding="utf-8")
+    assert "this.x = x" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_fix(path, "--apply", "--json").returncode == 0
+
+
+def test_e3016_trailing_comma_init_gets_a_valid_parameter(tmp_path: Path) -> None:
+    source = (
+        "class C {\n  val x: Int\n  val y: Int\n\n  fn init(x: Int,) {\n    this.x = x\n  }\n}\n"
+    )
+    path, diagnostic = _e3016_fixes(source, tmp_path, "trailing.lx")
+    fix = diagnostic["fixes"][0]
+
+    fixed = _apply_fix_edits(source, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(x: Int, y: Int,)" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+
+
+def test_e3016_generate_init_in_nested_class_is_canonical(tmp_path: Path) -> None:
+    source = "fn outer() -> Nil {\n  class Inner {\n    val x: Int\n  }\n}\n"
+    path, diagnostic = _e3016_fixes(source, tmp_path, "nested.lx")
+    fix = diagnostic["fixes"][0]
+
+    fixed = _apply_fix_edits(source, fix)
+    path.write_text(fixed, encoding="utf-8")
+    assert "fn init(x: Int)" in fixed
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_two_safe_wires_stay_in_declaration_order(tmp_path: Path) -> None:
+    source = "class C {\n  val a: Int\n  val b: String\n\n  fn init(a: Int, b: String) {}\n}\n"
+    path = tmp_path / "two.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply")
+
+    assert result.returncode == 0, result.stderr
+    fixed = path.read_text(encoding="utf-8")
+    assert fixed.index("this.a = a") < fixed.index("this.b = b")
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def test_e3016_variadic_init_gets_no_add_parameter_fix(tmp_path: Path) -> None:
+    source = "class C {\n  val x: Int\n\n  fn init(a: Int, ...rest: Int) {\n  }\n}\n"
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "variadic.lx")
+
+    assert all("Add parameter" not in fix["message"] for fix in diagnostic["fixes"])
+
+
+def test_e3016_branch_assigned_field_gets_no_wiring_fix(tmp_path: Path) -> None:
+    source = (
+        "class C {\n"
+        "  val x: Int\n"
+        "\n"
+        "  fn init(x: Int) {\n"
+        "    if (true) {\n"
+        "      this.x = x\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "branch.lx")
+
+    assert all(fix["applicability"] != "safe" for fix in diagnostic["fixes"])
+
+
+def test_e3016_return_missing_field_gets_no_wiring_fix(tmp_path: Path) -> None:
+    source = (
+        "class C {\n  val x: Int\n\n  fn init() {\n    if (true) {\n      return\n    }\n  }\n}\n"
+    )
+    _path, diagnostic = _e3016_fixes(source, tmp_path, "return.lx")
+
+    assert all(
+        "Wire parameter" not in fix["message"]
+        and "Add parameter" not in fix["message"]
+        and "Generate" not in fix["message"]
+        for fix in diagnostic["fixes"]
+    )
+
+
+def test_e3016_fixes_are_deterministic(tmp_path: Path) -> None:
+    path = tmp_path / "deterministic.lx"
+    path.write_text(USER_ADD, encoding="utf-8")
+
+    first = json.loads(run_cli("check", "--json", str(path)).stdout)
+    second = json.loads(run_cli("check", "--json", str(path)).stdout)
+    first_fixes = next(item["fixes"] for item in first["diagnostics"] if item["code"] == "E3016")
+    second_fixes = next(item["fixes"] for item in second["diagnostics"] if item["code"] == "E3016")
+
+    assert first_fixes == second_fixes
+
+
+def test_e3016_generate_init_fields_sequentially(tmp_path: Path) -> None:
+    source = "class C {\n  val a: Int\n  val b: String\n}\n"
+    path = tmp_path / "sequential.lx"
+    path.write_text(source, encoding="utf-8")
+
+    _path, first = _e3016_fixes(source, tmp_path, "sequential.lx")
+    first_fix = first["fixes"][0]
+    first_source = _apply_fix_edits(source, first_fix)
+    path.write_text(first_source, encoding="utf-8")
+
+    _path, second = _e3016_fixes(first_source, tmp_path, "sequential.lx")
+    second_fix = second["fixes"][0]
+    second_source = _apply_fix_edits(first_source, second_fix)
+    path.write_text(second_source, encoding="utf-8")
+
+    assert "fn init(a: Int, b: String)" in second_source
+    assert "this.a = a" in second_source
+    assert "this.b = b" in second_source
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0
+
+
+def _three_wire_classes() -> str:
+    return "".join(
+        f"class C{index} {{\n  val x: Int\n\n  fn init(x: Int) {{}}\n}}\n" for index in range(3)
+    )
+
+
+def test_fix_rechecks_after_the_last_round(tmp_path: Path) -> None:
+    path = tmp_path / "remaining.lx"
+    path.write_text(_three_wire_classes(), encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--max-iterations", "1", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 1
+    assert payload["remaining_errors"] == 2
+    assert run_cli("check", str(path)).returncode != 0
+
+
+def test_fix_max_iterations_zero_reports_the_real_remainder(tmp_path: Path) -> None:
+    source = _three_wire_classes()
+    path = tmp_path / "zero.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--max-iterations", "0", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 0
+    assert payload["remaining_errors"] == 3
+    assert path.read_text(encoding="utf-8") == source
+
+
+def test_fix_default_handles_more_than_ten_safe_diagnostics(tmp_path: Path) -> None:
+    source = "\n".join(
+        f"class C{index} {{\n  val x: Int\n\n  fn init(x: Int) {{}}\n}}\n" for index in range(12)
+    )
+    path = tmp_path / "twelve.lx"
+    path.write_text(source, encoding="utf-8")
+
+    result = run_fix(path, "--apply", "--json")
+    payload = json.loads(result.stdout)
+
+    assert payload["applied"] == 12
+    assert run_cli("check", str(path)).returncode == 0
+    assert run_cli("fmt", "--check", str(path)).returncode == 0

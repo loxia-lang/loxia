@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from loxia_core.backend import llvm_ir
 from loxia_core.backend.lower_base import LoweringBase
@@ -12,12 +12,40 @@ from loxia_core.backend.lower_model import (
     _I8_PTR,
     _I32,
     _INT,
+    LOX_STR,
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
-from loxia_core.frontend.expr import Call, InterpolatedString
+from loxia_core.thir import (
+    TCall as Call,
+)
+from loxia_core.thir import (
+    TInterp as InterpolatedString,
+)
+
+
+def _string_constant(module: Any, value: str, index: int) -> Any:
+    """Global de `LoxStr` constante: header + bytes UTF-8 + NUL (layout em `lower_model`)."""
+    encoded = value.encode("utf-8")
+    data = llvm_ir.cstring(module, value, f"str.data.{index}")
+    null = llvm_ir.null_pointer()
+    header = llvm_ir.constant_of(
+        LOX_STR.llvm_type,
+        [
+            llvm_ir.constant(_INT, len(encoded)),
+            llvm_ir.constant(_INT, len(value)),
+            data,
+            null,
+            llvm_ir.constant(_INT, 0),
+            null,
+            null,
+        ],
+    )
+    # Não é `constant`: o header tem relocação e em .rodata geraria DT_TEXTREL.
+    return llvm_ir.private_global(module, LOX_STR.llvm_type, f"str.{index}", header)
 
 
 class StringLowering(LoweringBase):
@@ -30,7 +58,7 @@ class StringLowering(LoweringBase):
         return llvm_ir.cstring_pointer(self.builder, global_)
 
     def _string_literal(self, value: str) -> Value:
-        global_ = llvm_ir.string_literal(self.module, value, self._string_count)
+        global_ = _string_constant(self.module, value, self._string_count)
         self._string_count += 1
         return Value(ValueType.STRING, self.builder.bitcast(global_, _I8_PTR))
 
@@ -76,9 +104,6 @@ class StringLowering(LoweringBase):
                 function = self._function("lox_str_from_function", _I8_PTR, [_I8_PTR])
                 return Value(ValueType.STRING, self.builder.call(function, [value.llvm]))
             case ValueType.INSTANCE:
-                exception = self._exception_text(value)
-                if exception is not None:
-                    return cast(Value, exception)
                 function = self._function("lox_str_from_instance", _I8_PTR, [_I8_PTR])
                 return Value(ValueType.STRING, self.builder.call(function, [value.llvm]))
             case ValueType.CLASS:
@@ -126,13 +151,13 @@ class StringLowering(LoweringBase):
                 function = self._function("lox_str_nil", _I8_PTR, [])
                 return Value(ValueType.STRING, self.builder.call(function, []))
             case _:
-                raise _unsupported(f"String conversion for {value.ty.name}", None)
+                raise _unsupported(f"String conversion for {desc_name(value.desc)}", None)
 
     def _to_string_optional(self, value: Value) -> Value:
         tag = self._optional_tag(value)
-        some = llvm_ir.append_block(self._function_ir, "opt.str.some")
-        nothing = llvm_ir.append_block(self._function_ir, "opt.str.nil")
-        end = llvm_ir.append_block(self._function_ir, "opt.str.end")
+        some = self._control.new_block(self._function_ir, "opt.str.some")
+        nothing = self._control.new_block(self._function_ir, "opt.str.nil")
+        end = self._control.new_block(self._function_ir, "opt.str.end")
         self.builder.cbranch(tag, some, nothing)
 
         self.builder = llvm_ir.builder(nothing)
@@ -159,7 +184,7 @@ class StringLowering(LoweringBase):
         arguments = [self._expr(argument) for argument in expr.arguments]
         if len(arguments) != 1:
             self._poison(
-                expr.paren,
+                expr.paren_span,
                 f"Expected 1 arguments but got {len(arguments)}.",
                 code=Code.RUNTIME_ARITY,
             )
@@ -171,9 +196,9 @@ class StringLowering(LoweringBase):
                 # `repr` de não-string é igual a `str`, inclusive nil.
                 return self._to_string(argument)
             tag = self._optional_tag(argument)
-            some = llvm_ir.append_block(self._function_ir, "repr.some")
-            nothing = llvm_ir.append_block(self._function_ir, "repr.nil")
-            end = llvm_ir.append_block(self._function_ir, "repr.end")
+            some = self._control.new_block(self._function_ir, "repr.some")
+            nothing = self._control.new_block(self._function_ir, "repr.nil")
+            end = self._control.new_block(self._function_ir, "repr.end")
             self.builder.cbranch(tag, some, nothing)
 
             self.builder = llvm_ir.builder(nothing)
@@ -212,7 +237,7 @@ class StringLowering(LoweringBase):
         arguments = [self._expr(argument) for argument in expr.arguments]
         if len(arguments) != 1:
             self._poison(
-                expr.paren,
+                expr.paren_span,
                 f"Expected 1 arguments but got {len(arguments)}.",
                 code=Code.RUNTIME_ARITY,
             )
@@ -222,12 +247,21 @@ class StringLowering(LoweringBase):
 
     def _len(self, expr: Call) -> Value:
         arguments = [
-            self._narrowed(argument, self._expr(argument), expr.paren.line)
+            self._narrowed(
+                argument,
+                self._expr(argument),
+                self._line(expr.paren_span),
+                failure=(
+                    expr.paren_span,
+                    "len() expects a string, a list or a map.",
+                    Code.RUNTIME_ERROR,
+                ),
+            )
             for argument in expr.arguments
         ]
         if len(arguments) != 1:
             self._poison(
-                expr.paren,
+                expr.paren_span,
                 f"Expected 1 arguments but got {len(arguments)}.",
                 code=Code.RUNTIME_ARITY,
             )
@@ -244,9 +278,9 @@ class StringLowering(LoweringBase):
             function = self._function("lox_bytes_len", _INT, [_I8_PTR])
             return Value(ValueType.INT, self.builder.call(function, [argument.llvm]))
         if argument.ty is ValueType.ENUM:
-            raise _unsupported("len of Enum", expr.paren.line)
+            raise _unsupported("len of Enum", self._line(expr.paren_span))
         if argument.ty is not ValueType.STRING:
-            raise _unsupported("len of non-String", expr.paren.line)
+            raise _unsupported("len of non-String", self._line(expr.paren_span))
 
         function = self._function("lox_str_len", _INT, [_I8_PTR])
         return Value(ValueType.INT, self.builder.call(function, [argument.llvm]))

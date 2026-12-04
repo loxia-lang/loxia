@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from loxia.engine import Loxia
+from loxia_core.native_build import compiler_binary
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
 from tests.inprocess import Result, run_cli
 from tests.runner import missing_requirements, parse_expectations, requirements
@@ -53,7 +54,7 @@ def _requires_rust(case: str) -> bool:
 _MISSING_BACKEND: str | None = None
 if importlib.util.find_spec("llvmlite") is None:
     _MISSING_BACKEND = "llvmlite não instalado; rode `uv sync --extra llvm`"
-elif not any(shutil.which(candidate) for candidate in ("cc", "clang", "gcc")):
+elif compiler_binary() is None:
     _MISSING_BACKEND = "nenhum compilador C encontrado (cc, clang ou gcc)"
 
 if _MISSING_BACKEND is not None:
@@ -71,7 +72,7 @@ def _libgc_missing() -> bool:
     """
     if os.environ.get("LOX_REQUIRE_LLVM") == "1":
         return False
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = compiler_binary()
     if compiler is None:
         return True
     with tempfile.TemporaryDirectory() as directory:
@@ -121,12 +122,12 @@ def _write(tmp_path: Path, source: str, name: str = "caso.lx") -> Path:
 
 def _interpret(path: Path) -> Result:
     """Oráculo in-process: mesmo contrato do CLI (stdout, stderr, exit code)."""
-    return run_cli(str(path), cwd=ROOT)
+    return run_cli("--engine=tree", str(path), cwd=ROOT)
 
 
 def _interpret_process(path: Path) -> subprocess.CompletedProcess[str]:
     """Oráculo em processo real; usado quando o objeto do teste é o processo."""
-    return _run([sys.executable, str(ENTRYPOINT), str(path)])
+    return _run([sys.executable, str(ENTRYPOINT), "--engine=tree", str(path)])
 
 
 def _as_result(done: subprocess.CompletedProcess[str]) -> Result:
@@ -1218,7 +1219,7 @@ int main(void) {
 """,
         encoding="utf-8",
     )
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = compiler_binary()
     assert compiler is not None
     # Import tardio: `llvmlite` é opcional e o módulo só é coletado com o extra.
     from loxia_core.backend.driver import RUNTIME_SOURCES
@@ -1738,6 +1739,65 @@ print(dobro(21))
 
 
 @pytest.mark.backend
+def test_ciclo_de_modulos_nativos(tmp_path: Path) -> None:
+    # ADR-0165: the evaluator split needs mutually recursive modules; the native
+    # backend must produce the same three channels as the tree-walk.
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "avaliador.lx").write_text(
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "executor.lx").write_text(
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    path = _write(
+        tmp_path,
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        "principal.lx",
+    )
+
+    oracle = _interpret(path)
+    assert oracle.returncode == 0, oracle.stderr
+    result, binary = _build(path, tmp_path)
+    assert result.returncode == 0, result.stderr
+    native = _as_result(_run([str(binary)]))
+
+    assert (native.returncode, native.stdout, native.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    assert native.stdout == "10\n"
+
+
+@pytest.mark.backend
 def test_dependencia_path_bate_com_interpretador(tmp_path: Path) -> None:
     app = tmp_path / "app"
     dep = tmp_path / "acme"
@@ -2250,7 +2310,9 @@ def test_i4_lacunas_declaradas(tmp_path: Path) -> None:
         "andopt.lx": "val x: Int? = 1\nprint(x and 1.5)\n",
         "mathany.lx": 'val a: Any = "x"\nprint(math.abs(a))\n',
         "nativevalue.lx": "print(len)\n",
+        "nativemodule.lx": "print(digest)\n",
         "enumvalue.lx": "enum E { A }\nprint(E)\n",
+        "globalretype.lx": "var x = 1\nvar x = 2.5\nprint(x)\n",
         "fndefaults.lx": (
             "fn soma(x: Int, y: Int = 10) -> Int { return x + y }\n"
             "fn sub(x: Int, y: Int = 20) -> Int { return x - y }\n"
@@ -2267,6 +2329,114 @@ def test_i4_lacunas_declaradas(tmp_path: Path) -> None:
         built, _binary = _build(path, tmp_path)
         assert built.returncode == 65, built.stderr
         assert "not supported by the backend yet" in built.stderr, built.stderr
+
+
+@pytest.mark.backend
+def test_redeclaracao_global_usa_nomes_da_linguagem(tmp_path: Path) -> None:
+    """#388: o E4001 mostra `Int`/`Float` (Ty/desc), nunca `INT`/`FLOAT`."""
+    path = _write(tmp_path, "var x = 1\nvar x = 2.5\nprint(x)\n")
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Global 'x' was already declared as Int; redeclaring it as Float is not "
+        "supported by the backend yet." in built.stderr
+    ), built.stderr
+    assert "INT" not in built.stderr and "FLOAT" not in built.stderr, built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_redeclaracao_dinamica_nao_diverge_em_silencio(tmp_path: Path) -> None:
+    """#388: mudar o tipo de um nome dinâmico depois de uso tipado é recusado.
+
+    Antes o binário compilava e uma leitura tipada reinterpretava o payload
+    (`tree: s` vs nativo: um inteiro-lixo); o I1 exige recusar, não adivinhar.
+    """
+    path = _write(
+        tmp_path,
+        'var g: Any = 1\nvar g = 5\nfn f() -> Int { return g }\nvar g = "s"\nprint(f())\n',
+    )
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Global 'g' was already declared as Int; redeclaring it as String is not "
+        "supported by the backend yet." in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_leitura_de_slot_any_em_posicao_tipada_recusa(tmp_path: Path) -> None:
+    """O nil do slot `Any` não vira `0` num retorno tipado: E4001 declarado."""
+    path = _write(tmp_path, "var g: Int\nfn f() -> Int { return g }\nprint(f())\n")
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Using a possibly uninitialized value as Int is not supported by the backend yet."
+        in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_slot_any_em_campo_tipado_recusa(tmp_path: Path) -> None:
+    """Campo tipado não recebe o nil do slot `Any` (E4001 declarado)."""
+    path = _write(
+        tmp_path,
+        "class C { var f: Int = 0 }\nvar g: Int\nval c = C()\nc.f = g\nprint(c.f)\n",
+    )
+    built, binary = _build(path, tmp_path)
+
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Using a possibly uninitialized value as Int is not supported by the backend yet."
+        in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_desc_name_usa_nomes_da_linguagem() -> None:
+    """`desc_name` cobre todas as representações com a grafia da fonte (#388)."""
+    from loxia_core.backend.lower_model import FnSig, TypeDesc, ValueType, desc_name
+
+    expected = {
+        ValueType.INT: "Int",
+        ValueType.FLOAT: "Float",
+        ValueType.BOOL: "Bool",
+        ValueType.STRING: "String",
+        ValueType.BYTES: "Bytes",
+        ValueType.NIL: "Nil",
+        ValueType.ANY: "Any",
+        ValueType.RANGE: "Range",
+        ValueType.LIST: "List",
+        ValueType.MAP: "Map",
+        ValueType.TUPLE: "Tuple",
+    }
+    for ty, name in expected.items():
+        assert desc_name(TypeDesc(ty)) == name
+    assert desc_name(TypeDesc(ValueType.INT, optional=True)) == "Int?"
+    assert desc_name(TypeDesc(ValueType.CLASS, class_name="mod$C")) == "C"
+    assert desc_name(TypeDesc(ValueType.INSTANCE, class_name="C")) == "C"
+    assert desc_name(TypeDesc(ValueType.ENUM, class_name="E")) == "E"
+    assert desc_name(TypeDesc(ValueType.CLASS)) == "class"
+    assert desc_name(TypeDesc(ValueType.INSTANCE)) == "instance"
+    assert desc_name(TypeDesc(ValueType.ENUM)) == "enum"
+    assert desc_name(TypeDesc(ValueType.FUNCTION)) == "fn"
+
+    plain = FnSig((TypeDesc(ValueType.INT),), TypeDesc(ValueType.STRING), 1)
+    assert desc_name(TypeDesc(ValueType.FUNCTION, plain)) == "fn(Int) -> String"
+    variadic = FnSig(
+        (TypeDesc(ValueType.INT), TypeDesc(ValueType.LIST)),
+        TypeDesc(ValueType.NIL),
+        1,
+        variadic=True,
+        vararg_element=TypeDesc(ValueType.STRING),
+    )
+    assert desc_name(TypeDesc(ValueType.FUNCTION, variadic)) == "fn(Int, ...String) -> Nil"
 
 
 @pytest.mark.backend
@@ -2698,3 +2868,16 @@ def test_regex_group_names_sozinho_linka_o_motor(
     assert compiled.stderr == interpreted.stderr
     assert compiled.returncode == interpreted.returncode
     assert "regex handle is closed or unknown." in interpreted.stderr
+
+
+@pytest.mark.backend
+def test_emit_ll_e_deterministico() -> None:
+    """Duas compilações do mesmo programa produzem o mesmo IR textual (I3)."""
+    path = ROOT / "tests/cases/try_return_cleanup.lx"
+
+    first = run_cli("--emit", "ll", str(path), cwd=ROOT)
+    second = run_cli("--emit", "ll", str(path), cwd=ROOT)
+
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    assert first.stdout == second.stdout

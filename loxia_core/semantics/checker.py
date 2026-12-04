@@ -8,13 +8,14 @@ retorno anotados. Tipos são apagados: o interpretador continua dinâmico.
 from __future__ import annotations
 
 import difflib
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import (
     Applicability,
     Edit,
     Fix,
+    Position,
     Span,
 )
 from loxia_core.diagnostics.error_reporter import ErrorReporter
@@ -78,6 +79,7 @@ from loxia_core.frontend.stmt import (
     If,
     Import,
     Interface,
+    Param,
     Raise,
     Return,
     Stmt,
@@ -362,11 +364,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 "site": FieldBinding(STRING, False, site_token),
             },
             init=FnTy((STRING,), ClassTy("Exception"), 1),
+            declared=True,
         )
         self._classes["RuntimeError"] = ClassInfo(
             "RuntimeError",
             "Exception",
             init=FnTy((STRING,), ClassTy("RuntimeError"), 1),
+            declared=True,
         )
         self._scopes[0]["Exception"] = ClassObjectTy("Exception")
         self._scopes[0]["RuntimeError"] = ClassObjectTy("RuntimeError")
@@ -1835,6 +1839,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 f"Unknown superclass '{superclass}'.",
                 code=Code.UNKNOWN_TYPE,
             )
+        # A class declared inside a function is created when the function runs, not in
+        # the flattened order, so its superclass is not constrained by that order.
+        if (
+            superclass_token is not None
+            and superclass is not None
+            and superclass != name
+            and self._function_depth == 0
+        ):
+            declared_superclass = self._classes.get(superclass)
+            if declared_superclass is not None and not declared_superclass.declared:
+                self._error(
+                    _short_token(superclass_token),
+                    f"Superclass '{_short_name(superclass)}' must be declared before "
+                    f"class '{_short_name(name)}'.",
+                    code=Code.DECLARATION_ORDER,
+                )
 
         info = self._classes.get(name)
         if info is None:
@@ -1871,9 +1891,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 continue
             if not interface.declared:
                 self._error(
-                    token,
-                    f"Interface '{token.lexeme}' must be declared before class '{name}'.",
-                    code=Code.UNKNOWN_TYPE,
+                    _short_token(token),
+                    f"Interface '{_short_name(token.lexeme)}' must be declared before "
+                    f"class '{_short_name(name)}'.",
+                    code=Code.DECLARATION_ORDER,
                 )
                 continue
             if token.lexeme in interfaces:
@@ -1962,6 +1983,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     info.methods[method.name.lexeme] = signature
                     info.method_tokens[method.name.lexeme] = method.name
 
+            # From here on the class is part of the flattened program: its fields and
+            # method signatures are known, so code that follows may use it.
+            info.declared = True
             for method in stmt.methods:
                 is_init = method.name.lexeme == "init"
                 body_signature = info.init if is_init else info.methods.get(method.name.lexeme)
@@ -2179,22 +2203,251 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ),
         )
 
-    def _initialization_fixes(self, field: Field) -> tuple[Fix, ...]:
-        if field.end is None:
-            return ()
+    def _initialization_fixes(
+        self,
+        stmt: Class,
+        info: ClassInfo,
+        field: Field,
+        *,
+        initializer: Function | None,
+        normal: set[str] | None,
+        returns: list[set[str]],
+    ) -> tuple[Fix, ...]:
+        name = field.name.lexeme
+        binding = info.fields.get(name)
+        field_ty = None if binding is None else binding.ty
+        fixes: list[Fix] = []
+        normal_missing = normal is not None and name not in normal
+        return_missing = any(name not in state for state in returns)
+        if normal_missing and not return_missing and field_ty is not None and field_ty is not ERROR:
+            if initializer is None:
+                if not self._super_has_init(info):
+                    fix = self._generate_init_fix(stmt, name, field_ty)
+                    if fix is not None:
+                        fixes.append(fix)
+            elif not self._has_top_level_binding(initializer.body, name):
+                param = next(
+                    (
+                        candidate
+                        for candidate in initializer.params
+                        if candidate.name.lexeme == name
+                    ),
+                    None,
+                )
+                ever_assigned = self._ever_assigned(initializer.body, name)
+                if param is not None:
+                    if (
+                        not ever_assigned
+                        and not self._param_reassigned(initializer.body, name)
+                        and self._param_assignable(info, initializer, param, field_ty)
+                    ):
+                        fix = self._wire_parameter_fix(stmt, initializer, name)
+                        if fix is not None:
+                            fixes.append(fix)
+                elif not ever_assigned:
+                    fix = self._add_parameter_fix(stmt, initializer, name, field_ty)
+                    if fix is not None:
+                        fixes.append(fix)
         default = self._default_value(field.type_annotation)
-        if default is None:
-            return ()
+        if default is not None and field.end is not None:
+            fixes.append(self._default_initialization_fix(field, default))
+        return tuple(fixes)
+
+    def _class_indent(self, stmt: Class) -> int:
+        token = stmt.keyword if stmt.keyword is not None else stmt.name
+        return max(0, (token.column or 1) - 1)
+
+    def _insertion_span(self, token: Token) -> Span:
+        span = span_of_token(token, self._reporter.file)
+        return Span(span.file, span.start, span.start)
+
+    def _param_end_span(self, param: Param) -> Span:
+        # Called only for the last parameter of a signature without optional
+        # parameters, so the default branch is unreachable here.
+        file = self._reporter.file
+        name_span = span_of_token(param.name, file)
+        end = Position(
+            name_span.start.line,
+            (name_span.start.column or 1) + len(param.name.lexeme),
+            (name_span.start.offset or 0) + len(param.name.lexeme),
+        )
+        if param.type_span is not None and (param.type_span.end.offset or 0) > (end.offset or 0):
+            end = param.type_span.end
+        return Span(file, end, end)
+
+    def _default_initialization_fix(self, field: Field, default: str) -> Fix:
+        assert field.end is not None
         span = span_of_token(field.end, self._reporter.file)
         point = span.start if field.end.lexeme == ";" else span.end
         at = Span(span.file, point, point)
-        return (
-            Fix(
-                Applicability.UNSAFE,
-                f"Initialize with '{default}'.",
-                (Edit(at, f" = {default}"),),
-            ),
+        return Fix(
+            Applicability.UNSAFE,
+            f"Initialize with '{default}'.",
+            (Edit(at, f" = {default}"),),
         )
+
+    def _wire_parameter_fix(self, stmt: Class, initializer: Function, name: str) -> Fix | None:
+        if initializer.end is None:
+            return None
+        at = self._insertion_span(initializer.end)
+        base = self._class_indent(stmt)
+        closing = base + 2
+        if (initializer.end.column or 0) == closing + 1:
+            # The brace starts its own line: the insertion point already sits after
+            # the closing indent, so only the body line and the brace indent are new.
+            text = " " * 2 + f"this.{name} = {name}" + "\n" + " " * closing
+        else:
+            # Empty `{}` or a statement sharing the brace line: start on a new line.
+            text = "\n" + " " * (base + 4) + f"this.{name} = {name}" + "\n" + " " * closing
+        return Fix(Applicability.SAFE, f"Wire parameter '{name}'.", (Edit(at, text),))
+
+    def _generate_init_fix(self, stmt: Class, name: str, field_ty: Ty) -> Fix | None:
+        if stmt.end is None:
+            return None
+        base = self._class_indent(stmt)
+        text = (
+            "\n"
+            + " " * (base + 2)
+            + f"fn init({name}: {display(field_ty)}) {{\n"
+            + " " * (base + 4)
+            + f"this.{name} = {name}\n"
+            + " " * (base + 2)
+            + "}\n"
+            + " " * base
+        )
+        if (stmt.end.column or 0) == base + 1:
+            span = span_of_token(stmt.end, self._reporter.file)
+            start = Position(span.start.line, 1, (span.start.offset or 0) - base)
+            at = Span(span.file, start, span.start)
+        else:
+            at = self._insertion_span(stmt.end)
+        return Fix(Applicability.UNSAFE, f"Generate 'init' with '{name}'.", (Edit(at, text),))
+
+    def _add_parameter_fix(
+        self, stmt: Class, initializer: Function, name: str, field_ty: Ty
+    ) -> Fix | None:
+        if initializer.params_end is None:
+            return None
+        params = initializer.params
+        if any(param.variadic for param in params):
+            # A variadic init is already refused (E3012); inserting before `...`
+            # would move the ellipsis and turn one error into two.
+            return None
+        first_optional = next(
+            (index for index, param in enumerate(params) if param.default is not None),
+            len(params),
+        )
+        rendered = display(field_ty)
+        if first_optional < len(params):
+            at = self._insertion_span(params[first_optional].name)
+            text = f"{name}: {rendered}, "
+        elif params:
+            at = self._param_end_span(params[-1])
+            text = f", {name}: {rendered}"
+        else:
+            at = self._insertion_span(initializer.params_end)
+            text = f"{name}: {rendered}"
+        wire = self._wire_parameter_fix(stmt, initializer, name)
+        if wire is None:
+            return None
+        return Fix(
+            Applicability.UNSAFE,
+            f"Add parameter '{name}' and wire it.",
+            (Edit(at, text), *wire.edits),
+        )
+
+    def _param_assignable(
+        self, info: ClassInfo, initializer: Function, param: Param, field_ty: Ty
+    ) -> bool:
+        signature = info.init
+        if signature is None:
+            return False
+        index = next(
+            (
+                position
+                for position, candidate in enumerate(initializer.params)
+                if candidate is param
+            ),
+            None,
+        )
+        if index is None or index >= len(signature.params):
+            return False
+        param_ty = signature.params[index]
+        if param_ty is None or param_ty is ERROR:
+            return False
+        return self._assignable(field_ty, param_ty)
+
+    def _super_has_init(self, info: ClassInfo) -> bool:
+        seen: set[str] = set()
+        name = info.superclass
+        while name is not None and name not in seen:
+            seen.add(name)
+            parent = self._classes.get(name)
+            if parent is None:
+                return False
+            if parent.init is not None:
+                return True
+            name = parent.superclass
+        return False
+
+    def _has_top_level_binding(self, body: list[Stmt], name: str) -> bool:
+        for statement in body:
+            if isinstance(statement, Var) and statement.name.lexeme == name:
+                return True
+            if isinstance(statement, Destructure) and any(
+                token.lexeme == name for token in pattern_names(statement.pattern)
+            ):
+                return True
+            if (
+                isinstance(statement, (Function, Class, EnumDecl, Interface, TypeAlias))
+                and statement.name.lexeme == name
+            ):
+                return True
+        return False
+
+    def _ever_assigned(self, body: list[Stmt], name: str) -> bool:
+        found = False
+
+        def walk(value: object) -> None:
+            nonlocal found
+            if found or isinstance(value, (Class, Token)):
+                return
+            if (
+                isinstance(value, Set)
+                and isinstance(value.object, This)
+                and value.name.lexeme == name
+            ):
+                found = True
+                return
+            if is_dataclass(value) and not isinstance(value, type):
+                for item in fields(value):
+                    walk(getattr(value, item.name))
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    walk(item)
+
+        walk(body)
+        return found
+
+    def _param_reassigned(self, body: list[Stmt], name: str) -> bool:
+        found = False
+
+        def walk(value: object) -> None:
+            nonlocal found
+            if found or isinstance(value, (Class, Token)):
+                return
+            if isinstance(value, Assign) and value.name.lexeme == name:
+                found = True
+                return
+            if is_dataclass(value) and not isinstance(value, type):
+                for item in fields(value):
+                    walk(getattr(value, item.name))
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    walk(item)
+
+        walk(body)
+        return found
 
     def _check_field_initialization(self, stmt: Class, info: ClassInfo) -> None:
         required = {field.name.lexeme: field for field in stmt.fields if field.initializer is None}
@@ -2205,20 +2458,29 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             (method for method in stmt.methods if method.name.lexeme == "init"),
             None,
         )
+        assigned = {field.name.lexeme for field in stmt.fields if field.initializer is not None}
         if initializer is None:
+            initial = set(assigned)
+            returns: list[set[str]] = []
             for field in stmt.fields:
                 if field.name.lexeme in required:
                     self._error(
                         field.name,
                         f"Field '{field.name.lexeme}' must be initialized.",
                         code=Code.MISSING_INITIALIZATION,
-                        fixes=self._initialization_fixes(field),
+                        fixes=self._initialization_fixes(
+                            stmt,
+                            info,
+                            field,
+                            initializer=None,
+                            normal=initial,
+                            returns=returns,
+                        ),
                     )
             return
 
-        assigned = {field.name.lexeme for field in stmt.fields if field.initializer is not None}
-        returns: list[set[str]] = []
-        normal = self._init_flow(initializer.body, set(assigned), returns)
+        returns = []
+        normal: set[str] | None = self._init_flow(initializer.body, set(assigned), returns)
 
         states = list(returns)
         if normal is not None:
@@ -2234,7 +2496,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     field.name,
                     f"Field '{field.name.lexeme}' must be initialized.",
                     code=Code.MISSING_INITIALIZATION,
-                    fixes=self._initialization_fixes(field),
+                    fixes=self._initialization_fixes(
+                        stmt,
+                        info,
+                        field,
+                        initializer=initializer,
+                        normal=normal,
+                        returns=returns,
+                    ),
                 )
 
     def _init_flow(
@@ -4842,7 +5111,20 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return self._substitute(method, bindings)
 
         if report:
-            self._error(name, f"Undefined property '{name.lexeme}'.", code=Code.UNDEFINED_NAME)
+            notes: tuple[str, ...] = ()
+            info = self._classes.get(obj.name)
+            if info is not None and not info.declared:
+                notes = (
+                    f"Class '{_short_name(obj.name)}' is declared later in the flattened "
+                    "program; declare it before this use or, in an import cycle, move it "
+                    "to a module outside the cycle.",
+                )
+            self._error(
+                name,
+                f"Undefined property '{name.lexeme}'.",
+                code=Code.UNDEFINED_NAME,
+                notes=notes,
+            )
 
         return ERROR
 
@@ -5747,3 +6029,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             )
             return ERROR
         return self._lookup(expr.name)
+
+
+def _short_name(name: str) -> str:
+    """Logical name of a loader-mangled declaration (ADR-0073): `mod$Name` -> `Name`."""
+    return name.rsplit("$", 1)[-1]
+
+
+def _short_token(token: Token) -> Token:
+    """Copy of a rewritten token with the logical lexeme, for stable carets."""
+    short = _short_name(token.lexeme)
+    return token if short == token.lexeme else replace(token, lexeme=short)

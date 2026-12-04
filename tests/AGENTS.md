@@ -36,8 +36,8 @@ Exit codes: 65 syntax, 70 runtime, 66 file not found.
   a private helper.
 - Use the existing helpers (`run`, `parse`, `ast`, `scan`) instead of duplicating setup; there
   is no global error state, so inspect `lox.reporter`/`scanner.reporter`/`parser.reporter`.
-- `tests/runner.py` runs the CLI in-process (same stdout/stderr/exit contract) and compares the
-  three channels; cases with `# requires: rust` run in a subprocess (the native regex engine
+- `tests/runner.py` runs the CLI in-process **with `--engine=tree`** (the oracle is the frozen tree-walk;
+  `run` compiles by default) and compares the three channels; cases with `# requires: rust` run in a subprocess (the native regex engine
   keeps handles in the process; #239); `LOX_GOLDEN_SUBPROCESS=1` forces one process per case. Use `subprocess` only
   when the test needs a real process (hash seed, signals/timeout, REPL stdin, sandbox,
   backend). `pytest -k <substring>` is the fast path; `make test-fast` uses xdist.
@@ -54,6 +54,52 @@ Every case lives in `LEVELS`, `PENDING` or `NEGATIVE` in `tests/corpus_manifest.
   `PENDING`.
 - The generated status in `docs/spec/garantias.md` comes from the manifest; never copy
   numbers by hand.
+
+## THIR eval parity harness (ADR-0159)
+
+`tests/thir_eval_parity.py` is the canonical harness (CLI + `run_case`); `tests/test_thir_eval_parity.py`
+is the pytest wrapper, marked `thir_eval` and excluded from `make check`/`make test` by addopts.
+Run `make thir-eval` (full corpus, serial) or `make thir-eval-pytest` (xdist); `make thir-parity`
+is the historical alias. The evaluator block compares `run --engine=thir` with `--interpret`; the
+refusal block is classified by `build --emit=thir` (exit 65 = the case cannot become THIR), but
+because `run --engine=thir` is gradual (ADR-0169) execution compares with `--interpret` — a real
+refusal still exits 65 there. Lowerable cases are `deferred` against `--interpret`. `LOX_REQUIRE_LLVM=1` turns a missing
+toolchain into failure; rust cases are `skip` without cargo. `tools/thir_eval_parity.py` is a shim.
+
+The soak ledger is `tests/thir_eval/soak.json` (schema/`soak_days` validated by
+`tests/test_thir_eval_soak.py`). `make thir-eval-smoke` runs one case per level + one refusal +
+one deferred (the PR job); `make thir-eval-status` prints `soak_days`/`fuzz_seconds` for the
+continuous G2 and reads the ledger from the `soak` worktree (`SOAK_LEDGER`/`SOAK_WORKTREE`
+override), printing which ledger it read. The daily full run is `tools/soak_daily.sh` (`make soak-daily`), driven by the
+user timer (`make soak-install`) while `.github/workflows/thir-eval-soak.yml` is not on the
+default branch; the workflow takes over once it reaches `main`. Both append to the `soak` branch
+(the ledger is merged weekly/manual). `make thir-eval-fuzz FUZZ_SECONDS=N` is the manual
+campaign; a 24 h block is no longer a gate. The campaign bounds the in-process oracle with a
+signal timeout (a hang becomes `skip`) and warms the evaluator once; the oracle and the engine
+both see an empty binary stdin (`run_cli` wraps `BytesIO`; the subprocess runs with `DEVNULL`),
+so a mutated program that reads stdin compares deterministically; `--timeout` is the per-case
+bound; a case that times out is re-run at `max(4x, 30 s)` before it becomes a
+finding (contention is not a divergence; a surviving hang is `internal` and is not minimized).
+The seed defaults to the clock (`--seed` pins it), bases carrying `# requires:` stay out of
+the fuzz (they pay the native build), and minimization has a wall-clock budget
+(`--minimize-seconds`, default 20 s; 0 = none). `--mutator ast` (or `both`) switches to
+`tests/thir_eval_ast_mutator.py`: AST-guided edits at token spans (`not (C)`, unwrap `try`,
+`raise <binding>` in a handler, `is`/`as` swap, handler-type swap, member rename, statement
+duplication, type-annotation widening), aimed at the error path; it composes 1..`--ast-depth`
+edits (default 2) and retries other kinds when one has no target. `--replay DIR` runs the
+existing `.lx` artifacts through the harness without mutating (a regression sweep) and
+records `mutator: "replay"`. Each finding carries a `signature` and the entry a `roots` count,
+so 7 cases of one bug report as 1 root. `text` is the default and the ledger records the
+`mutator`.
+`--engine native|thir` escolhe o motor candidato no fuzz e no harness (`native` = `run` default);
+no nativo, `PENDING` fica fora das bases e uma lacuna declarada vira `gap` contado, não achado.
+`--status` funciona com `--jobs > 1`: cada shard escreve `status-<shard>.json` e o pai agrega
+`status.json`. `make fuzz`/`make fuzz-watch` são o lançador `tools/fuzz.py` (defaults + TUI).
+`--jobs N` roda N shards em processos separados (o oráculo in-process segura
+o GIL), com warm-up único, ledger agregado (`jobs` e `timeout` na entrada), dedupe dos achados
+por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
+(`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
+in `tests/test_thir_eval_payload.py`.
 
 ## Backend tests
 

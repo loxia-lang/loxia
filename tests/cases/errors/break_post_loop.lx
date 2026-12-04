@@ -1,5 +1,5 @@
 var x: String? = nil
-while (x == nil) {
+while x == nil {
   break
 }
 print(len(x))

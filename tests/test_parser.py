@@ -11,9 +11,11 @@ from loxia_core.frontend.destructuring import NamePattern, TuplePattern, pattern
 from loxia_core.frontend.expr import (
     Call,
     Expr,
+    Grouping,
     Is,
     Lambda,
     LiteralPattern,
+    Logical,
     MapLiteral,
     Match,
     Variable,
@@ -89,6 +91,56 @@ def test_parses_statements() -> None:
     assert isinstance(statements[1], Expression)
     assert isinstance(statements[2], If)
     assert isinstance(statements[3], While)
+
+
+def test_parses_if_while_without_parentheses() -> None:
+    statements = parse("if a print(1)\nelif b print(2)\nwhile c print(3)")
+
+    first, loop = statements
+    assert isinstance(first, If)
+    assert isinstance(first.condition, Variable)
+    assert isinstance(first.else_branch, If)
+    assert isinstance(first.else_branch.condition, Variable)
+    assert isinstance(loop, While)
+    assert isinstance(loop.condition, Variable)
+
+
+def test_if_unwraps_only_the_outer_group() -> None:
+    statements = parse("if (a) print(1)\nif ((b)) print(2)\nif (c) and d print(3)")
+
+    first, second, third_stmt = statements
+    assert isinstance(first, If)
+    assert isinstance(second, If)
+    assert isinstance(third_stmt, If)
+    assert isinstance(first.condition, Variable)
+    assert isinstance(second.condition, Grouping)
+    third = third_stmt.condition
+    assert isinstance(third, Logical)
+    assert isinstance(third.left, Grouping)
+
+
+def test_if_without_condition_reports_expression_error() -> None:
+    parser = parser_for("if () print(1)")
+    parser.parse()
+
+    assert parser.reporter.had_error
+    assert any("Expect expression" in item.message for item in parser.reporter.batch().diagnostics)
+
+
+def test_if_body_starting_with_paren_gets_directed_error() -> None:
+    parser = parser_for("if (true) (1)")
+    parser.parse()
+
+    assert parser.reporter.had_error
+    assert any("parsed as a call" in item.message for item in parser.reporter.batch().diagnostics)
+
+
+def test_if_body_with_paren_followed_by_statement_gets_directed_error() -> None:
+    parser = parser_for("if (f) (1)\nprint(2)")
+    parser.parse()
+
+    assert parser.reporter.had_error
+    assert any("parsed as a call" in item.message for item in parser.reporter.batch().diagnostics)
 
 
 def test_parses_for_in_statement() -> None:

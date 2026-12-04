@@ -61,7 +61,10 @@ def run_cli(
         if env is not None:
             os.environ.update(env)
         sys.argv = [str(ENTRYPOINT), *args]
-        sys.stdin = io.StringIO(stdin)
+        # stdin binário: o contrato do CLI lê `sys.stdin.buffer` (`io.readUtf8`),
+        # e o `StringIO` não tem buffer. Bytes vazios dão EOF determinístico — o
+        # mesmo que o `stdin=DEVNULL` do subprocesso do avaliador.
+        sys.stdin = io.TextIOWrapper(io.BytesIO(stdin.encode("utf-8")), encoding="utf-8")
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 main()
@@ -82,3 +85,19 @@ def run_cli(
             os.environ.update(previous_env)
 
     return Result(returncode=exit_code, stdout=stdout.getvalue(), stderr=stderr.getvalue())
+
+
+def run_interpreted(
+    path: str,
+    *args: str,
+    stdin: str = "",
+    cwd: Path | None = ROOT,
+) -> Result:
+    """Roda um fonte no tree-walk — o oráculo normativo (ADR-0002/ADR-0149).
+
+    Desde o #244 o `run` compila por padrão; os testes de contrato do interpretador
+    (golden, suíte oficial, docs, exemplos) pedem o motor explicitamente. Em
+    processo ele também funciona com `redirect_stdout`, o que um binário filho não
+    respeita.
+    """
+    return run_cli("--engine=tree", path, *args, stdin=stdin, cwd=cwd)

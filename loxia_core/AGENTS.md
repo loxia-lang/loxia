@@ -9,9 +9,10 @@ The dependency direction is a contract, not a suggestion:
 
 ```
 diagnostics, frontend      (base)
+thir                       may import base only (contract between checker and engines)
 loader                     may import base + bundle
 execution                  may import base
-semantics                  may import base + execution
+semantics                  may import base + execution + thir
 backend                    may import anything in loxia_core
 loxia_core                 NEVER imports loxia/ (the tooling layer)
 ```
@@ -32,6 +33,16 @@ Canonical module map: [`docs/tech/arquitetura.md`](../docs/tech/arquitetura.md).
   forgive a missing printer method.
 - The AST is manual and guarded ([ADR-0117](../docs/adr/0117-ast-manual-e-cobertura-de-visitantes.md));
   do not generate it without a new ADR.
+
+## Backend control flow
+
+- Lowering control goes through [`control_ir/`](backend/control_ir) (ADR-0153): blocks, phi,
+  terminators and cleanup depth. `Lowerer.builder` is wrapped by `ControlIRBuilder`; new code
+  uses `ControlIR.new_block`/`ControlIRBuilder` instead of calling `llvm_ir.append_block` or
+  `builder.phi` directly.
+- `tests/test_control_ir.py` covers C1-C7 and `tests/test_control_ir_docs.py` keeps the
+  reference table complete. The page is [`docs/tech/control-ir.md`](../docs/tech/control-ir.md).
+- The IR is backend-internal: do not serialize it, expose it as API or replace THIR with it.
 
 ## Diagnostics
 
@@ -66,6 +77,15 @@ Canonical module map: [`docs/tech/arquitetura.md`](../docs/tech/arquitetura.md).
 - `Int`, `Float`, `math` (and `Bytes`) are reserved native namespaces. Adding a reserved name
   touches `execution/prelude.py`, the checker pre-declaration and the lowering — all three.
 - No `print()` debugging in `loxia_core/`; use the REPL or `--dump-ast`.
+
+## THIR eval sources
+
+`loxia_core/thir_eval/main.lx` is only the entry/payload wiring. The evaluator is split
+into `payload` (the leaf), `errors`/`values` above it, `state` on top of that DAG, and the
+mutually recursive `eval`/`exec`/`call`; types live outside the cycle (ADR-0164/0165). `state.lx` owns
+`EvalState` with the 23 fields; no module imports `main` or types its state as `Any`.
+`tests/test_thir_eval_structure.py` polices this and the source must pass the strict
+check (`make check` builds it).
 
 ## Before you finish
 

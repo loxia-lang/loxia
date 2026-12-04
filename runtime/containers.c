@@ -58,6 +58,9 @@ int32_t lox_range_inclusive(const void *pointer) {
 
 /* Equality by start/end/step/inclusive (ranges do not support `<`). */
 int32_t lox_range_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     const LoxRange *left = left_pointer;
     const LoxRange *right = right_pointer;
     return left->start == right->start && left->end == right->end &&
@@ -116,12 +119,12 @@ void *lox_str_from_range(const void *pointer) {
 
 static void *list_raw_new(int32_t kind, int64_t capacity) {
     size_t bytes = sizeof(int64_t) * (size_t)capacity;
-    return kind == 4 ? lox_alloc(bytes) : lox_alloc_atomic(bytes);
+    return kind == LOX_TAG_STRING ? lox_alloc(bytes) : lox_alloc_atomic(bytes);
 }
 
 /* Boxed-value view of one element (no bounds check; internal callers iterate). */
 LoxValue lox_list_value_at(const LoxList *list, int64_t index) {
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         return list->items[index];
     }
     LoxValue value;
@@ -132,7 +135,7 @@ LoxValue lox_list_value_at(const LoxList *list, int64_t index) {
 
 /* Converts typed storage to boxed `LoxValue` storage (once). */
 static void list_promote(LoxList *list) {
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         return;
     }
     LoxValue *items = lox_alloc(sizeof(LoxValue) * (size_t)list->capacity);
@@ -141,7 +144,7 @@ static void list_promote(LoxList *list) {
     }
     list->items = items;
     list->raw = NULL;
-    list->kind = 0;
+    list->kind = LOX_LIST_KIND_BOXED;
 }
 
 /* Empty list with initial capacity 4 (boxed storage). */
@@ -152,7 +155,7 @@ void *lox_list_new(void) {
     list->items = lox_alloc(sizeof(LoxValue) * (size_t)list->capacity);
     list->version = 0;
     list->raw = NULL;
-    list->kind = 0;
+    list->kind = LOX_LIST_KIND_BOXED;
     return list;
 }
 
@@ -171,7 +174,7 @@ void *lox_list_new_typed(int32_t kind) {
 /* Doubles capacity and copies the elements; the old array is collected. */
 void lox_list_grow(LoxList *list) {
     int64_t capacity = list->capacity * 2;
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         LoxValue *items = lox_alloc(sizeof(LoxValue) * (size_t)capacity);
         for (int64_t index = 0; index < list->count; index++) {
             items[index] = list->items[index];
@@ -189,13 +192,13 @@ void lox_list_grow(LoxList *list) {
  * A tag that does not match the typed element kind promotes to boxed. */
 void lox_list_push(void *pointer, int64_t tag, int64_t payload) {
     LoxList *list = pointer;
-    if (list->kind != 0 && tag != (int64_t)list->kind) {
+    if (list->kind != LOX_LIST_KIND_BOXED && tag != (int64_t)list->kind) {
         list_promote(list);
     }
     if (list->count == list->capacity) {
         lox_list_grow(list);
     }
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         list->items[list->count].tag = tag;
         list->items[list->count].payload = payload;
     } else {
@@ -243,10 +246,10 @@ void lox_list_set(void *pointer, int64_t index, int64_t tag, int64_t payload,
     if (index < 0 || index >= list->count) {
         panic_index("List", index, list->count, line, column);
     }
-    if (list->kind != 0 && tag != (int64_t)list->kind) {
+    if (list->kind != LOX_LIST_KIND_BOXED && tag != (int64_t)list->kind) {
         list_promote(list);
     }
-    if (list->kind == 0) {
+    if (list->kind == LOX_LIST_KIND_BOXED) {
         list->items[index].tag = tag;
         list->items[index].payload = payload;
     } else {
@@ -269,6 +272,9 @@ LoxValue lox_list_pop(void *pointer, int32_t line, int32_t column) {
 
 /* Structural list equality, element by element. */
 int lox_list_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }
@@ -292,22 +298,33 @@ int lox_list_equal(const void *left_pointer, const void *right_pointer) {
  * strings compare content; containers compare structure; other tags compare the
  * payload. */
 int lox_value_equal(LoxValue left, LoxValue right) {
-    if (left.tag == 7 && lox_function_is_nil((const void *)(intptr_t)left.payload)) {
-        left.tag = 0;
+    /* Optional scalars de tipo ponteiro (String?, Bytes?, List?, ...) usam payload nulo
+     * para nil; comparar o payload antes de saber que ele existe desreferencia NULL. */
+    int left_nil = left.tag == LOX_TAG_NIL ||
+                   (left.tag >= LOX_TAG_STRING && left.payload == 0);
+    int right_nil = right.tag == LOX_TAG_NIL ||
+                    (right.tag >= LOX_TAG_STRING && right.payload == 0);
+    if (left_nil || right_nil) {
+        return left_nil && right_nil;
+    }
+    if (left.tag == LOX_TAG_FUNCTION &&
+        lox_function_is_nil((const void *)(intptr_t)left.payload)) {
+        left.tag = LOX_TAG_NIL;
         left.payload = 0;
     }
-    if (right.tag == 7 && lox_function_is_nil((const void *)(intptr_t)right.payload)) {
-        right.tag = 0;
+    if (right.tag == LOX_TAG_FUNCTION &&
+        lox_function_is_nil((const void *)(intptr_t)right.payload)) {
+        right.tag = LOX_TAG_NIL;
         right.payload = 0;
     }
-    if ((left.tag == 1 || left.tag == 2) &&
-        (right.tag == 1 || right.tag == 2)) {
-        double a = left.tag == 1 ? (double)left.payload : 0.0;
-        double b = right.tag == 1 ? (double)right.payload : 0.0;
-        if (left.tag == 2) {
+    if ((left.tag == LOX_TAG_INT || left.tag == LOX_TAG_FLOAT) &&
+        (right.tag == LOX_TAG_INT || right.tag == LOX_TAG_FLOAT)) {
+        double a = left.tag == LOX_TAG_INT ? (double)left.payload : 0.0;
+        double b = right.tag == LOX_TAG_INT ? (double)right.payload : 0.0;
+        if (left.tag == LOX_TAG_FLOAT) {
             memcpy(&a, &left.payload, sizeof(a));
         }
-        if (right.tag == 2) {
+        if (right.tag == LOX_TAG_FLOAT) {
             memcpy(&b, &right.payload, sizeof(b));
         }
         return a == b;
@@ -316,39 +333,39 @@ int lox_value_equal(LoxValue left, LoxValue right) {
         return 0;
     }
     switch (left.tag) {
-        case 0:
+        case LOX_TAG_NIL:
             return 1;
-        case 1:
-        case 3:
+        case LOX_TAG_INT:
+        case LOX_TAG_BOOL:
             return left.payload == right.payload;
-        case 2: {
+        case LOX_TAG_FLOAT: {
             double a, b;
             memcpy(&a, &left.payload, sizeof(a));
             memcpy(&b, &right.payload, sizeof(b));
             return a == b;
         }
-        case 4:
+        case LOX_TAG_STRING:
             return lox_str_equal((const void *)left.payload,
                                  (const void *)right.payload);
-        case 8: {
+        case LOX_TAG_RANGE: {
             const LoxRange *a = (const void *)left.payload;
             const LoxRange *b = (const void *)right.payload;
             return a->start == b->start && a->end == b->end &&
                    a->step == b->step;
         }
-        case 9:
+        case LOX_TAG_LIST:
             return lox_list_equal((const void *)left.payload,
                                   (const void *)right.payload);
-        case 10:
+        case LOX_TAG_MAP:
             return lox_map_equal((const void *)left.payload,
                                  (const void *)right.payload);
-        case 11:
+        case LOX_TAG_TUPLE:
             return lox_tuple_equal((const void *)left.payload,
                                    (const void *)right.payload);
-        case 12:
+        case LOX_TAG_ENUM:
             return lox_enum_equal((const void *)left.payload,
                                   (const void *)right.payload);
-        case 13:
+        case LOX_TAG_BYTES:
             return lox_bytes_equal((const void *)left.payload,
                                    (const void *)right.payload);
         default:
@@ -387,7 +404,7 @@ int lox_map_key_equal(LoxValue left, LoxValue right) {
     if (left.tag != right.tag) {
         return 0;
     }
-    if (left.tag == 4) {
+    if (left.tag == LOX_TAG_STRING) {
         return lox_str_equal((const void *)left.payload,
                              (const void *)right.payload);
     }
@@ -397,7 +414,7 @@ int lox_map_key_equal(LoxValue left, LoxValue right) {
 /* 64-bit mix (splitmix64 finalizer) so sequential Int keys do not cluster. */
 static uint64_t map_hash(LoxValue key) {
     uint64_t hash;
-    if (key.tag == 4) {
+    if (key.tag == LOX_TAG_STRING) {
         hash = lox_str_hash((const void *)key.payload);
     } else {
         hash = (uint64_t)key.payload ^
@@ -467,7 +484,7 @@ void lox_map_grow(LoxMap *map) {
 
 /* ADR-0017: only String, Int and Bool are keys; the interpreter is the oracle. */
 void lox_map_check_key(int64_t tag, int32_t line, int32_t column) {
-    if (tag != 1 && tag != 3 && tag != 4) {
+    if (tag != LOX_TAG_INT && tag != LOX_TAG_BOOL && tag != LOX_TAG_STRING) {
         lox_panic(line, column, "R1014",
                   "Map keys must be strings, integers or booleans.");
     }
@@ -536,7 +553,7 @@ LoxValue lox_map_get(const void *pointer, int64_t key_tag, int64_t key_payload,
     lox_map_check_key(key_tag, line, column);
     int64_t found = lox_map_find(pointer, key);
     if (found < 0) {
-        LoxValue nil = {0, 0};
+        LoxValue nil = {LOX_TAG_NIL, 0};
         return nil;
     }
     return ((const LoxMap *)pointer)->entries[found].value;
@@ -603,6 +620,9 @@ void *lox_map_values(const void *pointer) {
 }
 
 int lox_map_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     /* Cycle guard: `depth` is shared across recursion; every path that
        increments it must decrement before returning. */
     static int depth = 0;
@@ -670,6 +690,9 @@ int64_t lox_tuple_len(const void *pointer) {
 
 /* Structural tuple equality (arity + elements). */
 int lox_tuple_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }
@@ -754,6 +777,9 @@ int64_t lox_enum_variant_index(const void *pointer, const char *name) {
 
 /* Structural equality: enum id + variant + payload. */
 int lox_enum_equal(const void *left_pointer, const void *right_pointer) {
+    if (left_pointer == NULL || right_pointer == NULL) {
+        return left_pointer == right_pointer;
+    }
     if (left_pointer == right_pointer) {
         return 1;
     }

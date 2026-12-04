@@ -132,6 +132,11 @@ follow the same convention. The CI check rejects titles that do not. Release PRs
 configure your client with `git commit -s` (or add the trailer when editing the commit
 message).
 
+Both checks live in [`loxia-lang/ci`](https://github.com/loxia-lang/ci) and are shared with
+the other repositories of the organization; the `commit-msg` hook in
+`.pre-commit-config.yaml` comes from the same repository, so `make hooks` installs the same
+validator that runs in CI.
+
 ## Branches
 
 | Branch | Role | Rules |
@@ -157,8 +162,11 @@ message).
 - If the observable behavior changed, update `docs/spec/` in the same PR.
 - If the change is a design decision, add an ADR under `docs/adr/`, update
   `docs/adr/README.md` and `docs/decisoes.md`, and link it from the PR.
-- Regenerate generated artifacts instead of editing them by hand: `make docs-sync`,
-  `make grammar`, `make primitives`, `make codes`.
+- Regenerate generated artifacts instead of editing them by hand: `make regen` rewrites
+  every derived file (docs, grammar, kernel header, schemas and the THIR/LLVM/oracle
+  snapshots), so one command is enough. It needs the optional extra (`uv sync --extra llvm`)
+  and does not touch the benchmark baseline or the coverage floors, which are measurements,
+  not derivations.
 - Do not commit `NOTAS.local.md`, `__pycache__`, `.venv`, caches or `dist/`.
 - Keep the PR description short: what changed, why, how it was tested, and what is out of
   scope.

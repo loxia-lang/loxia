@@ -6,9 +6,31 @@ description: Release notes and the history of Loxia.
 The canonical changelog is maintained in the repository at
 [`CHANGELOG.md`](https://github.com/loxia-lang/loxia/blob/main/CHANGELOG.md).
 
-The first public release was **1.1.0**; **1.3.0** is the current release, published on
+The first public release was **1.1.0**; **1.4.0** is the current release, published on
 [PyPI](https://pypi.org/project/loxia/). Historical changelog entries before 1.1.0 are
 written in Portuguese.
+
+## 1.4.0
+
+Loxia 1.4.0 is the freeze release: the language and the interpreter stop at the 1.4
+coverage, the THIR evaluator written in Loxia takes over `--interpret` (G3), and the
+tree-walk becomes the frozen oracle behind `--engine=tree`.
+
+- the THIR evaluator reproduces the oracle on the frozen corpus and is now the
+  `--interpret` engine, byte-identical on stdout, stderr and exit code;
+- structured diagnostics reach all three engines: v2 envelope, `--json-out`,
+  `--json-lines`, build `--sandbox` and `--stdin`;
+- the runtime ABI has a single source (`runtime/lox_runtime.h`) and a mechanical gate, and
+  the THIR v1 schema is locked per version;
+- parentheses in `if`/`while` are optional, and the frozen corpus is the executable
+  specification (304 cases, 8 declared `PENDING`);
+- the I1 divergences found on the eve of the freeze (#384–#388, #403) are closed. The
+  release declares two known limitations: the `Any` → parameterized container cast and the
+  conservative local `Any` slot refusal.
+
+The next 1.x, 1.5, brings the Loxia compiler (F4, THIR → C11 → `cc`).
+
+The exact notes are curated in the canonical changelog.
 
 ## 1.3.0
 

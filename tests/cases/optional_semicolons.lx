@@ -10,7 +10,8 @@ print(a)           # expect: 1
 print(b)           # expect: 3
 print(soma(a, b))  # expect: 4
 
-if (a < b) print("menor")
+if a < b
+  print("menor")
 else print("maior") # expect: menor
 
 class P {

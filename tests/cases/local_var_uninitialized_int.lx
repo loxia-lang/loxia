@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Slot `Any` local sem inicializador continua dinâmico: `print` vê `nil` e o
+# valor atribuído depois; só a leitura em posição tipada é recusada (#403).
+fn f() -> Nil {
+  var a: Int
+  print(a) # expect: nil
+  a = 1
+  print(a) # expect: 1
+}
+
+f()

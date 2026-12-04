@@ -41,7 +41,7 @@ class Gen[T] {
 fn forAll[T](generator: Gen[T], check: fn(T) -> Nil, runs: Int = 100, seed: Int = 0) -> Nil {
   val random = Rand(seed)
   var attempt = 0
-  while (attempt < runs) {
+  while attempt < runs {
     val value = generator.sample(random)
     var failure = ""
     var failed = false
@@ -53,9 +53,9 @@ fn forAll[T](generator: Gen[T], check: fn(T) -> Nil, runs: Int = 100, seed: Int 
       failed = true
       failure = _error.message
     }
-    if (failed) {
+    if failed {
       val shrunk = _shrink(generator, value, check)
-      if (shrunk == value) {
+      if shrunk == value {
         raise TestFailure(
           "property failed after ${attempt + 1} run(s) (seed ${seed}): " +
             "${failure}; counterexample ${repr(value)}",
@@ -77,12 +77,12 @@ fn int() -> Gen[Int] {
       return random.nextInt()
     },
     fn(value: Int) -> List[Int] {
-      if (value == 0) {
+      if value == 0 {
         return []
       }
       val candidates = [0]
       val half = value // 2
-      if (half != 0 and half != value) {
+      if half != 0 and half != value {
         candidates.push(half)
       }
       return candidates
@@ -97,12 +97,12 @@ fn intRange(min: Int, max: Int) -> Gen[Int] {
       return random.int(min, max)
     },
     fn(value: Int) -> List[Int] {
-      if (value == min) {
+      if value == min {
         return []
       }
       val candidates = [min]
       val half = min + (value - min) // 2
-      if (half != min and half != value) {
+      if half != min and half != value {
         candidates.push(half)
       }
       return candidates
@@ -117,7 +117,7 @@ fn bool() -> Gen[Bool] {
       return random.bool()
     },
     fn(value: Bool) -> List[Bool] {
-      if (value) {
+      if value {
         return [false]
       }
       return []
@@ -132,7 +132,7 @@ fn float() -> Gen[Float] {
       return random.float()
     },
     fn(value: Float) -> List[Float] {
-      if (value == 0.0) {
+      if value == 0.0 {
         return []
       }
       return [0.0]
@@ -149,7 +149,7 @@ fn listOf[T](element: Gen[T], maxLength: Int = 5) -> Gen[List[T]] {
       val result: List[T] = []
       val size = random.int(0, maxLength)
       var index = 0
-      while (index < size) {
+      while index < size {
         result.push(element.sample(random))
         index = index + 1
       }
@@ -158,11 +158,11 @@ fn listOf[T](element: Gen[T], maxLength: Int = 5) -> Gen[List[T]] {
     fn(value: List[T]) -> List[List[T]] {
       val candidates: List[List[T]] = []
       var index = 0
-      while (index < len(value)) {
+      while index < len(value) {
         val smaller: List[T] = []
         var current = 0
-        while (current < len(value)) {
-          if (current != index) {
+        while current < len(value) {
+          if current != index {
             smaller.push(value[current])
           }
           current = current + 1
@@ -195,7 +195,7 @@ fn stringOf(maxLength: Int = 8) -> Gen[String] {
       var result = ""
       val size = random.int(0, maxLength)
       var index = 0
-      while (index < size) {
+      while index < size {
         val pick = random.int(0, len(alphabet) - 1)
         result = result + strings.slice(alphabet, pick, pick + 1)
         index = index + 1
@@ -205,7 +205,7 @@ fn stringOf(maxLength: Int = 8) -> Gen[String] {
     fn(value: String) -> List[String] {
       val candidates: List[String] = []
       var index = 0
-      while (index < len(value)) {
+      while index < len(value) {
         candidates.push(
           strings.slice(value, 0, index) + strings.slice(value, index + 1, len(value)),
         )
@@ -220,7 +220,7 @@ fn stringOf(maxLength: Int = 8) -> Gen[String] {
 ///
 /// Raises `RuntimeError` when `options` is empty.
 fn oneOf[T](options: List[T]) -> Gen[T] {
-  if (len(options) == 0) {
+  if len(options) == 0 {
     raise RuntimeError("property.oneOf() expects a non-empty list.")
   }
   val first = options[0]
@@ -229,7 +229,7 @@ fn oneOf[T](options: List[T]) -> Gen[T] {
       return options[random.int(0, len(options) - 1)]
     },
     fn(value: T) -> List[T] {
-      if (value == first) {
+      if value == first {
         return []
       }
       return [first]
@@ -251,16 +251,16 @@ fn _fails[T](check: fn(T) -> Nil, value: T) -> Bool {
 fn _shrink[T](generator: Gen[T], value: T, check: fn(T) -> Nil) -> T {
   var current = value
   var rounds = 0
-  while (rounds < 100) {
+  while rounds < 100 {
     var next: T? = nil
     var found = false
     for candidate in generator.smaller(current) {
-      if (not found and _fails(check, candidate)) {
+      if not found and _fails(check, candidate) {
         next = candidate
         found = true
       }
     }
-    if (next == nil) {
+    if next == nil {
       return current
     }
     current = next

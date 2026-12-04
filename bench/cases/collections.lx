@@ -2,7 +2,7 @@
 var xs: List[Int] = []
 var m: Map[Int, Int] = {}
 var i = 0
-while (i < 20000) {
+while i < 20000 {
   xs.push(i)
   m[i] = i * 2
   i = i + 1

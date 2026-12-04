@@ -83,6 +83,12 @@ void * lox_proc_read(int64_t, int64_t, int32_t, int32_t);
 int32_t lox_proc_write(int64_t, const void *, int32_t, int32_t);
 /* process.poll */
 void * lox_proc_poll(const void *, int64_t, int32_t, int32_t);
+/* term.size */
+void * lox_term_size(void);
+/* term.raw */
+void lox_term_raw(int32_t, int32_t, int32_t);
+/* term.read */
+void * lox_term_read(int64_t, int64_t, int32_t, int32_t);
 /* time.now */
 int64_t lox_time_now(void);
 /* time.sleep */

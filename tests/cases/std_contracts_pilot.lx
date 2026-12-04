@@ -25,7 +25,7 @@ forAll(
       fn(right: Int) {
         val divisor = numeric.gcd(left, right)
         expect(divisor >= 0).toBe(true)
-        if (divisor != 0) {
+        if divisor != 0 {
           expect(left % divisor == 0).toBe(true)
           expect(right % divisor == 0).toBe(true)
         }
@@ -70,7 +70,7 @@ forAll(
     expect(len(encoded) % 4 == 0).toBe(true)
     val decoded = convert.base64Decode(encoded)
     expect(decoded != nil).toBe(true)
-    if (decoded != nil) {
+    if decoded != nil {
       expect(decoded ?? "").toBe(text)
     }
   },

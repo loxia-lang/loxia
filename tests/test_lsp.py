@@ -892,6 +892,206 @@ def test_lsp_rename_cross_file(tmp_path: Path) -> None:
         process.wait(timeout=5)
 
 
+def test_lsp_cross_file_rename_with_internal_use(tmp_path: Path) -> None:
+    # A module that uses its own top-level declaration still has importers: the local
+    # fast path used to miss them (the same bug class as the cycle case, ADR-0165).
+    module = tmp_path / "mod.lx"
+    module_text = "fn foo() -> Int {\n  return 1\n}\nfn bar() -> Int {\n  return foo()\n}\n"
+    module.write_text(module_text, encoding="utf-8")
+    main = tmp_path / "main.lx"
+    main_text = "from mod import foo\nprint(foo())\n"
+    main.write_text(main_text, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        _open_document(process, module, module_text)
+        position = {"line": 0, "character": 3}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": module.as_uri()},
+                    "position": position,
+                    "newName": "baz",
+                },
+            },
+        )
+        changes = read_response(process, 2)["result"]["changes"]
+        assert set(changes) == {module.as_uri(), main.as_uri()}, changes
+        assert len(changes[main.as_uri()]) == 2
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": module.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        assert {item["uri"] for item in references} == {module.as_uri(), main.as_uri()}
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_top_level_entry_rename_and_references(tmp_path: Path) -> None:
+    # A top-level declaration in the entry file is not mangled by the loader, so the
+    # semantic workspace has no target for it: the local scan is the correct fallback
+    # (an entry cannot be imported).
+    path = tmp_path / "entrada.lx"
+    text = "val x = 1\nprint(x)\n"
+    path.write_text(text, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        _open_document(process, path, text)
+        position = {"line": 0, "character": 4}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "newName": "y",
+                },
+            },
+        )
+        changes = read_response(process, 2)["result"]["changes"]
+        assert set(changes) == {path.as_uri()}, changes
+        assert len(changes[path.as_uri()]) == 2
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": path.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        assert {item["uri"] for item in references} == {path.as_uri()}
+        assert len(references) == 2
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_rename_and_references_in_import_cycle(tmp_path: Path) -> None:
+    (tmp_path / "valores.lx").write_text(
+        "class Estado {\n"
+        "  var n: Int = 0\n"
+        "}\n"
+        "class Valor {\n"
+        "  var v: Int\n"
+        "  init(v: Int) { this.v = v }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    avaliador = tmp_path / "avaliador.lx"
+    avaliador_text = (
+        "import executor\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn avalia(e: Estado, v: Valor) -> Int {\n"
+        "  return executor.executa(e, v)\n"
+        "}\n"
+    )
+    avaliador.write_text(avaliador_text, encoding="utf-8")
+    executor = tmp_path / "executor.lx"
+    executor_text = (
+        "import avaliador\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "fn executa(e: Estado, v: Valor) -> Int {\n"
+        "  if v.v <= 0 {\n"
+        "    return e.n\n"
+        "  }\n"
+        "  e.n = e.n + v.v\n"
+        "  return avaliador.avalia(e, Valor(v.v - 1))\n"
+        "}\n"
+    )
+    executor.write_text(executor_text, encoding="utf-8")
+    (tmp_path / "principal.lx").write_text(
+        "from avaliador import avalia\n"
+        "from valores import Estado, Valor\n"
+        "\n"
+        "print(avalia(Estado(), Valor(4)))\n",
+        encoding="utf-8",
+    )
+
+    process = _start_with_root(tmp_path)
+    try:
+        for path, text in ((avaliador, avaliador_text), (executor, executor_text)):
+            opened = _open_document(process, path, text)
+            errors = [item for item in opened["params"]["diagnostics"] if item.get("severity") == 1]
+            assert errors == [], errors
+
+        position = {"line": 3, "character": 4}
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/rename",
+                "params": {
+                    "textDocument": {"uri": avaliador.as_uri()},
+                    "position": position,
+                    "newName": "avalia2",
+                },
+            },
+        )
+        renamed = read_response(process, 2)
+        changes = renamed["result"]["changes"]
+        assert {avaliador.as_uri(), executor.as_uri()} <= set(changes), changes
+        assert all(edit["newText"] == "avalia2" for edits in changes.values() for edit in edits)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": {"uri": avaliador.as_uri()},
+                    "position": position,
+                    "context": {"includeDeclaration": True},
+                },
+            },
+        )
+        references = read_response(process, 3)["result"]
+        uris = {item["uri"] for item in references}
+        assert {avaliador.as_uri(), executor.as_uri()} <= uris, uris
+
+        send(process, {"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": {}})
+        read_response(process, 4)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
 def test_lsp_workspace_symbol(tmp_path: Path) -> None:
     (tmp_path / "mod.lx").write_text("fn foo() -> Int {\n  return 1\n}\n", encoding="utf-8")
     (tmp_path / "other.lx").write_text("class Bar {\n}\n", encoding="utf-8")
@@ -1629,3 +1829,178 @@ def test_lsp_request_after_change_sees_the_new_text(tmp_path: Path) -> None:
         if process.poll() is None:
             process.kill()
             process.wait(timeout=5)
+
+
+def test_lsp_code_action_expoes_fix_de_e3016(tmp_path: Path) -> None:
+    uri = (tmp_path / "dto.lx").as_uri()
+    source = "class C {\n  val x: Int\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+        assert any(item["code"] == "E3016" for item in diagnostics)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 3, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        response = read(process)
+        actions = response["result"]
+        titles = [action["title"] for action in actions]
+        assert any("Generate 'init' with 'x'" in title for title in titles)
+        assert all(action["kind"] == "quickfix" for action in actions)
+        assert not any(action["isPreferred"] for action in actions)
+
+        generated = next(
+            action for action in actions if "Generate 'init' with 'x'" in action["title"]
+        )
+        edits = generated["edit"]["changes"][uri]
+        assert "fn init(x: Int)" in edits[0]["newText"]
+        assert "this.x = x" in edits[0]["newText"]
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_code_action_de_e3016_marca_o_wiring_safe_como_preferido(tmp_path: Path) -> None:
+    uri = (tmp_path / "safe_wire.lx").as_uri()
+    source = "class C {\n  val x: Int\n\n  fn init(x: Int) {}\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+        assert any(item["code"] == "E3016" for item in diagnostics)
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 5, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        actions = read(process)["result"]
+        wired = next(action for action in actions if "Wire parameter 'x'" in action["title"])
+        assert wired["isPreferred"] is True
+        edits = wired["edit"]["changes"][uri]
+        assert "this.x = x" in edits[0]["newText"]
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_lsp_fix_all_nao_oferece_dois_wires_no_mesmo_offset(tmp_path: Path) -> None:
+    uri = (tmp_path / "two_wires.lx").as_uri()
+    source = "class C {\n  val a: Int\n  val b: String\n\n  fn init(a: Int, b: String) {}\n}\n"
+    process = start()
+    try:
+        send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        read(process)
+        send(process, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": uri,
+                        "languageId": "loxia",
+                        "version": 1,
+                        "text": source,
+                    }
+                },
+            },
+        )
+        published = read(process)
+        diagnostics = published["params"]["diagnostics"]
+
+        send(
+            process,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 7, "character": 0},
+                    },
+                    "context": {"diagnostics": diagnostics},
+                },
+            },
+        )
+        actions = read(process)["result"]
+        titles = [action["title"] for action in actions]
+        assert any("Wire parameter 'a'" in title for title in titles)
+        assert any("Wire parameter 'b'" in title for title in titles)
+        assert not any(title == "Fix all safe fixes" for title in titles)
+
+        send(process, {"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)

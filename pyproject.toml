@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "loxia"
-version = "1.3.0"
+version = "1.4.0"
 description = "Loxia: a small, statically checked language descended from Lox, with a tree-walk interpreter and an optional LLVM backend"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
@@ -44,7 +44,8 @@ loxia-mcp = "loxia.mcp:main"
 
 [project.optional-dependencies]
 # Backend nativo (ADR-0031). O interpretador continua sem dependências: `uv sync`
-# instala só o runtime; `uv sync --extra llvm` habilita `--emit` e os testes do backend.
+# instala só o runtime; `uv sync --extra llvm` habilita o backend nativo (`run` padrão e
+# `build --emit`) e os testes do backend.
 llvm = ["llvmlite>=0.50"]
 
 [dependency-groups]
@@ -62,7 +63,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers -m 'not install'"
+addopts = "-q --strict-markers -m 'not install and not thir_eval'"
 # Trava um teste que pendura o processo (subprocessos já têm timeout próprio).
 timeout = 180
 markers = [
@@ -71,6 +72,7 @@ markers = [
     "install: builda o wheel e instala num venv fora do repo (lento; rode com `pytest -m install`)",
     "smoke: um caso por nível do backend pelo caminho de processo real (loop local)",
     "slow: backend lento (crate Rust/regex); fica fora do loop local e roda no gate e no CI",
+    "thir_eval: harness de paridade do THIR eval (lento; alvo próprio make thir-eval)",
 ]
 
 [tool.coverage.run]

@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from loxia_core.diagnostics.errors import NativeError
-from loxia_core.execution import regex_runtime
+from loxia_core.execution import regex_runtime, term_runtime
 from loxia_core.execution.fs_runtime import FileTable
 from loxia_core.execution.lox_list import LoxList
 from loxia_core.execution.lox_tuple import LoxTuple
@@ -341,6 +341,19 @@ def _sleep(milliseconds: int) -> None:
     time.sleep(milliseconds / 1000.0)
 
 
+def _term_size() -> LoxList:
+    columns, rows = term_runtime.size()
+    return LoxList([columns, rows])
+
+
+def _term_raw(interpreter: object, enabled: bool) -> None:
+    term_runtime.set_raw(interpreter, enabled)
+
+
+def _term_read(timeout_ms: int, max_bytes: int) -> bytes | None:
+    return term_runtime.read(timeout_ms, max_bytes)
+
+
 def _regex_compile(pattern: str, flags: int, mode: int) -> LoxList:
     if flags < 0:
         raise NativeError("regex_engine.compile() expects a non-negative flags mask.")
@@ -384,7 +397,7 @@ def _regex_error(code: int) -> str:
 # é o grupo histórico.
 _GROUP_ALIASES = {"process": "proc"}
 
-KERNEL_BUDGET = 40
+KERNEL_BUDGET = 43
 
 GROUP_BUDGET: dict[str, int] = {
     "core": 5,
@@ -394,6 +407,7 @@ GROUP_BUDGET: dict[str, int] = {
     "proc": 10,
     "time": 2,
     "digest": 2,
+    "term": 3,
 }
 
 # Módulos nativos têm orçamento próprio, fora dos 40 do kernel (ADR-0126).
@@ -648,6 +662,33 @@ PRIMITIVES: tuple[Primitive, ...] = (
         needs_interpreter=True,
         site=True,
     ),
+    Primitive(
+        "term.size",
+        "lox_term_size",
+        (),
+        ListTy(INT),
+        _term_size,
+        ambient=True,
+    ),
+    Primitive(
+        "term.raw",
+        "lox_term_raw",
+        (BOOL,),
+        NIL,
+        _term_raw,
+        ambient=True,
+        needs_interpreter=True,
+        site=True,
+    ),
+    Primitive(
+        "term.read",
+        "lox_term_read",
+        (INT, INT),
+        union(BYTES, NIL),
+        _term_read,
+        ambient=True,
+        site=True,
+    ),
     Primitive("time.now", "lox_time_now", (), INT, _now, ambient=True),
     Primitive("time.sleep", "lox_time_sleep", (INT,), NIL, _sleep, ambient=True, site=True),
     Primitive("digest.sha256", "lox_digest_sha256", (STRING,), STRING, _sha256),
@@ -740,7 +781,7 @@ SANDBOX_DENIED_NAMES = frozenset(
         "fs.stat",
     }
 )
-SANDBOX_DENIED_PREFIXES = ("process.",)
+SANDBOX_DENIED_PREFIXES = ("process.", "term.")
 
 
 def is_sandbox_denied(name: str) -> bool:

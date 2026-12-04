@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# PENDING: o nil do slot `Any` de um local (`var g: Int` sem inicializador) flui
+# para um parâmetro tipado no tree/THIR; o binário recusa com E4001 (#403).
+# A atribuição num branch que não roda não pode "limpar" o slot.
+fn take(x: Int) -> Int {
+  return x
+}
+
+fn f() -> Nil {
+  var g: Int
+  if false {
+    g = 5
+  }
+  print(take(g)) # expect: nil
+}
+
+f()

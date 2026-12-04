@@ -79,6 +79,11 @@ A pure expression such as `1 + 1` is wrapped in `print(1 + 1)` and shows `2`; de
 | class | `class` | class name |
 | instance | class call | `Name instance` |
 
+Instances of `Exception` (and subclasses) are the exception to `Name instance`: once
+`message` is initialized they print `Name: message` (the concrete runtime class, not the
+static type), and before that (e.g. inside `init`) they print `Name instance`. The same rule
+applies to `print`, `str`, `repr`, interpolation and containers.
+
 Numbers are **`Int` (i64) or `Float` (f64)** — [ADR-0006](../adr/0006-int-float-separados.md).
 `print(3)` shows `3` and `print(3.0)` shows `3.0`: the type comes from the literal. The
 complete rules are in this document and in
@@ -143,6 +148,23 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
 - A global `val` **cannot be redeclared** (`val x = 1; var x = 2;`): runtime error
   `Can't redeclare immutable variable 'x'.` A global `var` remains redeclarable; `var`
   followed by `val` is allowed and the name becomes immutable.
+- The names of the prelude's native modules — `fs`, `io`, `os`, `time`, `process`, `digest`,
+  `term` and `regex_engine` — are **reserved at global scope**: `val`, `var`, `fn`, `class` or `enum`
+  with one of those names is `E3014` (`Can't redefine builtin 'x'.`, exit 65) in all three
+  engines. Locals and parameters may still shadow them (ADR-0016, ADR-0172).
+- Backend limit (declared gap, [`E4001`](erros.md)): a global redeclaration that changes the
+  name's representation is refused (`var x = 1; var x = 2.5`). Redeclaring with the same
+  annotated type compiles and reuses the `Any` slot of an uninitialized declaration
+  (`var g: Int; var g = 5`). A name whose reads are all `Any` is dynamic, so it accepts any
+  value (`var a: Any = 1; var a: Any = "x"; var a: Any = 2.0`). A redeclaration without an
+  initializer stores the slot's `nil`; a read of that possibly-`nil` **global** in a typed
+  position (argument, return, field) is refused, because the binary's argument and return
+  slots are typed while the interpreter lets the `nil` flow.
+- The same applies to a **local** `var g: Int` without an initializer: the slot is `Any`
+  holding `nil`, and a typed read (argument, return, field) is refused with `E4001`; dynamic
+  reads (`print`, `==`, literal `match`) keep working. The refusal is conservative — there
+  is no definite-assignment analysis yet, so `var g: Int; g = 5; take(g)` is refused too.
+  `std` no longer uses this pattern (it returns directly inside `try`/`except`).
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).
 - Nested blocks may **shadow** names from outer scopes (including `val`).
@@ -566,6 +588,12 @@ start of the next line begins another statement. A `return` alone on the line re
   position. Mixing `io.readUtf8` with `io.readLine`/`io.readAll` in the interpreter is
   undefined (distinct buffer layers); use a single style
   ([ADR-0094](../adr/0094-kernel-io-flush-e-read-utf8.md)).
+- `term.*` (POSIX, ambient, [ADR-0166](../adr/0166-term-kernel-capability.md)):
+  `term.size() -> List[Int]` returns `[columns, rows]`, or `[0, 0]` when stdout is not a
+  terminal; `term.raw(enabled: Bool) -> Nil` enters/leaves raw mode idempotently and restores
+  on exit/panic/SIGTERM; `term.read(timeoutMs: Int, maxBytes: Int) -> Bytes?` returns `nil`
+  on timeout, an empty `Bytes` at EOF and non-empty raw bytes otherwise (possibly partial).
+  The three are denied by `--sandbox` and are outside I1/I3.
 - `io.readLine`/`io.readAll` decode UTF-8 **strictly**, regardless of locale:
   invalid bytes are a `RuntimeError` with `expects UTF-8 input.`, never echoed.
 - `str(x)` returns the display form (a top-level string without quotes); `repr(x)` returns the
@@ -593,7 +621,8 @@ print(a is fn(Int) -> Int)   # false: `Any` takes two words, `Int` takes one
 the checker decides (`E3013` when incompatible); from `Any`/a union a mismatch is `R1011` in
 both engines. `if (x is fn(...))` narrows to the function type and the call uses the target
 signature. User functions, lambdas, methods, bound methods and interface defaults are
-supported; native values (already `E4001`), generic functions and **class objects** are
+supported; native values (already `E4001`, including an alias such as `val m = math` or
+`val d = digest`), generic functions and **class objects** are
 not: a class object is a nominal value, not a function value
 ([ADR-0150](../adr/0150-objeto-de-classe-nao-e-valor-de-funcao.md)). Optional function
 types `(fn(...))?` work for present values,
@@ -1063,6 +1092,9 @@ try {
   `site: String` — `arquivo:linha:coluna` of the throw's caller (for `t.expect(...).toBe(...)`
   this is the `expect` line) or `""` when there is no position
   ([ADR-0120](../adr/0120-localizacao-de-falha-em-excecoes.md)).
+- `print(e)`, `str(e)`, `repr(e)`, interpolation and containers render an exception as
+  `Name: message` (the concrete runtime class, not the static type); before `message` is
+  set (e.g. inside `init`), as `Name instance`.
 - `raise Expr` requires an `Exception` instance; `raise;` inside `except` re-raises the
   current exception. Outside `except`, `raise;` is an error.
 - `try` is a statement; `except Type as e` is typed, multiple and evaluated in order;
@@ -1165,8 +1197,10 @@ with fixed input.
 - `std.json`: `parse(text) -> Any`, `stringify(value) -> String` and
   `pretty(value, indent = 2) -> String`. Objects become `Map[String, Any]` (insertion
   order), arrays become `List[Any]`, `Int`/`Float` are distinct and `null` becomes `nil`.
-  Invalid JSON also becomes `nil`; nesting above 16 is invalid. `stringify`
-  raises `RuntimeError` for a non-finite `Float` or a value that is not JSON.
+  Invalid JSON also becomes `nil`; the reader has no fixed nesting cap — it uses an
+  explicit stack and is bounded by memory (ADR-0158). `stringify` raises `RuntimeError`
+  for a non-finite `Float` or a value that is not JSON, and is recursive: depth is
+  bounded by the call-depth contract (10,000 calls, `R1015`, ADR-0077).
 - `std.fmt`: `format(template, List[Any])` with `{}` and `{{`/`}}`, `pad(text, width,
   fill = " ")` (on the left), `commas`, `fixed(value, digits)`, `percent(value, digits = 0)`
   and `bytes(n)` (B/KiB/MiB/GiB/TiB). No locale; extra/missing arguments and `fixed` outside
@@ -1279,7 +1313,14 @@ same name. Today: `regex`.
 
 - A module is a `.lx` file; a folder is a path namespace, not a module.
 - Modules contain only imports, `fn`, `class` and `enum`; no `val`/`var` or top-level
-  statement. Import is static, with no initialization order.
+  statement. Import is static and cycles are allowed ([ADR-0165](../adr/0165-ciclos-de-import.md)):
+  imports are erased when the program is flattened, so there is no module object and no
+  partial initialization. The flattened order is DFS post-order (dependencies before
+  importers, entry last); a superclass must appear earlier in it (`E3028`) — a class
+  declared inside a function is created when the function runs and is exempt — and an
+  interface must be declared before the class (`E3028`).
+  A type that crosses a cycle edge lives in a module outside the cycle; the checker rejects
+  a field of a class declared later with `E3003` plus a note pointing at the rule.
 - `import m`/`import m as x` creates a namespace; `from m import name [as y]` binds public names.
 - A top-level name starting with `_` is private to the module; outside it `_x` is an error, including
   through the namespace (`m._x`).

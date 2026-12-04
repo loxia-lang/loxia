@@ -29,11 +29,14 @@ from loxia_core.backend.lower_model import (
     Value,
     ValueType,
     _unsupported,
+    bound_method_type,
+    desc_name,
     field_words,
+    instance_bytes,
+    instance_struct,
 )
 from loxia_core.diagnostics.codes import Code
-from loxia_core.frontend.expr import As, Is, Super, This
-from loxia_core.frontend.stmt import Class, Interface
+from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.ty import ANY as TY_ANY
 from loxia_core.frontend.ty import (
     BOOL as TY_BOOL,
@@ -72,36 +75,63 @@ from loxia_core.frontend.ty import (
     UnionTy,
     display,
 )
+from loxia_core.thir import (
+    TAs as As,
+)
+from loxia_core.thir import (
+    TClass,
+    TStmt,
+)
+from loxia_core.thir import (
+    TInterfaceDecl as Interface,
+)
+from loxia_core.thir import (
+    TIs as Is,
+)
+from loxia_core.thir import (
+    TSuper as Super,
+)
+from loxia_core.thir import (
+    TThis as This,
+)
 
 
 class ClassCodegenLowering(LoweringBase):
     def _class_layout_for_type(self, name: str) -> ClassLayout | None:
-        """Layout do nome no escopo atual; classe local usa `layout_key`."""
-        binding = self._find_binding(name)
-        if binding is not None and binding.layout_key is not None:
-            layout = self._classes.get(binding.layout_key)
-            if layout is not None:
-                return layout
+        """Layout do nome no escopo atual: classe local/capturada ou por nome."""
+        for scope in reversed(self._scopes):
+            for binding in scope.values():
+                if binding.class_name == name and binding.layout_key is not None:
+                    layout = self._classes.get(binding.layout_key)
+                    if layout is not None:
+                        return layout
+        for binding in self._captures.values():
+            if binding.class_name == name and binding.layout_key is not None:
+                layout = self._classes.get(binding.layout_key)
+                if layout is not None:
+                    return layout
         return self._classes.get(name)
 
-    def _prepare_interface_ids(self, statements: list[Any]) -> None:
+    def _prepare_interface_ids(self, statements: tuple[TStmt, ...]) -> None:
         for stmt in statements:
             if not isinstance(stmt, Interface):
                 continue
-            name = stmt.name.lexeme
+            interface = stmt.interface
+            name = interface.name
             if name in self._interface_ids:
                 continue
             self._interface_ids[name] = len(self._interface_ids) + 1
-            self._interface_nodes[name] = stmt
+            self._interface_decls[name] = interface.decl
+            self._interface_nodes[name] = interface
             self._interface_method_names[name] = tuple(
-                method.name.lexeme for method in stmt.methods
+                method.name or "" for method in interface.methods
             )
 
     def _prepare_interface_signatures(self) -> None:
-        for name, stmt in self._interface_nodes.items():
+        for name, interface in self._interface_nodes.items():
             infos: dict[str, FunctionInfo] = {}
-            for method in stmt.methods:
-                method_name = method.name.lexeme
+            for method in interface.methods:
+                method_name = method.name or ""
                 infos[method_name] = self._function_info(
                     method,
                     llvm_name=f"lox.iface.{name}.{method_name}",
@@ -110,14 +140,16 @@ class ClassCodegenLowering(LoweringBase):
             self._interface_method_infos[name] = infos
 
     def _emit_interface_defaults(self) -> None:
-        for name, stmt in self._interface_nodes.items():
+        for name, interface in self._interface_nodes.items():
             closures: dict[str, Value] = {}
             globals_: dict[str, Any] = {}
             infos = self._interface_method_infos[name]
-            for method in stmt.methods:
+            for method in interface.methods:
+                # Assinatura de interface (`fn m()`) não tem default; o default de
+                # corpo vazio (`fn m() {}`) tem, e emite um thunk no-op.
                 if method.abstract:
                     continue
-                method_name = method.name.lexeme
+                method_name = method.name or ""
                 info = infos[method_name]
                 self._emit_function(info, method, ())
                 closure = self._build_closure(info, (), f"<fn {name}.{method_name}>")
@@ -128,7 +160,7 @@ class ClassCodegenLowering(LoweringBase):
                 self.builder.store(closure.llvm, slot)
                 globals_[method_name] = slot
             self._interface_default_closures[name] = closures
-            self._interface_default_globals[name] = globals_
+            self._interface_default_globals[interface.decl] = globals_
 
     def _interface_has_method(self, interface: str, name: str) -> bool:
         return name in self._interface_method_infos.get(interface, {})
@@ -159,7 +191,7 @@ class ClassCodegenLowering(LoweringBase):
         self._in_init = False
         self._scopes = [{}]
         self._captures = {}
-        self.builder = llvm_ir.builder(llvm_ir.block_of(thunk, "entry"))
+        self.builder = llvm_ir.builder(self._control.new_block(thunk, "entry"))
         self._emit_thunk_call(thunk, sig, result)
         self._seal_blocks(thunk)
         (
@@ -173,11 +205,13 @@ class ClassCodegenLowering(LoweringBase):
         self._interface_thunks[key] = thunk
         return thunk
 
-    def _interface_bound_method(self, instance: Value, interface: str, name: Any) -> Value:
-        method_name = name.lexeme
+    def _interface_bound_method(
+        self, instance: Value, interface: str, name: str, span: Span | None
+    ) -> Value:
+        method_name = name
         info = self._interface_method_infos.get(interface, {}).get(method_name)
         if info is None:
-            self._poison(name, f"Undefined property '{method_name}'.")
+            self._poison(span, f"Undefined property '{method_name}'.")
             return self._zero(ValueType.INT)
 
         names = self._interface_method_names[interface]
@@ -201,19 +235,19 @@ class ClassCodegenLowering(LoweringBase):
             info,
         )
 
-    def _class_declaration(self, stmt: Class) -> None:
+    def _class_declaration(self, klass: TClass) -> None:
         if not (self._function_ir is self.main and len(self._scopes) == 1):
-            self._local_class_declaration(stmt)
+            self._local_class_declaration(klass)
             return
-        if stmt.type_params:
-            for layout in self._generic_class_by_source.get(stmt.name.lexeme, []):
+        if klass.type_params:
+            for layout in self._generic_class_by_source.get(klass.name, []):
                 if layout.name in self._emitted_generic_classes:
                     continue
                 self._emitted_generic_classes.add(layout.name)
                 self._emit_top_level_class(layout)
             self._drain_pending_generic_classes()
             return
-        self._emit_top_level_class(self._classes[stmt.name.lexeme])
+        self._emit_top_level_class(self._classes[klass.name])
 
     def _emit_top_level_class(self, layout: ClassLayout) -> None:
         raw, descriptor = self._new_class_descriptor()
@@ -228,7 +262,7 @@ class ClassCodegenLowering(LoweringBase):
             init_closure,
         )
 
-        self.builder.store(raw, self._globals[layout.name].storage)
+        self.builder.store(raw, self._globals[self._class_key(layout)].storage)
         self.builder.call(self._function("lox_register_class", _VOID, [_I8_PTR]), [raw])
         self._emit_class_methods(layout)
         self._emit_ctor(layout)
@@ -251,7 +285,13 @@ class ClassCodegenLowering(LoweringBase):
     def _class_super_pointer(self, layout: ClassLayout) -> Any:
         if layout.super_name is None:
             return llvm_ir.null_pointer()
-        return self.builder.load(self._globals[layout.super_name].storage)
+        if layout.super_layout is None:
+            raise BackendError(
+                f"Class '{layout.name}' has a superclass without a layout.",
+                self._line(layout.decl_token),
+                code=Code.BACKEND_INTERNAL,
+            )
+        return self.builder.load(self._globals[self._class_key(layout.super_layout)].storage)
 
     def _class_vtable(self, layout: ClassLayout, super_ptr: Any) -> Any:
         if not layout.vtable_size:
@@ -417,7 +457,12 @@ class ClassCodegenLowering(LoweringBase):
             slot = self.builder.gep(vtable, [llvm_ir.constant(_I32, method.index)])
             return self.builder.load(slot)
 
-        slot = self._interface_default_globals.get(interface, {}).get(method_name)
+        interface_decl = self._interface_decls.get(interface)
+        slot = (
+            None
+            if interface_decl is None
+            else self._interface_default_globals.get(interface_decl, {}).get(method_name)
+        )
         if slot is None:
             raise BackendError(
                 f"Interface method '{interface}.{method_name}' has no implementation.",
@@ -441,26 +486,27 @@ class ClassCodegenLowering(LoweringBase):
                 self._make_captures(layout.init_node),
             )
 
-    def _local_class_declaration(self, stmt: Class) -> None:
-        if stmt.type_params:
-            raise _unsupported("Generic local classes", stmt.name.line)
-        if stmt.superclass is not None:
-            raise _unsupported("Local class inheritance", stmt.name.line)
+    def _local_class_declaration(self, klass: TClass) -> None:
+        line = self._decl_line(klass.decl)
+        if klass.type_params:
+            raise _unsupported("A generic local class", line)
+        if klass.superclass is not None:
+            raise _unsupported("Local class inheritance", line)
 
-        name = stmt.name.lexeme
-        if (stmt.fields or stmt.methods) and name in self._classes:
+        name = klass.name
+        if (klass.fields or klass.methods) and name in self._classes:
             raise _unsupported(
                 "A local class shadowing another class with fields or methods",
-                stmt.name.line,
+                line,
             )
 
         self._local_class_counter += 1
         key = f"{name}@{self._local_class_counter}"
-        fields = self._class_fields(stmt, 0, 0)
+        fields = self._class_fields(klass, 0, 0)
         methods, init, init_method, new_methods = self._class_methods(
-            stmt, name, None, 0, ir_name=key
+            klass, name, None, 0, ir_name=key
         )
-        instance_type = llvm_ir.literal_struct([_I8_PTR, _INT, *([_INT] * field_words(fields))])
+        instance_type = instance_struct(field_words(fields))
         layout = ClassLayout(
             name,
             len(self._classes) + 1,
@@ -468,7 +514,7 @@ class ClassCodegenLowering(LoweringBase):
             methods,
             init,
             init_node=next(
-                (method for method in stmt.methods if method.name.lexeme == "init"),
+                (method for method in klass.methods if method.name == "init"),
                 None,
             ),
             local=True,
@@ -476,8 +522,9 @@ class ClassCodegenLowering(LoweringBase):
             init_method=init_method,
             vtable_size=new_methods,
             instance_type=instance_type,
-            decl_token=stmt.name,
-            interfaces=tuple(token.lexeme for token in stmt.implements),
+            decl_token=self._decl_span(klass.decl),
+            decl=klass.decl,
+            interfaces=klass.interfaces,
         )
         effective = init
         ctor_params = (
@@ -496,10 +543,10 @@ class ClassCodegenLowering(LoweringBase):
             self._classes[name] = layout
 
         raw, descriptor = self._new_class_descriptor()
-        if self._analysis.is_captured(stmt):
+        if self._decl(klass.decl).cell:
             cell = self._alloc_cell()
             self.builder.store(raw, self._cell_pointer(cell, TypeDesc(ValueType.CLASS)))
-            self._scopes[-1][name] = Binding(
+            self._scopes[-1][klass.decl] = Binding(
                 cell,
                 ValueType.CLASS,
                 cell=True,
@@ -509,7 +556,7 @@ class ClassCodegenLowering(LoweringBase):
         else:
             slot = self.builder.alloca(_I8_PTR, name=name)
             self.builder.store(raw, slot)
-            self._scopes[-1][name] = Binding(
+            self._scopes[-1][klass.decl] = Binding(
                 slot,
                 ValueType.CLASS,
                 class_name=name,
@@ -550,7 +597,7 @@ class ClassCodegenLowering(LoweringBase):
         self._method_class = None
         self._scopes = [{}]
         self._captures = {}
-        self.builder = llvm_ir.builder(llvm_ir.block_of(ctor, "entry"))
+        self.builder = llvm_ir.builder(self._control.new_block(ctor, "entry"))
         if not layout.synthetic_exception:
             self._stack_enter_class(layout)
 
@@ -591,10 +638,30 @@ class ClassCodegenLowering(LoweringBase):
             # global; o init interno do ctor continua sendo o call site da classe.
             self._restore_call_site()
             offset = 1 if layout.local else 0
+            env = llvm_ir.null_pointer()
+            if layout.local and layout.init_node is not None and layout.init_node.captures:
+                # O `init` de uma classe local pode capturar variáveis externas; o
+                # descritor guarda a closure já construída com o env correto (campo 5).
+                # Passar `null` aqui fazia o `init` carregar capturas de um env nulo.
+                assert descriptor is not None
+                desc_struct = self.builder.bitcast(descriptor, _CLASS_DESC.as_pointer())
+                init_closure = self.builder.load(
+                    self.builder.gep(
+                        desc_struct,
+                        [llvm_ir.constant(_I32, 0), llvm_ir.constant(_I32, 5)],
+                    )
+                )
+                closure = self.builder.bitcast(init_closure, _CLOSURE.as_pointer())
+                env = self.builder.load(
+                    self.builder.gep(
+                        closure,
+                        [llvm_ir.constant(_I32, 0), llvm_ir.constant(_I32, 1)],
+                    )
+                )
             self.builder.call(
                 effective.ir,
                 [
-                    llvm_ir.null_pointer(),
+                    env,
                     instance.llvm,
                     *[ctor.args[index] for index in range(offset, len(ctor.args))],
                 ],
@@ -606,7 +673,7 @@ class ClassCodegenLowering(LoweringBase):
 
     def _ctor_allocate(self, layout: ClassLayout, descriptor: Any = None) -> Value:
         assert layout.instance_type is not None
-        size = 16 + 8 * layout.word_count()
+        size = instance_bytes(layout.word_count())
         raw = self.builder.call(
             self._function("lox_alloc_bytes", _I8_PTR, [_INT]),
             [llvm_ir.constant(_INT, size)],
@@ -614,7 +681,7 @@ class ClassCodegenLowering(LoweringBase):
         instance = Value(ValueType.INSTANCE, raw, class_name=layout.name)
         struct_ = self.builder.bitcast(raw, layout.instance_type.as_pointer())
         if descriptor is None:
-            descriptor = self.builder.load(self._globals[layout.name].storage)
+            descriptor = self.builder.load(self._globals[self._class_key(layout)].storage)
         self.builder.store(
             descriptor,
             self.builder.gep(
@@ -649,8 +716,8 @@ class ClassCodegenLowering(LoweringBase):
                 self.builder.and_(bitmap, mask),
                 llvm_ir.constant(_INT, 0),
             )
-            ok = llvm_ir.append_block(self._function_ir, "init.ok")
-            bad = llvm_ir.append_block(self._function_ir, "init.bad")
+            ok = self._control.new_block(self._function_ir, "init.ok")
+            bad = self._control.new_block(self._function_ir, "init.bad")
             self.builder.cbranch(present, ok, bad)
 
             self.builder = llvm_ir.builder(bad)
@@ -669,7 +736,7 @@ class ClassCodegenLowering(LoweringBase):
         return target.class_name
 
     def _class_pointer(self, name: str, line: int, column: int = 0) -> Any:
-        binding = self._globals.get(name)
+        binding = self._class_binding(name)
         if binding is None:
             raise _unsupported(f"Class '{name}'", line)
         return self._guard_closure(self._load_binding(binding), name, line, column)
@@ -680,7 +747,7 @@ class ClassCodegenLowering(LoweringBase):
         if value.ty is not ValueType.INSTANCE:
             self._poison(
                 line,
-                f"Can't use 'is' on {value.ty.name}.",
+                f"Can't use 'is' on {desc_name(value.desc)}.",
                 column=column,
             )
             return Value(ValueType.BOOL, llvm_ir.constant(_BOOL, 0))
@@ -727,23 +794,24 @@ class ClassCodegenLowering(LoweringBase):
         return ty
 
     def _is_expr(self, expr: Is) -> Value:
+        line = self._line(expr.op_span)
         test_type = self._expand_alias(expr.test_type)
-        target_desc = self._type_desc(test_type, expr.operator.line)
-        value = self._expr(expr.left)
+        target_desc = self._type_desc(test_type, line)
+        value = self._expr(expr.operand)
         if isinstance(test_type, UnionTy):
             if any(member is TY_ANY for member in test_type.members):
                 return Value(ValueType.BOOL, llvm_ir.constant(_BOOL, 1))
-            boxed = self._box_value(value, expr.operator.line)
+            boxed = self._box_value(value, line)
             result = llvm_ir.constant(_BOOL, 0)
             for member in test_type.members:
-                member_desc = self._type_desc(member, expr.operator.line)
-                check = self._is_any(boxed, member, member_desc, expr.operator.line)
+                member_desc = self._type_desc(member, line)
+                check = self._is_any(boxed, member, member_desc, line)
                 result = self.builder.or_(result, check.llvm)
             return Value(ValueType.BOOL, result)
         if value.ty is ValueType.ANY:
-            return self._is_any(value, test_type, target_desc, expr.operator.line)
-        boxed = self._box_value(value, expr.operator.line)
-        return self._is_any(boxed, test_type, target_desc, expr.operator.line)
+            return self._is_any(value, test_type, target_desc, line)
+        boxed = self._box_value(value, line)
+        return self._is_any(boxed, test_type, target_desc, line)
 
     def _type_text_desc(self, desc: TypeDesc) -> str:
         """Texto de tipo para uma assinatura de função (ADR-0147)."""
@@ -919,8 +987,8 @@ class ClassCodegenLowering(LoweringBase):
         """
         if target_desc.ty is ValueType.ANY:
             return value
-        line = expr.operator.line
-        column = expr.operator.column
+        line = self._line(expr.op_span)
+        column = self._column(expr.op_span)
         if target_desc.ty is ValueType.INT:
             return self._as_any_int(expr, value, line, column)
         if target_desc.ty is ValueType.FLOAT:
@@ -928,12 +996,12 @@ class ClassCodegenLowering(LoweringBase):
 
         resolved = target_ty if target_ty is not None else expr.target_type
         matches = self._is_any(value, self._expand_alias(resolved), target_desc, line)
-        ok = llvm_ir.append_block(self._function_ir, "as.ok")
-        bad = llvm_ir.append_block(self._function_ir, "as.bad")
+        ok = self._control.new_block(self._function_ir, "as.ok")
+        bad = self._control.new_block(self._function_ir, "as.bad")
         self.builder.cbranch(matches.llvm, ok, bad)
         self.builder = llvm_ir.builder(bad)
         self._poison(
-            expr.operator,
+            expr.op_span,
             f"Can't cast value to {display(self._expand_alias(resolved))}.",
             code=Code.RUNTIME_CAST,
         )
@@ -945,11 +1013,11 @@ class ClassCodegenLowering(LoweringBase):
         payload = self.builder.extract_value(value.llvm, 1)
         is_int = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_INT))
         is_float = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_FLOAT))
-        int_ok = llvm_ir.append_block(self._function_ir, "as.int")
-        float_check = llvm_ir.append_block(self._function_ir, "as.float?")
-        float_ok = llvm_ir.append_block(self._function_ir, "as.float")
-        bad = llvm_ir.append_block(self._function_ir, "as.bad")
-        end = llvm_ir.append_block(self._function_ir, "as.end")
+        int_ok = self._control.new_block(self._function_ir, "as.int")
+        float_check = self._control.new_block(self._function_ir, "as.float?")
+        float_ok = self._control.new_block(self._function_ir, "as.float")
+        bad = self._control.new_block(self._function_ir, "as.bad")
+        end = self._control.new_block(self._function_ir, "as.end")
 
         self.builder.cbranch(is_int, int_ok, float_check)
         self.builder = llvm_ir.builder(float_check)
@@ -971,7 +1039,7 @@ class ClassCodegenLowering(LoweringBase):
         self.builder.branch(end)
 
         self.builder = llvm_ir.builder(bad)
-        self._poison(expr.operator, "Can't cast value to Int.", code=Code.RUNTIME_CAST)
+        self._poison(expr.op_span, "Can't cast value to Int.", code=Code.RUNTIME_CAST)
 
         self.builder = llvm_ir.builder(end)
         merged = self.builder.phi(_INT, "as.int")
@@ -984,11 +1052,11 @@ class ClassCodegenLowering(LoweringBase):
         payload = self.builder.extract_value(value.llvm, 1)
         is_int = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_INT))
         is_float = self.builder.icmp_signed("==", tag, llvm_ir.constant(_INT, ANY_TAG_FLOAT))
-        int_ok = llvm_ir.append_block(self._function_ir, "as.int")
-        float_check = llvm_ir.append_block(self._function_ir, "as.float?")
-        float_ok = llvm_ir.append_block(self._function_ir, "as.float")
-        bad = llvm_ir.append_block(self._function_ir, "as.bad")
-        end = llvm_ir.append_block(self._function_ir, "as.end")
+        int_ok = self._control.new_block(self._function_ir, "as.int")
+        float_check = self._control.new_block(self._function_ir, "as.float?")
+        float_ok = self._control.new_block(self._function_ir, "as.float")
+        bad = self._control.new_block(self._function_ir, "as.bad")
+        end = self._control.new_block(self._function_ir, "as.end")
 
         self.builder.cbranch(is_int, int_ok, float_check)
         self.builder = llvm_ir.builder(float_check)
@@ -1003,7 +1071,7 @@ class ClassCodegenLowering(LoweringBase):
         self.builder.branch(end)
 
         self.builder = llvm_ir.builder(bad)
-        self._poison(expr.operator, "Can't cast value to Float.", code=Code.RUNTIME_CAST)
+        self._poison(expr.op_span, "Can't cast value to Float.", code=Code.RUNTIME_CAST)
 
         self.builder = llvm_ir.builder(end)
         merged = self.builder.phi(_FLOAT, "as.float")
@@ -1013,17 +1081,17 @@ class ClassCodegenLowering(LoweringBase):
 
     def _as_expr(self, expr: As) -> Value:
         target_ty = self._expand_alias(self._subst_ty(expr.target_type))
-        target_desc = self._type_desc(target_ty, expr.operator.line)
-        value = self._expr(expr.left)
+        target_desc = self._type_desc(target_ty, self._line(expr.op_span))
+        value = self._expr(expr.operand)
         if value.ty is ValueType.ANY:
             return self._as_any(expr, value, target_desc, target_ty)
         if isinstance(target_ty, FnTy):
             if value.optional:
                 value = self._unwrap(
                     value,
-                    expr.operator.line,
+                    self._line(expr.op_span),
                     f"Can't cast value to {display(target_ty)}.",
-                    column=expr.operator.column,
+                    column=self._column(expr.op_span),
                     code=Code.RUNTIME_CAST,
                 )
             # O checker já comparou assinatura e representação quando a origem é
@@ -1031,22 +1099,22 @@ class ClassCodegenLowering(LoweringBase):
             # inicializada (nil), então a checagem de runtime vale para todos.
             # União/`Any`: a assinatura real do closure é checada em runtime, como
             # no tree-walk (um default a menos no alvo falha R1011).
-            boxed = self._box_value(value, expr.operator.line)
+            boxed = self._box_value(value, self._line(expr.op_span))
             return self._as_any(expr, boxed, target_desc, target_ty)
         if isinstance(target_ty, InterfaceTy):
             # A interface é um ponteiro de instância; o matcher confere a tabela
             # de interfaces do descritor (ADR-0146).
-            boxed = self._box_value(value, expr.operator.line)
+            boxed = self._box_value(value, self._line(expr.op_span))
             return self._as_any(expr, boxed, target_desc, target_ty)
         if target_desc.ty in (ValueType.INT, ValueType.FLOAT):
-            value = self._expr(expr.left)
+            value = self._expr(expr.operand)
             target_name = "Float" if target_desc.ty is ValueType.FLOAT else "Int"
             if value.optional:
                 value = self._unwrap(
                     value,
-                    expr.operator.line,
+                    self._line(expr.op_span),
                     f"Can't cast value to {target_name}.",
-                    column=expr.operator.column,
+                    column=self._column(expr.op_span),
                     code=Code.RUNTIME_CAST,
                 )
             if target_desc.ty is ValueType.FLOAT:
@@ -1054,7 +1122,7 @@ class ClassCodegenLowering(LoweringBase):
                     return value
                 if value.ty is ValueType.INT:
                     return Value(ValueType.FLOAT, self.builder.sitofp(value.llvm, _FLOAT))
-                self._poison(expr.operator, "Can't cast value to Float.", code=Code.RUNTIME_CAST)
+                self._poison(expr.op_span, "Can't cast value to Float.", code=Code.RUNTIME_CAST)
                 return Value(ValueType.FLOAT, llvm_ir.float_constant(0.0))
             if value.ty is ValueType.INT:
                 return value
@@ -1063,12 +1131,12 @@ class ClassCodegenLowering(LoweringBase):
                     self._function("lox_float_to_int", _INT, [_FLOAT, _I32, _I32]),
                     [
                         value.llvm,
-                        llvm_ir.constant(_I32, expr.operator.line),
-                        llvm_ir.constant(_I32, expr.operator.column),
+                        llvm_ir.constant(_I32, self._line(expr.op_span)),
+                        llvm_ir.constant(_I32, self._column(expr.op_span)),
                     ],
                 )
                 return Value(ValueType.INT, call)
-            self._poison(expr.operator, "Can't cast value to Int.", code=Code.RUNTIME_CAST)
+            self._poison(expr.op_span, "Can't cast value to Int.", code=Code.RUNTIME_CAST)
             return Value(ValueType.INT, llvm_ir.constant(_INT, 0))
 
         if (
@@ -1089,24 +1157,26 @@ class ClassCodegenLowering(LoweringBase):
         ):
             return value
 
-        target = self._target_class(target_ty, expr.operator.line)
+        target = self._target_class(target_ty, self._line(expr.op_span))
         target_display = display(target_ty)
         if value.optional:
             value = self._unwrap(
                 value,
-                expr.operator.line,
+                self._line(expr.op_span),
                 f"Can't cast value to {target_display}.",
-                column=expr.operator.column,
+                column=self._column(expr.op_span),
                 code=Code.RUNTIME_CAST,
             )
-        check = self._is_instance(value, target, expr.operator.line, expr.operator.column)
-        ok = llvm_ir.append_block(self._function_ir, "as.ok")
-        bad = llvm_ir.append_block(self._function_ir, "as.bad")
+        check = self._is_instance(
+            value, target, self._line(expr.op_span), self._column(expr.op_span)
+        )
+        ok = self._control.new_block(self._function_ir, "as.ok")
+        bad = self._control.new_block(self._function_ir, "as.bad")
         self.builder.cbranch(check.llvm, ok, bad)
 
         self.builder = llvm_ir.builder(bad)
         self._poison(
-            expr.operator,
+            expr.op_span,
             f"Can't cast value to {target_display}.",
             code=Code.RUNTIME_CAST,
         )
@@ -1119,9 +1189,7 @@ class ClassCodegenLowering(LoweringBase):
         )
 
     def _this(self, expr: This) -> Value:
-        binding = self._find_binding("this")
-        if binding is None:
-            raise BackendError("'this' outside a method.", expr.keyword.line)
+        binding = self._lookup(expr.ref, self._line(expr.span))
         return self._load_binding(binding)
 
     def _make_raw_closure(
@@ -1185,7 +1253,7 @@ class ClassCodegenLowering(LoweringBase):
         self._in_init = False
         self._scopes = [{}]
         self._captures = {}
-        self.builder = llvm_ir.builder(llvm_ir.block_of(thunk, "entry"))
+        self.builder = llvm_ir.builder(self._control.new_block(thunk, "entry"))
 
         self._emit_thunk_call(thunk, sig, result)
         self._seal_blocks(thunk)
@@ -1202,7 +1270,7 @@ class ClassCodegenLowering(LoweringBase):
         return thunk
 
     def _emit_thunk_call(self, thunk: Any, sig: FnSig, result: Any) -> None:
-        bound_type = llvm_ir.literal_struct([_I8_PTR, _I8_PTR])
+        bound_type = bound_method_type()
         bound = self.builder.bitcast(thunk.args[0], bound_type.as_pointer())
         closure_ptr = self.builder.load(
             self.builder.gep(
@@ -1276,7 +1344,7 @@ class ClassCodegenLowering(LoweringBase):
             self._function("lox_alloc_env", _I8_PTR, [_INT]),
             [llvm_ir.constant(_INT, 2)],
         )
-        bound_type = llvm_ir.literal_struct([_I8_PTR, _I8_PTR])
+        bound_type = bound_method_type()
         bound = self.builder.bitcast(raw_env, bound_type.as_pointer())
         self.builder.store(
             method_closure,
@@ -1318,29 +1386,32 @@ class ClassCodegenLowering(LoweringBase):
         method_closure = self.builder.load(method_slot)
         return self._bind_method_closure(instance, layout, method, method_closure)
 
-    def _this_value(self, line: int) -> Value:
-        binding = self._find_binding("this")
-        if binding is None:
-            raise BackendError("'this' outside a method.", line)
-        return self._load_binding(binding)
-
     def _super_method(self, expr: Super) -> Value:
+        line = self._line(expr.span)
         if self._method_class is None:
-            raise BackendError("'super' outside a method.", expr.keyword.line)
+            raise BackendError("'super' outside a method.", line)
         layout = self._classes[self._method_class]
         base = layout.super_layout
         if base is None:
-            raise BackendError("'super' without a superclass.", expr.keyword.line)
+            raise BackendError("'super' without a superclass.", line)
 
-        instance = self._this_value(expr.keyword.line)
-        name = expr.method.lexeme
-        descriptor = self.builder.load(self._globals[base.name].storage)
+        instance = self._load_binding(self._lookup(expr.receiver, line))
+        name = expr.method
+        descriptor = self.builder.load(self._globals[self._class_key(base)].storage)
         desc_struct = self.builder.bitcast(descriptor, _CLASS_DESC.as_pointer())
 
         if name == "init":
             method = base.init_method
             if method is None:
-                raise BackendError("Superclass has no initializer.", expr.keyword.line)
+                # `Exception`/`RuntimeError` são sintéticas e não têm `init`;
+                # o tree-walk falha em runtime, então o lowering não pode
+                # recusar no compile (I4). Mesmo ponto e mensagem do oráculo.
+                self._poison(
+                    expr.method_span,
+                    "Undefined property 'init'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             closure = self.builder.load(
                 self.builder.gep(
                     desc_struct,
@@ -1350,7 +1421,12 @@ class ClassCodegenLowering(LoweringBase):
         else:
             method = base.method(name)
             if method is None:
-                raise BackendError(f"Undefined property '{name}'.", expr.method.line)
+                self._poison(
+                    expr.method_span,
+                    f"Undefined property '{name}'.",
+                    code=Code.UNDEFINED_PROPERTY,
+                )
+                return self._zero(ValueType.FUNCTION)
             vtable = self.builder.bitcast(
                 self.builder.load(
                     self.builder.gep(

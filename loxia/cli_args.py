@@ -24,6 +24,10 @@ from loxia_core.execution.limits import (
     MIN_HEAP_BYTES,
 )
 
+# Motores do `run` (ADR-0157 §1): `native` é o produto; `thir` avalia o payload do
+# checker Python e `tree` é a árvore congelada (o antigo `--interpret`).
+_ENGINES = ("native", "thir", "tree")
+
 COMMANDS = (
     "run",
     "repl",
@@ -38,6 +42,7 @@ COMMANDS = (
     "doc",
     "explain",
     "capabilities",
+    "cache",
     "lsp",
     "mcp",
     "test",
@@ -60,6 +65,7 @@ _COMMAND_SUMMARIES = {
     "doc": "gera referência Markdown/JSON dos comentários `///`",
     "explain": "explica um código de diagnóstico",
     "capabilities": "descreve comandos, formatos e limites",
+    "cache": "inspeciona/limpa o cache de binários nativos",
     "lsp": "servidor de linguagem (LSP) sobre stdio",
     "mcp": "servidor MCP (Model Context Protocol) sobre stdio",
     "test": "roda suítes `*_test.lx`",
@@ -118,6 +124,10 @@ _COMMAND_EXAMPLES = {
     "fix": """exemplos:
   loxia fix src/main.lx
   loxia fix src/main.lx --apply""",
+    "cache": """exemplos:
+  loxia cache path
+  loxia cache prune --max-size 512M
+  loxia cache prune --dry-run --json""",
 }
 
 _HEAP_SUFFIXES = {"k": 1024, "m": 1024**2, "g": 1024**3}
@@ -157,6 +167,16 @@ def parse_heap_size(text: str) -> int:
             f"and {MAX_HEAP_BYTES // 1024**3}G"
         )
     return size
+
+
+def _parse_cache_size(text: str) -> int:
+    """Tamanho do cache (`512M`, `2G`) — mesma sintaxe do `--max-heap`."""
+    from loxia.native_cache import parse_size
+
+    try:
+        return parse_size(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 class _ErrorFormatAction(argparse.Action):
@@ -283,7 +303,7 @@ def _add_sandbox(container: argparse._ActionsContainer) -> None:
     container.add_argument(
         "--sandbox",
         action="store_true",
-        help="nega fs/process ambientais ao programa (run)",
+        help="nega fs/process ambientais ao programa (tree-walk e --engine=thir)",
     )
 
 
@@ -292,7 +312,10 @@ def _add_timeout(container: argparse._ActionsContainer) -> None:
         "--timeout",
         type=int,
         metavar="MS",
-        help="tempo limite em milissegundos (0 = sem limite)",
+        help=(
+            "tempo limite em milissegundos (0 = sem limite); no run AOT cobre a "
+            "execução do binário, não o build"
+        ),
     )
 
 
@@ -308,9 +331,9 @@ def _add_build_options(container: argparse._ActionsContainer, *, default_emit: b
     if default_emit:
         container.add_argument(
             "--emit",
-            choices=("ll", "obj", "exe"),
+            choices=("ll", "obj", "exe", "thir"),
             default="exe",
-            help="tipo de saída (default: exe)",
+            help="tipo de saída (default: exe; thir: THIR serializado, sem link)",
         )
     else:
         container.add_argument(
@@ -491,7 +514,31 @@ def build_parser() -> argparse.ArgumentParser:
             f"{DEFAULT_HEAP_BYTES // 1024**2}M; ex.: 512M, 2G); só com --emit=exe"
         ),
     )
+    parser.add_argument(
+        "--interpret",
+        action="store_true",
+        help="executa no avaliador THIR em vez de compilar (alias de --engine=thir)",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=_ENGINES,
+        default=None,
+        help="motor de execução do run: native (padrão), thir (THIR eval) ou tree",
+    )
+    parser.add_argument(
+        "--keep-thir",
+        metavar="PATH",
+        help="com --engine=thir: grava o payload nesse caminho e o mantém (debug)",
+    )
     _add_diagnostics_options(parser)
+    parser.add_argument(
+        "--json-out",
+        metavar="PATH",
+        help=(
+            "com --json/--json-lines: grava o envelope/eventos nesse arquivo; "
+            "o stdout/stderr do programa ficam intactos"
+        ),
+    )
     _add_module_options(parser)
     _add_input_options(parser)
     _add_debug(parser)
@@ -530,12 +577,60 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
 
     if command == "run":
         _add_diagnostics_options(groups.diagnostics)
+        groups.diagnostics.add_argument(
+            "--json-out",
+            metavar="PATH",
+            help=(
+                "com --json/--json-lines: grava o envelope/eventos nesse arquivo; "
+                "o stdout/stderr do programa ficam intactos"
+            ),
+        )
         _add_module_options(groups.modules)
         _add_debug(groups.execution)
         _add_sandbox(groups.execution)
         _add_input_options(groups.input)
         _add_timeout(groups.execution)
         _add_dependency_options(groups.modules)
+        groups.execution.add_argument(
+            "--interpret",
+            action="store_true",
+            help=(
+                "executa no avaliador THIR (loxvm) em vez de compilar; "
+                "--json, --json-lines, --error-format diferente de human e "
+                "--color=always já implicam isto; --sandbox roda no avaliador; "
+                "--engine=tree usa o tree-walk congelado (oráculo)"
+            ),
+        )
+        groups.execution.add_argument(
+            "--engine",
+            choices=_ENGINES,
+            default=None,
+            help=(
+                "motor de execução: native (padrão) compila; thir avalia o THIR do "
+                "checker Python (padrão de --interpret); tree é a árvore congelada "
+                "(oráculo)"
+            ),
+        )
+        groups.execution.add_argument(
+            "--keep-thir",
+            metavar="PATH",
+            help="com --engine=thir: grava o payload nesse caminho e o mantém (debug)",
+        )
+        groups.execution.add_argument(
+            "--no-cache",
+            action="store_true",
+            help="força o build nativo; não reusa binário do cache (exige o caminho AOT)",
+        )
+        groups.execution.add_argument(
+            "--max-heap",
+            type=parse_heap_size,
+            metavar="SIZE",
+            help=(
+                "teto de heap do binário nativo "
+                f"(default: {DEFAULT_HEAP_BYTES // 1024**2}M; ex.: 512M, 2G); "
+                "exige AOT"
+            ),
+        )
         parser.add_argument("script", nargs="?", help="script Loxia")
         parser.add_argument(
             "script_args",
@@ -725,9 +820,9 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
         groups.execution.add_argument(
             "--max-iterations",
             type=int,
-            default=10,
+            default=64,
             metavar="N",
-            help="rodadas de fix (default: 10)",
+            help="rodadas de fix (default: 64; 0 = não aplica)",
         )
         groups.general.add_argument("--json", action="store_true", help="resumo em JSON")
     elif command == "test":
@@ -824,9 +919,84 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
         groups.general.add_argument("--json", action="store_true", help="saída JSON")
     elif command == "capabilities":
         groups.general.add_argument("--json", action="store_true", help="saída JSON")
+    elif command == "cache":
+        parser.add_argument(
+            "action",
+            choices=("path", "prune"),
+            help="path: raiz do cache; prune: remove binários antigos até o limite",
+        )
+        groups.general.add_argument(
+            "--max-size",
+            type=_parse_cache_size,
+            metavar="SIZE",
+            help="limite total do cache (default: 1G ou $LOX_BUILD_CACHE_MAX)",
+        )
+        groups.general.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="não apaga; só relata o que sairia",
+        )
+        groups.general.add_argument("--json", action="store_true", help="saída JSON")
     else:  # pragma: no cover - guarda de programação
         raise AssertionError(f"unknown command {command}")
     return parser
+
+
+def _validate_engine(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    *,
+    command: str,
+) -> None:
+    """Regras do `--engine` (e do `--keep-thir`), iguais nos dois parsers do `run`.
+
+    G3: `--interpret` é o alias do avaliador THIR e, sem `--engine`, um script/stdin
+    compila no nativo; o tree só roda pedido explicitamente (exceto o REPL). As flags
+    de diagnóstico, `--sandbox` e `--stdin` valem nos três motores (ADR-0169); cada
+    motor recusa por significado só o que não implementa: o THIR recusa `--debug`
+    (aritmética checada) e o tree/THIR recusam `--max-heap`/`--no-cache` (orçamento de
+    build). `--keep-thir` exige THIR.
+    """
+    engine = getattr(args, "engine", None)
+    keep = getattr(args, "keep_thir", None)
+    if command != "run":
+        if engine is not None:
+            parser.error("--engine is only supported by run")
+        if keep is not None:
+            parser.error("--keep-thir is only supported by run")
+        return
+    interpret = getattr(args, "interpret", False)
+    if interpret and engine is not None:
+        parser.error("--interpret is the THIR-eval alias and cannot be combined with --engine")
+    if engine is None:
+        if keep is not None and not interpret:
+            parser.error("--keep-thir requires --engine=thir")
+        if not interpret:
+            return
+        engine = "thir"
+    if keep is not None and engine != "thir":
+        parser.error(f"--keep-thir requires --engine=thir (got --engine={engine})")
+    if engine == "native":
+        return
+    if engine == "tree":
+        if getattr(args, "max_heap", None) is not None:
+            parser.error("--max-heap requires --engine=native")
+        if getattr(args, "no_cache", False):
+            parser.error("--no-cache requires --engine=native")
+        return
+    # `thir`: o avaliador implementa json/json-lines/error-format e aplica `--sandbox`;
+    # `--stdin` é do front end e o `--color` colore só o front end (ADR-0169). `--debug`
+    # é do motor compilado
+    # por significado (aritmética checada), não "ainda não".
+    if getattr(args, "debug", False):
+        parser.error(
+            "--debug requires the compiled engine (native or tree); "
+            "the THIR evaluator does not implement checked arithmetic"
+        )
+    if getattr(args, "max_heap", None) is not None:
+        parser.error("--max-heap requires --engine=native")
+    if getattr(args, "no_cache", False):
+        parser.error("--no-cache requires --engine=native")
 
 
 def _shift_stdin_args(args: argparse.Namespace) -> None:
@@ -856,8 +1026,15 @@ def _validate(
     args.frozen = getattr(args, "frozen", False)
     args.offline = getattr(args, "offline", False)
     args.cache_dir = getattr(args, "cache_dir", None)
+    args.json_out = getattr(args, "json_out", None)
     if args.json_lines and args.error_format_explicit:
         parser.error("--json-lines cannot be combined with --error-format")
+    if args.json_out is not None and not (
+        args.json or args.json_lines or args.error_format == "json"
+    ):
+        parser.error(
+            "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+        )
     if args.max_errors < 0:
         parser.error("--max-errors must be non-negative")
     if args.timeout is not None and args.timeout < 0:
@@ -877,6 +1054,7 @@ def _validate(
             _shift_stdin_args(args)
         else:
             parser.error("--stdin cannot be combined with a script")
+    _validate_engine(args, parser, command=command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")
     ast_format = getattr(args, "format", "sexp")
@@ -904,6 +1082,7 @@ def _validate(
 
 
 def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    args.json_out = getattr(args, "json_out", None)
     if args.json_lines and args.error_format_explicit:
         parser.error("--json-lines cannot be combined with --error-format")
     if args.max_errors < 0:
@@ -918,6 +1097,8 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         parser.error("--watch requires --check")
     if args.gradual and not args.check:
         parser.error("--gradual requires --check")
+    if args.interpret and (args.check or args.dump_ast or args.emit):
+        parser.error("--interpret is only supported by run")
     if args.watch and args.stdin:
         parser.error("--watch cannot be combined with --stdin")
     if args.watch and not args.script:
@@ -942,6 +1123,17 @@ def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         if args.dump_ast or args.check or args.emit:
             parser.error("--stdin cannot be combined with a script")
         _shift_stdin_args(args)
+    legacy_command = (
+        "ast" if args.dump_ast else "check" if args.check else "build" if args.emit else "run"
+    )
+    if args.json_out is not None:
+        if legacy_command != "run":
+            parser.error("--json-out is only supported by run")
+        if not (args.json or args.json_lines or args.error_format == "json"):
+            parser.error(
+                "--json-out requires a JSON format (--json, --json-lines or --error-format=json)"
+            )
+    _validate_engine(args, parser, command=legacy_command)
     if args.file_name is not None and not args.stdin:
         parser.error("--file-name requires --stdin")
     if (args.dump_ast or args.check or args.emit) and not (args.script or args.stdin):

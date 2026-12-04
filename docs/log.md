@@ -14,7 +14,10 @@ o veredicto e o motivo.
 3. Registre aqui: data, intervalo (commits) e uma linha por página.
 4. Feche o intervalo com um marcador no fim deste arquivo: `<!-- triaged: <sha> -->`.
    O `freshness.py` ignora commits até esse SHA (e ignora mudanças não commitadas, que
-   ainda não são fato). Sem o marcador, `no-change` nunca silencia o relatório.
+   ainda não são fato). Sem o marcador, `no-change` nunca silencia o relatório. O SHA
+   precisa existir no clone do CI: use um commit que já está em `dev`. O squash de um PR
+   reescreve os SHAs da branch, e um marcador que só existe na branch faz o piso voltar a
+   0 e todas as páginas virarem candidatas.
 5. Se o código ganhou/removeu um módulo, ajuste as `sources:` da página no mesmo commit —
    glob que não casa com nada é erro no `tests/test_docs_consistency.py`.
 
@@ -1387,4 +1390,926 @@ manuais foram lidas contra o diff das fontes.
   mas o envelope `start`/`result`/`discover`/`end`, o schema v1 e o `--capture` não mudaram;
   `tests/test_test_runner.py` só ganhou `git_env()` no helper.
 
-<!-- triaged: e083e73 -->
+## 2026-11-27 — F0: `run` AOT, cache e `--interpret` (#244, ADR-0152)
+
+Intervalo: o commit desta entrega (as fontes são as do F0; o marcador anterior segue no fim).
+
+- `docs/spec/erros.md` — **updated**: o `run` compila com o check estrito, `--interpret`
+  mantém o gradual, as flags de tooling caem no tree-walk e a toolchain ausente é `E4004`;
+  a tabela de códigos foi regenerada (`make codes`, `E4004`).
+- `docs/spec/garantias.md` — **updated**: I1 declara o `--interpret` como oráculo normativo e
+  o AOT como subconjunto declarado; native-only roda no `run` (recusa é `--interpret`/REPL);
+  princípio 4 separa o check estrito do AOT do gradual do interpretador; novas exclusões
+  (flags de interpretador, toolchain mínima).
+- `docs/tech/arquitetura.md` — **updated**: pipeline com `run`/`--interpret` e a linha do
+  `loxia/native_cache.py`.
+- `docs/roadmap.md` — **updated**: F0 entregue; o corte da 2.0 herda a mudança do `run` padrão.
+- `docs/plano-de-motores.md` — **updated**: bloco "Medição F0" (cold/warm P50/P95) e status
+  do issue macro.
+- `docs/adr/0152-run-aot-aceitacao-flags-e-cache.md`, `docs/adr/README.md`,
+  `docs/decisoes.md` — **novo/updated**: a decisão de aceitação, flags e cache.
+- `README.md` — **updated**: `run` compila (flags novas), comando `loxia cache` e o diagrama
+  do pipeline.
+- `AGENTS.md` e `tests/AGENTS.md` — **updated**: `run` compila; golden/oráculo usam
+  `--interpret`.
+- `docs/tech/mcp.md` — **no-change**: `cli_args`/`cli_commands` mudaram (flags do `run`,
+  `loxia cache`), mas as tools do MCP não expõem essas flags; `loxia_run` continua
+  `--stdin --json --sandbox`, que cai no interpretador. Contrato das tools intacto.
+- `docs/tech/python-coverage.md` — **no-change**: o CI mudou só no passo de dogfood do PR
+  title (`--interpret`), não nos comandos/pisos de cobertura que a página documenta.
+- `docs/tech/test-report.md` — **no-change**: `loxia test` sem `--native` passou a invocar o
+  oráculo com `--interpret`; o envelope `start`/`result`/`discover`/`end` e o schema v1 não
+  mudaram.
+- `docs/decisoes.md` — **updated**: a linha do ADR-0152 ganhou o resultado do converge (warnings,
+  `$CC`/`CPATH` na chave, hit sem toolchain e Ctrl-C 130).
+- `docs/spec/garantias.md` — **no-change** (3ª passada): a promessa do I1 não mudou; a supressão de
+  warnings no `run` é o que a **mantém** (mesmo stderr nos dois motores) e está documentada em
+  `docs/spec/erros.md`.
+- `docs/spec/garantias.md` — **no-change** (2ª passada): os commits de correção do CI
+  mexeram em `lower_model.py`/`driver.py` (o `E4004` deixou de carregar o prefixo "internal
+  lowering error"), mas a promessa da página — recusa acionável sem degradação silenciosa —
+  continua a mesma e a mensagem só ficou correta.
+
+## 2026-11-27 — control IR (#245, pré-merge)
+
+Intervalo: `f23f409..HEAD` (pilha da #245; o marcador abaixo é o tip de `dev`, não um
+commit que o squash descarta).
+
+- `docs/decisoes.md` — **updated**: ganhou a linha do ADR-0153 (IR de controle, C1-C7,
+  cleanup e ciclo de vida); a página e o ADR entram no mesmo squash, então o frescor fecha
+  no merge.
+- `docs/tech/mcp.md` — **no-change**: o #262 mudou o `run` para AOT por padrão, mas as
+  tools MCP continuam chamando `run --stdin --json --sandbox`, que implicam `--interpret`
+  ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)); o contrato das tools não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o #262 só trocou o dogfood do PR title
+  para `--interpret` no CI; comandos, pisos e alvos de cobertura continuam os mesmos.
+- `docs/tech/test-report.md` — **no-change**: o #262 alterou `test_runner.py` para escolher
+  o motor interpretado, mas o envelope, o `schema_version` 1 e a seleção não mudaram.
+
+<!-- triaged: f23f409 -->
+
+## 2026-11-27 — THIR: modelo e produtor (#270, F2, pré-merge)
+
+Intervalo: `203c8db..HEAD` (pilha da F2; o marcador abaixo é o tip de `dev`, não um
+commit que o squash descarta).
+
+- `docs/tech/thir.md` — **nova**: modelo, binding/captura sem `depth`, o que a v1 não
+  carrega, desugaring adiado e determinismo; `tests/test_thir_docs.py` policia a tabela
+  de nós.
+- `docs/tech/arquitetura.md` — **updated**: o pacote `loxia_core/thir/` e o `thir_build`
+  entram no mapa de módulos.
+- `docs/decisoes.md` — **updated**: linhas do ADR-0154 (fronteira do THIR) e do ADR-0155
+  (troca de coletor).
+- `docs/spec/garantias.md` — **no-change**: nenhum caso do corpus foi promovido e o
+  produtor do THIR ainda não está no caminho de build; o comportamento observável e as
+  promessas I1–I4 são os mesmos.
+
+<!-- triaged: 203c8db -->
+
+## 2026-11-27 — THIR: serialização, schema e snapshot (#270, F2 fatia 2)
+
+Intervalo: `4bdda9d..HEAD` (pilha da F2; o marcador abaixo é o tip de `dev`).
+
+- `docs/tech/thir.md` — **updated**: ganhou a seção de serialização (formato JSON v1, `Ty`
+  estruturado, versão, determinismo, caminho de exibição) e o snapshot (manifesto de hash e
+  `build --emit=thir` como leitura sob demanda).
+- `docs/tech/arquitetura.md` — **updated**: o pipeline mostra o ramo `THIR → JSON v1`.
+- `docs/spec/semantica.md` e `docs/spec/garantias.md` — **no-change**: nenhuma semântica
+  observável mudou; `--emit=thir` é superfície de build/debug, não promessa de execução.
+- `docs/spec/erros.md` — **no-change**: o novo ramo do `engine` só usa o diagnóstico de
+  backend que já existia (`E4002`); códigos, formato e canais continuam iguais.
+- `docs/tech/mcp.md` — **no-change**: as tools chamam `run --stdin --json --sandbox`, que
+  implicam `--interpret`; `--emit=thir` é só do `build` e não entra no MCP.
+- `docs/tech/python-coverage.md` — **no-change**: o piso e os alvos do dogfood não mudaram;
+  o ramo novo do `engine` está coberto pelos testes de `--emit=thir`.
+- `docs/tech/test-report.md` — **no-change**: envelope, `schema_version` e seleção do
+  runner continuam os mesmos.
+
+<!-- triaged: 203c8db -->
+
+## 2026-11-27 — gate do `.ll` para a migração THIR (#270, F2 fatia 3)
+
+Intervalo: `3c3413d..HEAD` (pilha da F2; o marcador abaixo é o tip de `dev`).
+
+O commit só acrescenta um teste/tool de regressão (`tests/ll/manifest.json`,
+`tools/lowering_snapshot.py`) e um alvo de Makefile: nenhuma página descreve esse gate
+ainda, e nenhuma promessa mudou.
+
+- `docs/spec/semantica.md`, `docs/spec/erros.md` — **no-change**: sem mudança de
+  comportamento; o gate só compara bytes do `.ll` já emitido.
+- `docs/tech/thir.md` — **no-change**: o gate é da migração, não do formato; o
+  `docs/tech/thir.md` já declara que a migração tem gate byte a byte.
+- `docs/tech/mcp.md`, `docs/tech/python-coverage.md`, `docs/tech/test-report.md` —
+  **no-change**: sem impacto em MCP, nos pisos de cobertura ou no envelope do runner
+  (o teste novo é `backend` e entra na suíte normal).
+
+<!-- triaged: 203c8db -->
+
+## 2026-11-27 — mapa da migração do lowering (#270, F2 fatia 3b)
+
+Intervalo: `89e0ef2..HEAD` (pilha da F2; o marcador abaixo é o tip de `dev`).
+
+O commit só documenta o mapa AST → THIR e a ordem dos commits do port; nenhuma promessa
+muda. As páginas candidatas continuam com o veredicto da triagem anterior (o gate e o mapa
+não alteram semântica, MCP, cobertura ou runner).
+
+<!-- triaged: 203c8db -->
+
+
+## 2026-11-28 — o lowering consome o THIR (F2 fatia 3)
+
+Intervalo: `7561f36..4359fa3` (port do lowering para `TModule`).
+
+- `docs/tech/thir.md` — **updated**: a seção da fatia 3 passou para o passado (o lowering
+  consome o `TModule`), `op_span` entrou na tabela de campos e no mapa de nós, e o
+  snapshot/schema do THIR mudaram de propósito.
+- `docs/tech/arquitetura.md` — **updated**: o pacote `thir/` deixou de dizer que o lowering
+  ainda caminha a AST; a decisão de captura/célula agora é do produtor, não de
+  `captures.py`.
+- `docs/spec/semantica.md` — **no-change**: nenhum comportamento observável mudou; o `.ll`
+  é 269/269 byte a byte e o diferencial I1 está verde.
+- `docs/spec/erros.md` — **no-change**: códigos, mensagens e canais iguais; `op_span` só
+  preserva o site de erro que o lowering já usava (inclusive a coluna do `R1011`).
+- `docs/spec/garantias.md` — **no-change**: gerado; níveis e promessas não mudaram.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle é interna e não mudou; o
+  lowering continua entrando por `ControlIR`/`ControlIRBuilder`.
+- `docs/tech/mcp.md` — **no-change**: `--emit=thir` e o `build` não mudaram de superfície;
+  o MCP continua em `--interpret`.
+- `docs/tech/python-coverage.md` — **no-change**: pisos e alvos iguais; só a entrada de
+  `captures.py` (arquivo removido) saiu do baseline do backend.
+- `docs/tech/test-report.md` — **no-change**: envelope e seleção do runner continuam iguais.
+- `docs/decisoes.md` — **no-change**: nenhuma decisão nova; o ADR-0154 já fixa a fronteira
+  do THIR e o ADR-0046 já cobre células/capturas.
+
+## 2026-11-28 — converge do port do lowering (fatia 3)
+
+Intervalo: `4359fa3..HEAD` (o converge pegou 2 BLOQUEIA: DCO e o default de interface
+com corpo vazio; mais R1–R3).
+
+- `docs/tech/thir.md` — **updated**: `TFunction.abstract` na tabela de campos e no
+  mapa AST→THIR; a paridade de capturas deixou de citar `analyze_captures` (apagado neste
+  PR) e passou a citar o gate `.ll` + `tests/test_captures.py`; a métrica A9 virou
+  tabela com comando e números medidos (46→0 leituras de side table, 21→0 arquivos
+  importando `frontend.expr/stmt`), porque os números antigos (92/617/82) não tinham
+  receita reproduzível; a linha de "resolução por `DeclId`" foi corrigida para o que o
+  lowering faz (classe vem do `Ref.storage`, slot por nome dentro do escopo).
+- `docs/tech/arquitetura.md` — **no-change**: o pacote `thir` e a fronteira já estavam
+  descritos no commit do port; a mudança de `abstract` não altera a arquitetura.
+- `docs/spec/garantias.md` — **no-change**: gerado; nenhum nível/promessa mudou.
+- Demais páginas — **no-change**: nenhuma superfície pública, CLI, spec ou stdlib mudou.
+
+## 2026-11-28 — converge do port: fechamento e cobertura
+
+Intervalo: `eb0be6d..HEAD` (fechamento dos achados do re-check; o `lower_tuples` tinha
+caído para 76% no ratchet de cobertura do CI).
+
+- `docs/tech/thir.md` — **updated**: números do diff e do dispatch medidos no commit do
+  port, com a receita de cada linha; a métrica A9 passou a apontar o commit do port
+  (o range `..HEAD` inclui este próprio commit, então o número cresceria a cada rodada).
+- `docs/spec/erros.md` — **no-change**: nenhum código de diagnóstico novo; `E3015` e
+  `E4002` já estavam documentados e o comportamento deles não mudou.
+- `docs/spec/semantica.md` — **no-change**: `abstract` já era semântica do interpretador
+  (assinatura × default); o THIR passou a carregar a mesma decisão.
+- `docs/spec/garantias.md` — **no-change**: gerado; níveis e promessas iguais.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle é interna e não foi tocada.
+- `docs/tech/python-coverage.md` — **no-change**: pisos iguais; `lower_tuples.py` subiu
+  para 92% (piso 78%) removendo o caminho morto de tipagem por elemento.
+
+<!-- triaged: f0cbbf3 -->
+## 2026-11-28 — F2 concluída: fechamento da fase
+
+Intervalo: `477160c..HEAD` (merge do port do lowering e fechamento da fase).
+
+- `docs/roadmap.md` — **updated**: F1 e F2 saem de "Próximo" para "Agora" como entregues;
+  F3 (#284) entra em "Próximo".
+- `docs/plano-de-motores.md` — **updated**: linha da F2 marcada concluída e ligada à #270;
+  linha da F3 ligada à #284; painel de fases atualizado.
+- `docs/spec/garantias.md` — **no-change**: gerado; nenhum nível/promessa mudou.
+- `docs/spec/semantica.md` — **no-change**: nenhuma semântica observável mudou.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle não foi tocada.
+- `docs/tech/python-coverage.md` — **no-change**: pisos iguais; `lower_tuples.py` subiu
+  para 92% no commit anterior e o baseline não mudou.
+
+<!-- triaged: ab9f4a3 -->
+## 2026-11-28 — THIR v1: versão pinada e congelamento
+
+Intervalo: `0272547..HEAD` (antes da F3, o contrato que o `loxvm` vai consumir).
+
+- `docs/tech/thir.md` — **updated**: a seção de serialização passa a dizer que o schema
+  pina `schema_version` como `const: 1` e que a v1 congelou no fechamento da F2; campo
+  obrigatório novo a partir daqui é v2.
+
+<!-- triaged: 0272547 -->
+
+## 2026-11-28 — THIR eval: invocação, JSON sem cap e follow-up do pretty
+
+Intervalo: `0272547..25dc002` (ADR-0157/0158, leitor iterativo e correção do `pretty`).
+
+- `docs/decisoes.md` — **updated** em 7ec52f7: linhas executivas do THIR eval (#288) e do JSON
+  sem cap (ADR-0158). Os commits seguintes ajustam verificação, contagem de corpus e números
+  históricos nos ADRs, sem mudar a linha executiva.
+- `docs/spec/semantica.md` — **updated** em 9e0222a: o texto normativo passou a dizer que o
+  leitor não tem cap (pilha explícita, limitado pela memória) e que o escritor é limitado pela
+  profundidade de chamadas. O caso de `pretty` profundo não muda a semântica.
+- `docs/stdlib/index.md` / `docs/stdlib/json.md` — **updated** em 0b78018/9e0222a: geradas; o
+  resumo e a página deixaram de anunciar o cap de 16 e documentam o limite do escritor. O
+  follow-up não altera a saída para valores normais.
+- `docs/tech/thir.md` — **updated** em 9e0222a: o motor passou a ser chamado “THIR eval”. Os
+  snapshots do caso novo mudaram depois, mas a descrição do contrato continua verdadeira.
+
+<!-- triaged: bedd44a -->
+
+## 2026-11-28 — parênteses opcionais em `if`/`elif`/`while` (#291)
+
+Intervalo: `6e3e395` (parser, formatter, corpus, snapshots e spec da #291).
+
+- `docs/spec/semantica.md` — **no-change**: a semântica de `if`/`elif`/`while` não mudou; a
+  grafia canônica e o agrupamento estão em `docs/spec/sintaxe.md`.
+- `docs/stdlib/*.md` (31 páginas) — **no-change**: `make stdlib-docs` foi rodado e não produziu
+  diff; o que mudou foi só a reformatação dos fontes em `std/`, sem API/doc comment novo.
+- `docs/tech/test-report.md` — **no-change**: o formato do relatório de testes não mudou; a
+  fonte foi apenas reformatada.
+- `docs/tech/thir.md` — **no-change**: `Grouping` continua descartado no THIR; a mudança de
+  sintaxe não adiciona nó.
+
+<!-- triaged: 6e3e395 -->
+
+## 2026-11-28 — correções do converge da #291
+
+Intervalo: `c85a874` (hardline do corpo, grupo mantido com comentário, erro dirigido e lambda).
+
+- `docs/tech/thir.md` — **no-change**: o THIR continua descartando `Grouping`; as correções
+  foram no parser/formatter, sem nó novo.
+
+<!-- triaged: c85a874 -->
+
+## 2026-11-28 — re-check do converge da #291
+
+Intervalo: `f7d8b2d` (diagnóstico dirigido para a chamada agrupada ambígua).
+
+- `docs/decisoes.md` — **no-change**: a linha executiva já registra o corpo same-line
+  ambíguo e o diagnóstico dirigido; o commit só amplia o shape coberto.
+
+<!-- triaged: f7d8b2d -->
+
+## 2026-11-28 — reparos de E3016 (#281)
+
+Intervalo: `f9ddae9` (wiring seguro, geração do parâmetro/init e default).
+
+- `docs/spec/erros.md` — **no-change** na triagem original (ver a correção do converge abaixo).
+- `docs/spec/garantias.md` — **no-change**: as promessas e o corpus não mudaram; o gerador não
+  foi tocado.
+- `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
+  reparos são de tooling.
+- `docs/stdlib/*.md` (30 páginas) — **no-change**: `make stdlib-docs` rodou sem diff; a API da
+  stdlib não mudou.
+
+Converge do PR #301 (commits `074945f`, `97c9da1` e o triage final):
+
+- `docs/spec/erros.md` — **updated** (`074945f`): o parágrafo de `fixes` agora lista o wiring
+  `safe` do E3016 e os reparos gerados/default como `unsafe`; a triagem original acima estava
+  errada.
+- `docs/tech/fixes.md` — **updated** (`074945f`): o status e a tabela de `safe` listam o wiring
+  do E3016.
+- `docs/decisoes.md` — **updated** (`97c9da1`): a linha do ADR-0162 registra que os edits unsafe
+  são por campo (não em lote), que o `loxia fix` aplica um safe por rodada e que o variádico
+  não ganha o parâmetro.
+- `docs/spec/garantias.md` — **no-change**: os reparos não mudam I1/I4 nem o corpus.
+- `docs/spec/semantica.md` — **no-change**: a inicialização de campo continua a mesma; os
+  reparos são de tooling.
+
+Re-check do PR #301 (commit `795e906`):
+
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md` — **no-change**: o
+  re-check só mudou o cap/contagem do fixer e removeu um ramo morto; a semântica e as promessas
+  são as mesmas.
+- `docs/tech/mcp.md`, `docs/tech/test-report.md`, `docs/tech/thir.md` — **no-change**: as opções
+  de CLI/MCP e o contrato THIR não mudaram; o índice de docs foi regenerado.
+
+<!-- triaged: 795e906 -->
+
+## 2026-11-28 — frames por `DeclId` no lowering (#290)
+
+Intervalo: o commit do refactor (backend: `_scopes`/`_captures`/`_globals` por `DeclId`;
+`_lookup`/`_replace_binding` por `Ref.decl`; classes/genéricos/interface/exceções).
+
+- `docs/spec/garantias.md` — **no-change**: o `.ll` do corpus é byte-idêntico; I1/I4 e o
+  corpus não mudaram.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não mudou; os frames são
+  internos ao lowering.
+- `docs/tech/mcp.md` — **no-change**: CLI/MCP sem mudança.
+- `docs/tech/test-report.md` — **no-change**: a página não fixa a contagem; a suíte passou a
+  3629.
+- `docs/tech/thir.md` — **updated**: a seção de bindings explica os frames por
+  `DeclId`/`SyntheticKey` e o `Ref.decl`; o `tests/test_thir_boundary.py` policia.
+
+<!-- triaged: 79f454a -->
+
+## 2026-11-28 — converge #302 (#290): frames por `DeclId` no lowering
+
+Intervalo: 79f454a..HEAD (fixes do converge).
+
+- `docs/spec/garantias.md` — **updated**: novo golden `local_class_shadow_block` (392 casos;
+  o nível sobe 391→392).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso novo.
+- `docs/tech/thir.md` — **updated**: a redeclaração top-level de `val`/`var` reusa o `Decl` e
+  o span acompanha o último sítio (o manifesto THIR muda nos dois casos).
+- `docs/tech/control-ir.md` — **no-change**: o fix é no lowering/THIR; o control-IR e o `.ll`
+  do corpus não mudam (só o caso novo entra no manifesto).
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o segundo caso novo
+  (393 AST/fmt).
+
+<!-- triaged: 4b6b897 -->
+
+## 2026-11-28 — CI do #302: cobertura e snapshots
+
+- `docs/tech/thir.md` — **no-change**: a página já diz que o slot é resolvido pelo
+  `Decl`; o docstring de `Ref` no modelo alinhou com ela.
+- `docs/tech/control-ir.md` — **no-change**: só mudou docstring/THIR e o caso de teste;
+  o control-IR não muda.
+
+<!-- triaged: 6660d61 -->
+
+## 2026-11-28 — #290: pré-existentes do lowering (branch empilhada)
+
+- `docs/tech/thir.md` — **updated**: função genérica não é valor e não vira captura; a
+  chamada (mesmo local, dentro de closure) é monomorfizada pelo `Decl`.
+- `docs/spec/semantica.md` — **no-change**: a semântica observável não muda; a classe
+  genérica local continua gap só do backend (PENDING), não do interpretador.
+- `docs/tech/control-ir.md` — **no-change**: o control-IR e os `.ll` do corpus não mudam
+  (só o caso novo entra no manifesto).
+
+<!-- triaged: c2b1d48 -->
+
+## 2026-11-28 — #290: pré-existentes (genéricos) e gap de captura
+
+- `docs/tech/thir.md` — **updated**: função genérica que captura variável externa é
+  recusada com E4001 e vive em `PENDING`; a chamada sem captura é monomorfizada pelo `Decl`.
+- `docs/spec/garantias.md` — **updated**: 3 `PENDING` (bytes_method_value, local_generic_class,
+  generic_local_function_capture_outer).
+- `docs/spec/semantica.md` — **no-change**: a semântica do interpretador não muda; o gap é
+  só do backend.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
+
+## 2026-11-28 — converge #303: monomorfização por decl
+
+- `docs/spec/garantias.md` — **updated**: 275 LEVELS; t7 ganha o shadowing de
+  genéricas locais.
+- `docs/tech/test-coverage.md` — **updated**: a contagem gerada acompanha o caso.
+- `docs/tech/thir.md` — **updated**: refs de função genérica (inclusive local) usam
+  `Storage.GLOBAL` como exceção deliberada (sem slot); gap de captura externa.
+- `docs/spec/semantica.md` — **no-change**: semântica do interpretador inalterada.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` existentes não mudam.
+
+<!-- triaged: 593084e -->
+
+## 2026-11-28 — #303: gramática da recusa de classe local genérica
+
+- `docs/spec/garantias.md` — **no-change**: só a mensagem E4001 mudou; contagens iguais.
+- `docs/tech/control-ir.md` — **no-change**: control-IR e `.ll` idênticos.
+
+<!-- triaged: 6e191f7 -->
+
+
+
+
+
+
+
+
+
+
+## 2026-11-29 — S1 do THIR eval: `--engine` e a rota do payload
+
+Intervalo: `795e906`..`035a974` (S1 da F3, #284; o commit `f893203` do PR #301 entra no
+mesmo intervalo e já tinha veredito `no-change` na entrada do PR).
+
+- `docs/spec/erros.md` — **no-change**: o catálogo só lista famílias; a S1 reusa `E4001`
+  (gap do motor) e `E4002` (payload/THIR inválido), sem código novo nem mudança na saída de
+  um programa.
+- `docs/spec/garantias.md` — **no-change**: I1–I4, os níveis do corpus e o bloco gerado não
+  mudam; a rota `thir` é experimental, atrás de `--engine`.
+- `docs/spec/semantica.md` — **no-change**: a S1 não muda semântica de programa; muda a
+  superfície do `run` (motor selecionável) e o payload interno do avaliador.
+- `docs/tech/mcp.md` — **no-change**: o MCP continua chamando `run` sem `--engine`; a flag
+  nova não é exposta pela ferramenta.
+- `docs/tech/test-report.md` — **no-change**: o schema/relatório não muda; entram testes
+  novos no mesmo formato.
+- `docs/tech/thir.md` — **no-change**: o contrato v1 (campos/schema) não mudou e a página já
+  descreve o THIR eval como consumidor (F3); o avaliador S1 vive em `loxia_core/thir_eval/`.
+
+<!-- triaged: 12f61dd -->
+## 2026-11-29 — E2007 para campo herdado de classe nativa
+
+Intervalo: `795e906`..`df6789a` (fix de I1 encontrado no planejamento da F3: o `--check`
+passava e os motores divergiam, `R1014` na árvore × `R1013` no binário).
+
+- `docs/spec/erros.md` — **no-change**: a tabela do E2007 já diz "field repeated in the same
+  body or in the subclass"; o fix estende a regra aos campos nativos de `Exception`/
+  `RuntimeError`, sem texto novo.
+- `docs/spec/semantica.md` — **no-change**: o conflito de campo já é descrito como erro de
+  compilação; o que faltava era o resolver enxergar as classes nativas.
+- `docs/spec/garantias.md` — **no-change**: I1–I4 e os níveis do corpus não mudam; o caso novo
+  é `COMPILE_ERRORS` e fica fora da tabela gerada (`make docs-sync` sem diff).
+- `docs/tech/mcp.md` — **no-change**: a superfície do MCP (`run`/`--sandbox`) e os primitivos
+  não mudaram; o diff é do resolver/interpretador.
+- `docs/tech/test-coverage.md` — **no-change**: `make features` regenerou sem diff; o caso novo
+  não entra em `features.toml`.
+- `docs/tech/test-report.md`, `docs/tech/thir.md` — **no-change**: já triados na entrada do PR
+  #301 (`795e906`); a pendência ali é só o SHA do squash (`f893203`), que o marcador cobre.
+
+<!-- triaged: df6789a -->
+
+## 2026-11-29 — F3 rebaseado sobre dev (#305/#306) e triagem do intervalo
+
+Intervalo: `bf868fc` (S1 #306 + S2 da F3 rebaseados sobre o dev que já tem #305). O `--engine`
+e o THIR eval não mudam contrato de linguagem; o #305 só acrescentou a regra de campo nativo.
+
+- `docs/spec/erros.md` — **updated**: a linha do `E2007` já incorpora "or with a native class
+  field" (commit do #305, dentro do intervalo); a F3 não adiciona código ou mensagem nova.
+- `docs/spec/semantica.md` — **updated**: a seção de classes registra a colisão com campo de
+  classe nativa (`Exception.message`) e o idioma `this.message = ...`.
+- `docs/spec/garantias.md` — **no-change**: gerada; `make docs-sync` não teve diff e a F3 não
+  adiciona caso de corpus (o caso novo do #305 é `COMPILE_ERRORS`, fora da tabela).
+- `docs/tech/test-coverage.md` — **no-change**: gerada; `make docs-sync` não teve diff.
+- `docs/decisoes.md` — **no-change**: o ADR-0163 já está indexado; a emenda do ADR-0157
+  (`--max-heap`) não cria decisão nova.
+- `docs/tech/mcp.md` — **no-change**: o servidor MCP e as primitivas não mudam.
+- `docs/tech/test-report.md` — **no-change**: `loxia test`/`--json` não mudam.
+
+<!-- triaged: bf868fc -->
+
+## 2026-11-29 — #308 rebaseado sobre o dev com o S2 (#307)
+
+Intervalo: `49cf011` (fix do C6 + snapshots + página gerada e contagem 399). Nenhum contrato
+novo; o fix só faz o backend cumprir o try/finally que a spec já descreve.
+
+- `docs/tech/thir.md` — **no-change**: modelo/serialização THIR intactos; o manifesto foi
+  regenerado para o corpus atual e o caso do #308.
+- `docs/spec/erros.md` — **no-change**: o `E2007` já inclui "or with a native class field"
+  (vindo do #305 no dev); o #308 não muda diagnóstico.
+
+<!-- triaged: 49cf011 -->
+## 2026-11-29 — S5/trace, semântica de borda e ferramenta de paridade
+
+Intervalo: `df5e39d` (trace, correções de inf/NaN/Int/identidade/args e `make thir-parity`).
+Nenhuma página de contrato muda.
+
+- `docs/tech/python-coverage.md` — **no-change**: `make thir-parity` mede paridade de motores,
+  não cobertura Python; alvos e pisos do ratchet seguem iguais.
+
+<!-- triaged: df5e39d -->
+
+## 2026-11-29 — THIR eval: função genérica local resolvida pelo `Decl`
+
+Intervalo: `b172528`..`4312b5c` (fix de I1 encontrado no relatório de paridade da F3:
+`generic_local_shadow.lx` chamava o global em vez da genérica local e matava com R1003).
+
+- `docs/tech/thir.md` — **updated**: o parágrafo de `Ref` genérico agora registra que o THIR
+  eval guarda o valor no frame da ativação e resolve a chamada pelo `DeclId` subindo a cadeia
+  lexical; a captura em genérica local continua lacuna do backend, mas o avaliador a executa.
+- `docs/spec/erros.md` — **no-change**: o fix reusa `R1003`/`R1005` já catalogados; nenhum
+  código, mensagem ou fase de diagnóstico muda.
+- `docs/tech/python-coverage.md` — **no-change**: `Makefile`, `pyproject.toml`, CI e o ratchet
+  não mudam; o teste novo entra no formato existente.
+
+<!-- triaged: 4312b5c -->
+
+## 2026-11-29 — Composição do THIR eval (ADR-0164)
+
+Intervalo: `b172528`..`c996b84` (decisão de composição: arquivo único até S6 e
+`mod.Type` como enabler do split).
+
+- `docs/decisoes.md` — **updated**: linha do ADR-0164 com a decisão e os bloqueios
+  (`E3005`/`E1001`/`E3025`, identidade de classe).
+- `docs/plano-de-motores.md` — **updated**: nota de composição na seção da F3 (3.417 linhas,
+  split bloqueado por tipo qualificado, reavaliação depois de S6).
+- `docs/spec/erros.md` — **no-change**: nenhum código/mensagem/fase de diagnóstico muda; a
+  decisão é de layout de fonte e o catálogo continua o mesmo.
+- `docs/tech/python-coverage.md` — **no-change**: `Makefile`, `pyproject.toml`, CI e o ratchet
+  não mudam.
+- `docs/tech/thir.md` — **no-change**: modelo/schema/fronteira do THIR intactos; a decisão não
+  altera o contrato entre checker e motores.
+
+<!-- triaged: c996b84 -->
+## 2026-11-29 — THIR eval S6: builtins, namespaces nativos e sandbox
+
+Intervalo: `f71cf96`..`d32864c` (S6 da F3: paridade 281/281 `same`, 0 `gap`, 0
+`divergence`; `--sandbox` passa a ser aplicado pelo avaliador).
+
+- `docs/spec/erros.md` — **updated**: `--sandbox` sai da lista de flags que só rodam no
+  tree-walk; o avaliador nega as primitivas ambientais com a mesma mensagem e o mesmo exit.
+- `docs/spec/garantias.md` — **updated**: `--sandbox` deixa de ser "interpreter-shaped" na
+  rota THIR; a fronteira de confiança é o processo do avaliador.
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: emenda registra a
+  implementação por `LOX_THIR_SANDBOX`, sem mexer em `args()`/payload.
+- `docs/plano-de-motores.md` — **updated**: S6 fechado, contagem do G1 em 281 e o que resta
+  (S7/S8) antes do G1/G2.
+- `docs/tech/thir.md` — **no-change**: o modelo/serialização v1 não mudou; builtins e
+  namespaces são despacho do avaliador, não shape do THIR.
+
+<!-- triaged: d32864c -->
+
+## 2026-11-29 — igualdade de optional nil no backend
+
+Intervalo: `9216c83`..`babc50f` (fix de I1 encontrado ao fechar o S6: `String? = nil`
+comparado com `==` desreferenciava o payload nulo e matava o binário; caso
+`optional_string_equality.lx` entrou no corpus).
+
+- `docs/spec/erros.md` — **no-change**: a correção restaura a semântica já especificada;
+  nenhum código, mensagem ou fase de diagnóstico muda.
+- `docs/decisoes.md` — **no-change**: bugfix de runtime, sem decisão nova.
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (400 AST/400 fmt; o caso
+  novo em `l2.5`).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/tech/thir.md` — **no-change**: o caso novo só mudou o manifesto de hashes do corpus;
+  modelo e serialização v1 intactos.
+
+<!-- triaged: 60c5ec2 -->
+
+## 2026-11-29 — convergência do S6 (PR #318)
+
+Intervalo: `a13059d`..`fab851a` (achados do `lox-converge`: sqrt negativo, mensagens
+nativas, render de namespaces e canal do sandbox).
+
+- `docs/adr/0157-invocacao-e-distribuicao-do-thir-eval.md` — **updated**: `--sandbox` vira
+  flag do avaliador antes do payload, não `LOX_THIR_SANDBOX` no ambiente; `args()` do
+  programa e o ambiente herdado ficam fora do canal.
+- `docs/spec/erros.md` — **updated**: `--sandbox` é honrado pelo tree-walk **e** pelo
+  avaliador THIR (o backend nativo continua sem o perfil).
+- `docs/spec/garantias.md` — **updated**: bloco de níveis regenerado (278 em `LEVELS` + 3
+  em `PENDING`; 401 AST/401 fmt).
+- `docs/tech/test-coverage.md` — **updated**: matriz de features regenerada.
+- `docs/plano-de-motores.md` — **updated**: G1 em 281 e `make thir-parity` 281/281.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos.
+- `docs/decisoes.md` — **updated**: a linha do ADR-0157 registra o sandbox aplicado pelo
+  avaliador.
+
+<!-- triaged: f481a8f -->
+
+## 2026-11-29 — rebase da pilha do THIR eval em `dev`
+
+Intervalo: `b172528`..`794c0f4` (rebase dos PRs #313–#318 sobre `dev` depois do merge do
+#317; sem mudança de código, só reaplicação de commits).
+
+- `docs/tech/mcp.md` — **no-change**: o rebase não toca LSP/MCP/servidor.
+- `docs/tech/test-report.md` — **no-change**: o relatório de testes não muda; os números
+  continuam 3.759 passed / 18 xfailed.
+- `docs/tech/thir.md` — **no-change**: modelo, serialização e schema v1 intactos; a página já
+  foi atualizada pelo #313 e o rebase só reaplicou os commits.
+
+<!-- triaged: 794c0f4 -->
+
+## 2026-11-29 — ciclos de import (ADR-0165)
+
+Intervalo: `c4e6c4c..HEAD` (implementação do ADR-0165: loader, `E3028`, nota do campo
+cross-ciclo e rename/references do LSP).
+
+- `docs/spec/sintaxe.md` — **updated**: ciclos permitidos, ordem DFS pós-ordem e `E3028`.
+- `docs/spec/semantica.md` — **updated**: sem inicialização parcial, regra do folha e nota
+  do campo cross-ciclo.
+- `docs/spec/erros.md` — **updated**: `E3028` no catálogo gerado.
+- `docs/tech/arquitetura.md` — **updated**: a linha do loader cita as regras de ciclo.
+- `docs/plano-de-motores.md` — **updated**: a composição do avaliador não depende mais de
+  `mod.Type`; o bloqueio era ciclo de import.
+- `docs/decisoes.md` — **updated**: linha do ADR-0165.
+- `docs/adr/0165-ciclos-de-import.md` — **updated**: status `accepted`.
+
+## 2026-11-29 — triagem do intervalo de ciclos de import
+
+Intervalo: `794c0f4..f54945e` (ADR-0165, implementação e LSP; inclui o merge #318 na
+mesma janela para fechar a dívida anterior).
+
+- `docs/spec/garantias.md` — **no-change**: o checker ganhou `E3028`/nota, mas I1–I4,
+  budgets e o status do corpus não mudaram; `make docs-sync` não reescreveu a página.
+- `docs/tech/mcp.md` — **no-change**: o #318 mexeu em `cli_args.py`/`cli_commands.py`
+  (flag do THIR), não nas ferramentas nem na documentação do MCP.
+- `docs/tech/test-report.md` — **no-change**: `cli_args.py` mudou, mas o formato e a
+  semântica do `loxia test --json` não.
+- `docs/tech/thir.md` — **no-change**: o #318 atualizou `tests/thir/manifest.json`
+  (snapshot do corpus), não o modelo nem a serialização do THIR.
+
+<!-- triaged: f54945e -->
+
+## 2026-11-29 — triagem do converge de ciclos (nested class)
+
+Intervalo: `f54945e..24e097e` (correções do converge: isenção de classe aninhada no
+`E3028`, testes nativo/THIR/ordem/LSP, CHANGELOG e ajuste do ADR/spec).
+
+- `docs/decisoes.md` — **no-change**: a linha do ADR-0165 continua verdadeira; o ADR só
+  ganhou a isenção de classe aninhada na regra de superclasse.
+- `docs/spec/erros.md` — **no-change**: o catálogo gerado não mudou (`E3028` idêntico);
+  `make codes` não reescreveu nada.
+- `docs/spec/garantias.md` — **no-change**: o checker e o teste nativo mudaram, mas I1–I4 e
+  os budgets continuam os mesmos; `make docs-sync` não reescreveu nada.
+
+<!-- triaged: 24e097e -->
+
+## 2026-11-30 — split do THIR eval (fatia 1: errors/payload)
+
+Intervalo: `24e097e..796c2a0` (inclui o merge do #323 na janela e a extração de
+`errors.lx`/`payload.lx`).
+
+- `docs/spec/garantias.md` — **no-change**: I1–I4, budgets e o status do corpus não
+  mudaram; `make docs-sync` não reescreveu a página e o movimento do avaliador não entra
+  nas `sources:` dela.
+
+<!-- triaged: 796c2a0 -->
+
+## 2026-11-30 — endurecimento da guarda do split (#321)
+
+Intervalo: `367622b..a2a1a5e` (converge: DAG de imports, tipos aninhados, header
+de cobertura e docs de "folhas").
+
+- `docs/decisoes.md` — **no-change**: a linha 203 já descreve o layout final e a
+  guarda; a emenda do ADR-0164 só acrescentou a nota de verificação e o roadmap
+  passou a dizer "fora do ciclo"; o texto da decisão continua verdadeiro.
+
+<!-- triaged: a2a1a5e -->
+
+## 2026-11-30 — correção da referência cruzada do ADR-0164
+
+Intervalo: `a2a1a5e..50bc7c9` (a emenda passou a citar a verificação "acima", não
+"abaixo").
+
+- `docs/decisoes.md` — **no-change**: a linha 203 (composição do THIR eval) continua
+  descrevendo o layout final e a guarda; a correção foi só de referência no ADR.
+
+<!-- triaged: 50bc7c9 -->
+
+## 2026-11-30 — harness de paridade do THIR eval (S7a)
+
+Intervalo: `e2e97af..42cacfa` (harness do ADR-0159, referência derivada das recusas e
+R1003 no avaliador).
+
+- `docs/decisoes.md` — **updated**: a linha do harness passou a 393/281/112 com o split
+  101 `refusal` + 11 `deferred` e o caminho do harness canônico.
+- `docs/tech/mcp.md` — **no-change**: as mudanças em `pyproject.toml`/CLI foram o marker
+  `thir_eval` e o alvo do harness; o contrato do MCP não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` só passou a excluir o
+  marker `thir_eval`; pisos, comandos e o que é medido continuam iguais.
+- `docs/tech/thir.md` — **no-change**: `tests/thir_support.py` ganhou o probe de toolchain e
+  o avaliador corrigiu o R1003; o modelo/serialização do THIR não mudou.
+
+<!-- triaged: 42cacfa -->
+
+## 2026-11-30 — ledger, payload e fuzz do THIR eval (S7b)
+
+Intervalo: `f0fbec8..21e2738` (ledger de soak, robustez de payload, fuzz smoke e o
+fix do loader encontrado pelo fuzz).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve ledger, fuzz e
+  robustez de payload; os números (393/281/112) não mudaram.
+- `docs/spec/erros.md` — **no-change**: o loader já reportava "Imports must appear before
+  other statements."; o fix só impede o traceback (exit 65), sem código/mensagem novos.
+- `docs/spec/semantica.md` — **no-change**: a regra de imports antes de statements já é a
+  documentada; o comportamento observável do erro não mudou.
+- `docs/tech/mcp.md` — **no-change**: as mudanças em `pyproject.toml`/CLI foram marker e
+  alvos de teste; o contrato do MCP não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` só exclui o marker
+  `thir_eval`; pisos, comandos e módulos medidos continuam iguais.
+- `docs/tech/thir.md` — **no-change**: `tests/thir_support.py` ganhou o probe de toolchain;
+  o modelo/serialização do THIR não mudou.
+
+<!-- triaged: 21e2738 -->
+
+## 2026-11-30 — correções da convergência do S7
+
+Intervalo: `0d153d4..5e31a98` (soak só com `pass == total`, recusa 65 diferente vira
+divergência, ADR reconciliada e path do fuzz sanitizado).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness continua verdadeira; o fix
+  endurece a elegibilidade do soak, sem mudar a decisão.
+- `docs/spec/erros.md` — **no-change**: nenhum código/mensagem mudou; o fix do loader só
+  impede o traceback.
+- `docs/spec/semantica.md` — **no-change**: a regra de imports antes de statements já era a
+  documentada; o comportamento observável do erro não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` não mudou; o
+  `thir-eval-soak` só passou a exigir `LOX_REQUIRE_LLVM=1`.
+
+<!-- triaged: 5e31a98 -->
+
+## 2026-11-30 — S8: smoke por PR e soak contínuo
+
+Intervalo: `2f1da95..0e92310` (smoke por PR, workflow diário na branch `soak`,
+`--status` e G2 contínuo).
+
+- `docs/decisoes.md` — **updated**: a linha do harness agora descreve G2 contínuo
+  (X + Y do owner), ledger na branch `soak` e o smoke por PR; a F4 pode andar em
+  paralelo.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` e os pisos não
+  mudaram; os novos alvos `thir-eval-smoke`/`thir-eval-status` não entram na cobertura.
+
+<!-- triaged: 0e92310 -->
+
+## 2026-11-30 — runner local do soak
+
+Intervalo: `4d5dcea..bbc9b3d` (script/timer local; o workflow agendado fica para a
+próxima release ao `main`).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve G2 contínuo e o
+  ledger na branch `soak`; o runner local é operacional, não muda a decisão.
+- `docs/tech/python-coverage.md` — **no-change**: o alvo `coverage` e os pisos não
+  mudaram; `soak-daily`/`soak-install` não entram na cobertura.
+
+<!-- triaged: bbc9b3d -->
+
+## 2026-11-30 — merge do runner local
+
+Intervalo: `4d5dcea..74e8d57` (squash do runner local do soak).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve G2 contínuo e o
+  ledger na branch `soak`; o runner é operacional.
+- `docs/tech/python-coverage.md` — **no-change**: coverage/pisos inalterados;
+  `soak-daily`/`soak-install` não entram na cobertura.
+
+<!-- triaged: 74e8d57 -->
+
+## 2026-11-30 — R1009: mutabilidade da redeclaração
+
+Intervalo: `dc11131..050109d` (o `TVarStmt.name_span` do #352 e o `mutable` do #354).
+
+- `docs/spec/semantica.md` — **no-change**: a imutabilidade de `val` e o R1009 na
+  redeclaração já são a especificação; o fix alinha o THIR ao tree-walk.
+- `docs/tech/thir.md` — **no-change**: a página lista as classes, não os campos; o
+  `schema/thir-v1.json` regenerado documenta `name_span`/`mutable`.
+
+<!-- triaged: 050109d -->
+
+## 2026-11-30 — triagem pós-squash do #355
+
+Intervalo: `050109d..6596050` (squash do fix do R1009; conteúdo idêntico).
+
+- `docs/spec/semantica.md` — **no-change**: a semântica de `val`/R1009 não mudou.
+- `docs/tech/thir.md` — **no-change**: a página lista classes, não campos; o schema é a fonte.
+
+<!-- triaged: 6596050 -->
+
+## 2026-12-01 — endurecimento do soak/fuzz (S8)
+
+Intervalo: `d8c23ac..` (lote #343–#348 + #363; corpus 394).
+
+- `docs/decisoes.md` — **updated**: o retrato vivo do G1 passa de 393/281 para 394/282
+  (caso novo de trace no corpus) e a guarda da composição para 282/282.
+- `docs/spec/erros.md` — **no-change**: o #358 acrescentou mensagens `R1000` de `term.*`, sem
+  código novo; a página documenta os códigos, e a tabela de `R1000` não muda.
+- `docs/tech/mcp.md` — **no-change**: a superfície MCP (`loxia/mcp.py`, `tests/test_mcp.py`,
+  `server.json`) não mudou desde a página; os demais sources mudaram por features alheias.
+- `docs/tech/python-coverage.md` — **no-change**: alvos e pisos de cobertura inalterados; os
+  alvos novos do soak/fuzz (`thir-eval*`, `soak-*`) não entram na cobertura.
+- `docs/spec/garantias.md` e `docs/tech/test-coverage.md` — regenerados no mesmo commit
+  (`make docs-sync`), então fecham junto.
+
+<!-- triaged: d8c23ac -->
+
+## 2026-12-01 — stdin determinístico no harness do THIR eval
+
+Intervalo: `3131260..` (fuzz `2026-12-01` achou um caso que lê stdin).
+
+- `docs/tech/thir.md` — **no-change**: o caso novo só acrescenta uma entrada em
+  `tests/thir/manifest.json`; a página descreve o contrato/manifesto, não a lista de casos.
+- `docs/tech/python-coverage.md` — **no-change**: o #362 moveu os validadores de título/DCO
+  para o workflow compartilhado; `make coverage-ratchet`/`-backend` e os pisos seguem os
+  mesmos (CI Unit 3.13 e Native backend).
+
+<!-- triaged: 3131260 -->
+
+## 2026-12-01 — mutador AST e stringify de método ligado
+
+Intervalo: `718c91e..` (mutador estrutural + achado do fuzz).
+
+- `docs/tech/thir.md` — **no-change**: o #366 mexeu no avaliador (R1011/R1003) e este
+  commit no `BoundMethod`, mas a página descreve o modelo/serialização e o manifesto, que
+  não mudaram; o caso novo só acrescenta uma entrada em `tests/thir/manifest.json`.
+
+<!-- triaged: 718c91e -->
+
+## 2026-12-01 — triagem pós-squash do #367
+
+Intervalo: `a8e03ba..` (mutador AST, fix do `BoundMethod`, caso novo no corpus).
+
+- `docs/tech/thir.md` — **no-change**: o commit acrescentou `print_bound_method.lx` ao
+  manifesto (entrada gerada por caso) e ajustou o `values.lx`; o contrato/modelo do THIR e
+  o formato do manifesto não mudaram.
+- `docs/tech/python-coverage.md` — **no-change**: o `Makefile` ganhou só o passthrough
+  `FUZZ_MUTATOR`; alvos e pisos de cobertura (`make coverage-ratchet`/`-backend`) seguem os
+  mesmos nos jobs Unit 3.13 e Native backend.
+
+<!-- triaged: a8e03ba -->
+
+## 2026-12-01 — triagem pós-squash do #369
+
+Intervalo: `d18396e..` (mutador AST profundo, replay e raízes).
+
+- `docs/decisoes.md` — **no-change**: a linha do harness já descreve o fuzz manual por
+  mutação de fonte; composição/replay/raízes são detalhe de ferramenta da mesma decisão, não
+  mudam o portão nem o ledger como contrato.
+
+<!-- triaged: d18396e -->
+
+## 2026-12-01 — triagem do congelamento (G4)
+
+Intervalo: `b184edf..` (congelamento 1.4, ADR-0167).
+
+- `docs/tech/python-coverage.md` — **no-change**: a página cobre a medição de cobertura da
+  implementação; o congelamento não muda o que é medido nem o gate, e os alvos
+  `fuzz`/`fuzz-watch` que chegaram no #371 não tocam no `Makefile` de cobertura.
+
+<!-- triaged: b184edf -->
+
+## 2026-12-02 — triagem de issues vs congelamento
+
+Sem intervalo de código: emenda do ADR-0167, tabela no plano de motores e campo novo no
+template de feature. As issues foram comentadas no GitHub com a disposição.
+
+- `docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md` — **updated**: emenda com
+  as três disposições e o princípio "exceção só para soundness".
+- `docs/plano-de-motores.md` — **updated**: seção "Triagem de issues vs freeze" com #320,
+  #322, #353 e #378.
+- `docs/decisoes.md` — **updated**: o G3 deixou de ser "pendente" e a triagem entrou no
+  resumo.
+- `.github/ISSUE_TEMPLATE/feature.yml` — **updated**: campo obrigatório "Where does it live?".
+
+## 2026-12-02 — disposição da #386 (witness adiado)
+
+Sem intervalo de código: ADR-0170, linha na triagem do plano e resumo em `decisoes.md`.
+
+- `docs/adr/0170-witness-de-containers-adiado.md` — **new**: #386 adiada para o pós-freeze;
+  witness de elementos nos três motores, B descartado para a 1.4.
+- `docs/plano-de-motores.md` — **updated**: linha da #386 na triagem.
+- `docs/decisoes.md` — **updated**: resumo da disposição.
+
+## 2026-12-02 — contrato do THIR v1 (#389)
+
+Sem intervalo de código: lock por versão, gate de regeneração e testes.
+
+- `docs/tech/thir.md` — **updated**: v1 re-congelada em 2026-12-02 com `name_span`/`mutable`,
+  `schema/thir-versions.json` e a regra de bump.
+- `docs/adr/0154-fronteira-do-thir.md` — **updated**: emenda da re-congelada e do gate.
+- `docs/decisoes.md` — **updated**: linha da decisão.
+
+## 2026-12-02 — triagem pós-#389, #395, #396, #398
+
+Intervalo: `b184edf..eb3f7d0` (lock do THIR, reparos de exceção, `make regen`; o squash
+#400 reescreveu os SHAs e o piso usa o commit de `dev`).
+
+- `docs/spec/erros.md` — **no-change**: #395/#398 mexeram no runtime/backend (captura de
+  classe local, re-raise, stringify de exceção); o catálogo de erros e o formato do erro
+  documentados são os mesmos — o stringify de exceção entrou em `semantica.md`.
+- `docs/tech/control-ir.md` — **no-change**: o handler stack e os frames de `finally` do #395
+  são lowering/runtime; o modelo C1–C8, a matriz de cleanup e o lifecycle continuam iguais.
+- `docs/tech/mcp.md` — **no-change**: #376 deu `--sandbox`/`--stdin`/diagnósticos ao runtime
+  nativo, mas `loxia_run` segue em `--sandbox --engine=thir` e o contrato de tools/envelope
+  não mudou.
+- `docs/tech/python-coverage.md` — **no-change**: #396 trocou o alvo `regen` e o #389 só mexeu
+  na linha de ajuda do `thir-schema`; alvos e pisos de cobertura são os mesmos.
+- `docs/tech/test-report.md` — **no-change**: #374/#375/#376 mudaram o envelope de
+  diagnósticos e o run, não o envelope `test --json` nem o schema `test-report-v1`.
+
+## 2026-12-02 — backend: nomes/representação (#388)
+
+- `docs/spec/semantica.md` — **updated**: lacuna declarada do backend para redeclaração
+  global que muda a representação do nome (E4001), reuso do slot `Any` e alias de valor
+  nativo.
+- `docs/spec/garantias.md` — **updated** (gerado): corpus 297/7 PENDING.
+
+<!-- triaged: eb3f7d0 -->
+
+## 2026-12-03 — ABI com fonte única e gate mecânico (#390)
+
+Intervalo: `eb3f7d0..2c8fe34` (lock do THIR #400/#401, nomes/representação #402 e este PR).
+O marcador fica em `19c2710` (último commit de `dev`) de propósito: um SHA da branch morre
+no squash e zeraria o piso de triagem.
+
+- `docs/spec/erros.md` — **updated**: nota de que divergência de ABI é erro interno de
+  build, não diagnóstico novo; o catálogo de códigos não mudou.
+- `docs/spec/garantias.md` — **updated**: o ABI interno existe e é policiado por
+  `tests/test_abi.py` (ADR-0171), mas segue fora do contrato público.
+- `docs/tech/control-ir.md` — **updated**: o ABI de runtime (layouts/tags/opcodes) é
+  ortogonal ao control IR e tem gate próprio; blocos, `phi` e cleanup não mudaram.
+- `docs/tech/thir.md` — **updated**: o snapshot `.ll` é regenerado por `make ll-snapshot`;
+  o retorno `void` de `lox_list_push` é ABI e não altera o schema THIR.
+
+<!-- triaged: 19c2710 -->
+
+## 2026-12-03 — release 1.4.0
+
+Intervalo: `c6cf863`..`HEAD`. Bump de versão e documentação de release; nenhuma regra de
+linguagem, CLI ou stdlib mudou em relação ao `dev` que já passou pelos PRs do ciclo.
+
+- `README.md` — **updated**: release atual 1.4.0, tabela de empacotamento e exemplo de
+  `--version`.
+- `docs/roadmap.md` — **updated**: 1.4.0 como release atual e a 1.5 como o compilador em
+  Loxia; F4 segue no Now.
+- `docs/i18n/en/changelog.md` — **updated**: seção 1.4.0 da página do site.
+- `docs/i18n/en/index.mdx` — **updated**: release atual e os destaques da 1.4.
+- `docs/tech/docs-index.md` e `loxia/_spec/index.json` — **updated** (gerado):
+  `loxia_version` 1.4.0.
+- `tools/docs_site.py` e `site/astro.config.mjs` — **updated**: rótulo "1.4 (current)".
+- `docs/spec/garantias.md`, `docs/spec/erros.md` e `docs/stdlib/*` — **no-change** (gerado):
+  `make docs-sync` reescreveu os blocos sem diff.
+
+As 10 candidatas do relatório de frescor vêm dos merges da véspera (#403, #405/#410, #406) e
+ficam para uma triagem própria, sem marcador: fechar o piso agora silenciaria páginas que
+não foram lidas.

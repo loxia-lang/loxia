@@ -49,18 +49,18 @@ golden case and, for backend features, one case in the differential corpus
 | --- | --- |
 | `l0` | 4 |
 | `l1` | 7 |
-| `l3` | 14 |
-| `l2.5` | 4 |
-| `l6` | 133 |
-| `t7` | 3 |
-| `l5` | 30 |
-| `l4` | 12 |
+| `l3` | 15 |
+| `l2.5` | 5 |
+| `l6` | 158 |
+| `t7` | 5 |
+| `l5` | 33 |
+| `l4` | 13 |
 | `t1` | 6 |
-| `t2` | 22 |
+| `t2` | 24 |
 | `t3` | 7 |
 | `t4` | 3 |
 | `k0` | 2 |
-| `l2` | 20 |
+| `l2` | 23 |
 
 A feature with `backend = false` is tree-walk-only by design (for example the
 checker diagnostics); it must not claim a differential level.

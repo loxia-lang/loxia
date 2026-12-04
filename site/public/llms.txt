@@ -28,7 +28,7 @@
 - [std.hash](https://loxia-lang.github.io/loxia/stdlib/hash/): Non-cryptographic hashes (FNV-1a, djb2) over UTF-8 bytes.
 - [std.io](https://loxia-lang.github.io/loxia/stdlib/io/): Standard input/output. The read functions are ambient where they block.
 - [std.iter](https://loxia-lang.github.io/loxia/stdlib/iter/): Iteration helpers (enumerate, zip, sum, contains, Step).
-- [std.json](https://loxia-lang.github.io/loxia/stdlib/json/): RFC 8259 JSON with insertion-ordered objects and a 16-level nesting cap.
+- [std.json](https://loxia-lang.github.io/loxia/stdlib/json/): RFC 8259 JSON with insertion-ordered objects; the reader has no nesting cap.
 - [std.jsonrpc](https://loxia-lang.github.io/loxia/stdlib/jsonrpc/): JSON-RPC 2.0 envelopes: validation, construction, error codes and Map messages.
 - [std.lists](https://loxia-lang.github.io/loxia/stdlib/lists/): Generic list combinators; every function leaves the input unchanged.
 - [std.log](https://loxia-lang.github.io/loxia/stdlib/log/): Leveled logging to stderr, without timestamps.
@@ -42,6 +42,7 @@
 - [std.results](https://loxia-lang.github.io/loxia/stdlib/results/): Combinators for Result[T, E].
 - [std.sets](https://loxia-lang.github.io/loxia/stdlib/sets/): Set[T] backed by Map[Any, Bool], preserving insertion order.
 - [std.strings](https://loxia-lang.github.io/loxia/stdlib/strings/): UTF-8 text operations over code points, not bytes or UTF-16 units.
+- [std.term](https://loxia-lang.github.io/loxia/stdlib/term/): Terminal size, raw mode and raw byte reads (POSIX, ambient).
 - [std.test](https://loxia-lang.github.io/loxia/stdlib/test/): Mini test harness with TAP output, hooks, matchers and a recorder.
 - [std.timex](https://loxia-lang.github.io/loxia/stdlib/timex/): UTC date/time helpers over integer epoch milliseconds; no timezones.
 - [std.utf8](https://loxia-lang.github.io/loxia/stdlib/utf8/): UTF-8 and UTF-16 widths (bytes, code units, columns).

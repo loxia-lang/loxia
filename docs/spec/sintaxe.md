@@ -84,13 +84,13 @@ terminator     → ";"? ;   (* see "Optional semicolon" *)
 
 exprStmt       → expression terminator ;
 forStmt        → "for" IDENTIFIER "in" expression statement ;
-ifStmt         → "if" "(" expression ")" statement
-                 ( "elif" "(" expression ")" statement )*
+ifStmt         → "if" expression statement
+                 ( "elif" expression statement )*
                  ( "else" statement )? ;
 returnStmt     → "return" expression? terminator ;
 breakStmt      → "break" terminator ;
 continueStmt   → "continue" terminator ;
-whileStmt      → "while" "(" expression ")" statement ;
+whileStmt      → "while" expression statement ;
 tryStmt        → "try" block ( "except" IDENTIFIER "as" IDENTIFIER block )*
                  ( "finally" block )? ;
 raiseStmt      → "raise" expression? terminator ;
@@ -264,7 +264,7 @@ print(a + b)
 
 val c = 1; val d = 2
 
-if (ok) { print("um") }     # `}` closes the statement: `;` is optional before the brace
+if ok { print("um") }       # `}` closes the statement: `;` is optional before the brace
 ```
 
 To continue an expression on the next line, leave the **operator at the end** of the line:
@@ -296,12 +296,22 @@ A bare `return` at the end of the line returns `nil`; to return a value, keep it
 same line as the `return` (before `;`, `}`, or another line, no `;` is needed). A call with `(` must start on the same line as the callee;
 breaking before `.` is allowed (property chaining).
 
-`elif` is sugar for `else if`, with the same requirement of parentheses around the condition:
+`elif` is sugar for `else if`. The conditions of `if`, `elif` and `while` are ordinary
+expressions: parentheses are **not** required, and `()` is just grouping. The canonical form
+omits the outer group and redundant groups around primaries (`if (a) and b` canonicalizes to
+`if a and b`); groups around operators stay (`if (a or b) and c`). The formatter puts a
+non-block body on its own line. A same-line body starting with a token that continues the
+expression (`(`, `[`, `-`, `+`, ...) is parsed as part of the condition; the old
+`(expr) (arg)` shape — a call on a grouped expression with one argument — is rejected with a
+directed error, so drop the grouping, use a block or a new line. `if {}` is a map literal, not an empty condition;
+an empty condition is `if ()`, which reports `Expect expression.`.
 
 ```lox
-if (n < 0) print("negative")
-elif (n == 0) print("zero")
+if n < 0 print("negative")
+elif n == 0 print("zero")
 else print("positive")
+
+if (n < 0) or n > 10 print("out of range")  # grouping, not a required pair
 ```
 
 ## Precedence and associativity
@@ -396,10 +406,11 @@ class Triangle(Figure) implements Shape, Drawable { ... }
 C-style `for (init; cond; incr)` was removed ([ADR-0138](../adr/0138-remocao-for-c-style.md));
 use `for x in ...` or `while`. `for` only introduces `for-in`:
 
-`for-in` becomes the node `ForIn(name, iterable, body)` and does **not** desugar to `while`,
-because the interpreter needs to report "not iterable" and the codegen needs the loop per
-iterable (Range/String/List/Map/Tuple — `Map` yields the keys). See
-[`semantica.md`](semantica.md#ranges-and-for-in).
+`for-in` becomes the node `ForIn(name, iterable, body)` and does **not** desugar to `while`:
+the interpreter must report "not iterable" and each engine chooses the loop per iterable
+(see [`semantica.md`](semantica.md#ranges-and-for-in)). The THIR keeps the same node —
+control desugaring is not part of the contract
+([ADR-0156](../adr/0156-sem-desugaring-no-thir.md)).
 
 ### Blocks
 
@@ -436,6 +447,11 @@ from dtos.dtoA import DtoA as Dto
 - `import path [as alias]` binds the last segment (or the alias) as a namespace.
 - `from path import name [as alias] [, name ...]` binds public names.
 - Imports only at the top, before any other statement; no `*`, no re-export.
+- Import cycles are allowed ([ADR-0165](../adr/0165-ciclos-de-import.md)): the loader
+  flattens the modules into one program in DFS post-order (dependencies before importers,
+  entry last), so the order is deterministic. A superclass or interface must be declared
+  earlier in the flattened program; otherwise `E3028`. A class declared inside a function is
+  created when the function runs, so its superclass is not constrained by that order.
 - The path is identifiers separated by `.`; `std` is a reserved root.
 - `..` and absolute paths are not valid syntax in `import`: the root outside the project is
   declared in `loxia.toml` (`[dependencies]`/`[modules].paths`) or in `--module-path`

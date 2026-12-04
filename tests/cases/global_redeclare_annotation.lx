@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Redeclaração global com o mesmo tipo anotado (#388): o slot `Any` da declaração
+# sem inicializador recebe o valor boxeado, e quem foi baixado antes lê o mesmo slot.
+var g: Int
+val show = fn() -> Nil {
+  print(g)
+}
+
+fn showFn() -> Nil {
+  print(g)
+}
+
+class C {
+  fn show() -> Nil {
+    print(g)
+  }
+}
+
+var g = 5
+show()      # expect: 5
+showFn()    # expect: 5
+C().show()  # expect: 5
+print(g)    # expect: 5

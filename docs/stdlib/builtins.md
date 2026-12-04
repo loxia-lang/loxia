@@ -389,6 +389,78 @@ Suspends the current process for at least `milliseconds`.
 
 Ambient. A negative duration raises `RuntimeError`.
 
+### `term`
+
+Terminal namespace (ambient).
+
+Talks to the controlling terminal; outside the I1/I3 corpus and denied by `--sandbox`. Prefer `std.term` in application code.
+
+#### `term.size() -> List[Int]`
+
+Returns `[columns, rows]` for the terminal attached to stdout.
+
+Ambient. Returns `[0, 0]` when stdout is not a terminal; the app chooses its fallback and compares the size each frame (no `SIGWINCH` in v1).
+
+#### `term.raw(enabled: Bool) -> Nil`
+
+Enters or leaves raw mode.
+
+Ambient and idempotent. The runtime restores termios on exit, panic and SIGTERM/SIGHUP/SIGQUIT; `enabled = false` restores immediately. Failure raises `RuntimeError`.
+
+#### `term.read(timeoutMs: Int, maxBytes: Int) -> Bytes?`
+
+Reads raw terminal bytes.
+
+Ambient. `nil` is a timeout, an empty `Bytes` is EOF and non-empty `Bytes` is data (possibly a partial escape sequence or UTF-8 code point). The caller buffers and parses; this function never decodes UTF-8. `timeoutMs >= 0` and `maxBytes > 0`.
+
+### `digest`
+
+SHA-256 namespace for integrity checks.
+
+Deterministic (`core`): same bytes in every engine. Use `std.hash` for the public wrappers.
+
+#### `digest.sha256(text: String) -> String`
+
+Returns the SHA-256 of the UTF-8 bytes of `text` as 64 lowercase hex characters.
+
+Deterministic (`core`): same bytes in both engines. This is an integrity digest, not a password hash; for a human API use `std.hash.sha256`.
+
+#### `digest.sha256Bytes(data: Bytes) -> Bytes`
+
+Returns the raw 32-byte SHA-256 of `data`.
+
+Deterministic (`core`): same bytes in both engines. Use `toHex()` for the printable form or `std.hash.sha256Bytes` for the wrapper.
+
+### `regex_engine`
+
+Bundled regex engine with compiled handles.
+
+Low level and not ambient: requires the Rust toolchain (`cargo`). Most programs should use the `regex` module, which wraps it.
+
+#### `regex_engine.compile(pattern: String, flags: Int, mode: Int) -> List[Int]`
+
+Compiles a pattern and returns `[1, handle]`; on a failure it returns `[0, code, offset]`, where `offset` is the byte offset of a syntax error (`-1` when unavailable) and `code` is negative (`-9` is the per-program size limit, reported as `size` by the public module).
+
+`mode` is `0` (linear, the default: guaranteed linear time) or `1` (full: backreferences and lookaround, bounded by a fixed backtracking limit). `flags` is a mask: `1` caseless, `2` multiline, `4` dot-all, `8` extended. Low level: most programs should use the `regex` module on top of it.
+
+#### `regex_engine.find(handle: Int, subject: String, start: Int) -> List[Int]?`
+
+Matches a compiled pattern starting at the code-point offset `start`.
+
+Returns `nil` when there is no match, otherwise the flat span list `[start0, end0, start1, end1, ...]`, one pair per group, with `-1` for a group that did not participate. Offsets count code points, like every string index. Exceeding the backtracking limit raises `RuntimeError`.
+
+#### `regex_engine.groupNames(handle: Int) -> List[String]`
+
+Capture-group names of a compiled pattern, one entry per group.
+
+Index `0` is always the empty string; unnamed groups are empty too, so a name maps to its index and the public `regex` module expands `$name`.
+
+#### `regex_engine.free(handle: Int) -> Nil`
+
+Releases a compiled pattern.
+
+Idempotent: freeing twice, or freeing an unknown handle, is not an error. There is no finalizer, so a program that compiles in a loop must free.
+
 ### `Bytes`
 
 Immutable sequence of bytes (0..255).

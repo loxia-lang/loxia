@@ -4,36 +4,56 @@
 from __future__ import annotations
 
 from loxia_core.backend import llvm_ir
-from loxia_core.backend.lower_base import LoweringBase
+from loxia_core.backend.lower_base import LoweringBase, SyntheticKey
 from loxia_core.backend.lower_model import (
+    _INT,
     BackendError,
     Binding,
     TypeDesc,
     Value,
     ValueType,
     _unsupported,
+    desc_name,
 )
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.errors import (
     immutable_assignment_message,
     immutable_redeclare_message,
 )
-from loxia_core.execution.prelude import BUILTIN_NAMES
-from loxia_core.frontend.expr import Assign, Expr, Variable
-from loxia_core.frontend.stmt import Var
-from loxia_core.frontend.ty import ListTy, MapTy
-
-_NATIVE_VALUE_GAPS = BUILTIN_NAMES - {"Exception", "RuntimeError", "Result"}
+from loxia_core.frontend.ty import ANY as TY_ANY
+from loxia_core.frontend.ty import (
+    ListTy,
+    MapTy,
+    NativeFnTy,
+    NativeModuleTy,
+    Ty,
+    display,
+)
+from loxia_core.thir import (
+    Decl,
+    DeclId,
+    Ref,
+    Storage,
+)
+from loxia_core.thir import (
+    TAssign as Assign,
+)
+from loxia_core.thir import (
+    TVar as Variable,
+)
+from loxia_core.thir import (
+    TVarStmt as Var,
+)
 
 
 class VariableLowering(LoweringBase):
-    def _find_binding(self, name: str) -> Binding | None:
+    def _lookup_decl(self, decl: DeclId) -> Binding | None:
         for scope in reversed(self._scopes):
-            binding = scope.get(name)
+            binding = scope.get(decl)
             if binding is not None:
                 return binding
 
-        return self._captures.get(name)
+        return self._captures.get(decl)
 
     def _load_binding(self, binding: Binding) -> Value:
         if binding.ty is ValueType.NIL:
@@ -55,6 +75,7 @@ class VariableLowering(LoweringBase):
             binding.generic,
             binding.generic_node,
             binding.interface_name,
+            uninitialized_any=binding.uninitialized_any,
         )
 
     def _store_binding(self, binding: Binding, value: Value) -> None:
@@ -66,8 +87,8 @@ class VariableLowering(LoweringBase):
 
     def _guard_closure(self, value: Value, name: str, line: int, column: int = 0) -> Value:
         is_null = self.builder.icmp_signed("==", value.llvm, llvm_ir.null_pointer())
-        ok = llvm_ir.append_block(self._function_ir, "fn.ok")
-        bad = llvm_ir.append_block(self._function_ir, "fn.null")
+        ok = self._control.new_block(self._function_ir, "fn.ok")
+        bad = self._control.new_block(self._function_ir, "fn.null")
         self.builder.cbranch(is_null, bad, ok)
 
         self.builder = llvm_ir.builder(bad)
@@ -80,39 +101,47 @@ class VariableLowering(LoweringBase):
 
     def _var(self, stmt: Var) -> None:
         value: Value
+        decl = self._decl(stmt.decl)
+        name_span = decl.span
+        annotation = decl.ty
+        # Slot `Any` que pode carregar `nil` porque a declaração anotada não tem
+        # inicializador (`var g: Int`). Uma leitura desse slot em posição tipada
+        # (argumento, retorno, campo) não tem representação no binário.
+        uninitialized_any = False
         if stmt.initializer is None:
-            if stmt.type_annotation is None:
+            if annotation is None:
                 raise BackendError(
                     "Uninitialized variables need a type annotation for the backend.",
-                    stmt.name.line,
+                    self._line(name_span),
                     code=Code.BACKEND_UNSUPPORTED,
                 )
-            declared = self._type_desc(stmt.type_annotation, stmt.name.line)
+            declared = self._type_desc(annotation, self._line(name_span))
             if not declared.optional and declared.ty is not ValueType.FUNCTION:
                 # A variável anotada começa nil; até a representação unificada,
                 # usa-se `Any` para preservar o comportamento do interpretador.
                 declared = TypeDesc(ValueType.ANY)
+                uninitialized_any = True
             value = self._zero_desc(declared)
         else:
             saved_element = self._list_expected_element
             saved_key = self._map_expected_key
             saved_value = self._map_expected_value
-            if isinstance(stmt.type_annotation, ListTy):
-                self._list_expected_element = stmt.type_annotation.element
-            if isinstance(stmt.type_annotation, MapTy):
-                self._map_expected_key = stmt.type_annotation.key
-                self._map_expected_value = stmt.type_annotation.value
+            if isinstance(annotation, ListTy):
+                self._list_expected_element = annotation.element
+            if isinstance(annotation, MapTy):
+                self._map_expected_key = annotation.key
+                self._map_expected_value = annotation.value
             try:
                 value = self._expr(stmt.initializer)
             finally:
                 self._list_expected_element = saved_element
                 self._map_expected_key = saved_key
                 self._map_expected_value = saved_value
-            if stmt.type_annotation is not None:
-                annotated = self._type_desc(stmt.type_annotation, stmt.name.line)
+            if annotation is not None:
+                annotated = self._type_desc(annotation, self._line(name_span))
                 if annotated.interface_name is not None:
                     declared = annotated
-                    value = self._coerce(value, annotated, stmt.name.line)
+                    value = self._coerce(value, annotated, self._line(name_span))
                 elif annotated.optional:
                     if value.ty is ValueType.NIL:
                         declared = annotated
@@ -122,8 +151,9 @@ class VariableLowering(LoweringBase):
                             TypeDesc(annotated.ty, annotated.fn)
                         ):
                             raise BackendError(
-                                f"Can't initialize {annotated.ty.name}? with {value.ty.name}?.",
-                                stmt.name.line,
+                                f"Can't initialize {desc_name(annotated)} with "
+                                f"{desc_name(value.desc)}.",
+                                self._line(name_span),
                             )
                         declared = value.desc
                     else:
@@ -133,38 +163,34 @@ class VariableLowering(LoweringBase):
                         value = self._some(declared, value)
                 elif value.optional or value.ty is ValueType.NIL:
                     declared = annotated
-                    value = self._coerce(value, annotated, stmt.name.line)
+                    value = self._coerce(value, annotated, self._line(name_span))
                 elif annotated.ty is ValueType.ANY:
                     declared = annotated
-                    value = self._box_value(value, stmt.name.line)
+                    value = self._box_value(value, self._line(name_span))
                 else:
                     # Anotação não converte em runtime (L2): `val f: Float = 2`
                     # guarda `Int` e imprime `2`.
                     declared = value.desc
             else:
                 declared = value.desc
+            uninitialized_any = declared.ty is ValueType.ANY and value.uninitialized_any
 
         if self._function_ir is self.main and len(self._scopes) == 1:
-            existing = self._globals.get(stmt.name.lexeme)
+            existing = self._globals.get(decl.id)
             if existing is not None:
                 # Redeclaração de global (`var x = 1; var x = 2)`): o interpretador
                 # mantém um único binding e sobrescreve o valor; reusar o slot é o
                 # que preserva a leitura dinâmica em funções já compiladas.
                 if not existing.mutable:
                     self._poison(
-                        stmt.name,
-                        immutable_redeclare_message(stmt.name.lexeme),
+                        name_span,
+                        immutable_redeclare_message(decl.name),
                         code=Code.RUNTIME_IMMUTABLE,
                     )
                     return
-                if not existing.desc.same_as(declared):
-                    raise BackendError(
-                        f"Global '{stmt.name.lexeme}' was already declared as "
-                        f"{existing.desc.ty.name}; redeclaring it as "
-                        f"{declared.ty.name} is not supported by the backend yet.",
-                        stmt.name.line,
-                        code=Code.BACKEND_UNSUPPORTED,
-                    )
+                declared, value, lang_ty = self._redeclared_global(
+                    stmt, decl, existing, declared, value
+                )
                 # `var f = ...` depois de `fn f` deixa de ser uma chamada direta.
                 binding = Binding(
                     existing.storage,
@@ -176,13 +202,15 @@ class VariableLowering(LoweringBase):
                     function=value.function,
                     generic=value.generic,
                     generic_node=value.generic_node,
-                    mutable=stmt.mutable,
+                    mutable=decl.mutable,
+                    lang_ty=lang_ty,
+                    uninitialized_any=existing.uninitialized_any,
                 )
-                self._globals[stmt.name.lexeme] = binding
+                self._globals[decl.id] = binding
                 self.builder.store(self._arg_llvm(value, declared), binding.storage)
                 return
 
-            name = f"g.{stmt.name.lexeme}"
+            name = f"g.{decl.name}"
             global_ = llvm_ir.global_variable(self.module, name, self._storage_llvm_type(declared))
             binding = Binding(
                 global_,
@@ -194,17 +222,19 @@ class VariableLowering(LoweringBase):
                 function=value.function,
                 generic=value.generic,
                 generic_node=value.generic_node,
-                mutable=stmt.mutable,
+                mutable=decl.mutable,
+                lang_ty=self._fresh_lang_ty(stmt, decl),
+                uninitialized_any=uninitialized_any,
             )
-            self._globals[stmt.name.lexeme] = binding
+            self._globals[decl.id] = binding
             self.builder.store(self._arg_llvm(value, declared), global_)
             return
 
-        if self._analysis.is_captured(stmt):
+        if decl.cell:
             cell = self._alloc_cell()
             cell_pointer = self._cell_pointer(cell, declared)
             self.builder.store(self._arg_llvm(value, declared), cell_pointer)
-            self._scopes[-1][stmt.name.lexeme] = Binding(
+            self._scopes[-1][decl.id] = Binding(
                 cell,
                 declared.ty,
                 declared.fn,
@@ -215,13 +245,14 @@ class VariableLowering(LoweringBase):
                 function=value.function,
                 generic=value.generic,
                 generic_node=value.generic_node,
-                mutable=stmt.mutable,
+                mutable=decl.mutable,
+                uninitialized_any=uninitialized_any,
             )
             return
 
-        slot = self.builder.alloca(self._storage_llvm_type(declared), name=stmt.name.lexeme)
+        slot = self.builder.alloca(self._storage_llvm_type(declared), name=decl.name)
         self.builder.store(self._arg_llvm(value, declared), slot)
-        self._scopes[-1][stmt.name.lexeme] = Binding(
+        self._scopes[-1][decl.id] = Binding(
             slot,
             declared.ty,
             declared.fn,
@@ -231,53 +262,136 @@ class VariableLowering(LoweringBase):
             function=value.function,
             generic=value.generic,
             generic_node=value.generic_node,
-            mutable=stmt.mutable,
+            mutable=decl.mutable,
+            uninitialized_any=uninitialized_any,
         )
 
+    def _fresh_lang_ty(self, stmt: Var, decl: Decl) -> Ty | None:
+        """Tipo da linguagem do nome na primeira declaração.
+
+        A anotação vence (`var g: Any = 1` é `Any`, não `Int`); sem anotação, o
+        inicializador é o tipo inferido. A ausência dos dois já foi recusada antes.
+        """
+        if decl.ty is not None:
+            return decl.ty
+        if stmt.initializer is not None:
+            return stmt.initializer.ty
+        return None
+
+    def _redeclared_global(
+        self,
+        stmt: Var,
+        decl: Decl,
+        existing: Binding,
+        declared: TypeDesc,
+        value: Value,
+    ) -> tuple[TypeDesc, Value, Ty | None]:
+        """Valida e ajusta a redeclaração de um global já existente.
+
+        O binding é único por nome (o interpretador sobrescreve o valor), então o
+        slot é reusado. Trocar a representação do slot não é possível depois que há
+        código baixado; mudar o tipo do nome quebraria leituras já compiladas.
+        """
+        line = self._line(decl.span)
+        if existing.desc.ty is ValueType.ANY:
+            # Slot `Any` (variável anotada sem inicializador ou nome dinâmico).
+            # Sem inicializador o valor é o nil do slot: qualquer leitura tipada
+            # posterior é recusada em `_coerce`, e as dinâmicas já batem com o tree.
+            if stmt.initializer is None:
+                return declared, value, decl.ty
+            new_lang = stmt.initializer.ty
+            # Um nome cujas leituras são todas `Any` é dinâmico: qualquer valor
+            # cabe no slot (o checker nunca o usa numa posição tipada). Sem isso,
+            # `var a: Any = 1; var a: Any = "x"; var a: Any = 2.0` regrediria.
+            dynamic = self._global_reads_all_any.get(decl.id, False)
+            if not dynamic and existing.lang_ty != TY_ANY and existing.lang_ty != new_lang:
+                raise BackendError(
+                    f"Global '{decl.name}' was already declared as "
+                    f"{self._lang_name(existing.lang_ty, existing.desc)}; redeclaring "
+                    f"it as {self._lang_name(new_lang, declared)} is not supported by "
+                    "the backend yet.",
+                    line,
+                    code=Code.BACKEND_UNSUPPORTED,
+                )
+            if declared.ty is not ValueType.ANY:
+                # O valor entra boxeado no slot `Any`; a leitura dinâmica continua
+                # valendo para código já baixado (lambda, método, função local).
+                declared = existing.desc
+                value = self._box_value(value, line)
+            return declared, value, TY_ANY if dynamic else new_lang
+
+        if not existing.desc.same_as(declared):
+            new_lang = stmt.initializer.ty if stmt.initializer is not None else decl.ty
+            raise BackendError(
+                f"Global '{decl.name}' was already declared as "
+                f"{self._lang_name(existing.lang_ty, existing.desc)}; redeclaring it "
+                f"as {self._lang_name(new_lang, declared)} is not supported by the "
+                "backend yet.",
+                line,
+                code=Code.BACKEND_UNSUPPORTED,
+            )
+        new_lang = stmt.initializer.ty if stmt.initializer is not None else decl.ty
+        return declared, value, new_lang
+
+    @staticmethod
+    def _lang_name(ty: Ty | None, desc: TypeDesc) -> str:
+        return display(ty) if ty is not None else desc_name(desc)
+
     def _variable(self, expr: Variable) -> Value:
-        depth = self.depths.get(expr)
-        if depth is None and expr.name.lexeme not in self._globals:
-            if expr.name.lexeme in self._enum_layouts:
-                raise _unsupported("Enum object as value", expr.name.line)
-            if expr.name.lexeme in _NATIVE_VALUE_GAPS:
-                raise _unsupported(f"Native value '{expr.name.lexeme}'", expr.name.line)
+        ref = expr.ref
+        line = self._line(expr.span)
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED) and (
+            ref.decl is None or ref.name in self._enum_layouts
+        ):
+            if ref.name in self._enum_layouts:
+                raise _unsupported("Enum object as value", line)
+            if isinstance(expr.ty, (NativeModuleTy, NativeFnTy)):
+                raise _unsupported(f"Native value '{ref.name}'", line)
             self._poison(
-                expr.name,
-                f"Undefined variable '{expr.name.lexeme}'.",
+                expr.span,
+                f"Undefined variable '{ref.name}'.",
                 code=Code.UNDEFINED_VARIABLE,
             )
-            return self._zero(ValueType.INT)
+            return Value(ValueType.INT, llvm_ir.constant(_INT, 0), error=True)
 
-        binding = self._lookup(expr, expr.name.lexeme, expr.name.line)
+        binding = self._lookup(ref, line)
         value = self._load_binding(binding)
         if value.generic is not None:
             return value
         if value.ty in (ValueType.FUNCTION, ValueType.CLASS) and not value.optional:
             # Só um slot obrigatório sem valor é "indefinido": num opcional o
             # ponteiro nulo é o próprio `nil`, valor legítimo.
-            return self._guard_closure(value, expr.name.lexeme, expr.name.line, expr.name.column)
+            return self._guard_closure(
+                value,
+                ref.name,
+                line,
+                self._column(expr.span),
+            )
         return value
 
     def _assign(self, expr: Assign) -> Value:
         value = self._expr(expr.value)
-        depth = self.depths.get(expr)
-        if depth is None and expr.name.lexeme not in self._globals:
+        ref = expr.ref
+        line = self._line(expr.name_span)
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN, Storage.UNRESOLVED) and (
+            ref.decl is None or ref.name in self._enum_layouts
+        ):
             self._poison(
-                expr.name,
-                f"Undefined variable '{expr.name.lexeme}'.",
+                expr.name_span,
+                f"Undefined variable '{ref.name}'.",
                 code=Code.UNDEFINED_VARIABLE,
             )
             return value
 
-        binding = self._lookup(expr, expr.name.lexeme, expr.name.line)
+        binding = self._lookup(ref, line)
         if not binding.mutable:
             self._poison(
-                expr.name,
-                immutable_assignment_message(expr.name.lexeme),
+                expr.name_span,
+                immutable_assignment_message(ref.name),
                 code=Code.RUNTIME_IMMUTABLE,
             )
             return value
-        value = self._coerce(value, binding.desc, expr.name.line)
+        value = self._coerce(value, binding.desc, line, source=expr.value)
         self._store_binding(binding, value)
 
         if binding.function is not None:
@@ -291,35 +405,61 @@ class VariableLowering(LoweringBase):
                 binding.cell,
                 class_name=value.class_name,
                 interface_name=value.interface_name,
+                lang_ty=binding.lang_ty,
             )
-            self._replace_binding(expr, expr.name.lexeme, replacement)
+            self._replace_binding(ref, replacement)
 
         return value
 
-    def _replace_binding(self, expr: Expr, name: str, binding: Binding) -> None:
-        depth = self.depths.get(expr)
-        if depth is None:
-            self._globals[name] = binding
-        elif depth < len(self._scopes):
-            self._scopes[-1 - depth][name] = binding
-        else:
-            self._captures[name] = binding
+    def _replace_binding(self, ref: Ref, binding: Binding) -> None:
+        if ref.storage is Storage.CAPTURE:
+            if ref.decl is None:
+                return
+            self._captures[ref.decl] = binding
+            return
+        if ref.storage is Storage.LOCAL:
+            if ref.decl is None:
+                return
+            for scope in reversed(self._scopes):
+                if ref.decl in scope:
+                    scope[ref.decl] = binding
+                    return
+            return
+        key = self._binding_key(ref)
+        if key is not None:
+            self._globals[key] = binding
 
-    def _lookup(self, expr: Expr, name: str, line: int) -> Binding:
-        depth = self.depths.get(expr)
-        if depth is None:
-            binding = self._globals.get(name)
+    def _binding_key(self, ref: Ref) -> DeclId | SyntheticKey | None:
+        if ref.decl is not None:
+            return ref.decl
+        if ref.storage in (Storage.GLOBAL, Storage.BUILTIN):
+            return self._class_keys.get(ref.name)
+        return None
+
+    def _lookup(self, ref: Ref, line: int) -> Binding:
+        if ref.storage is Storage.CAPTURE:
+            if ref.decl is None:
+                raise BackendError(f"Undefined variable '{ref.name}'.", line)
+            binding = self._captures.get(ref.decl)
             if binding is None:
-                raise BackendError(f"Undefined variable '{name}'.", line)
+                layout = self._classes.get(self._method_class or "")
+                if layout is not None and layout.local:
+                    raise _unsupported("Captures in local class methods", line)
+                raise BackendError(f"Undefined variable '{ref.name}'.", line)
             return binding
 
-        if depth < len(self._scopes):
-            return self._scopes[-1 - depth][name]
+        if ref.storage is Storage.LOCAL:
+            if ref.decl is None:
+                raise BackendError(f"Undefined variable '{ref.name}'.", line)
+            binding = self._lookup_decl(ref.decl)
+            if binding is not None:
+                return binding
+            raise BackendError(f"Undefined variable '{ref.name}'.", line)
 
-        binding = self._captures.get(name)
+        key = self._binding_key(ref)
+        if key is None:
+            raise BackendError(f"Undefined variable '{ref.name}'.", line)
+        binding = self._globals.get(key)
         if binding is None:
-            layout = self._classes.get(self._method_class or "")
-            if layout is not None and layout.local:
-                raise _unsupported("Captures in local class methods", line)
-            raise BackendError(f"Undefined variable '{name}'.", line)
+            raise BackendError(f"Undefined variable '{ref.name}'.", line)
         return binding

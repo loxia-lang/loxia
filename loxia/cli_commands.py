@@ -12,14 +12,16 @@ import argparse
 import json
 import os
 import signal
+import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
-from typing import TYPE_CHECKING, NoReturn, cast
+from typing import TYPE_CHECKING, NoReturn, TextIO, cast
 
 from loxia import __version__
 from loxia.cli_args import _validate
@@ -36,7 +38,6 @@ from loxia.manifest_edit import (
 )
 from loxia_core.diagnostics.codes import CODE_DESCRIPTIONS, CODE_PHASE, Code
 from loxia_core.diagnostics.diagnostic import Severity
-from loxia_core.diagnostics.render import SCHEMA_VERSION
 from loxia_core.diagnostics.source import display_path
 from loxia_core.execution.limits import (
     DEFAULT_HEAP_BYTES,
@@ -166,6 +167,28 @@ def _set_source(
     return source
 
 
+def _open_json_out(
+    lox: Loxia,
+    args: argparse.Namespace,
+    *,
+    engine: str,
+) -> TextIO | None:
+    """Abre o `--json-out`; o caminho do arquivo nunca entra na saída (I3)."""
+    path = getattr(args, "json_out", None)
+    if path is None:
+        return None
+    try:
+        return open(path, "w", encoding="utf-8", newline="\n")
+    except OSError as error:
+        lox.reporter.backend_error(
+            None,
+            f"internal error: cannot write the JSON output ({_os_error(error)}).",
+            code=Code.BACKEND_INTERNAL,
+        )
+        lox.flush("run", exit_code=65, always=True, engine=engine)
+        sys.exit(65)
+
+
 def run_source(
     lox: Loxia,
     args: argparse.Namespace,
@@ -195,13 +218,498 @@ def run_source(
             command="check",
         )
         sys.exit(lox.exit_code())
-    _with_timeout(
-        args.timeout,
-        lambda: lox.run(source),
-        lox=lox,
-        command="run",
-    )
+    engine = _engine_for(args)
+    if engine == "thir":
+        _run_thir(lox, args, source=source)
+    if engine == "native":
+        _run_native(lox, args, source=source)
+    stream = _open_json_out(lox, args, engine=engine)
+    try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        try:
+            _with_timeout(
+                args.timeout,
+                lambda: lox.run(source, engine="tree"),
+                lox=lox,
+                command="run",
+            )
+        except SystemExit as exit:
+            # `os.exit` do programa é um exit normal, mas o envelope continua "sempre";
+            # um timeout já emitiu o dele (C0001) e não pode ganhar um segundo.
+            if not lox.flushed:
+                code = exit.code if isinstance(exit.code, int) else 0
+                lox.flush("run", exit_code=code, always=True, engine="tree")
+            raise
+    finally:
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
     sys.exit(lox.exit_code())
+
+
+_INTERPRET_HINT = (
+    "hint: `loxia run` compiles by default; this program needs a type annotation "
+    "to compile. Run it with `--engine=tree` (the frozen oracle), or annotate it."
+)
+_TOOLCHAIN_HINT = (
+    "hint: the native backend is unavailable; `--engine=tree` runs the frozen tree-walk instead."
+)
+_THIR_TOOLCHAIN_HINT = (
+    "hint: the THIR evaluator needs the native toolchain; `--engine=tree` runs the "
+    "frozen tree-walk instead."
+)
+
+
+def _engine_for(args: argparse.Namespace) -> str:
+    """Motor explícito (`--engine`) ou o contrato do G3 (ADR-0157 §1/§7).
+
+    G3: "interpretar" é o avaliador THIR. O tree-walk só roda quando pedido
+    explicitamente (`--engine=tree`) — ele é o oráculo congelado (ADR-0167). O REPL
+    fica no tree-walk até a F5 (exceção declarada, ADR-0157 §7).
+    """
+    engine = getattr(args, "engine", None)
+    if engine is not None:
+        return str(engine)
+    if getattr(args, "script", None) is None and not getattr(args, "stdin", False):
+        return "tree"
+    if getattr(args, "interpret", False):
+        return "thir"
+    return "native" if _native_requested(args) else "thir"
+
+
+def _native_requested(args: argparse.Namespace) -> bool:
+    """`run` compila? (ADR-0149). Só `--interpret` é o avaliador THIR."""
+    if getattr(args, "interpret", False):
+        return False
+    return getattr(args, "script", None) is not None or getattr(args, "stdin", False)
+
+
+def _terminate(process: subprocess.Popen[bytes]) -> None:
+    """Mata o grupo do processo: o binário pode ter filhos (`std.proc`).
+
+    Em POSIX o filho nasce na mesma sessão do CLI; sem o grupo, um `timeout`
+    deixaria processos órfãos segurando pipes.
+    """
+    if process.poll() is not None:
+        return
+    if os.name == "posix":
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            return
+        except OSError:
+            pass
+    process.kill()
+
+
+def _run_failure_hint(lox: Loxia) -> None:
+    """Dica acionável depois de uma recusa do AOT (o batch já foi impresso)."""
+    errors = [item for item in lox.reporter.batch().diagnostics if item.severity is Severity.ERROR]
+    if not errors:
+        return
+    if all(item.code is Code.MISSING_ANNOTATION for item in errors):
+        print(_INTERPRET_HINT, file=sys.stderr)
+    elif any(item.code is Code.NATIVE_TOOLCHAIN for item in errors):
+        print(_TOOLCHAIN_HINT, file=sys.stderr)
+
+
+def _execute_native(
+    lox: Loxia,
+    args: argparse.Namespace,
+    binary: Path,
+    *,
+    extra_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
+) -> int:
+    """Executa o binário com o stdio herdado; exit code e timeout são os do CLI.
+
+    `extra_args` fica antes dos argumentos do programa: é o caminho do payload no THIR
+    eval (o programa avaliado nunca vê o arquivo; ADR-0157 §5).
+    """
+    milliseconds = getattr(args, "timeout", None)
+    script_args = list(getattr(args, "script_args", None) or ())
+    child_env = None
+    if extra_env:
+        child_env = dict(os.environ)
+        child_env.update(extra_env)
+    try:
+        process = subprocess.Popen(
+            [str(binary), *extra_args, *script_args],
+            # Sessão própria: o `--timeout` mata o grupo do programa sem levar o
+            # CLI junto (o Ctrl-C do terminal continua chegando no CLI, que
+            # termina o filho no `KeyboardInterrupt`).
+            start_new_session=os.name == "posix",
+            env=child_env,
+        )
+    except OSError:
+        # Caminho defensivo (binário do cache removido entre locate e exec): vira
+        # diagnóstico no envelope, nunca texto humano misturado ao canal JSON.
+        lox.reporter.backend_error(
+            None,
+            "internal error: cannot execute the native binary.",
+            code=Code.BACKEND_INTERNAL,
+        )
+        return 65
+    try:
+        code = process.wait(timeout=milliseconds / 1000 if milliseconds else None)
+    except subprocess.TimeoutExpired:
+        _terminate(process)
+        process.wait()
+        lox.report_timeout("run", milliseconds or 0)
+        sys.exit(124)
+    except KeyboardInterrupt:
+        _terminate(process)
+        process.wait()
+        sys.exit(130)
+    return code
+
+
+def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
+    """Compila (ou reusa do cache) e executa o binário — o `run` padrão (ADR-0149).
+
+    Em `--json`/`--json-lines` o runtime escreve registros no canal privado via
+    `LOX_DIAGNOSTICS*`; o CLI lê, valida e monta o envelope v2 (ADR-0169).
+    """
+    from loxia import native_cache
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
+
+    lox.set_diagnostic_engine("native")
+    stream = _open_json_out(lox, args, engine="native")
+    sink: DiagnosticsSink | None = None
+    try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        if getattr(args, "stdin", False):
+            # O entry é só a identidade do cache/nome; o display é `lox._file`.
+            entry = Path(args.file_name) if args.file_name else Path("stdin.lx")
+        else:
+            assert args.script is not None
+            entry = Path(args.script).resolve()
+        statements = lox.prepare(source)
+        if statements is None:
+            lox.flush("run", exit_code=65, always=True, engine="native")
+            sys.exit(65)
+
+        max_heap = getattr(args, "max_heap", None)
+        sandbox = bool(getattr(args, "sandbox", False))
+        flags = [
+            "emit=exe",
+            f"debug={int(lox.debug)}",
+            f"heap={max_heap or 0}",
+            f"werror={int(getattr(args, 'werror', False))}",
+            f"sandbox={int(sandbox)}",
+        ]
+        for name in ("frozen", "offline"):
+            if getattr(args, name, False):
+                flags.append(name)
+        cache_dir_arg = getattr(args, "cache_dir", None)
+        if cache_dir_arg:
+            flags.append(f"cache-dir={cache_dir_arg}")
+        for path in getattr(args, "module_path", None) or ():
+            flags.append(f"module-path={path}")
+        request = native_cache.BuildRequest(
+            entry=entry,
+            flags=tuple(flags),
+            stamp=native_cache.toolchain_stamp(),
+        )
+        key = native_cache.build_key(
+            request,
+            lox.closure_texts(),
+            watched=lox.watched_files,
+        )
+        name = native_cache.entry_name(entry)
+        no_cache = bool(getattr(args, "no_cache", False))
+        cache_dir = None if no_cache else native_cache.directory("run")
+
+        def build(target: Path) -> str | None:
+            ok = lox.compile_prepared(
+                statements,
+                emit="exe",
+                output=target,
+                stem=entry.stem,
+                max_heap=max_heap,
+                command="run",
+                # `run` não emite warnings (o binário também não; I1 compara stderr).
+                warn_unused=False,
+                sandbox=sandbox,
+                emit_success=False,
+            )
+            return None if ok else "native build failed"
+
+        def execute(binary: Path) -> NoReturn:
+            diagnostic_env = None
+            if sink is not None:
+                diagnostic_env = sink.env()
+            elif lox.error_format == "short":
+                diagnostic_env = {"LOX_DIAGNOSTICS": "short"}
+            code = _execute_native(lox, args, binary, extra_env=diagnostic_env)
+            extra: list[dict[str, object]] = []
+            if sink is not None:
+                try:
+                    extra = sink.diagnostics()
+                except RecordError as error:
+                    extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+                if (
+                    code == 65
+                    and not extra
+                    and _empty_sink(sink.path)
+                    and not lox.reporter.batch().diagnostics
+                ):
+                    extra = [
+                        internal_diagnostic(
+                            "the native runtime failed without a diagnostic record."
+                        )
+                    ]
+            lox.flush_batch(
+                lox.reporter.batch(),
+                "run",
+                exit_code=code,
+                always=True,
+                engine="native",
+                extra=extra,
+            )
+            sys.exit(code)
+
+        with tempfile.TemporaryDirectory(prefix="lox-run-") as scratch:
+            fallback = Path(scratch) / name
+            if cache_dir is None:
+                if build(fallback) is not None:
+                    if lox.error_format != "json":
+                        _run_failure_hint(lox)
+                    sys.exit(65)
+                execute(fallback)
+            cached = native_cache.locate(cache_dir, key, name)
+            if cached is not None:
+                execute(cached)
+            built, _error = native_cache.store(
+                cache_dir,
+                key,
+                name,
+                build,
+                fallback=fallback,
+            )
+            if built is None:
+                if lox.error_format != "json":
+                    _run_failure_hint(lox)
+                sys.exit(65)
+            native_cache.enforce_limit(protect=[Path(built)])
+            execute(Path(built))
+    finally:
+        if sink is not None:
+            sink.close()
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
+
+
+def _thir_payload(lox: Loxia, args: argparse.Namespace, source: str) -> Path | None:
+    """Escreve o payload `canonical` do programa num arquivo `0600` de vida curta.
+
+    O arquivo existe só para o avaliador ler: stdin/stdout continuam do programa
+    (ADR-0157 §3). `--keep-thir PATH` grava no caminho pedido e o mantém para debug;
+    o caminho em si nunca entra na saída (I3).
+    """
+    from loxia_core.thir.serialize import ThirFormatError
+    from loxia_core.thir.serialize import canonical as dump_payload
+
+    statements = lox.prepare(source)
+    if statements is None:
+        lox.flush("run", exit_code=65, always=True)
+        return None
+    module = lox.prepare_thir(statements, command="run", warn_unused=False, gradual=True)
+    if module is None:
+        return None
+    try:
+        text = dump_payload(module)
+    except ThirFormatError as error:
+        lox.reporter.backend_error(
+            None, f"internal THIR serialization error: {error}", code=Code.BACKEND_INTERNAL
+        )
+        lox.flush("run", exit_code=65, always=True)
+        return None
+
+    keep = getattr(args, "keep_thir", None)
+    if keep:
+        path = Path(keep)
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            lox.reporter.backend_error(
+                None,
+                f"internal error: cannot write the THIR payload ({_os_error(error)}).",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush("run", exit_code=65, always=True)
+            return None
+        return path
+
+    try:
+        handle, name = tempfile.mkstemp(prefix="lox-thir-", suffix=".json")
+    except OSError as error:
+        _payload_write_error(lox, error)
+        return None
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(handle, 0o600)
+        os.write(handle, text.encode("utf-8"))
+    except OSError as error:
+        Path(name).unlink(missing_ok=True)
+        _payload_write_error(lox, error)
+        return None
+    except BaseException:
+        # Ctrl-C/SIGTERM no meio da escrita não pode deixar o temporário para trás.
+        Path(name).unlink(missing_ok=True)
+        raise
+    finally:
+        os.close(handle)
+    return Path(name)
+
+
+def _os_error(error: OSError) -> str:
+    """Mensagem estável do SO: nunca o caminho (I3: nada de path absoluto na saída)."""
+    return error.strerror or "I/O error"
+
+
+def _payload_write_error(lox: Loxia, error: OSError) -> None:
+    lox.reporter.backend_error(
+        None,
+        f"internal error: cannot write the THIR payload ({_os_error(error)}).",
+        code=Code.BACKEND_INTERNAL,
+    )
+    lox.flush("run", exit_code=65, always=True)
+
+
+def _empty_sink(path: Path) -> bool:
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return True
+
+
+def _run_thir(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
+    """`run --engine=thir`: THIR do checker Python + avaliador em Loxia (ADR-0157).
+
+    A ordem importa: parse/resolver/check e THIR vêm **antes** de qualquer build, então
+    uma recusa de compilação continua exit 65 sem toolchain — é o bloco `recusas` do G1.
+    Em `--json`/`--json-lines` o avaliador escreve registros no canal privado, o CLI
+    monta o envelope v2 e o `--json-out` o leva a um arquivo (ADR-0169).
+    """
+    from loxia import thir_eval
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
+
+    lox.set_diagnostic_engine("thir")
+    keep = bool(getattr(args, "keep_thir", None))
+    stream = _open_json_out(lox, args, engine="thir")
+    sink: DiagnosticsSink | None = None
+    payload: Path | None = None
+    try:
+        if stream is not None:
+            lox.set_json_out(stream)
+        if lox.json_lines:
+            lox.begin_json_lines("run")
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        payload = _thir_payload(lox, args, source)
+        if payload is None:
+            sys.exit(65)
+        evaluator = thir_eval.Evaluator()
+        binary = evaluator.ensure()
+        if binary is None:
+            missing = evaluator.toolchain_missing()
+            lox.reporter.backend_error(
+                None,
+                CODE_DESCRIPTIONS[Code.NATIVE_TOOLCHAIN]
+                if missing
+                else "internal error: cannot build the THIR evaluator.",
+                code=Code.NATIVE_TOOLCHAIN if missing else Code.BACKEND_INTERNAL,
+            )
+            lox.flush("run", exit_code=65, always=True, engine="thir")
+            if missing and lox.error_format != "json":
+                print(_THIR_TOOLCHAIN_HINT, file=sys.stderr)
+            sys.exit(65)
+        # Flags do avaliador antes do payload; o programa não as vê em `args()` e o
+        # ambiente herdado não liga o perfil (ADR-0157 §5/§6).
+        engine_args: list[str] = []
+        if sink is not None:
+            engine_args.extend(sink.argv())
+        elif lox.error_format == "short":
+            engine_args.extend(("--diagnostics", "short"))
+        if getattr(args, "sandbox", False):
+            engine_args.append("--sandbox")
+        engine_args.append(str(payload))
+        code = _execute_native(lox, args, binary, extra_args=engine_args)
+        extra: list[dict[str, object]] = []
+        if sink is not None:
+            try:
+                extra = sink.diagnostics()
+            except RecordError as error:
+                extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+            if code == 65 and not extra and _empty_sink(sink.path):
+                # Sem nem o marcador de início, o canal falhou (escrita negada); um
+                # `os.exit(65)` do programa deixa o marcador e é um exit normal.
+                extra = [
+                    internal_diagnostic("the THIR evaluator failed without a diagnostic record.")
+                ]
+        lox.flush_batch(
+            lox.reporter.batch(),
+            "run",
+            exit_code=code,
+            always=True,
+            engine="thir",
+            extra=extra,
+        )
+        sys.exit(code)
+    finally:
+        if sink is not None:
+            sink.close()
+        lox.set_json_out(None)
+        if stream is not None:
+            stream.close()
+        if payload is not None and not keep:
+            payload.unlink(missing_ok=True)
+
+
+def cache_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """`loxia cache path|prune`: inspeciona e limita o cache de binários."""
+    from loxia import native_cache
+
+    if args.action == "path":
+        root = native_cache.cache_root()
+        if root is None:
+            print("error: cannot create the cache directory.", file=sys.stderr)
+            sys.exit(1)
+        if args.json:
+            print(
+                json.dumps(
+                    {"path": str(root), "bytes": native_cache.cache_size(root)},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(root)
+        return
+    result = native_cache.prune(max_bytes=args.max_size, dry_run=args.dry_run)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "removed": result.removed,
+                    "freed": result.freed,
+                    "remaining": result.remaining,
+                    "dry_run": args.dry_run,
+                },
+                ensure_ascii=False,
+            )
+        )
+    else:
+        print(native_cache.summarize(result, dry_run=args.dry_run))
+    sys.exit(0)
 
 
 def fmt_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -726,13 +1234,23 @@ def watch_check(lox: Loxia, args: argparse.Namespace) -> None:
         sys.exit(130)
 
 
+# O `capabilities` tem o próprio contrato: não acompanha o `schema_version` do
+# envelope de diagnóstico (ADR-0169).
+CAPABILITIES_SCHEMA_VERSION = 1
+
+
 def _capabilities_payload() -> dict[str, object]:
     commands: list[dict[str, object]] = [
         {
             "name": "run",
             "features": [
+                "aot",
+                "interpret",
+                "no-cache",
+                "max-heap",
                 "json",
                 "json-lines",
+                "json-out",
                 "stdin",
                 "timeout",
                 "sandbox",
@@ -791,6 +1309,7 @@ def _capabilities_payload() -> dict[str, object]:
         {"name": "doc", "features": ["json", "stdin"]},
         {"name": "explain", "features": ["json"]},
         {"name": "capabilities", "features": ["json"]},
+        {"name": "cache", "features": ["path", "prune", "max-size", "dry-run", "json"]},
         {
             "name": "mcp",
             "features": ["stdio", "tools"],
@@ -822,7 +1341,7 @@ def _capabilities_payload() -> dict[str, object]:
         for code in sorted(Code, key=lambda item: item.value)
     ]
     return {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": CAPABILITIES_SCHEMA_VERSION,
         "version": __version__,
         "program": "loxia",
         "commands": commands,
@@ -1010,6 +1529,7 @@ HANDLERS: dict[str, Command] = {
     "doc": doc_command,
     "explain": explain_command,
     "capabilities": capabilities_command,
+    "cache": cache_command,
     "lsp": lsp_command,
     "mcp": mcp_command,
     "test": test_command,

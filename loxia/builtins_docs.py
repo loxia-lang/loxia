@@ -505,6 +505,50 @@ BUILTIN_DOCS: tuple[BuiltinDoc, ...] = (
         ambient=True,
     ),
     BuiltinDoc(
+        "term",
+        "term",
+        "Terminal namespace (ambient).\n\n"
+        "Talks to the controlling terminal; outside the I1/I3 corpus and denied by "
+        "`--sandbox`. Prefer `std.term` in application code.",
+        kind="module",
+        ambient=True,
+    ),
+    BuiltinDoc(
+        "term.size",
+        "term.size() -> List[Int]",
+        "Returns `[columns, rows]` for the terminal attached to stdout.\n\n"
+        "Ambient. Returns `[0, 0]` when stdout is not a terminal; the app chooses its "
+        "fallback and compares the size each frame (no `SIGWINCH` in v1).",
+        ambient=True,
+    ),
+    BuiltinDoc(
+        "term.raw",
+        "term.raw(enabled: Bool) -> Nil",
+        "Enters or leaves raw mode.\n\n"
+        "Ambient and idempotent. The runtime restores termios on exit, panic and "
+        "SIGTERM/SIGHUP/SIGQUIT; `enabled = false` restores immediately. Failure "
+        "raises `RuntimeError`.",
+        ambient=True,
+    ),
+    BuiltinDoc(
+        "term.read",
+        "term.read(timeoutMs: Int, maxBytes: Int) -> Bytes?",
+        "Reads raw terminal bytes.\n\n"
+        "Ambient. `nil` is a timeout, an empty `Bytes` is EOF and non-empty `Bytes` "
+        "is data (possibly a partial escape sequence or UTF-8 code point). The caller "
+        "buffers and parses; this function never decodes UTF-8. `timeoutMs >= 0` and "
+        "`maxBytes > 0`.",
+        ambient=True,
+    ),
+    BuiltinDoc(
+        "digest",
+        "digest",
+        "SHA-256 namespace for integrity checks.\n\n"
+        "Deterministic (`core`): same bytes in every engine. Use `std.hash` for the "
+        "public wrappers.",
+        kind="module",
+    ),
+    BuiltinDoc(
         "digest.sha256",
         "digest.sha256(text: String) -> String",
         "Returns the SHA-256 of the UTF-8 bytes of `text` as 64 lowercase hex "
@@ -518,6 +562,14 @@ BUILTIN_DOCS: tuple[BuiltinDoc, ...] = (
         "Returns the raw 32-byte SHA-256 of `data`.\n\n"
         "Deterministic (`core`): same bytes in both engines. Use `toHex()` for the "
         "printable form or `std.hash.sha256Bytes` for the wrapper.",
+    ),
+    BuiltinDoc(
+        "regex_engine",
+        "regex_engine",
+        "Bundled regex engine with compiled handles.\n\n"
+        "Low level and not ambient: requires the Rust toolchain (`cargo`). Most "
+        "programs should use the `regex` module, which wraps it.",
+        kind="module",
     ),
     BuiltinDoc(
         "regex_engine.compile",
