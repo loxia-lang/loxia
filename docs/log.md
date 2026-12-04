@@ -2356,3 +2356,31 @@ re-baseliza o alvo de 30% (emissor THIR→C ≠ emissor ingênuo sobre IR).
   `make c-measure`.
 - `runtime/lox_runtime.h` — **no-change**: a tabela de ABI deriva do header; nenhum layout
   mudou.
+
+## 2026-12-04 — F4/S3: escalares, interpolação, optionais/Any e Bytes
+
+Intervalo: `6846d4d` (implementação) + o commit do ledger. A S3
+([#425](https://github.com/loxia-lang/loxia/issues/425)) sobe o emissor a **21/31**
+construtos: `TInterp`, `TConditional`, `T?`/união/`Any` e `Bytes` pelo namespace estreito;
+`R1009` com o site do tree.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S3, subset declarado (representação de
+  `T?`/união/`Any`, `Bytes` estreito), tabela de nós por fatia, casos S3 bloqueados por
+  S4/S5/#388 e medição 156/434 (52 emitidos + 104 de front-end).
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-04): representação,
+  `Bytes` sem literal, curto-circuito largo, `R1009` e métrica.
+- `docs/decisoes.md` — **updated**: parágrafo da S3.
+- `docs/plano-de-motores.md` e `docs/roadmap.md` — **updated**: S2 entregue, S3 em PR e o
+  re-baseline da escada (a S3 antecipa os 4 construtos previstos ao S4).
+- `CHANGELOG.md` — **updated**: interpolação/ternário/optionais/`Any`/`Bytes` no `--emit=c`.
+- `loxia_core/AGENTS.md` e `tests/AGENTS.md` — **updated**: subset S3 e fixture de 21
+  construtos.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json`,
+  `tests/{thir,ll}/manifest.json` e `tests/oracle/frontend.json` — **generated**:
+  `make regen`.
+- `docs/tech/thir.md` — **no-change**: os sources `tests/{thir,ll}/manifest.json` ganharam os
+  4 casos novos; o modelo THIR não mudou.
+- `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
+  `make c-measure`.
+- `runtime/lox_runtime.h` — **no-change**: os typedefs dos optionais são do código gerado,
+  não do ABI.
