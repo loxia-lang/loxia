@@ -108,7 +108,7 @@ para o converge. O converge não substitui CI; CI não substitui a matriz.
 make check-fast                    # lint + fmt-check + mypy + fast tests + backend smoke
 # O job Unit do CI não tem o link nativo (libgc); o .venv local tem, e esconde
 # teste fora de `-m backend` que compila o binário:
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
 uv run pytest -m backend -q        # se tocou backend/runtime (ou make test)
 make coverage-ratchet              # o job Unit 3.13 roda isto
 make bench                         # se tocou CLI/engine/diagnóstico/roteamento

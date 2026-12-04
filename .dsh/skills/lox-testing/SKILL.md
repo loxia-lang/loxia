@@ -20,7 +20,7 @@ make test-backend TEST_JOBS=0      # backend serial (depurar um caso)
 make test-backend-all              # backend completo, incluindo os casos lentos
 make smoke-backend                 # um caso por nível, processo real (~5 s)
 # Simula o job Unit (sem o link nativo): pega teste não marcado que compila binário
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
 uv run pytest -k block             # subconjunto
 make case                          # runner golden sem pytest
 uv run python -m tests.runner for  # um caso (filtro por substring)

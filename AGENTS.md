@@ -360,7 +360,7 @@ replace CI, and CI does not replace the matrix:
 
 ```bash
 make check-fast
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
 make test-backend            # or make test when the corpus is touched
 make coverage-ratchet
 uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q
