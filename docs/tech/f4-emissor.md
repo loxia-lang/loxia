@@ -2,7 +2,16 @@
 sources:
   - loxia_core/c_backend/**
   - loxia/c_backend.py
-  - tests/c_backend/coverage.json
+  - loxia/cli_commands.py
+  - tests/c_backend/**
+  - tests/c_backend_harness.py
+  - tests/test_c_backend.py
+  - tests/test_c_backend_harness.py
+  - tests/test_c_backend_structure.py
+  - tests/test_c_abi.py
+  - tools/c_abi.py
+  - tools/c_coverage.py
+  - tools/c_measure.py
   - runtime/lox_runtime.h
 ---
 
@@ -13,71 +22,149 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S1, delivered in #420)
+## What exists today (S2, #418)
 
 | Piece | Where | State |
 | --- | --- | --- |
-| Compiler entry (payload → envelope/schema → refusal) | `loxia_core/c_backend/main.lx` | **S1** |
-| Diagnostics channel (human/short/JSONL, same shape as the THIR eval) | `loxia_core/c_backend/errors.lx` | **S1** |
-| Payload accessors | `loxia_core/c_backend/payload.lx` | **S1** |
-| Build + content cache of the compiler binary | `loxia/c_backend.py` | **S1** |
-| `build --emit=c` (payload, invocation, refusal) | `loxia/cli_commands.py` | **S1** |
-| C emitter (writer, blocks/`goto`, ABI) | — | S2 |
-| Verification harness (invariants, UBSan, `-O0`/`-O2`) | — | S2 |
+| Compiler entry (`--out`, `--debug`, envelope/schema) | [`main.lx`](../../loxia_core/c_backend/main.lx) | **S2** |
+| Diagnostics channel (human/short/JSONL, same shape as the THIR eval) | [`errors.lx`](../../loxia_core/c_backend/errors.lx) | S1 |
+| Payload accessors (total, never raise) | [`payload.lx`](../../loxia_core/c_backend/payload.lx) | S1 |
+| ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
+| Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
+| C11 writer (`#line`, literals, escaping, ABI asserts) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S2** |
+| Emitter of the declared subset | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S2** |
+| Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
+| `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
+| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S2** |
 
-**Contract:** the compiler has no source parser and no fallback. It reads the THIR v1 payload
-(`--emit=thir` canonical), validates the envelope and refuses **every** module with
-`E4001` (`not supported by the backend yet`) until the emitter lands. A payload that is not a
-`TModule` of schema 1 is `E4002`. The CLI protocol is the THIR eval's: `--diagnostics` and
-`--diagnostics-file` before the payload path, stdout/stderr never carry the payload.
+**Contract:** the compiler has no source parser and no fallback. It reads the THIR v1
+payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
+declared subset with `E4001` (`not supported by the backend yet`) **with the node site**.
+A payload that is not a `TModule` of schema 1 is `E4002`. The CLI protocol is the THIR
+eval's: `--diagnostics` and `--diagnostics-file` before the payload; stdout carries the C
+only when it is the requested artifact, stderr never carries the payload.
+
+## Command and output protocol
+
+The compiler is invoked as `c-backend [--diagnostics FORMAT] [--diagnostics-file PATH]
+[--debug] --out PATH PAYLOAD`. It writes the C to `--out` only after the whole module
+emitted; a refusal leaves no file. The CLI:
+
+- `build --emit=c prog.lx` writes the C to **stdout** (same convention as `--emit=ll`);
+- `build --emit=c -o prog.c prog.lx` writes the file;
+- `--debug` (the legacy/`run` surface, `loxia --emit=c --debug`; `build` does not define
+  it) selects the checked runtime helpers (`lox_int_*_checked`); release arithmetic is
+  UB-clean wrap in C (`(int64_t)((uint64_t)a + (uint64_t)b)`);
+- `-o`/`--debug` are no longer refused (the S1 refusal was a declared gap).
 
 ## Refusal and payload contract
 
-- `E4001` — a node the emitter does not represent yet. Exit 65, no C is written.
-- `E4002` — payload contract failure: unreadable, truncated, not an object, not a
-  `TModule`, or `schema_version != 1`. Exit 65, no traceback.
+- `E4001` — a node the emitter does not represent yet, with `file:line:column` of the node.
+  Exit 65, no C.
+- `E4002` — payload contract failure (unreadable, truncated, not an object, not a
+  `TModule`, `schema_version != 1`) or an internal model/verification failure. Exit 65, no
+  traceback, no C.
 - The check comes first: a program with a type error dies in the CLI (`E3001` and friends)
   before the compiler is invoked.
-- `-o/--output` and `--debug` are refused by name with `--emit=c` until the C path honours
-  them (S2); the refusal is explicit, never a silently ignored flag.
-- The ledger entry of S1 is `measured: false`: the pipe is tested, the corpus is not run
-  yet, so the ledger claims nothing and the first measurement is S2's.
+- The compiler sources (`loxia_core/c_backend/*.lx`) pass the strict check and are covered
+  by [`tests/test_c_backend_structure.py`](../../tests/test_c_backend_structure.py).
+
+## ABI: the header is the source
+
+`tools/c_abi.py` compiles a probe against [`runtime/lox_runtime.h`](../../runtime/lox_runtime.h)
+and generates [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) with the
+`sizeof`/`offsetof` of the 19 named struct shapes plus the instance header. The C writer
+emits those lines as `_Static_assert`; the emitter **names** types and fields and never
+computes offsets by hand. `make c-abi` regenerates the table, `make regen` includes it, and
+[`tests/test_c_abi.py`](../../tests/test_c_abi.py) proves the table is current and that a
+perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
+to compile.
+
+## Declared subset (S2)
+
+- **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
+  constants (UTF-8, exact lengths, `\xNN` escapes).
+- **Operators:** `TUnary` (`-`, `not`), `TBinary` (`+ - * / // % **`, bits and shifts,
+  comparisons, equality), `TLogical` (`and`/`or` with short-circuit and value result).
+  Promotion is only `Int → Float`; `/` always returns `Float`; `//` is Int-only; `%` and
+  `**` follow the Python lowering; string concat/compare/equality use the runtime.
+- **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested)
+  with an initializer; `val`/`var` runtime immutability (`R1009`) is not emitted yet and is
+  an explicit refusal.
+- **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`; `break`/`continue` are S4.
+- **Calls:** native `print`, `len` (String) and `str` (scalars/String).
+- **Errors:** division/modulo/pow/shift panics with the operator site (runtime helpers).
+- **Out:** user functions/closures, containers, ranges, `for-in`, `match`, classes/enums/
+  interfaces, `try`/`raise`, entry `Result`, interpolation, optionals/`Any`, `is`/`as`.
+  Everything outside is `E4001`, never "roughly right" C.
 
 ## Coverage by THIR group
 
-All nodes are refused in S1; the owning slice is where each group becomes emitted.
-
 | Group | Nodes | Slice |
 | --- | --- | --- |
-| Scalars and interpolation | `TConst`, `TInterp` | S3 |
-| Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical`, `TConditional` | S3 |
-| Variables | `TVar`, `TAssign` | S3 |
+| Scalars and interpolation | `TConst` (Nil/Bool/Int/Float/String) **S2**; `TInterp` | S3 |
+| Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2**; `TConditional` | S3 |
+| Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; optionals/`Any`/sem init | S3 |
 | Containers | `TList`, `TMap`, `TTuple`, `TRange` | S4 |
-| Calls, closures, classes in expressions | `TCall`, `TLambda`, `TGet`, `TSet`, `TIndex`, `TIndexSet`, `TThis`, `TSuper` | S4/S5 |
+| Calls, closures, classes in expressions | `TCall` nativo **S2**; `TCall` de usuário, `TLambda`, `TGet`, `TSet`, `TIndex`, `TIndexSet`, `TThis`, `TSuper` | S4/S5 |
 | Casts and tests | `TIs`, `TAs` | S4 |
-| Pattern matching | `TMatch` (+ `TVariantPattern`, `TWildcardPattern`, `TLiteralPattern`) | S4 |
-| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile`, `TForIn`, `TBreak`, `TContinue`, `TReturn` | S4 |
-| Declarations | `TVarStmt`, `TDestructureStmt`, `TFnDecl`, `TClassDecl`, `TInterfaceDecl`, `TEnumDecl`, `TTypeAlias` | S5 |
+| Pattern matching | `TMatch` (+ patterns) | S4 |
+| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue`, `TReturn` | S4 |
+| Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt`, `TFnDecl`, `TClassDecl`, `TInterfaceDecl`, `TEnumDecl`, `TTypeAlias` | S5 |
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
+
+The progress indicator is the **construct registry** (31 entries, the same denominator as
+the ADR ladder); S2 supports 17 of them. The fixture
+[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 17 and
+must be identical to the oracle.
 
 ## Progress and verification
 
-- `make c-coverage` prints the coverage ledger (`tests/c_backend/coverage.json`), append-only
-  and monotonic: a case that was byte-identical cannot regress to a refusal, and an IR
-  construct that was supported cannot regress. The ladder is 17 → 21 → 26 → 31 constructs
-  (≈30% → 58% → 90% → 100% of the corpus).
-- The verification harness is a **S2 deliverable**, not a good intention: model invariants,
-  `_Static_assert` of `sizeof`/`offsetof`, `-fsyntax-only -Wall -Wextra -Wconversion -Werror`,
-  UBSan, the `-O0` vs `-O2` differential over the corpus and the digest of the generated `.c`.
-  The measured divergences of the prototype were invisible to the C compiler — only the
-  differential against the oracle catches them.
+Measured on 2026-12-04 (`make c-measure`, ledger S2):
+
+| Cases | Count |
+| --- | --- |
+| total | 430 |
+| identical (three channels) | 142 = **38 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 288 |
+| divergences | 0 |
+| constructs | 17/31 |
+
+The emitter coverage is the **38 emitted** cases (12.5% of the 305 differential cases); the
+142 also counts the compile-error/syntax cases, which never reach the compiler. The ADR's
+"17 constructs ⇒ ~30% of the corpus" was measured over the textual IR of 288 cases with a
+naive IR-to-C emitter; the THIR→C compiler reconstructs the lowering, so the S2 subset is
+smaller and the 30%-emitted milestone moves to S3/S4 (ADR-0171 amendment, 2026-12-04).
+
+The verification harness is a deliverable, not a good intention:
+
+- **model invariants:** every block has one terminator and every `goto` names an existing
+  label ([`c_model.lx`](../../loxia_core/c_backend/c_model.lx)); `--selftest` (internal)
+  proves the verifier rejects an unterminated block. Operand types and declared slots are
+  checked at emission; a violation is `E4002`, never C "almost right".
+- **strict flags:** `-std=c11 -fsyntax-only -Wall -Wextra -Wconversion -Werror` on every
+  emitted `.c` (gcc and clang in the `c-surface` matrix).
+- **UBSan:** the generated C is compiled with `-fsanitize=undefined
+  -fno-sanitize-recover=undefined` and must not report `runtime error:`.
+- **`-O0` vs `-O2`:** both binaries must match the tree-walk on the three channels.
+- **digest:** the same THIR produces the same `.c` bytes; the digest manifest is
+  [`tests/c_backend/manifest.json`](../../tests/c_backend/manifest.json), written by
+  `make c-measure`.
+- **`_Static_assert` perturbation:** an isolated header copy with one extra field must
+  break the generated C compilation ([`tests/test_c_abi.py`](../../tests/test_c_abi.py)).
+
+The harness is marked `c_harness` and excluded from `make check`/`make test`; it runs in
+`make c-harness` (xdist) and in the `c-surface` CI matrix (gcc 11, clang 14, latest).
 
 ## Commands
 
 ```bash
-uv run main.py build --emit=c prog.lx      # S1: exit 65 with E4001 (no C yet)
-uv run main.py build --emit=c --json prog.lx
-make c-coverage
+uv run main.py build --emit=c prog.lx             # C11 no stdout
+uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
+make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
+make c-harness    # corpus + flags estritas + UBSan + O0/O2 + digest
+make c-measure    # mede e anexa a entrada da fatia ao ledger
+make c-coverage   # imprime o ledger
 ```
 
 ## Keeping this page honest

@@ -1,0 +1,335 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Harness de verificação da S2 do compilador F4 (ADR-0171 §8).
+
+O harness é o substituto do verificador do LLVM: ele classifica o corpus inteiro e, para
+cada caso que o compilador aceita, compara o binário C com o oráculo tree-walk nos três
+canais. Além disso, o C gerado passa por `-Wall -Wextra -Wconversion -Werror`, UBSan e o
+diferencial `-O0`/`-O2`; o digest do `.c` prova o determinismo.
+
+Nada aqui escreve na árvore: quem anexa ao ledger é `tools/c_measure.py`, no fechamento da
+fatia. O harness é caro de propósito e roda via `make c-harness` (marcador `c_harness`),
+fora de `make check`/`make test`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from loxia_core.native_build import compiler_binary
+from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE
+from tests.inprocess import Result, run_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES: tuple[Path, ...] = tuple(sorted((ROOT / "tests" / "cases").rglob("*.lx")))
+DIFFERENTIAL: tuple[Path, ...] = tuple(
+    sorted({ROOT / case for level in LEVELS.values() for case in level})
+)
+CONSTRUCTS = 17
+CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
+MANIFEST = ROOT / "tests" / "c_backend" / "manifest.json"
+
+RUNTIME_DIR = ROOT / "runtime"
+STRICT_FLAGS = (
+    "-std=c11",
+    "-I",
+    str(RUNTIME_DIR),
+    "-fsyntax-only",
+    "-Wall",
+    "-Wextra",
+    "-Wconversion",
+    "-Werror",
+)
+BASE_FLAGS = ("-std=c11", "-I", str(RUNTIME_DIR))
+SANITIZE = ("-fsanitize=undefined", "-fno-sanitize-recover=undefined")
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """Classificação de um caso: idêntico (emitido ou front-end), recusa ou divergência."""
+
+    case: str
+    status: str  # "identical" | "refusal" | "divergence" | "front_end"
+    emitted: bool = False
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Measurement:
+    total: int
+    identical: int
+    emitted: int
+    front_end: int
+    refusals: int
+    divergences: int
+    constructs: int
+    corpus_hash: str
+    findings: tuple[str, ...]
+
+    def ledger_entry(
+        self, *, date: str, commit: str, slice_name: str, notes: str
+    ) -> dict[str, object]:
+        return {
+            "date": date,
+            "slice": slice_name,
+            "measured": True,
+            "commit": commit,
+            "cases_total": self.total,
+            "cases_identical": self.identical,
+            "cases_emitted": self.emitted,
+            "front_end": self.front_end,
+            "refusals": self.refusals,
+            "divergences": self.divergences,
+            "constructs": self.constructs,
+            "constructs_total": 31,
+            "corpus_hash": self.corpus_hash,
+            "notes": notes,
+        }
+
+
+def corpus_hash() -> str:
+    """Hash do corpus: caminho relativo + bytes, na ordem determinística."""
+    digest = hashlib.sha256()
+    for case in CASES:
+        relative = case.relative_to(ROOT).as_posix()
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(case.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def oracle(case: Path) -> Result:
+    """Oráculo normativo: o tree-walk congelado."""
+    return run_cli("--engine=tree", str(case), cwd=ROOT)
+
+
+def emit(case: Path) -> Result:
+    """`build --emit=c` num processo real.
+
+    O compilador é um binário em Loxia e escreve o diagnóstico no fd 2 herdado; o
+    `run_cli` in-process só captura o `sys.stderr` do Python, então o caminho C precisa
+    de um processo de verdade (como os testes e2e da S1).
+    """
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "main.py"), "build", "--emit=c", str(case)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=180,
+        check=False,
+    )
+    return Result(completed.returncode, completed.stdout, completed.stderr)
+
+
+class Toolchain:
+    """Compila o C gerado com o runtime real; unidades do runtime cacheadas por flags."""
+
+    def __init__(self, directory: Path) -> None:
+        cc = compiler_binary()
+        if cc is None:
+            raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
+        self.cc: str = cc
+        self.directory = directory
+        self._runtime: dict[tuple[str, bool], tuple[Path, ...]] = {}
+
+    def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            timeout=120,
+            check=False,
+        )
+
+    def runtime_objects(self, optimize: str, sanitize: bool) -> tuple[Path, ...]:
+        from loxia_core.backend import driver
+
+        key = (optimize, sanitize)
+        cached = self._runtime.get(key)
+        if cached is not None:
+            return cached
+        target = self.directory / f"runtime-{optimize}{'-ubsan' if sanitize else ''}"
+        target.mkdir(parents=True, exist_ok=True)
+        flags = driver.runtime_flags()
+        objects: list[Path] = []
+        for source in driver.runtime_sources(regex=False):
+            object_ = target / f"{source.stem}.o"
+            if not object_.exists():
+                command = [self.cc, *flags, optimize]
+                if sanitize:
+                    command.extend(SANITIZE)
+                command.extend(("-c", str(source), "-o", str(object_)))
+                result = self._run(command)
+                if result.returncode != 0:
+                    raise RuntimeError(f"runtime unit failed: {source.name}\n{result.stderr}")
+            objects.append(object_)
+        self._runtime[key] = tuple(objects)
+        return self._runtime[key]
+
+    def strict(self, text: str) -> subprocess.CompletedProcess[str]:
+        source = self.directory / "strict.c"
+        source.write_text(text, encoding="utf-8")
+        return self._run([self.cc, *STRICT_FLAGS, str(source)])
+
+    def build(self, text: str, optimize: str, *, sanitize: bool = False) -> Path:
+        source = self.directory / f"program{optimize}{'-ubsan' if sanitize else ''}.c"
+        object_ = source.with_suffix(".o")
+        binary = source.with_suffix("")
+        source.write_text(text, encoding="utf-8")
+        command = [self.cc, *BASE_FLAGS, optimize]
+        if sanitize:
+            command.extend(SANITIZE)
+        command.extend(("-c", str(source), "-o", str(object_)))
+        result = self._run(command)
+        if result.returncode != 0:
+            raise RuntimeError(f"generated C failed to compile:\n{result.stderr}")
+        link = [
+            self.cc,
+            str(object_),
+            *(str(item) for item in self.runtime_objects(optimize, sanitize)),
+        ]
+        link.extend(("-o", str(binary)))
+        if sanitize:
+            link.extend(SANITIZE)
+        link.extend(("-lgc", "-lm"))
+        result = self._run(link)
+        if result.returncode != 0:
+            raise RuntimeError(f"generated C failed to link:\n{result.stderr}")
+        return binary
+
+    def run(self, binary: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(binary)],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            timeout=120,
+            check=False,
+        )
+
+
+def _channels(result: Result) -> tuple[str, str, int]:
+    return (result.stdout, result.stderr, result.returncode)
+
+
+def _process_channels(result: subprocess.CompletedProcess[str]) -> tuple[str, str, int]:
+    return (result.stdout, result.stderr, result.returncode)
+
+
+def classify(case: Path, toolchain: Toolchain) -> Outcome:
+    """Roda o caso pelo caminho C e compara com o oráculo nos três canais."""
+    case = case.resolve()
+    name = case.relative_to(ROOT).as_posix()
+    built = emit(case)
+    want = oracle(case)
+    if built.returncode != 0:
+        if "E4001" in built.stderr:
+            # Recusa declarada do compilador. Se o front end já rejeitava o programa,
+            # a recusa não deveria ter chegado até aqui: é divergência de contrato.
+            if want.returncode == 65:
+                return Outcome(
+                    name,
+                    "divergence",
+                    detail="E4001 for a program the front end rejects",
+                )
+            return Outcome(name, "refusal")
+        clean = (
+            built.returncode == 65
+            and built.stdout == ""
+            and "error[" in built.stderr
+            and "Traceback" not in built.stderr
+        )
+        if clean and (name in COMPILE_ERRORS or name in NEGATIVE):
+            # O rótulo do manifesto é o contrato: o caso existe para o front end falhar.
+            # O tree-walk roda em modo gradual e pode chegar ao runtime; o `build` usa o
+            # check estrito e falha antes do compilador. Só exigimos "falha limpa".
+            return Outcome(name, "front_end")
+        if _channels(built) == _channels(want):
+            return Outcome(name, "front_end")
+        return Outcome(
+            name,
+            "divergence",
+            detail=f"front end differs: got {_channels(built)!r}, want {_channels(want)!r}",
+        )
+    if want.returncode == 65:
+        return Outcome(
+            name,
+            "divergence",
+            detail="the C path accepted a program the front end rejects",
+        )
+    strict = toolchain.strict(built.stdout)
+    if strict.returncode != 0:
+        return Outcome(
+            name,
+            "divergence",
+            detail=f"strict flags failed:\n{strict.stderr[:800]}",
+        )
+    for optimize, sanitize in (("-O0", False), ("-O2", False), ("-O2", True)):
+        try:
+            binary = toolchain.build(built.stdout, optimize, sanitize=sanitize)
+            result = toolchain.run(binary)
+        except RuntimeError as error:
+            return Outcome(name, "divergence", detail=str(error)[:800])
+        if sanitize and "runtime error:" in result.stderr:
+            return Outcome(name, "divergence", detail=f"UBSan: {result.stderr[:800]}")
+        if _process_channels(result) != _channels(want):
+            return Outcome(
+                name,
+                "divergence",
+                detail=(
+                    f"{optimize}{'/ubsan' if sanitize else ''} differs: "
+                    f"got {_process_channels(result)!r}, want {_channels(want)!r}"
+                ),
+            )
+    return Outcome(name, "identical", emitted=True)
+
+
+def measure(toolchain: Toolchain | None = None) -> Measurement:
+    """Classifica o corpus inteiro e conta; divergência nunca é mascarada."""
+    with tempfile.TemporaryDirectory(prefix="lox-c-harness-") as directory:
+        engine = toolchain or Toolchain(Path(directory))
+        outcomes = [classify(case, engine) for case in CASES]
+        fixture = classify(CONSTRUCT_FIXTURE, engine)
+    identical = sum(1 for item in outcomes if item.status == "identical")
+    front_end = sum(1 for item in outcomes if item.status == "front_end")
+    emitted = sum(1 for item in outcomes if item.emitted)
+    refusals = sum(1 for item in outcomes if item.status == "refusal")
+    divergences = [item for item in outcomes if item.status == "divergence"]
+    constructs = CONSTRUCTS if fixture.status == "identical" and fixture.emitted else 0
+    findings = tuple(f"{item.case}: {item.detail}" for item in divergences)
+    if fixture.status == "divergence":
+        findings = (*findings, f"construct fixture: {fixture.detail}")
+    return Measurement(
+        total=len(outcomes),
+        identical=identical + front_end,
+        emitted=emitted,
+        front_end=front_end,
+        refusals=refusals,
+        divergences=len(divergences),
+        constructs=constructs,
+        corpus_hash=corpus_hash(),
+        findings=findings,
+    )
+
+
+def c_digest(case: Path) -> str | None:
+    """sha256 do `.c` emitido; `None` quando o caso é recusado."""
+    result = emit(case)
+    if result.returncode != 0:
+        return None
+    return hashlib.sha256(result.stdout.encode("utf-8")).hexdigest()
+
+
+def manifest() -> dict[str, str]:
+    digests: dict[str, str] = {}
+    for case in DIFFERENTIAL:
+        digest = c_digest(case)
+        if digest is not None:
+            digests[case.relative_to(ROOT).as_posix()] = digest
+    return digests

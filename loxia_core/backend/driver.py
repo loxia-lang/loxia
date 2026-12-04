@@ -91,6 +91,18 @@ def _runtime_flags(heap_bytes: int, max_call_depth: int = MAX_CALL_DEPTH) -> tup
     )
 
 
+def runtime_flags(
+    heap_bytes: int = DEFAULT_HEAP_BYTES,
+    max_call_depth: int = MAX_CALL_DEPTH,
+) -> tuple[str, ...]:
+    """Flags públicas do runtime para um build fora de `build` (harness F4).
+
+    O caminho C da S2 compila o `.c` gerado com o mesmo runtime e as mesmas flags; repetir
+    a lista no harness criaria uma segunda fonte de semântica de build.
+    """
+    return _runtime_flags(heap_bytes, max_call_depth)
+
+
 def build(
     module: TModule,
     *,

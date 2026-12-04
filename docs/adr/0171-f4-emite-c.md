@@ -184,6 +184,27 @@ exatamente o que esta decisão preserva.
   nasce lá como **recusa** (`E4001` universal) e a emissão continua no S2: nenhum item desta
   decisão muda, só a fatia em que o flag aparece. `-o` e `--debug` com `--emit=c` são
   recusados por nome até o caminho C honrá-los, para a flag documentada não ficar sem efeito.
+- **2026-12-04 — S2: escopo, métrica e protocolo.** A S2 ([#418](https://github.com/loxia-lang/loxia/issues/418))
+  emite C11 para um **subset declarado** e entrega o harness inteiro. Quatro precisões:
+  1. **Saída.** O compilador recebe `--out PATH` e escreve o C só depois do módulo inteiro
+     (recusa não cria arquivo). O CLI mantém a convenção do `--emit=ll`: sem `-o`, o C vai
+     ao stdout; com `-o`, ao arquivo. `--debug` passa a ser honrado: release usa wrap
+     `uint64_t` (UB-clean) em add/sub/mul, `--debug` usa `lox_int_*_checked`.
+  2. **Métrica.** "17 construtos ⇒ ~30% do corpus" foi medido sobre o **IR textual** de 288
+     casos com um emissor ingênuo sobre IR já rebaixado (e `phi`/`alloca` inclusive). O
+     compilador THIR→C reconstrói o lowering de classes, closures e containers: o perfil de
+     esforço é outro. O denominador de 31 construtos continua; a S2 cobre 17 e a cobertura
+     é **medida** (38 casos emitidos = 12,5% dos 305 diferenciais; 142/430 idênticos contando
+     os 104 de front-end). O alvo de 30% **emitido** migra para S3/S4; a #418 e este ADR
+     registram a re-baseline.
+  3. **ABI.** A tabela de `sizeof`/`offsetof` é gerada por `tools/c_abi.py` a partir do
+     header e versionada em `abi_gen.lx`; o C gerado emite os `_Static_assert` e o emissor
+     nunca calcula offset. Um teste perturba uma cópia isolada do header e exige que o C
+     deixe de compilar.
+  4. **Verificação.** O harness classifica o corpus inteiro com as três categorias
+     (`identical`/`refusal`/`front-end`), roda `-fsyntax-only -Wall -Wextra -Wconversion
+     -Werror`, UBSan, `-O0` vs `-O2` e digest; o ledger `tests/c_backend/coverage.json` ganha
+     `cases_emitted`/`front_end`, e a matriz `c-surface` roda o harness em gcc 11/clang 14.
 
 ## Referências
 

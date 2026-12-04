@@ -49,6 +49,9 @@ help:
 	@echo "make thir-eval-smoke           smoke de PR: 1 caso/nível + refusal + deferred"
 	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
 	@echo "make c-coverage                cobertura do compilador F4 (tests/c_backend/coverage.json)"
+	@echo "make c-abi                     regrava a tabela de ABI gerada (precisa de cc+libgc)"
+	@echo "make c-harness                 harness completo do F4 (flags estritas, UBSan, O0/O2)"
+	@echo "make c-measure                 mede o corpus e anexa a entrada da fatia ao ledger"
 	@echo "make fuzz                      fuzz com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
@@ -130,6 +133,15 @@ thir-eval-status:
 
 c-coverage:
 	uv run python tools/c_coverage.py
+
+c-abi:
+	uv run python tools/c_abi.py --update
+
+c-harness:
+	uv run pytest -o addopts="" -m c_harness -n $(TEST_JOBS) -q
+
+c-measure:
+	uv run python tools/c_measure.py --measure
 
 fuzz:
 	uv run python tools/fuzz.py $(FUZZ_ARGS)
@@ -242,6 +254,7 @@ docs-sync:
 regen:
 	@uv run python -c "import llvmlite" 2>/dev/null || { \
 		echo "regen: falta o extra llvm (ll-snapshot); rode 'uv sync --extra llvm'"; exit 1; }
+	@$(MAKE) --no-print-directory c-abi
 	@$(MAKE) --no-print-directory thir-snapshot
 	@$(MAKE) --no-print-directory ll-snapshot
 	@$(MAKE) --no-print-directory oracle-update

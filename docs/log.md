@@ -2336,3 +2336,23 @@ parâmetros de G2 e da matriz de `cc`, e a superfície de `--emit=c` na S1.
 - `AGENTS.md` — **updated**: tabela de layout com `loxia_core/c_backend/`, o freeze do G3 e o
   comando `make c-coverage`.
 - `README.md` — **updated**: `--emit=c` na tabela do `build` e na lista de saídas de inspeção.
+
+## 2026-12-04 — F4/S2: ABI, emissor C11 e harness
+
+Intervalo: em andamento (sem commit ainda). A S2 ([#418](https://github.com/loxia-lang/loxia/issues/418))
+emite C11 para o subset declarado e entrega o harness de verificação; a emenda do ADR-0171
+re-baseliza o alvo de 30% (emissor THIR→C ≠ emissor ingênuo sobre IR).
+
+- `docs/tech/f4-emissor.md` — **updated**: tabela de estado da S2, protocolo `--out`/stdout,
+  ABI gerada, subset declarado, tabela de nós por fatia, medição 142/430 (38 emitidos) e o
+  harness (flags estritas, UBSan, `-O0`/`-O2`, digest, perturbação do header).
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-04): saída, métrica,
+  aritmética de release (`uint64_t`) e ABI gerada.
+- `docs/decisoes.md` — **updated**: parágrafo da S2 com a medição e o re-baseline.
+- `CHANGELOG.md` — **updated**: `--emit=c` emite C11, `-o` e `--debug`.
+- `loxia_core/AGENTS.md` e `tests/AGENTS.md` — **updated**: DAG do compilador, `abi_gen.lx`
+  gerado e o harness `c_harness`.
+- `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
+  `make c-measure`.
+- `runtime/lox_runtime.h` — **no-change**: a tabela de ABI deriva do header; nenhum layout
+  mudou.

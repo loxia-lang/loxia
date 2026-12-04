@@ -63,7 +63,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers -m 'not install and not thir_eval'"
+addopts = "-q --strict-markers -m 'not install and not thir_eval and not c_harness'"
 # Trava um teste que pendura o processo (subprocessos já têm timeout próprio).
 timeout = 180
 markers = [
@@ -73,6 +73,7 @@ markers = [
     "smoke: um caso por nível do backend pelo caminho de processo real (loop local)",
     "slow: backend lento (crate Rust/regex); fica fora do loop local e roda no gate e no CI",
     "thir_eval: harness de paridade do THIR eval (lento; alvo próprio make thir-eval)",
+    "c_harness: harness do compilador F4 (lento; alvo próprio make c-harness)",
 ]
 
 [tool.coverage.run]

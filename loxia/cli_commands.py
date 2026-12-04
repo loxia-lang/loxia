@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -702,6 +703,7 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
 
     sink: DiagnosticsSink | None = None
     payload: Path | None = None
+    c_path: Path | None = None
     try:
         if lox.json_lines:
             lox.begin_json_lines("build")
@@ -741,6 +743,12 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             engine_args.extend(sink.argv())
         elif lox.error_format == "short":
             engine_args.extend(("--diagnostics", "short"))
+        if getattr(args, "debug", False):
+            engine_args.append("--debug")
+        handle, name = tempfile.mkstemp(prefix="lox-c-backend-", suffix=".c")
+        os.close(handle)
+        c_path = Path(name)
+        engine_args.extend(("--out", str(c_path)))
         code = c_backend.invoke(binary, payload, extra=engine_args)
         if code is None:
             lox.reporter.backend_error(
@@ -751,15 +759,31 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             lox.flush("build", exit_code=65, always=True)
             sys.exit(65)
         if code == 0:
-            # S1 não tem emissor: sucesso sem C é falha de contrato do compilador, nunca
-            # um build "verde" sem artefato. O S2 troca isto pela escrita de `--out`.
-            lox.reporter.backend_error(
-                None,
-                "internal error: the C compiler reported success without emitting C.",
-                code=Code.BACKEND_INTERNAL,
-            )
-            lox.flush("build", exit_code=65, always=True)
-            sys.exit(65)
+            # Sucesso sem C é falha de contrato do compilador, nunca um build "verde"
+            # sem artefato. A recusa não cria o arquivo, então ele tem que existir aqui.
+            if not c_path.exists() or c_path.stat().st_size == 0:
+                lox.reporter.backend_error(
+                    None,
+                    "internal error: the C compiler reported success without emitting C.",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush("build", exit_code=65, always=True)
+                sys.exit(65)
+            try:
+                if args.output is not None:
+                    shutil.move(str(c_path), args.output)
+                else:
+                    sys.stdout.write(c_path.read_text(encoding="utf-8"))
+            except OSError as error:
+                lox.reporter.backend_error(
+                    None,
+                    f"internal error: cannot write the C output ({error.strerror or 'I/O error'}).",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush("build", exit_code=65, always=True)
+                sys.exit(65)
+            lox.flush("build", exit_code=0, always=True)
+            sys.exit(0)
         extra: list[dict[str, object]] = []
         if sink is not None:
             try:
@@ -771,6 +795,8 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
         lox.flush_batch(lox.reporter.batch(), "build", exit_code=code, always=True, extra=extra)
         sys.exit(code)
     finally:
+        if c_path is not None:
+            c_path.unlink(missing_ok=True)
         if sink is not None:
             sink.close()
         if payload is not None and not getattr(args, "keep_thir", None):

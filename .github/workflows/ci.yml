@@ -149,11 +149,25 @@ jobs:
       - name: Install Boehm GC and ${{ matrix.cc }}
         run: sudo apt-get update && sudo apt-get install -y libgc-dev ${{ matrix.cc }}
       - run: uv sync --locked --all-groups --extra llvm
+      - name: Cache the F4 compiler
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: c-backend-${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('loxia_core/c_backend/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            c-backend-${{ runner.os }}-${{ matrix.cc }}-
       - name: F4 compiler pipe on ${{ matrix.label }}
         env:
           CC: ${{ matrix.cc }}
           LOX_REQUIRE_LLVM: "1"
-        run: uv run pytest tests/test_c_backend.py -q
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: uv run pytest tests/test_c_backend.py tests/test_c_abi.py -q
+      - name: F4 verification harness on ${{ matrix.label }}
+        env:
+          CC: ${{ matrix.cc }}
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make c-harness
 
   thir-eval-smoke:
     name: THIR eval smoke

@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4 compiler: typed C model (values, blocks and goto; no SSA, no phi).
+#
+# The model is the contract the writer checks: every block is terminated, every goto
+# names an existing label and every value carries the C type it was built with. It is
+# deliberately small: S2 only needs one function (`main`), one scope and one block list.
+from c_type import CType
+
+class CDecl {
+  val ty: CType
+  val name: String
+
+  fn init(ty: CType, name: String) {
+    this.ty = ty
+    this.name = name
+  }
+}
+
+class CGlobal {
+  val ty: CType
+  val name: String
+
+  fn init(ty: CType, name: String) {
+    this.ty = ty
+    this.name = name
+  }
+}
+
+class CString {
+  val name: String
+  val dataName: String
+  val data: String
+  val byteLen: Int
+  val cpLen: Int
+
+  fn init(name: String, dataName: String, data: String, byteLen: Int, cpLen: Int) {
+    this.name = name
+    this.dataName = dataName
+    this.data = data
+    this.byteLen = byteLen
+    this.cpLen = cpLen
+  }
+}
+
+class CBlock {
+  val label: String
+  val lines: List[String]
+  var terminated: Bool
+  var terminator: String
+
+  fn init(label: String) {
+    this.label = label
+    this.lines = []
+    this.terminated = false
+    this.terminator = ""
+  }
+}
+
+class CFunction {
+  val name: String
+  val ret: CType
+  val params: String
+  val decls: List[CDecl]
+  val blocks: List[CBlock]
+
+  fn init(name: String, ret: CType, params: String) {
+    this.name = name
+    this.ret = ret
+    this.params = params
+    this.decls = []
+    this.blocks = []
+    this.blocks.push(CBlock("entry"))
+  }
+
+  fn entry() -> CBlock {
+    return this.blocks[0]
+  }
+}
+
+class CModule {
+  val asserts: List[String]
+  val strings: List[CString]
+  val globals: List[CGlobal]
+  val functions: List[CFunction]
+
+  fn init(asserts: List[String]) {
+    this.asserts = asserts
+    this.strings = []
+    this.globals = []
+    this.functions = []
+  }
+}
+
+# Todos os alvos de `goto` existem e todo bloco tem exatamente um terminador.
+fn verifyFunction(function: CFunction) -> Bool {
+  val labels: Map[String, Bool] = {}
+  for block in function.blocks {
+    labels[block.label] = true
+    if not block.terminated {
+      return false
+    }
+    if len(block.terminator) == 0 {
+      return false
+    }
+  }
+  for block in function.blocks {
+    val target = gotoTarget(block.terminator)
+    if len(target) > 0 and not labels.has(target) {
+      return false
+    }
+  }
+  return true
+}
+
+fn verify(module: CModule) -> Bool {
+  for function in module.functions {
+    if not verifyFunction(function) {
+      return false
+    }
+  }
+  return true
+}
+
+fn isGoto(terminator: String) -> Bool {
+  return len(terminator) >= 5 and substr(terminator, 0, 5) == "goto "
+}
+
+fn gotoTarget(terminator: String) -> String {
+  if not isGoto(terminator) {
+    return ""
+  }
+  val rest = substr(terminator, 5, len(terminator))
+  return substr(rest, 0, len(rest) - 1)
+}
+
+fn appendLine(block: CBlock, text: String) -> Nil {
+  block.lines.push(text)
+}
+
+fn terminate(block: CBlock, text: String) -> Nil {
+  block.terminated = true
+  block.terminator = text
+}

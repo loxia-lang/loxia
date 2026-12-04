@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4/S2 construct fixture (not part of the golden corpus).
+#
+# Exercises the 17 emitter constructs of S2. `tests/test_c_backend_harness.py` runs it
+# against the tree oracle; the coverage ledger counts a construct only when this file
+# emits and matches. Keep it deterministic and inside the declared subset.
+var g = 1
+
+print(nil)
+print(true)
+print(false)
+print(1)
+print(1.5)
+print("texto")
+
+print(-7)
+print(not false)
+print(1 + 2 * 3)
+print(7 // 2)
+print(7 % 2)
+print(2 ** 10)
+print(1 < 2)
+print(1 == 1)
+print(true and false)
+print(false or true)
+print(len("abc"))
+print(str(1.5))
+
+if g > 0 {
+  print("positive")
+} else {
+  print("non-positive")
+}
+
+var i = 0
+while i < 3 {
+  print(i)
+  i = i + 1
+}
+
+{
+  var local = 42
+  print(local)
+}
+
+g = g + 1
+print(g)

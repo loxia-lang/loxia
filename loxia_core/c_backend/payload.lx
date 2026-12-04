@@ -4,6 +4,19 @@
 # The payload is a JSON-shaped tree of maps and lists. These helpers never raise, so a
 # corrupt or legacy payload becomes `E4002` (contract) instead of a `R1008` from the
 # `Map` access or a host stack guard (ADR-0163 §2).
+# Posição de um nó no fonte; `line < 1` significa "sem site" (nunca 0:0 sintético).
+class Site {
+  val file: String
+  val line: Int
+  val column: Int
+
+  fn init(file: String, line: Int, column: Int) {
+    this.file = file
+    this.line = line
+    this.column = column
+  }
+}
+
 fn field(node: Any, name: String) -> Any {
   if node is Map[String, Any] {
     val map = node as Map[String, Any]
@@ -32,10 +45,49 @@ fn intField(value: Any) -> Int {
   return 0
 }
 
+fn boolField(value: Any) -> Bool {
+  if value is Bool {
+    return value as Bool
+  }
+  return false
+}
+
+fn floatField(value: Any) -> Float {
+  if value is Float {
+    return value as Float
+  }
+  return 0.0
+}
+
 fn nodeList(node: Any, name: String) -> List[Any] {
   val value = field(node, name)
   if value is List[Any] {
     return value as List[Any]
   }
   return []
+}
+
+fn siteOfSpan(span: Any) -> Site {
+  if span is Map[String, Any] {
+    val map = span as Map[String, Any]
+    val start = field(map, "start")
+    return Site(
+      textField(field(map, "file")),
+      intField(field(start, "line")),
+      intField(field(start, "column")),
+    )
+  }
+  return Site("", 0, 0)
+}
+
+fn siteOf(node: Any) -> Site {
+  return siteOfSpan(field(node, "span"))
+}
+
+fn opSite(node: Any) -> Site {
+  return siteOfSpan(field(node, "op_span"))
+}
+
+fn parenSite(node: Any) -> Site {
+  return siteOfSpan(field(node, "paren_span"))
 }

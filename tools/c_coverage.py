@@ -67,6 +67,7 @@ def problems(ledger: dict[str, Any]) -> list[str]:
         return [str(error)]
 
     previous_identical = 0
+    previous_emitted = 0
     previous_constructs = 0
     for item in items:
         missing = [key for key in REQUIRED if key not in item]
@@ -89,6 +90,14 @@ def problems(ledger: dict[str, Any]) -> list[str]:
             continue
         if item["divergences"] != 0:
             found.append(f"{name}: a clean ledger entry cannot carry divergences")
+        emitted = item.get("cases_emitted")
+        front_end = item.get("front_end", 0)
+        if not isinstance(front_end, int) or front_end < 0:
+            found.append(f"{name}: front_end must be a non-negative integer")
+        if emitted is not None and (
+            not isinstance(emitted, int) or emitted < 0 or emitted > identical
+        ):
+            found.append(f"{name}: cases_emitted must be an integer in [0, cases_identical]")
         if measured:
             # Só o harness mede; a entrada medida declara o commit e o hash do corpus da
             # corrida. Um número sem procedência não entra no ledger.
@@ -100,6 +109,10 @@ def problems(ledger: dict[str, Any]) -> list[str]:
                 found.append(
                     f"{name}: identical ({identical}) + refusals ({refusals}) != total ({total})"
                 )
+            if emitted is None:
+                found.append(f"{name}: a measured entry needs cases_emitted")
+            elif front_end > identical:
+                found.append(f"{name}: front_end ({front_end}) > cases_identical ({identical})")
         elif identical != 0 or constructs != 0:
             # A S1 lê o contrato e recusa tudo: sem harness não há o que reivindicar.
             found.append(f"{name}: an unmeasured entry cannot claim coverage")
@@ -107,7 +120,10 @@ def problems(ledger: dict[str, Any]) -> list[str]:
             found.append(f"{name}: cases_identical regressed ({previous_identical} -> {identical})")
         if constructs < previous_constructs:
             found.append(f"{name}: constructs regressed ({previous_constructs} -> {constructs})")
+        if isinstance(emitted, int) and emitted < previous_emitted:
+            found.append(f"{name}: cases_emitted regressed ({previous_emitted} -> {emitted})")
         previous_identical = identical
+        previous_emitted = emitted if isinstance(emitted, int) else previous_emitted
         previous_constructs = constructs
     return found
 
@@ -115,14 +131,18 @@ def problems(ledger: dict[str, Any]) -> list[str]:
 def render(ledger: dict[str, Any]) -> str:
     """Tabela determinística do ledger (sem timestamp: I3)."""
     lines = [
-        "slice  date        identical/total  refusals  construtos  divergências  medido",
+        "slice  date        identical/total  emitidos  front  refusals  construtos  "
+        "divergências  medido",
     ]
     for item in entries(ledger):
         measured = "sim" if item.get("measured") else "não"
+        emitted = item.get("cases_emitted", 0)
+        front = item.get("front_end", 0)
         lines.append(
             f"{item['slice']!s:<6} {item['date']!s:<11} "
             f"{item['cases_identical']:>6}/{item['cases_total']:<7} "
-            f"{item['refusals']:>8}  {item['constructs']:>9}/{item['constructs_total']:<2} "
+            f"{emitted:>7}  {front:>5}  {item['refusals']:>8}  "
+            f"{item['constructs']:>9}/{item['constructs_total']:<2} "
             f"{item['divergences']:>11}  {measured:>6}"
         )
     return "\n".join(lines) + "\n"

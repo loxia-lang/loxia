@@ -92,11 +92,20 @@ check (`make check` builds it).
 `loxia_core/c_backend/` is the compiler written in Loxia (ADR-0171/ADR-0173), built by
 `loxia/c_backend.py` with the Python backend (stage0) and cached by the compiler's own
 closure. `main.lx` is the entry: it reads the THIR v1 payload through `payload.lx` (the
-total accessors leaf), validates the envelope/schema and refuses with `E4001`/`E4002`
-through `errors.lx` (the same diagnostics channel shape as the evaluator). There is no
-source parser and no fallback; the C emitter grows per slice (S2+) and the state lives in
-[`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) + [`../tests/c_backend/coverage.json`](../tests/c_backend/coverage.json) (`make c-coverage`). A slice
-that lands updates both.
+total accessors leaf), validates the envelope/schema, and writes the C only after the
+module emitted. There is no source parser and no fallback; the S2 subset is declared in
+[`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) and everything outside is
+`E4001` with the node site.
+
+The DAG (policed by `tests/test_c_backend_structure.py`): `payload` and `abi_gen` are
+leaves; `abi`/`c_type` sit above them; `c_model` (values/blocks/`goto` + verifier),
+`c_writer` (text, `#line`, literals, ABI asserts) and `emit` (THIR → model) follow; `main`
+only wires the payload. `abi_gen.lx` is **generated** by `tools/c_abi.py` from
+`runtime/lox_runtime.h` (`make c-abi`, included in `make regen`); never edit it by hand.
+The harness is `tests/c_backend_harness.py` (`make c-harness`, marker `c_harness`); the
+ledger is [`../tests/c_backend/coverage.json`](../tests/c_backend/coverage.json)
+(`make c-coverage`, written by `make c-measure`). A slice that lands updates the page and
+the ledger.
 
 ## Before you finish
 
