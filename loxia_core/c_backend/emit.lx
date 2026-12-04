@@ -159,6 +159,20 @@ fn truthy(value: CValue) -> String {
   return "((void)(${value.text}), 1)"
 }
 
+# Condição de `if`/`while`/`and`/`or`: tira UM par de parênteses externos quando o valor
+# já é uma expressão parentética. Sem isso, `if ((a == b))` dispara
+# `-Wparentheses-equality` no clang (o gcc não avisa), e o C gerado não compila sob as
+# flags estritas.
+fn conditionText(value: CValue) -> String {
+  val text = truthy(value)
+  if len(text) >= 2 and
+    substr(text, 0, 1) == "(" and
+    substr(text, len(text) - 1, len(text)) == ")" {
+    return substr(text, 1, len(text) - 1)
+  }
+  return text
+}
+
 fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
   if value.ty.sameAs(target) {
     return value
@@ -322,11 +336,11 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
 }
 
 fn emitIf(stmt: Any, state: EmitState) -> Nil {
-  val condition = emitExpr(field(stmt, "condition"), state)
+  val test = emitExpr(field(stmt, "condition"), state)
   val thenLabel = newLabel(state)
   val elseLabel = newLabel(state)
   val endLabel = newLabel(state)
-  terminate(state.current, "if (${truthy(condition)}) goto ${thenLabel}; goto ${elseLabel};")
+  terminate(state.current, "if (${conditionText(test)}) goto ${thenLabel}; goto ${elseLabel};")
   newBlock(state, thenLabel)
   emitStmt(field(stmt, "then_branch"), state, false)
   if not state.current.terminated {
@@ -349,8 +363,8 @@ fn emitWhile(stmt: Any, state: EmitState) -> Nil {
   val endLabel = newLabel(state)
   terminate(state.current, "goto ${conditionLabel};")
   newBlock(state, conditionLabel)
-  val condition = emitExpr(field(stmt, "condition"), state)
-  terminate(state.current, "if (${truthy(condition)}) goto ${bodyLabel}; goto ${endLabel};")
+  val test = emitExpr(field(stmt, "condition"), state)
+  terminate(state.current, "if (${conditionText(test)}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
   emitStmt(field(stmt, "body"), state, false)
   if not state.current.terminated {
@@ -486,7 +500,7 @@ fn emitUnary(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   if operator == "BANG" or operator == "NOT" {
-    return CValue(boolType(), "!(${truthy(operand)})", false)
+    return CValue(boolType(), "!(${conditionText(operand)})", false)
   }
   if operator == "TILDE" {
     if operand.ty.cName != "int64_t" {
@@ -776,9 +790,9 @@ fn emitLogical(node: Any, state: EmitState) -> CValue {
   val rightLabel = newLabel(state)
   val endLabel = newLabel(state)
   if operator == "AND" {
-    terminate(state.current, "if (${truthy(left)}) goto ${rightLabel}; goto ${endLabel};")
+    terminate(state.current, "if (${conditionText(left)}) goto ${rightLabel}; goto ${endLabel};")
   } else {
-    terminate(state.current, "if (!(${truthy(left)})) goto ${rightLabel}; goto ${endLabel};")
+    terminate(state.current, "if (!(${conditionText(left)})) goto ${rightLabel}; goto ${endLabel};")
   }
   newBlock(state, rightLabel)
   val right = coerce(emitExpr(field(node, "right"), state), ty, node, state)
