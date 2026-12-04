@@ -216,7 +216,8 @@ def test_emit_c_output_grava_arquivo(tmp_path: Path, toolchain: None) -> None:
     assert "lox_print_int" in out.read_text(encoding="utf-8")
 
 
-def test_emit_c_legado_aceita_output_e_debug(tmp_path: Path) -> None:
+@pytest.mark.backend
+def test_emit_c_legado_aceita_output_e_debug(tmp_path: Path, toolchain: None) -> None:
     """As flags do legado seguem o mesmo caminho; `--debug` vira o helper checado."""
     program = tmp_path / "prog.lx"
     program.write_text("var x = 1\nprint(x + 1)\n", encoding="utf-8")
