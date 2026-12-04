@@ -2,6 +2,8 @@
 
 > **Atualizado por** [ADR-0145](0145-campo-any-slot-largo.md): campo `Any` ocupa duas palavras inline; o tamanho da instância usa `word_count()` e o prefixo de herança é preservado.
 
+> **Atualizado por** [ADR-0080](0080-interfaces-nominais-implementacao.md): o descritor de classe ganhou `interface_count` e `interfaces` (tabela de `{interface_id, itab}`), passando a 10 campos.
+
 - **Status:** accepted (L5a/L5b/L5c implementados)
 - **Data:** 2026-11-13
 - **Decisores:** Cássio + agente (DSH)
@@ -74,8 +76,8 @@ O tamanho da instância é `16 + 8 * n_fields`; a alocação usa `lox_alloc_byte
 ### 3. Descritor de classe
 
 ```llvm
-{ i8* super, i64 id, i8* name, i8* vtable, i64 n_fields,
-  i8* init, i64 init_min, i64 init_max }
+{ i8* super, i64 id, i8* name, i8* vtable, i64 field_count,
+  i8* init, i64 init_min, i64 init_max, i64 interface_count, i8* interfaces }
 ```
 
 - `name` é um `LoxStr*` estático (`C`) para `print`/`str`/interpolação;
@@ -83,6 +85,8 @@ O tamanho da instância é `16 + 8 * n_fields`; a alocação usa `lox_alloc_byte
   fora da vtable;
 - `init` é a closure do inicializador (ou nulo); `init_min/max` existem para aridade e
   diagnóstico quando a classe é usada como valor;
+- `interface_count`/`interfaces` são a tabela de interfaces implementadas — pares
+  `{interface_id, itab}` (ADR-0080); classe sem interface tem contagem zero e ponteiro nulo;
 - classes de topo são inicializadas quando o statement `class` executa (o slot global
   começa nulo, como funções de topo); classes locais ganham descritor em runtime (L5c);
 - `id` é determinístico: ordem de declaração no topo; ordem de execução nas locais.

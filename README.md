@@ -7,8 +7,8 @@
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](pyproject.toml)
 
 **Loxia** is a small, statically checked language **descended from Lox**, with a tree-walk
-interpreter that serves as the executable specification and an optional **LLVM** backend.
-The interpreter and the compiled binary are tested for byte-identical
+interpreter that serves as the executable specification and a native **LLVM** backend that
+`run` uses by default. The interpreter and the compiled binary are tested for byte-identical
 stdout, stderr and exit codes on a declared corpus. The lineage is declared, not a
 compatibility claim — Loxia has its own syntax, semantics and standard library.
 
@@ -27,8 +27,8 @@ compatibility claim — Loxia has its own syntax, semantics and standard library
   absolute paths in diagnostics.
 - **I4 — a clean check compiles.** If `--check` accepts a program, the backend compiles it;
   the only acceptable refusal is a declared `not supported by the backend yet` gap.
-- **Two engines, one language.** Start with the interpreter, then use the optional LLVM
-  backend for a native binary.
+- **Two engines, one language.** `run` compiles with the LLVM backend by default; `--engine=tree`
+  runs the frozen interpreter, the executable oracle.
 - **Batteries included.** A standard library built on a small native kernel: JSON, CSV,
   paths, files, processes, collections, hashing, property-based testing and more.
 
@@ -92,9 +92,13 @@ uv run loxia --version
 The wheel carries the interpreter, `loxia_core/std/` and the C runtime, which is what makes
 `import std.*` and `--emit` work outside the clone ([ADR-0088](docs/adr/0088-distribuicao-e-raizes-de-modulo.md)).
 
-The interpreter has no runtime dependencies. The native backend is opt-in: `--emit` needs
-`llvmlite` (`uv sync --extra llvm`); `--emit=exe` also needs a C compiler and the Boehm GC
-development headers (`libgc-dev` on Debian/Ubuntu, `brew install bdw-gc` on macOS).
+The interpreter has no runtime dependencies. `loxia run` compiles with the native backend by
+default ([ADR-0149](docs/adr/0149-motores-primarios-thir-e-congelamento.md)), so this path needs
+the `llvm` extra (`pip install "loxia[llvm]"`, or `uv sync --extra llvm` in a checkout) plus a
+C compiler and the Boehm GC development headers (`libgc-dev` on Debian/Ubuntu,
+`brew install bdw-gc` on macOS) — the same toolchain as `build --emit=exe`. `--engine=tree`
+runs the frozen tree-walk oracle and needs nothing extra; `--emit=ll`/`--emit=thir` are
+inspection output, not a second execution path.
 
 Linux x86_64 is the supported platform for the native backend. The non-backend suite runs
 on Linux (blocking) and Windows (experimental; known platform failures); macOS is not in

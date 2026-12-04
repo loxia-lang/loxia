@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Pipeline de build: AST → IR → objeto → executável.
+"""Pipeline de build: THIR → IR → objeto → executável.
 
 O link é feito pelo compilador C do sistema (`cc`, `clang` ou `gcc`): o `llvmlite` emite
 o object file com o LLVM que ele mesmo embarca, e o C compiler só faz o que sabe fazer —
