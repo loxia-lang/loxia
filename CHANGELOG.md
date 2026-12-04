@@ -6,11 +6,31 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 ## [Unreleased]
 
 > **Política de versão:** a 2.0 fica adiada para o LTS
-> ([ADR-0160](docs/adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)); a próxima 1.x (1.4)
-> leva os parênteses opcionais de `if`/`while`
-> ([#291](https://github.com/loxia-lang/loxia/issues/291),
-> [ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)). As quebras da 1.3.0 continuam
-> documentadas na seção dela.
+> ([ADR-0160](docs/adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)); a próxima 1.x (1.5)
+> leva o compilador em Loxia (F4, THIR → C11 → `cc`,
+> [ADR-0171](docs/adr/0171-f4-emite-c.md)) e a 1.4 congelou a linguagem e o interpretador
+> ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). As quebras da
+> 1.3.0 continuam documentadas na seção dela.
+
+## [1.4.0] - 2026-12-03
+
+Loxia 1.4.0 é a release do congelamento. A linguagem e o interpretador param na cobertura
+1.4 ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)) e o
+segundo motor — o avaliador THIR escrito em Loxia — assume `--interpret` no G3, com o
+tree-walk congelado em `--engine=tree` como oráculo
+([ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md)). Os diagnósticos
+estruturados chegam aos três motores (envelope v2, `--json-out`/`--json-lines`, `--sandbox`
+de build e `--stdin`, [ADR-0169](docs/adr/0169-diagnosticos-estruturados-nos-tres-motores.md)),
+a ABI do runtime ganha fonte única e gate mecânico ([ADR-0171](docs/adr/0171-f4-emite-c.md) §2),
+os parênteses de `if`/`while` viram opcionais
+([#291](https://github.com/loxia-lang/loxia/issues/291),
+[ADR-0161](docs/adr/0161-parenteses-opcionais-em-if-while.md)) e as divergências de I1
+abertas na véspera do freeze (#384–#388 e
+[#403](https://github.com/loxia-lang/loxia/issues/403)) são fechadas. A 1.4 sai com duas
+limitações declaradas: o cast `Any` → container parametrizado
+([ADR-0170](docs/adr/0170-witness-de-containers-adiado.md)) e a recusa conservadora do slot
+`Any` local ([#413](https://github.com/loxia-lang/loxia/issues/413)). A 1.5 leva o
+compilador em Loxia (F4, THIR → C11 → `cc`).
 
 ### Mudado
 

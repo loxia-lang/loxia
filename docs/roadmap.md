@@ -8,8 +8,9 @@ narrativa, não status: a fonte de status é a issue (aberta/fechada e milestone
 
 ## Onde estamos (2026-12-03)
 
-- Repositório público; **1.3.0** é a release atual (no PyPI desde 2026-11-27); **1.2.0** foi
-  a primeira com o servidor MCP e **1.1.0** a primeira release pública.
+- Repositório público; **1.4.0** é a release atual (no PyPI desde 2026-12-03). A **1.3.0**
+  foi a release anterior; a **1.2.0** foi a primeira com o servidor MCP e a **1.1.0** a
+  primeira release pública.
 - A linguagem está na 1.x, com o backend **L0–L6 + T7** fechado e o runtime C como produto.
   A 1.3.0 entregou o ponto de entrada `main -> Result`
   ([ADR-0148](adr/0148-ponto-de-entrada-main-result.md)), valores de função com assinatura
@@ -125,8 +126,9 @@ issue.
   pré-declaração de campos/assinaturas (#322) vem depois da paridade do F6
   ([ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md), emenda 2026-12-02).
 - **2.0 no LTS** ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)): a 2.0 fica
-  adiada para o modo LTS; as quebras da 1.3.0 já saíram e a 1.4 leva a #291. O escopo da 2.0
-  será decidido quando a linguagem e o toolchain estiverem prontos.
+  adiada para o modo LTS; as quebras da 1.3.0 já saíram, a 1.4 levou a #291 e a 1.5 leva o
+  compilador em Loxia. O escopo da 2.0 será decidido quando a linguagem e o toolchain
+  estiverem prontos.
 - Corpus de conformidade como artefato `lox-core`
   ([#10](https://github.com/loxia-lang/loxia/issues/10)): adiado até existir spec `lox-core`
   publicada e implementação externa pedindo

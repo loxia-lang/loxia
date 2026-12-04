@@ -2292,3 +2292,24 @@ no squash e zeraria o piso de triagem.
   o retorno `void` de `lox_list_push` é ABI e não altera o schema THIR.
 
 <!-- triaged: 19c2710 -->
+
+## 2026-12-03 — release 1.4.0
+
+Intervalo: `c6cf863`..`HEAD`. Bump de versão e documentação de release; nenhuma regra de
+linguagem, CLI ou stdlib mudou em relação ao `dev` que já passou pelos PRs do ciclo.
+
+- `README.md` — **updated**: release atual 1.4.0, tabela de empacotamento e exemplo de
+  `--version`.
+- `docs/roadmap.md` — **updated**: 1.4.0 como release atual e a 1.5 como o compilador em
+  Loxia; F4 segue no Now.
+- `docs/i18n/en/changelog.md` — **updated**: seção 1.4.0 da página do site.
+- `docs/i18n/en/index.mdx` — **updated**: release atual e os destaques da 1.4.
+- `docs/tech/docs-index.md` e `loxia/_spec/index.json` — **updated** (gerado):
+  `loxia_version` 1.4.0.
+- `tools/docs_site.py` e `site/astro.config.mjs` — **updated**: rótulo "1.4 (current)".
+- `docs/spec/garantias.md`, `docs/spec/erros.md` e `docs/stdlib/*` — **no-change** (gerado):
+  `make docs-sync` reescreveu os blocos sem diff.
+
+As 10 candidatas do relatório de frescor vêm dos merges da véspera (#403, #405/#410, #406) e
+ficam para uma triagem própria, sem marcador: fechar o piso agora silenciaria páginas que
+não foram lidas.
