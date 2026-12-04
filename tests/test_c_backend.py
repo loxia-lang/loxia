@@ -171,8 +171,8 @@ def test_emit_c_e_deterministico(tmp_path: Path, toolchain: None) -> None:
     assert first.stdout == second.stdout == ""
 
 
-@pytest.mark.backend
-def test_emit_c_recusa_output_antes_do_s2(tmp_path: Path, toolchain: None) -> None:
+def test_emit_c_recusa_output_antes_do_s2(tmp_path: Path) -> None:
+    """`-o` sem emissor é recusa de argparse: roda no job Unit, sem toolchain."""
     program = _program(tmp_path)
 
     result = _cli("build", "--emit=c", "-o", str(tmp_path / "out.c"), str(program))
@@ -180,6 +180,20 @@ def test_emit_c_recusa_output_antes_do_s2(tmp_path: Path, toolchain: None) -> No
     assert result.returncode == 2
     assert "requires the C emitter (S2)" in result.stderr
     assert not (tmp_path / "out.c").exists()
+
+
+def test_emit_c_legado_recusa_output_e_debug(tmp_path: Path) -> None:
+    program = _program(tmp_path)
+    out = tmp_path / "out.c"
+
+    with_output = _cli("--emit=c", "-o", str(out), str(program))
+    with_debug = _cli("--emit=c", "--debug", str(program))
+
+    assert with_output.returncode == 2
+    assert "requires the C emitter (S2)" in with_output.stderr
+    assert with_debug.returncode == 2
+    assert "--debug is not supported by --emit=c yet" in with_debug.stderr
+    assert not out.exists()
 
 
 @pytest.mark.backend
