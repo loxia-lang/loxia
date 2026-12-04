@@ -2339,7 +2339,7 @@ parâmetros de G2 e da matriz de `cc`, e a superfície de `--emit=c` na S1.
 
 ## 2026-12-04 — F4/S2: ABI, emissor C11 e harness
 
-Intervalo: em andamento (sem commit ainda). A S2 ([#418](https://github.com/loxia-lang/loxia/issues/418))
+Intervalo: `bdab75d` (implementação) + o commit do ledger. A S2 ([#418](https://github.com/loxia-lang/loxia/issues/418))
 emite C11 para o subset declarado e entrega o harness de verificação; a emenda do ADR-0171
 re-baseliza o alvo de 30% (emissor THIR→C ≠ emissor ingênuo sobre IR).
 
