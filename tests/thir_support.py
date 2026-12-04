@@ -15,6 +15,7 @@ from loxia_core.execution.interpreter import Interpreter
 from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.stmt import Stmt
+from loxia_core.native_build import compiler_binary
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
 from loxia_core.semantics.thir_build import build_thir
@@ -28,14 +29,14 @@ def missing_toolchain() -> str | None:
     """Motivo da ausência da toolchain nativa, ou `None` se ela está completa.
 
     O probe é o mesmo do backend: llvmlite importável, um compilador C e `libgc` para
-    linkar. O compilador é resolvido pela regra do driver (`$CC` primeiro), não por um
+    linkar. O compilador vem da regra única do toolchain (`$CC` primeiro), não de um
     `cc` encontrado à parte: com `CC=/bin/false` o probe tem de falhar e o teste que
     depende do link tem de pular, em vez de falhar dentro do build. O resultado é
     memoizado: o harness e os testes chamam uma vez por processo.
     """
     if importlib.util.find_spec("llvmlite") is None:
         return "llvmlite não instalado; rode `uv sync --extra llvm`"
-    compiler = _compiler()
+    compiler = compiler_binary()
     if compiler is None:
         return "nenhum compilador C encontrado (cc, clang ou gcc)"
     with tempfile.TemporaryDirectory() as directory:
@@ -58,17 +59,6 @@ def missing_toolchain() -> str | None:
         if not binary.exists():
             return f"o compilador C '{compiler}' não produziu o probe; ajuste $CC"
     return None
-
-
-def _compiler() -> str | None:
-    """Compilador C com a mesma regra do driver: `$CC`, depois cc/clang/gcc."""
-    from loxia_core.backend.driver import _compiler as driver_compiler
-    from loxia_core.backend.lower_model import BackendError
-
-    try:
-        return driver_compiler()
-    except BackendError:
-        return None
 
 
 def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], Checker]:

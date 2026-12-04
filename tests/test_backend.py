@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from loxia.engine import Loxia
+from loxia_core.native_build import compiler_binary
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE, PENDING
 from tests.inprocess import Result, run_cli
 from tests.runner import missing_requirements, parse_expectations, requirements
@@ -53,7 +54,7 @@ def _requires_rust(case: str) -> bool:
 _MISSING_BACKEND: str | None = None
 if importlib.util.find_spec("llvmlite") is None:
     _MISSING_BACKEND = "llvmlite não instalado; rode `uv sync --extra llvm`"
-elif not any(shutil.which(candidate) for candidate in ("cc", "clang", "gcc")):
+elif compiler_binary() is None:
     _MISSING_BACKEND = "nenhum compilador C encontrado (cc, clang ou gcc)"
 
 if _MISSING_BACKEND is not None:
@@ -71,7 +72,7 @@ def _libgc_missing() -> bool:
     """
     if os.environ.get("LOX_REQUIRE_LLVM") == "1":
         return False
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = compiler_binary()
     if compiler is None:
         return True
     with tempfile.TemporaryDirectory() as directory:
@@ -1218,7 +1219,7 @@ int main(void) {
 """,
         encoding="utf-8",
     )
-    compiler = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    compiler = compiler_binary()
     assert compiler is not None
     # Import tardio: `llvmlite` é opcional e o módulo só é coletado com o extra.
     from loxia_core.backend.driver import RUNTIME_SOURCES

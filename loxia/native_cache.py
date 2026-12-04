@@ -28,13 +28,14 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from loxia_core.native_build import compiler_binary
 
 DEFAULT_MAX_BYTES = 1024**3
 MIN_SIZE_BYTES = 1024**2
@@ -147,15 +148,8 @@ def toolchain_fingerprint() -> str:
 
 
 def _compiler() -> str:
-    """Mesma escolha do driver: `$CC`, depois cc/clang/gcc (fallback: `cc`)."""
-    configured = os.environ.get("CC")
-    if configured:
-        return configured
-    for candidate in ("cc", "clang", "gcc"):
-        found = shutil.which(candidate)
-        if found is not None:
-            return found
-    return "cc"
+    """Mesma escolha do driver, com fallback para `cc` na identidade do cache."""
+    return compiler_binary() or "cc"
 
 
 def _compiler_version(compiler: str) -> str:
