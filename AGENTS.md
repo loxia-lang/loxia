@@ -214,7 +214,7 @@ diagnostics are not colored (the tree is the oracle). Nothing falls back.
 uv run main.py                  # REPL
 uv run main.py script.lx        # run a script (compiles; --interpret = THIR eval)
 uv run python -m loxia          # same, via package
-uv run main.py --version        # loxia 1.3.0
+uv run main.py --version        # loxia 1.4.0
 uv run main.py --dump-ast s.lx  # AST as S-expression, no execution
 uv run main.py --check s.lx     # type check (does not run)
 uv run main.py --debug s.lx     # check Int overflow at runtime
