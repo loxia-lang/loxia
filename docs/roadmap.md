@@ -65,11 +65,14 @@ issue.
    A **S1** foi entregue em 2026-12-04 ([#417](https://github.com/loxia-lang/loxia/issues/417),
    PR [#420](https://github.com/loxia-lang/loxia/pull/420)): payload THIR v1 canônico, driver,
    cache do compilador e `build --emit=c` recusando todo módulo com `E4001`. A **S2**
-   ([#418](https://github.com/loxia-lang/loxia/issues/418)) está em PR: ABI gerada do header,
-   modelo/writer C11, subset declarado e o harness de verificação. A medição está no ledger
-   (`make c-coverage`): 142/430 idênticos = 38 emitidos (36 diferenciais + 2 PENDING) + 104
-   de front-end, 17/31 construtos,
-   0 divergências; o alvo de 30% **emitido** migra para S3/S4 (emenda do ADR-0171). O
+   ([#418](https://github.com/loxia-lang/loxia/issues/418)) entregou a ABI gerada do header,
+   o modelo/writer C11, o subset declarado e o harness de verificação. A **S3**
+   ([#425](https://github.com/loxia-lang/loxia/issues/425)) está em PR: interpolação,
+   ternário, optionais/união/`Any`, `Bytes` pelo namespace estreito e panics `R1009` no C.
+   A medição está no ledger (`make c-coverage`): 156/434 idênticos = 52 emitidos (50
+   diferenciais + 2 PENDING) + 104 de front-end, 21/31 construtos,
+   0 divergências; o alvo de 30% **emitido** migra para S4 (emenda do ADR-0171). Os casos
+   S3 que também dependem de S4/S5 estão declarados como bloqueados na issue. O
    compilador vira o default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):

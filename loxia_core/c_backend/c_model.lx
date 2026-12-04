@@ -61,6 +61,9 @@ class CFunction {
   val ret: CType
   val params: String
   val decls: List[CDecl]
+  # Locais declarados e nunca lidos: `(void)name;` no preâmbulo (senão as flags
+  # estritas pegam `-Wunused-but-set-variable`).
+  val uses: List[String]
   val blocks: List[CBlock]
 
   fn init(name: String, ret: CType, params: String) {
@@ -68,6 +71,7 @@ class CFunction {
     this.ret = ret
     this.params = params
     this.decls = []
+    this.uses = []
     this.blocks = []
     this.blocks.push(CBlock("entry"))
   }

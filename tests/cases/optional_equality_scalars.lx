@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Igualdade de optionais escalares de referência (String?/Bytes?) sem containers.
+
+val a: String? = nil
+val b: String? = "x"
+val c: String? = nil
+print(a == "x")  # expect: false
+print(a != "x")  # expect: true
+print(a == b)    # expect: false
+print(a == c)    # expect: true
+print(a == nil)  # expect: true
+print(b == "x")  # expect: true
+print(b == nil)  # expect: false
+
+val d: Bytes? = nil
+print(d == Bytes.fromText("x"))  # expect: false
+print(d == nil)                  # expect: true
+val e: Bytes? = Bytes.fromText("x")
+print(e == Bytes.fromText("x"))  # expect: true
+print(e == nil)                  # expect: false

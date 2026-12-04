@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Ternário sem funções: aninhamento, efeitos colaterais e tipo fundido com nil.
+
+val n = 5
+print((1 if n > 0 else 2))                             # expect: 1
+print((0 if n < 0 else 3))                             # expect: 3
+print(("A" if 0 else "B"))                             # expect: A
+print((false if n == 5 else true))                     # expect: false
+print((1 if true else 2 if false else 3))              # expect: 1
+print(((1 if false else 2) if true else 3))            # expect: 2
+print(((1 if true else 0) and (10 if false else 20)))  # expect: 20
+
+# Efeitos: só o ramo escolhido roda, e a ordem é a do fonte.
+var x = 0
+val y = (x = 1) if true else (x = 2)
+print(x)                      # expect: 1
+print(y)                      # expect: 1
+print((nil if true else 1))   # expect: nil
+print((1 if false else nil))  # expect: nil

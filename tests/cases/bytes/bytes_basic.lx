@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Bytes: construção do namespace, impressão, len, igualdade, interpolação e `Bytes?`.
+
+val a = Bytes.fromText("é")
+val b = Bytes.empty()
+print(a)                         # expect: 0xc3a9
+print(b)                         # expect: 0x
+print(len(a))                    # expect: 2
+print(len(b))                    # expect: 0
+print(a == Bytes.fromText("é"))  # expect: true
+print(a == b)                    # expect: false
+print(a != b)                    # expect: true
+print(str(a))                    # expect: 0xc3a9
+print("valor: ${a}")             # expect: valor: 0xc3a9
+
+var maybe: Bytes? = nil
+print(maybe)         # expect: nil
+print(maybe == nil)  # expect: true
+maybe = a
+print(maybe) # expect: 0xc3a9
