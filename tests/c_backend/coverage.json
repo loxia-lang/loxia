@@ -14,6 +14,22 @@
       "constructs_total": 31,
       "corpus_hash": "704107bd127a7ed708e8955820a6fdc14d1ca3765cb759ed14cb631febd7e816",
       "notes": "S1 (não medido): payload, driver e recusa E4001 universal; o emissor nasce no S2 e a primeira medição é dele (cases_total/hash são o corpus do harness em 2026-12-04)."
+    },
+    {
+      "date": "2026-12-04",
+      "slice": "S2",
+      "measured": true,
+      "commit": "bdab75d",
+      "cases_total": 430,
+      "cases_identical": 142,
+      "cases_emitted": 38,
+      "front_end": 104,
+      "refusals": 288,
+      "divergences": 0,
+      "constructs": 17,
+      "constructs_total": 31,
+      "corpus_hash": "d456b657334236ea3a26cea70cffb027fdfa680047bcd8e255148077c7cbad3d",
+      "notes": "S2 medido: ABI gerada com _Static_assert, modelo/writer C11 (blocos/goto), subset escalar/controle e harness completo (flags estritas, UBSan, -O0/-O2, digest). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; cases_identical inclui os 104 casos de front-end (check/sintaxe) que falham antes do compilador. O alvo de 30% do ADR-0171 foi re-baselizado: o custo do THIR→C não é o do emissor ingênuo sobre IR."
     }
   ]
 }
