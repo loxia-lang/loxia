@@ -13,7 +13,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S1)
+## What exists today (S1, delivered in #420)
 
 | Piece | Where | State |
 | --- | --- | --- |
