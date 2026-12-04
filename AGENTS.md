@@ -93,6 +93,12 @@ explicit oracle; [ADR-0168](docs/adr/0168-g3-interpretar-e-o-avaliador-thir.md))
 asks for a feature on the frozen surface is triaged as regression/hardening, F5–F6 rescope, or
 closed with a justification (ADR-0167 amendment, 2026-12-02).
 
+**Freeze (F4/G3)** ([ADR-0173](docs/adr/0173-congelamento-do-backend-no-g3.md)): the Python
+lowering and driver (`loxia_core/backend/**`) freeze at G3 as the reference emitter for
+language ≤ 1.4, under the same rule. From G3 `build`/`run` compile every 1.4 program with the
+Loxia compiler — the corpus is parity evidence, never a whitelist — and an unsupported node is
+the explicit `E4001`; `--emit=ll` survives as an inspection artifact until G5.
+
 **Admission gate** (needs all four): does not violate I1–I4 · fits semantics the LLVM backend
 can reproduce (or comes with a verifiable plan) · the absence genuinely hurts (not symmetry
 with another language) · ships with a test that polices it. A feature that only buys surface
@@ -131,6 +137,7 @@ source .lx
 | `loxia_core/diagnostics/` | `errors`, `error_reporter` |
 | `loxia_core/loader/` | module loader (`import a.b` → `a/b.lx`), cycles (ADR-0073) |
 | `loxia_core/backend/` | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) |
+| `loxia_core/c_backend/` | F4 compiler written in Loxia: THIR → C11 text, built and cached like `thir_eval` (ADR-0171) |
 | `loxia/` | CLI, engine, LSP, MCP, formatter, test runner, docgen (tooling layer) |
 
 **Layer rule** (policed by `tests/test_package_layers.py`): `diagnostics` and `frontend` are
@@ -227,6 +234,7 @@ make smoke-backend              # one case per level, real-process path (~5 s)
 make check                      # full gate: lint + format + types + tests (~30 s)
 make check-serial               # same gate serial (investigate a failure)
 make check-fast                 # local loop: lint + format + types + tests + backend smoke
+make c-coverage                 # F4 compiler coverage ledger (tests/c_backend/coverage.json)
 make bench                      # benchmarks vs baseline
 uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
@@ -480,7 +488,8 @@ Loadable procedures (`.dsh/skills/`), for specific tasks:
 Automation:
 
 - `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
-  `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`.
+  `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`,
+  `c-coverage`.
   `regen` is the single entry point for every generated artifact; a new writer is added to
   it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.

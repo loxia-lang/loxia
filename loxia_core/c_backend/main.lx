@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4 compiler (ADR-0171): reads a THIR v1 payload and emits C11 text for `$CC`.
+#
+# This file is the compiler's entry point. It has no source parser: `args()` is
+# `[--diagnostics FORMAT] [--diagnostics-file PATH] PAYLOAD`, the notes of the THIR eval
+# (ADR-0157) applied to the compiler. Stdout/stderr belong to the compiler diagnostics,
+# never to the payload.
+#
+# S1 (payload and driver) validates the envelope and refuses **every** module with `E4001`
+# (`not supported by the backend yet`); the emitter lands in S2 and grows per slice. There
+# is no fallback to the Python backend: an unsupported node is always an explicit refusal
+# (ADR-0171 §4, ADR-0173 §3).
+import std.fs as fs
+import std.json as json
+
+from errors import Diagnostics, abort
+from payload import field, intField, kindOf, textField
+
+# The schema the compiler reads. A payload from another schema is `E4002` (contract),
+# never a best-effort decode: THIR v1 is frozen (ADR-0154, #389).
+val THIR_SCHEMA_VERSION = 1
+
+fn start() -> Nil {
+  val argv = args()
+  var format = "human"
+  var diagnosticsFile = ""
+  var index = 0
+  var parsing = true
+  # Internal diagnostics flags come before the payload and are not program args.
+  while parsing and index < len(argv) {
+    val argument = textField(argv[index])
+    if argument == "--diagnostics" and index + 1 < len(argv) {
+      format = textField(argv[index + 1])
+      index = index + 2
+    } elif argument == "--diagnostics-file" and index + 1 < len(argv) {
+      diagnosticsFile = textField(argv[index + 1])
+      index = index + 2
+    } else {
+      parsing = false
+    }
+  }
+  val diagnostics = Diagnostics(format, diagnosticsFile)
+  diagnostics.begin()
+  if len(argv) <= index {
+    abort(diagnostics, "E4002", "the C compiler needs a THIR payload path.")
+    return
+  }
+  val path = textField(argv[index])
+  val text = match fs.readText(path) {
+    Result.Ok(value) => value
+    Result.Err(_error) => ""
+  }
+  if len(text) == 0 {
+    abort(diagnostics, "E4002", "cannot read the THIR payload.")
+    return
+  }
+  val parsed = json.parseResult(text)
+  if not json.isOk(parsed) {
+    abort(diagnostics, "E4002", "invalid THIR payload: ${json.error(parsed) ?? "?"}")
+    return
+  }
+  val module = json.value(parsed)
+  if not (module is Map[String, Any]) {
+    abort(diagnostics, "E4002", "THIR payload must be a JSON object.")
+    return
+  }
+  val root = module as Map[String, Any]
+  if kindOf(root) != "TModule" {
+    abort(diagnostics, "E4002", "THIR payload does not describe a TModule.")
+    return
+  }
+  val schema = intField(field(root, "schema_version"))
+  if schema != THIR_SCHEMA_VERSION {
+    abort(
+      diagnostics,
+      "E4002",
+      "unsupported THIR schema_version ${schema} (expected ${THIR_SCHEMA_VERSION}).",
+    )
+    return
+  }
+  # S1 reads the contract end to end (envelope, schema, module) and refuses to emit.
+  # The refusal is the declared gap, not a divergence: the emitter starts at S2.
+  diagnostics.report("E4001", "backend", "not supported by the backend yet.", "", 0, 0, nil)
+  os.exit(65)
+}
+
+start()

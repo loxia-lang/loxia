@@ -45,3 +45,8 @@ def thir_eval_dir() -> Path:
     resolução é a mesma nos dois casos: o diretório do módulo, sem force-include.
     """
     return Path(__file__).resolve().parent / "thir_eval"
+
+
+def c_backend_dir() -> Path:
+    """Fontes do compilador F4 em Loxia (ADR-0171), no pacote em dev e no wheel."""
+    return Path(__file__).resolve().parent / "c_backend"

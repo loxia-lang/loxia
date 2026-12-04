@@ -331,15 +331,21 @@ def _add_build_options(container: argparse._ActionsContainer, *, default_emit: b
     if default_emit:
         container.add_argument(
             "--emit",
-            choices=("ll", "obj", "exe", "thir"),
+            choices=("ll", "obj", "exe", "thir", "c"),
             default="exe",
-            help="tipo de saída (default: exe; thir: THIR serializado, sem link)",
+            help=(
+                "tipo de saída (default: exe; thir: THIR serializado, sem link; "
+                "c: C11 do compilador em Loxia)"
+            ),
         )
     else:
         container.add_argument(
             "--emit",
-            choices=("ll", "obj", "exe"),
-            help="compila para código nativo (ll: IR textual, obj: .o, exe: binário)",
+            choices=("ll", "obj", "exe", "c"),
+            help=(
+                "compila para código nativo (ll: IR textual, obj: .o, exe: binário, "
+                "c: C11 do compilador em Loxia)"
+            ),
         )
     container.add_argument("-o", "--output", help="caminho de saída do build")
     container.add_argument(
@@ -471,8 +477,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     mode.add_argument(
         "--emit",
-        choices=("ll", "obj", "exe"),
-        help="compila para código nativo (ll: IR textual, obj: .o, exe: binário)",
+        choices=("ll", "obj", "exe", "c"),
+        help=(
+            "compila para código nativo (ll: IR textual, obj: .o, exe: binário, "
+            "c: C11 do compilador em Loxia)"
+        ),
     )
     parser.add_argument(
         "--gradual",

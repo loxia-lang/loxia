@@ -87,6 +87,17 @@ mutually recursive `eval`/`exec`/`call`; types live outside the cycle (ADR-0164/
 `tests/test_thir_eval_structure.py` polices this and the source must pass the strict
 check (`make check` builds it).
 
+## F4 compiler sources
+
+`loxia_core/c_backend/` is the compiler written in Loxia (ADR-0171/ADR-0173), built by
+`loxia/c_backend.py` with the Python backend (stage0) and cached by the compiler's own
+closure. `main.lx` is the entry: it reads the THIR v1 payload through `payload.lx` (the
+total accessors leaf), validates the envelope/schema and refuses with `E4001`/`E4002`
+through `errors.lx` (the same diagnostics channel shape as the evaluator). There is no
+source parser and no fallback; the C emitter grows per slice (S2+) and the state lives in
+[`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) + [`../tests/c_backend/coverage.json`](../tests/c_backend/coverage.json) (`make c-coverage`). A slice
+that lands updates both.
+
 ## Before you finish
 
 `make check-fast` green, plus the layer test. If you touched semantics, the spec and an ADR

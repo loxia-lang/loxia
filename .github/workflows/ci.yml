@@ -125,6 +125,36 @@ jobs:
           LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
         run: make coverage-ratchet-backend
 
+  c-surface:
+    name: C surface (${{ matrix.label }})
+    # A matriz de `cc` da F4 (ADR-0171/ADR-0173): gcc 11 e clang 14 são as versões mínimas;
+    # as últimas entram para pegar warning/regressão cedo. Hoje o job constrói o compilador
+    # em Loxia (stage0) e roda o pipe da S1; o S2 acrescenta as flags estritas
+    # (-Wall -Wextra -Wconversion -Werror) sobre o C gerado.
+    runs-on: ubuntu-${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: "22.04", label: "gcc 11", cc: gcc }
+          - { os: "22.04", label: "clang 14", cc: clang }
+          - { os: "latest", label: "gcc latest", cc: gcc }
+          - { os: "latest", label: "clang latest", cc: clang }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC and ${{ matrix.cc }}
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev ${{ matrix.cc }}
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: F4 compiler pipe on ${{ matrix.label }}
+        env:
+          CC: ${{ matrix.cc }}
+          LOX_REQUIRE_LLVM: "1"
+        run: uv run pytest tests/test_c_backend.py -q
+
   thir-eval-smoke:
     name: THIR eval smoke
     runs-on: ubuntu-latest
@@ -244,7 +274,7 @@ jobs:
     name: CI success
     if: always()
     needs:
-      [lint, typecheck, unit, backend, thir-eval-smoke, docs, site, package, commits, dogfood]
+      [lint, typecheck, unit, backend, c-surface, thir-eval-smoke, docs, site, package, commits, dogfood]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs

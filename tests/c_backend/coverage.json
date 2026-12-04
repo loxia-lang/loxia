@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "date": "2026-12-04",
+      "slice": "S1",
+      "commit": "",
+      "cases_total": 393,
+      "cases_identical": 0,
+      "refusals": 393,
+      "divergences": 0,
+      "constructs": 0,
+      "constructs_total": 31,
+      "notes": "payload, driver, cache e recusa E4001: nenhum caso é emitido ainda (o emissor nasce no S2)."
+    }
+  ]
+}

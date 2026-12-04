@@ -47,6 +47,16 @@ def test_wheel_instala_fora_do_repo_e_roda_stdlib(tmp_path: Path) -> None:
         assert any(name.endswith(f"loxia_core/thir_eval/{module}") for name in names), (
             f"wheel is missing thir_eval/{module}"
         )
+    # O compilador F4 é fonte Loxia dentro do pacote (ADR-0171): sem qualquer módulo o
+    # `build --emit=c` quebra fora do clone, e o driver o constrói com o backend Python.
+    compiler_sources = sorted(
+        path.name for path in (ROOT / "loxia_core" / "c_backend").glob("*.lx")
+    )
+    assert compiler_sources, "no F4 compiler sources found"
+    for module in compiler_sources:
+        assert any(name.endswith(f"loxia_core/c_backend/{module}") for name in names), (
+            f"wheel is missing c_backend/{module}"
+        )
     assert any(name.endswith("loxia_core/runtime/lox_runtime.h") for name in names)
     assert any(name.endswith("loxia_core/runtime/kernel.c") for name in names)
     # Módulo embutido e fontes do crate (ADR-0126/0131): sem eles o `import regex`
