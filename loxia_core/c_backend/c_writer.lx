@@ -44,8 +44,8 @@ fn render(module: CModule) -> String {
   for string in module.strings {
     lines.push("static const char ${string.dataName}[] = ${string.data};")
     lines.push(
-      "static LoxStr ${string.name} = { INT64_C(${string.byteLen}), "
-        + "INT64_C(${string.cpLen}), ${string.dataName}, NULL, UINT64_C(0), NULL, NULL };",
+      "static LoxStr ${string.name} = { INT64_C(${string.byteLen}), " +
+        "INT64_C(${string.cpLen}), ${string.dataName}, NULL, UINT64_C(0), NULL, NULL };",
     )
     lines.push("")
   }

@@ -419,7 +419,9 @@ fn emitConst(node: Any, state: EmitState) -> CValue {
     val text = textField(value)
     val name = "s${state.strings}"
     state.strings = state.strings + 1
-    state.module.strings.push(CString(name, "${name}_data", escapeCString(text), utf8.byteLen(text), len(text)))
+    state.module.strings.push(
+      CString(name, "${name}_data", escapeCString(text), utf8.byteLen(text), len(text)),
+    )
     return CValue(ty, "&${name}", false)
   }
   refuse(state.diagnostics, node)
@@ -475,11 +477,7 @@ fn emitUnary(node: Any, state: EmitState) -> CValue {
         emitLine(state, "${name} = lox_int_neg_checked(${operand.text}, ${line}, ${column});")
         return CValue(intType(), name, false)
       }
-      return CValue(
-        intType(),
-        "(int64_t)(UINT64_C(0) - (uint64_t)(${operand.text}))",
-        false,
-      )
+      return CValue(intType(), "(int64_t)(UINT64_C(0) - (uint64_t)(${operand.text}))", false)
     }
     if operand.ty.cName == "double" {
       return CValue(floatType(), "(-(${operand.text}))", false)
@@ -513,7 +511,10 @@ fn intBinary(
   if operator == "PLUS" {
     if debug {
       val name = newTemp(state, intType())
-      emitLine(state, "${name} = lox_int_add_checked(${left.text}, ${right.text}, ${line}, ${column});")
+      emitLine(
+        state,
+        "${name} = lox_int_add_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
       return CValue(intType(), name, false)
     }
     return CValue(
@@ -525,7 +526,10 @@ fn intBinary(
   if operator == "MINUS" {
     if debug {
       val name = newTemp(state, intType())
-      emitLine(state, "${name} = lox_int_sub_checked(${left.text}, ${right.text}, ${line}, ${column});")
+      emitLine(
+        state,
+        "${name} = lox_int_sub_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
       return CValue(intType(), name, false)
     }
     return CValue(
@@ -537,7 +541,10 @@ fn intBinary(
   if operator == "STAR" {
     if debug {
       val name = newTemp(state, intType())
-      emitLine(state, "${name} = lox_int_mul_checked(${left.text}, ${right.text}, ${line}, ${column});")
+      emitLine(
+        state,
+        "${name} = lox_int_mul_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
       return CValue(intType(), name, false)
     }
     return CValue(
@@ -633,11 +640,7 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
     return CValue(boolType(), "(${left.text} ${cOperator} ${right.text})", false)
   }
   if isNumeric(left.ty) and isNumeric(right.ty) {
-    return CValue(
-      boolType(),
-      "(${toFloat(left)} ${cOperator} ${toFloat(right)})",
-      false,
-    )
+    return CValue(boolType(), "(${toFloat(left)} ${cOperator} ${toFloat(right)})", false)
   }
   if left.ty.cName == "LoxStr *" and right.ty.cName == "LoxStr *" {
     return CValue(
@@ -692,10 +695,14 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     val name = newTemp(state, floatType())
-    emitLine(state, "${name} = lox_float_div(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});")
+    emitLine(
+      state,
+      "${name} = lox_float_div(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});",
+    )
     return CValue(floatType(), name, false)
   }
-  if operator == "SLASH_SLASH" and not (left.ty.cName == "int64_t" and right.ty.cName == "int64_t") {
+  if operator == "SLASH_SLASH" and
+    not (left.ty.cName == "int64_t" and right.ty.cName == "int64_t") {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
@@ -703,7 +710,10 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
     if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
       return equality(operator, left, right, state)
     }
-    if operator == "LESS" or operator == "LESS_EQUAL" or operator == "GREATER" or operator == "GREATER_EQUAL" {
+    if operator == "LESS" or
+      operator == "LESS_EQUAL" or
+      operator == "GREATER" or
+      operator == "GREATER_EQUAL" {
       return comparison(operator, left, right, state)
     }
     return intBinary(operator, left, right, line, column, state.debug, state)
@@ -712,7 +722,10 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
     if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
       return equality(operator, left, right, state)
     }
-    if operator == "LESS" or operator == "LESS_EQUAL" or operator == "GREATER" or operator == "GREATER_EQUAL" {
+    if operator == "LESS" or
+      operator == "LESS_EQUAL" or
+      operator == "GREATER" or
+      operator == "GREATER_EQUAL" {
       return comparison(operator, left, right, state)
     }
     if operator == "PLUS" {
@@ -726,19 +739,28 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
     }
     if operator == "PERCENT" {
       val name = newTemp(state, floatType())
-      emitLine(state, "${name} = lox_float_mod(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});")
+      emitLine(
+        state,
+        "${name} = lox_float_mod(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});",
+      )
       return CValue(floatType(), name, false)
     }
     if operator == "STAR_STAR" {
       val name = newTemp(state, floatType())
-      emitLine(state, "${name} = lox_float_pow(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});")
+      emitLine(
+        state,
+        "${name} = lox_float_pow(${toFloat(left)}, ${toFloat(right)}, ${line}, ${column});",
+      )
       return CValue(floatType(), name, false)
     }
   }
   if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
     return equality(operator, left, right, state)
   }
-  if operator == "LESS" or operator == "LESS_EQUAL" or operator == "GREATER" or operator == "GREATER_EQUAL" {
+  if operator == "LESS" or
+    operator == "LESS_EQUAL" or
+    operator == "GREATER" or
+    operator == "GREATER_EQUAL" {
     return comparison(operator, left, right, state)
   }
   refuse(state.diagnostics, node)
