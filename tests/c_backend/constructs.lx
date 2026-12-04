@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4/S2 construct fixture (not part of the golden corpus).
+#
+# Exercises the 17 emitter constructs of S2. `tests/test_c_backend_harness.py` runs it
+# against the tree oracle and validates the `# construct:` markers against
+# `S2_CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
+# Keep it deterministic and inside the declared subset.
+#
+# construct: module
+
+# construct: global
+var g = 1
+
+# construct: const-nil
+print(nil)
+# construct: const-bool
+print(true)
+print(false)
+# construct: const-int
+print(1)
+# construct: const-float
+print(1.5)
+# construct: const-string
+print("texto")
+
+# construct: unary
+print(-7)
+print(not false)
+
+# construct: arithmetic
+print(1 + 2 * 3)
+print(7 // 2)
+print(7 % 2)
+print(2 ** 10)
+print(6 & 3)
+print(1 << 4)
+print(7 / 2)
+print("a" + "b")
+
+# construct: comparison
+print(1 < 2)
+# construct: equality
+print(1 == 1)
+
+# construct: logical
+# O lado direito tem efeito: se o emissor avaliar os dois lados, `side`/`other` mudam e
+# o stdout diverge do oráculo (curto-circuito observável).
+var side = false
+print(false and (side = true))
+print(side)
+var other = true
+print(true or (other = false))
+print(other)
+print(1 and 2)
+print(1 or 2)
+print(true and false)
+print(false or true)
+
+# construct: native-call
+print(len("abc"))
+print(str(1.5))
+
+# construct: control
+if g > 0 {
+  print("positive")
+} else {
+  print("non-positive")
+}
+
+var i = 0
+while i < 3 {
+  print(i)
+  i = i + 1
+}
+
+# construct: local
+{
+  var local = 42
+  print(local)
+}
+
+# construct: assign
+g = g + 1
+print(g)
+
+# construct: discard
+1 + 2

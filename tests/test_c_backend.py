@@ -66,33 +66,40 @@ def _program(tmp_path: Path) -> Path:
     return program
 
 
+def _class_program(tmp_path: Path) -> Path:
+    program = tmp_path / "prog.lx"
+    program.write_text("class A {}\nprint(1)\n", encoding="utf-8")
+    return program
+
+
 @pytest.mark.backend
-def test_emit_c_recusa_todo_modulo_com_e4001(tmp_path: Path, toolchain: None) -> None:
-    program = _program(tmp_path)
+def test_emit_c_recusa_no_fora_do_subset_com_site(tmp_path: Path, toolchain: None) -> None:
+    program = _class_program(tmp_path)
 
     result = _cli("build", "--emit=c", str(program))
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert result.stderr == "error[E4001]: not supported by the backend yet.\n"
-    # A S1 não escreve C: nenhum artefato nasce de uma recusa.
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:1:1:" in result.stderr
+    # Uma recusa não escreve C: nenhum artefato nasce dela.
     assert not (tmp_path / "prog.c").exists()
 
 
 @pytest.mark.backend
 def test_emit_c_legado_tambem_recusa(tmp_path: Path, toolchain: None) -> None:
     """O modo compatível (`loxia --emit=c prog.lx`) roteia para o mesmo caminho."""
-    program = _program(tmp_path)
+    program = _class_program(tmp_path)
 
     result = _cli("--emit=c", str(program))
 
     assert result.returncode == 65
-    assert result.stderr == "error[E4001]: not supported by the backend yet.\n"
+    assert "error[E4001]" in result.stderr
 
 
 @pytest.mark.backend
-def test_emit_c_json_tem_envelope_v2_e_sem_span(tmp_path: Path, toolchain: None) -> None:
-    program = _program(tmp_path)
+def test_emit_c_json_tem_envelope_v2_e_span(tmp_path: Path, toolchain: None) -> None:
+    program = _class_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--json", str(program))
 
@@ -106,12 +113,12 @@ def test_emit_c_json_tem_envelope_v2_e_sem_span(tmp_path: Path, toolchain: None)
     (diagnostic,) = envelope["diagnostics"]
     assert diagnostic["code"] == "E4001"
     assert diagnostic["phase"] == "backend"
-    assert diagnostic["span"] is None
+    assert diagnostic["span"] is not None
 
 
 @pytest.mark.backend
 def test_emit_c_json_lines_tem_os_tres_eventos(tmp_path: Path, toolchain: None) -> None:
-    program = _program(tmp_path)
+    program = _class_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--json-lines", str(program))
 
@@ -125,12 +132,13 @@ def test_emit_c_json_lines_tem_os_tres_eventos(tmp_path: Path, toolchain: None) 
 
 @pytest.mark.backend
 def test_emit_c_short_nao_imprime_help(tmp_path: Path, toolchain: None) -> None:
-    program = _program(tmp_path)
+    program = _class_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--error-format=short", str(program))
 
     assert result.returncode == 65
-    assert result.stderr == "error[E4001]: not supported by the backend yet.\n"
+    assert "error[E4001]" in result.stderr
+    assert "help:" not in result.stderr
 
 
 @pytest.mark.backend
@@ -145,6 +153,16 @@ def test_falha_do_stage0_mantem_o_canal_json(tmp_path: Path, toolchain: None) ->
     assert envelope["success"] is False
     assert envelope["diagnostics"], "the stage0 failure must reach the envelope"
     assert envelope["diagnostics"][0]["code"].startswith("E4")
+
+
+def test_runtime_flags_do_harness_sao_publicas() -> None:
+    from loxia_core.backend import driver
+
+    flags = driver.runtime_flags()
+
+    assert "-O2" in flags
+    assert "-std=c11" in flags
+    assert any(flag.startswith("-DLOX_GC_MAX_HEAP_BYTES=") for flag in flags)
 
 
 def test_recusa_de_check_vem_antes_do_compilador(tmp_path: Path) -> None:
@@ -163,37 +181,55 @@ def test_recusa_de_check_vem_antes_do_compilador(tmp_path: Path) -> None:
 def test_emit_c_e_deterministico(tmp_path: Path, toolchain: None) -> None:
     program = _program(tmp_path)
 
-    first = _cli("build", "--emit=c", "--json", str(program))
-    second = _cli("build", "--emit=c", "--json", str(program))
+    first = _cli("build", "--emit=c", str(program))
+    second = _cli("build", "--emit=c", str(program))
 
-    assert first.returncode == second.returncode == 65
-    assert first.stderr == second.stderr
-    assert first.stdout == second.stdout == ""
+    assert first.returncode == second.returncode == 0
+    assert first.stderr == second.stderr == ""
+    assert first.stdout == second.stdout
+    assert "lox_print_int" in first.stdout
 
 
-def test_emit_c_recusa_output_antes_do_s2(tmp_path: Path) -> None:
-    """`-o` sem emissor é recusa de argparse: roda no job Unit, sem toolchain."""
+@pytest.mark.backend
+def test_emit_c_recusa_com_output_nao_cria_arquivo(tmp_path: Path, toolchain: None) -> None:
+    program = _class_program(tmp_path)
+    out = tmp_path / "out.c"
+
+    result = _cli("build", "--emit=c", "-o", str(out), str(program))
+
+    assert result.returncode == 65
+    assert "E4001" in result.stderr
+    assert not out.exists()
+
+
+@pytest.mark.backend
+def test_emit_c_output_grava_arquivo(tmp_path: Path, toolchain: None) -> None:
     program = _program(tmp_path)
+    out = tmp_path / "out.c"
 
-    result = _cli("build", "--emit=c", "-o", str(tmp_path / "out.c"), str(program))
+    result = _cli("build", "--emit=c", "-o", str(out), str(program))
 
-    assert result.returncode == 2
-    assert "requires the C emitter (S2)" in result.stderr
-    assert not (tmp_path / "out.c").exists()
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert out.exists()
+    assert "int main(" in out.read_text(encoding="utf-8")
+    assert "lox_print_int" in out.read_text(encoding="utf-8")
 
 
-def test_emit_c_legado_recusa_output_e_debug(tmp_path: Path) -> None:
-    program = _program(tmp_path)
+@pytest.mark.backend
+def test_emit_c_legado_aceita_output_e_debug(tmp_path: Path, toolchain: None) -> None:
+    """As flags do legado seguem o mesmo caminho; `--debug` vira o helper checado."""
+    program = tmp_path / "prog.lx"
+    program.write_text("var x = 1\nprint(x + 1)\n", encoding="utf-8")
     out = tmp_path / "out.c"
 
     with_output = _cli("--emit=c", "-o", str(out), str(program))
     with_debug = _cli("--emit=c", "--debug", str(program))
 
-    assert with_output.returncode == 2
-    assert "requires the C emitter (S2)" in with_output.stderr
-    assert with_debug.returncode == 2
-    assert "--debug is not supported by --emit=c yet" in with_debug.stderr
-    assert not out.exists()
+    assert with_output.returncode == 0
+    assert out.exists()
+    assert with_debug.returncode == 0
+    assert "lox_int_add_checked" in with_debug.stdout
 
 
 @pytest.mark.backend
@@ -212,8 +248,9 @@ def test_payload_contrato_e4002(tmp_path: Path, toolchain: None) -> None:
     for name, text in cases.items():
         payload = tmp_path / f"{name}.json"
         payload.write_text(text, encoding="utf-8")
+        output = tmp_path / f"{name}.c"
         result = subprocess.run(
-            [str(binary), str(payload)],
+            [str(binary), "--out", str(output), str(payload)],
             capture_output=True,
             text=True,
             timeout=60,
@@ -224,15 +261,112 @@ def test_payload_contrato_e4002(tmp_path: Path, toolchain: None) -> None:
         assert "Traceback" not in result.stderr
 
 
+def _raw_payload(statements: list[dict[str, object]]) -> str:
+    return json.dumps(
+        {
+            "k": "TModule",
+            "schema_version": 1,
+            "source_path": "p.lx",
+            "statements": statements,
+            "decls": [],
+            "instances": [],
+            "type_aliases": [],
+            "entry": None,
+        }
+    )
+
+
+def _span() -> dict[str, object]:
+    return {
+        "file": "p.lx",
+        "start": {"line": 1, "column": 1, "offset": 0},
+        "end": {"line": 1, "column": 2, "offset": 1},
+    }
+
+
+@pytest.mark.backend
+def test_payload_com_slot_desconhecido_e_e4002(tmp_path: Path, toolchain: None) -> None:
+    """Payload schema-1 com um `decl` fora de `decls`: E4002, nunca crash/C parcial."""
+    binary = c_backend.Compiler().ensure()
+    assert binary is not None
+    ty = {"k": "prim", "name": "Int"}
+    expression = {
+        "k": "TVar",
+        "ref": {"k": "Ref", "storage": "LOCAL", "decl": 99, "name": "x"},
+        "ty": ty,
+        "storage_ty": ty,
+        "span": _span(),
+    }
+    payload = tmp_path / "slot.json"
+    payload.write_text(
+        _raw_payload([{"k": "TExprStmt", "expression": expression, "span": _span()}]),
+        encoding="utf-8",
+    )
+    output = tmp_path / "slot.c"
+
+    result = subprocess.run(
+        [str(binary), "--out", str(output), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 65
+    assert "E4002" in result.stderr
+    assert "undeclared slot" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not output.exists()
+
+
+@pytest.mark.backend
+def test_payload_sem_tipo_e_e4001_com_site(tmp_path: Path, toolchain: None) -> None:
+    """Nó sem `ty` é lacuna declarada com o site, não erro de tipo no lowering."""
+    binary = c_backend.Compiler().ensure()
+    assert binary is not None
+    expression = {"k": "TConst", "value": 1, "span": _span()}
+    payload = tmp_path / "untyped.json"
+    payload.write_text(
+        _raw_payload([{"k": "TExprStmt", "expression": expression, "span": _span()}]),
+        encoding="utf-8",
+    )
+    output = tmp_path / "untyped.c"
+
+    result = subprocess.run(
+        [str(binary), "--out", str(output), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 65
+    assert "E4001" in result.stderr
+    assert "p.lx:1:1:" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not output.exists()
+
+
 @pytest.mark.backend
 def test_sem_payload_e_e4002(tmp_path: Path, toolchain: None) -> None:
     binary = c_backend.Compiler().ensure()
     assert binary is not None
 
-    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60, check=False)
+    missing_output = subprocess.run(
+        [str(binary)], capture_output=True, text=True, timeout=60, check=False
+    )
+    missing_payload = subprocess.run(
+        [str(binary), "--out", str(tmp_path / "out.c")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
 
-    assert result.returncode == 65
-    assert result.stderr == "error[E4002]: the C compiler needs a THIR payload path.\n"
+    assert missing_output.returncode == 65
+    assert missing_output.stderr == "error[E4002]: the C compiler needs an output path.\n"
+    assert missing_payload.returncode == 65
+    assert missing_payload.stderr == "error[E4002]: the C compiler needs a THIR payload path.\n"
 
 
 @pytest.mark.backend
@@ -271,6 +405,68 @@ def test_exit_code_do_compilador_e_propagado(
 
     assert result.returncode == 7
     assert result.stderr == ""
+
+
+def _writer_helper(tmp_path: Path) -> Path:
+    """Compilador falso: escreve um C mínimo no `--out` e registra `--debug`."""
+    path = tmp_path / "writer.sh"
+    path.write_text(
+        "#!/bin/sh\n"
+        'out=""\n'
+        "debug=0\n"
+        "while [ $# -gt 0 ]; do\n"
+        '  if [ "$1" = "--out" ]; then out="$2"; shift 2;\n'
+        '  elif [ "$1" = "--debug" ]; then debug=1; shift;\n'
+        "  else shift; fi\n"
+        "done\n"
+        'printf \'/* debug=%s */\\nint main(void) { return 0; }\\n\' "$debug" > "$out"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.skipif(os.name != "posix", reason="precisa de um helper POSIX")
+def test_output_do_compilador_vai_para_o_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = _program(tmp_path)
+    helper = _writer_helper(tmp_path)
+    out = tmp_path / "out.c"
+    monkeypatch.setattr(c_backend.Compiler, "ensure", lambda self: helper)
+
+    result = run_cli("build", "--emit=c", "-o", str(out), str(program))
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert "int main(void)" in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="precisa de um helper POSIX")
+def test_output_do_compilador_vai_para_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = _program(tmp_path)
+    helper = _writer_helper(tmp_path)
+    monkeypatch.setattr(c_backend.Compiler, "ensure", lambda self: helper)
+
+    result = run_cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0
+    assert "int main(void)" in result.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="precisa de um helper POSIX")
+def test_debug_e_encaminhado_ao_compilador(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    program = _program(tmp_path)
+    helper = _writer_helper(tmp_path)
+    monkeypatch.setattr(c_backend.Compiler, "ensure", lambda self: helper)
+
+    result = run_cli("--emit=c", "--debug", str(program))
+
+    assert result.returncode == 0
+    assert "/* debug=1 */" in result.stdout
 
 
 @pytest.mark.skipif(os.name != "posix", reason="precisa de um helper POSIX")

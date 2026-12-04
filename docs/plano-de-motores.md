@@ -131,7 +131,7 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | Fatia | Entrega | Aceite | Estado |
 | --- | --- | --- | --- |
 | S1 | payload THIR v1 + driver + `--emit=c` (recusa) | payload canônico byte a byte; recusa `E4001`; cache e determinismo | entregue (PR #420) |
-| S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos (~30%) | próxima |
+| S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos; cobertura medida (30% emitido → S3/S4) | em PR |
 | S3 | escalares, strings/`Bytes`, bordas numéricas | L0–L2 verdes; UBSan e `-O0`/`-O2` | a abrir |
 | S4 | expressões, controle, closures, `alloca`, chamada indireta | 21 construtos (~58%) | a abrir |
 | S5 | funções, classes/vtables, interfaces/enums | 26 construtos (~90%) | a abrir |

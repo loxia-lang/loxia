@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Harness pytest da S2 do compilador F4 (marcador `c_harness`).
+
+Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
+e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
+xdist distribuir as compilações; a medição agregada é um teste separado.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from loxia_core.native_build import compiler_binary
+from tests.c_backend_harness import (
+    CASES,
+    CONSTRUCT_FIXTURE,
+    DIFFERENTIAL,
+    MANIFEST,
+    S2_CONSTRUCTS,
+    Toolchain,
+    classify,
+    corpus_hash,
+    emit,
+    fixture_constructs,
+    manifest,
+    measure,
+)
+from tests.corpus_manifest import COMPILE_ERRORS, NEGATIVE
+from tests.inprocess import run_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+LEDGER = ROOT / "tests" / "c_backend" / "coverage.json"
+
+
+def _missing_toolchain() -> str | None:
+    if compiler_binary() is None:
+        return "nenhum compilador C encontrado (cc, clang ou gcc)"
+    return None
+
+
+@pytest.fixture(scope="session")
+def toolchain(tmp_path_factory: pytest.TempPathFactory) -> Toolchain:
+    missing = _missing_toolchain()
+    if missing is not None:
+        pytest.skip(missing)
+    return Toolchain(tmp_path_factory.mktemp("c-harness"))
+
+
+def _id(case: Path) -> str:
+    return case.relative_to(ROOT).as_posix()
+
+
+@pytest.mark.c_harness
+def test_primeiro_caso_do_corpus_e_identico(toolchain: Toolchain) -> None:
+    case = ROOT / "tests" / "cases" / "comments.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+    assert run_cli("--engine=tree", str(case), cwd=ROOT).stdout == "1\n2\n3\n"
+
+
+@pytest.mark.c_harness
+def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
+    outcome = classify(CONSTRUCT_FIXTURE, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_registro_de_construtos_bate_com_o_fixture() -> None:
+    markers = fixture_constructs()
+
+    assert len(markers) == len(set(markers)) == 17
+    assert set(markers) == set(S2_CONSTRUCTS)
+
+
+@pytest.mark.c_harness
+def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
+    """Cada marcador precisa estar no C emitido como uma operação real (amostra)."""
+    result = emit(CONSTRUCT_FIXTURE)
+    assert result.returncode == 0, result.stderr
+    for fragment in ("lox_str_concat", "lox_float_div", "lox_shift", "lox_str_len"):
+        assert fragment in result.stdout, fragment
+
+
+@pytest.mark.c_harness
+@pytest.mark.parametrize("case", DIFFERENTIAL, ids=[_id(case) for case in DIFFERENTIAL])
+def test_diferencial_do_corpus(case: Path, toolchain: Toolchain) -> None:
+    outcome = classify(case, toolchain)
+
+    assert outcome.status != "divergence", outcome.detail
+
+
+@pytest.mark.c_harness
+@pytest.mark.parametrize(
+    "case",
+    sorted(ROOT / name for name in (*COMPILE_ERRORS, *NEGATIVE)),
+    ids=lambda case: _id(case),
+)
+def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -> None:
+    outcome = classify(case, toolchain)
+
+    assert outcome.status != "divergence", outcome.detail
+
+
+@pytest.mark.c_harness
+@pytest.mark.timeout(900)
+def test_medicao_nao_tem_divergencias() -> None:
+    measurement = measure()
+
+    assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
+    assert measurement.identical + measurement.refusals == measurement.total
+    assert measurement.emitted > 0
+    assert measurement.constructs == 17
+    assert measurement.corpus_hash == corpus_hash()
+
+
+@pytest.mark.c_harness
+@pytest.mark.timeout(600)
+def test_manifesto_de_digest_esta_atualizado() -> None:
+    expected = manifest()
+    assert MANIFEST.exists(), "rode `make c-measure` para gerar o manifesto"
+    payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 1
+    assert payload["cases"] == expected
+    latest = json.loads(LEDGER.read_text(encoding="utf-8"))["entries"][-1]
+    assert len(expected) == latest["cases_emitted"]
+    assert "tests/cases/global_redeclare_any.lx" in expected
+    assert "tests/cases/global_redeclare_retype.lx" in expected
+
+
+@pytest.mark.c_harness
+def test_ledger_tem_a_s2_medida() -> None:
+    ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    entries = ledger["entries"]
+    latest = entries[-1]
+
+    assert latest["slice"] == "S2"
+    assert latest["measured"] is True
+    assert latest["divergences"] == 0
+    assert latest["constructs"] == 17
+    assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
+    assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
+
+
+@pytest.mark.c_harness
+def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
+    case = ROOT / "tests" / "cases" / "strings.lx"
+
+    first = emit(case)
+    second = emit(case)
+
+    assert first.returncode == second.returncode == 0
+    assert first.stdout == second.stdout
+    assert "lox-c-backend-" not in first.stdout
+    assert str(ROOT) not in first.stdout
+
+
+@pytest.mark.c_harness
+def test_recusa_nao_escreve_c() -> None:
+    result = emit(ROOT / "tests" / "cases" / "classes.lx")
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "E4001" in result.stderr
+
+
+@pytest.mark.c_harness
+def test_casos_do_corpus_estao_classificados() -> None:
+    names = {_id(case) for case in CASES}
+    assert set(COMPILE_ERRORS) | set(NEGATIVE) | {_id(case) for case in DIFFERENTIAL} <= names

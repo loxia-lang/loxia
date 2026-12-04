@@ -101,6 +101,19 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
+## F4 compiler harness (S2)
+
+`tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
+it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
+`.c` with the strict flags, UBSan and `-O0`/`-O2`, and compares the three channels with the
+tree-walk. `cases_identical` counts emitted + front-end; `cases_emitted` is the emitter
+coverage, and the digest manifest covers every emitted case (including accepted `PENDING`). `tests/test_c_backend_harness.py` is the pytest wrapper, marked `c_harness` and
+excluded from `make check`/`make test` by addopts. Run `make c-harness` (xdist) or
+`uv run pytest -m c_harness`; the `c-surface` CI job runs it on the gcc/clang matrix. The
+digest manifest is `tests/c_backend/manifest.json` and the measured ledger entry is written
+by `make c-measure`, never by hand. `tests/c_backend/constructs.lx` is the fixture of the
+17 S2 constructs, not a golden case.
+
 ## Backend tests
 
 ```bash

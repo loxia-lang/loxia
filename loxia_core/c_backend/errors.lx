@@ -92,6 +92,18 @@ fn abort(diagnostics: Diagnostics, code: String, message: String) -> Nil {
   os.exit(65)
 }
 
+fn abortAt(
+  diagnostics: Diagnostics,
+  code: String,
+  message: String,
+  file: String,
+  line: Int,
+  column: Int,
+) -> Nil {
+  diagnostics.report(code, "backend", message, file, line, column, nil)
+  os.exit(65)
+}
+
 # Same no-site rule as the tree-walk: line < 1 means no prefix (never a synthetic 0:0).
 fn sitePrefix(file: String, line: Int, column: Int) -> String {
   if line < 1 {

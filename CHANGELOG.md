@@ -12,6 +12,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 > ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). As quebras da
 > 1.3.0 continuam documentadas na seção dela.
 
+### Mudado
+
+- **F4/S2 — ABI, emissor C11 e harness** ([#418](https://github.com/loxia-lang/loxia/issues/418),
+  [ADR-0171](docs/adr/0171-f4-emite-c.md)): `loxia build --emit=c` passa a emitir C11 do
+  compilador em Loxia para o subset declarado (escalares, strings, variáveis, `if`/`while`,
+  operadores e `print`/`len`/`str`); `-o` grava o arquivo e `--debug` usa a aritmética
+  checada. O C inclui o header do runtime com `_Static_assert` de `sizeof`/`offsetof`
+  gerados do header, e o harness cobre flags estritas, UBSan, `-O0`/`-O2` e digest. O que
+  está fora do subset continua recusado com `E4001` e o site do nó, sem fallback.
+
 ## [1.4.0] - 2026-12-03
 
 Loxia 1.4.0 é a release do congelamento. A linguagem e o interpretador param na cobertura

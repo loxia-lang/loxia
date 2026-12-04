@@ -61,6 +61,8 @@ def _measured(base: dict[str, Any], slice_name: str, identical: int) -> dict[str
     entry["commit"] = "abc1234"
     entry["corpus_hash"] = "704107bd127a7ed708e8955820a6fdc14d1ca3765cb759ed14cb631febd7e816"
     entry["cases_identical"] = identical
+    entry["cases_emitted"] = identical
+    entry["front_end"] = 0
     entry["refusals"] = entry["cases_total"] - identical
     entry["constructs"] = 17 if identical else 0
     return entry
@@ -120,6 +122,15 @@ def test_entrada_nao_medida_nao_pode_reivindicar_cobertura(tmp_path: Path) -> No
     found = c_coverage.problems(c_coverage.load(path))
 
     assert any("unmeasured entry cannot claim coverage" in item for item in found)
+
+
+def test_cases_emitted_nao_pode_passar_de_identical(tmp_path: Path) -> None:
+    entry = _measured(dict(c_coverage.entries(_ledger())[0]), "S2", 10)
+    entry["cases_emitted"] = 11
+    path = tmp_path / "coverage.json"
+    path.write_text(json.dumps({"version": 1, "entries": [entry]}), encoding="utf-8")
+
+    assert any("cases_emitted" in item for item in c_coverage.problems(c_coverage.load(path)))
 
 
 def test_divergencia_em_entrada_limpa_e_erro(tmp_path: Path) -> None:

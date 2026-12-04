@@ -64,10 +64,14 @@ issue.
    fechou em 2026-12-03 com a #403 ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md)).
    A **S1** foi entregue em 2026-12-04 ([#417](https://github.com/loxia-lang/loxia/issues/417),
    PR [#420](https://github.com/loxia-lang/loxia/pull/420)): payload THIR v1 canônico, driver,
-   cache do compilador e `build --emit=c` recusando todo módulo com `E4001`; a **S2**
-   ([#418](https://github.com/loxia-lang/loxia/issues/418)) é a próxima — ABI, núcleo do
-   emissor e o harness de verificação. O compilador vira o default no G3 e o lowering Python
-   congela lá ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
+   cache do compilador e `build --emit=c` recusando todo módulo com `E4001`. A **S2**
+   ([#418](https://github.com/loxia-lang/loxia/issues/418)) está em PR: ABI gerada do header,
+   modelo/writer C11, subset declarado e o harness de verificação. A medição está no ledger
+   (`make c-coverage`): 142/430 idênticos = 38 emitidos (36 diferenciais + 2 PENDING) + 104
+   de front-end, 17/31 construtos,
+   0 divergências; o alvo de 30% **emitido** migra para S3/S4 (emenda do ADR-0171). O
+   compilador vira o default no G3 e o lowering Python congela lá
+   ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
    `run prog.lx` compila e executa o binário, `--interpret` mantém o tree-walk, o REPL segue

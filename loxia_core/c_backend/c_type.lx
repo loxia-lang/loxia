@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# F4 compiler: C types of the declared subset.
+#
+# A type is only a spelling plus its zero value; the emitter never derives layout. A
+# language type outside the S2 subset maps to `nil` and becomes an explicit `E4001`.
+from payload import field, kindOf, textField
+
+class CType {
+  val cName: String
+  val zero: String
+  val isVoid: Bool
+  val isNil: Bool
+
+  fn init(cName: String, zero: String, isVoid: Bool, isNil: Bool) {
+    this.cName = cName
+    this.zero = zero
+    this.isVoid = isVoid
+    this.isNil = isNil
+  }
+
+  fn sameAs(other: CType) -> Bool {
+    return this.cName == other.cName
+  }
+}
+
+fn intType() -> CType {
+  return CType("int64_t", "INT64_C(0)", false, false)
+}
+
+fn floatType() -> CType {
+  return CType("double", "0.0", false, false)
+}
+
+fn boolType() -> CType {
+  return CType("bool", "false", false, false)
+}
+
+fn stringType() -> CType {
+  return CType("LoxStr *", "NULL", false, false)
+}
+
+fn nilType() -> CType {
+  return CType("int32_t", "0", false, true)
+}
+
+fn voidType() -> CType {
+  return CType("void", "", true, false)
+}
+
+# `nil` = tipo fora do subset (recusa declarada); nunca um tipo "aproximado".
+fn cTypeOf(ty: Any) -> CType? {
+  if not (ty is Map[String, Any]) {
+    return nil
+  }
+  if kindOf(ty) != "prim" {
+    return nil
+  }
+  val name = textField(field(ty, "name"))
+  if name == "Int" {
+    return intType()
+  }
+  if name == "Float" {
+    return floatType()
+  }
+  if name == "Bool" {
+    return boolType()
+  }
+  if name == "String" {
+    return stringType()
+  }
+  if name == "Nil" {
+    return nilType()
+  }
+  return nil
+}
+
+fn typeName(ty: Any) -> String {
+  if ty is Map[String, Any] {
+    return textField(field(ty, "name"))
+  }
+  return "?"
+}

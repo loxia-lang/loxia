@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Medição do compilador F4 (ADR-0171 §8): anexa a entrada da fatia ao ledger.
+
+Este tool **mede**, não regenera: a entrada é a evidência de uma corrida (commit, hash do
+corpus, contagens) e a monotonicidade impede que uma fatia derrube cobertura. Por isso a
+flag é `--measure`, não `--update`: `make regen` não pode reescrever o ledger.
+
+O harness (`tests/c_backend_harness.py`) roda o corpus inteiro; este tool só classifica,
+valida o schema e grava. O manifesto de digest do `.c` é escrito na mesma corrida.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from tests.c_backend_harness import MANIFEST, Measurement, manifest, measure
+from tools import c_coverage
+
+ROOT = Path(__file__).resolve().parents[1]
+LEDGER = ROOT / "tests" / "c_backend" / "coverage.json"
+
+
+def git_commit() -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=False,
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def notes(measurement: Measurement) -> str:
+    return (
+        "S2 medido: ABI gerada com _Static_assert, modelo/writer C11 (blocos/goto), "
+        "subset escalar/controle e harness completo (flags estritas, UBSan, -O0/-O2, "
+        "digest). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; "
+        "o manifesto de digest cobre todos os casos emitidos (inclusive PENDING aceitos); "
+        f"cases_identical inclui os {measurement.front_end} casos de front-end (check/"
+        "sintaxe) que falham antes do compilador. O alvo de 30% do ADR-0171 foi "
+        "re-baselizado: o custo do THIR→C não é o do emissor ingênuo sobre IR."
+    )
+
+
+def write_manifest(digests: dict[str, str]) -> None:
+    payload = {
+        "schema_version": 1,
+        "description": "sha256 do .c emitido pelo compilador F4 por caso (determinismo)",
+        "cases": digests,
+    }
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def append_entry(measurement: Measurement, *, slice_name: str, text: str) -> None:
+    ledger = c_coverage.load(LEDGER)
+    entries = c_coverage.entries(ledger)
+    entry = measurement.ledger_entry(
+        date=datetime.date.today().isoformat(),
+        commit=git_commit(),
+        slice_name=slice_name,
+        notes=text,
+    )
+    entries.append(entry)
+    ledger["entries"] = entries
+    problems = c_coverage.problems(ledger)
+    if problems:
+        raise ValueError("ledger invalid after measurement: " + "; ".join(problems))
+    # Sem `sort_keys`: a entrada anterior preserva a ordem em que foi escrita, então o
+    # diff da fatia é só a entrada nova. O schema é validado por `c_coverage.problems`.
+    LEDGER.write_text(
+        json.dumps(ledger, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
+    parser.add_argument("--slice", default="S2", help="nome da fatia (default: S2)")
+    args = parser.parse_args(argv)
+    if not args.measure:
+        parser.error("--measure is required (this tool never regenerates the ledger)")
+
+    measurement = measure()
+    if measurement.divergences:
+        print(
+            f"error: {measurement.divergences} divergence(s); ledger not written", file=sys.stderr
+        )
+        for finding in measurement.findings[:20]:
+            print(f"  {finding}", file=sys.stderr)
+        return 1
+    digests = manifest()
+    if len(digests) != measurement.emitted:
+        print(
+            "error: the digest manifest does not cover every emitted case: "
+            f"{len(digests)} != {measurement.emitted}",
+            file=sys.stderr,
+        )
+        return 1
+    append_entry(measurement, slice_name=args.slice, text=notes(measurement))
+    write_manifest(digests)
+    print(
+        f"{args.slice}: {measurement.identical}/{measurement.total} idênticos "
+        f"({measurement.emitted} emitidos + {measurement.front_end} front-end), "
+        f"{measurement.refusals} recusas, {measurement.constructs} construtos, "
+        "0 divergências"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

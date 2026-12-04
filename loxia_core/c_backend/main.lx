@@ -2,17 +2,20 @@
 # F4 compiler (ADR-0171): reads a THIR v1 payload and emits C11 text for `$CC`.
 #
 # This file is the compiler's entry point. It has no source parser: `args()` is
-# `[--diagnostics FORMAT] [--diagnostics-file PATH] PAYLOAD`, the notes of the THIR eval
-# (ADR-0157) applied to the compiler. Stdout/stderr belong to the compiler diagnostics,
-# never to the payload.
+# `[--diagnostics FORMAT] [--diagnostics-file PATH] [--debug] --out PATH PAYLOAD`, the
+# notes of the THIR eval (ADR-0157) applied to the compiler. Stdout/stderr belong to the
+# compiler diagnostics, never to the payload; the C text is written to `--out` only, and
+# only after the whole module emitted (a refusal leaves no partial file).
 #
-# S1 (payload and driver) validates the envelope and refuses **every** module with `E4001`
-# (`not supported by the backend yet`); the emitter lands in S2 and grows per slice. There
-# is no fallback to the Python backend: an unsupported node is always an explicit refusal
-# (ADR-0171 §4, ADR-0173 §3).
+# There is no fallback to the Python backend: an unsupported node is always an explicit
+# `E4001` with its site (ADR-0171 §4, ADR-0173 §3).
 import std.fs as fs
 import std.json as json
 
+from abi import abiAsserts
+from c_model import CFunction, CModule, terminate, verify
+from c_type import intType
+from emit import emitModule
 from errors import Diagnostics, abort
 from payload import field, intField, kindOf, textField
 
@@ -22,11 +25,17 @@ val THIR_SCHEMA_VERSION = 1
 
 fn start() -> Nil {
   val argv = args()
+  if len(argv) > 0 and textField(argv[0]) == "--selftest" {
+    selftest()
+    return
+  }
   var format = "human"
   var diagnosticsFile = ""
+  var outPath = ""
+  var debug = false
   var index = 0
   var parsing = true
-  # Internal diagnostics flags come before the payload and are not program args.
+  # Internal flags come before the payload and are not program args.
   while parsing and index < len(argv) {
     val argument = textField(argv[index])
     if argument == "--diagnostics" and index + 1 < len(argv) {
@@ -35,12 +44,22 @@ fn start() -> Nil {
     } elif argument == "--diagnostics-file" and index + 1 < len(argv) {
       diagnosticsFile = textField(argv[index + 1])
       index = index + 2
+    } elif argument == "--out" and index + 1 < len(argv) {
+      outPath = textField(argv[index + 1])
+      index = index + 2
+    } elif argument == "--debug" {
+      debug = true
+      index = index + 1
     } else {
       parsing = false
     }
   }
   val diagnostics = Diagnostics(format, diagnosticsFile)
   diagnostics.begin()
+  if len(outPath) == 0 {
+    abort(diagnostics, "E4002", "the C compiler needs an output path.")
+    return
+  }
   if len(argv) <= index {
     abort(diagnostics, "E4002", "the C compiler needs a THIR payload path.")
     return
@@ -78,10 +97,32 @@ fn start() -> Nil {
     )
     return
   }
-  # S1 reads the contract end to end (envelope, schema, module) and refuses to emit.
-  # The refusal is the declared gap, not a divergence: the emitter starts at S2.
-  diagnostics.report("E4001", "backend", "not supported by the backend yet.", "", 0, 0, nil)
-  os.exit(65)
+  val cText = emitModule(root, debug, diagnostics)
+  val written = match fs.writeText(outPath, cText) {
+    Result.Ok(_value) => true
+    Result.Err(_error) => false
+  }
+  if not written {
+    abort(diagnostics, "E4002", "cannot write the C output.")
+    return
+  }
+  os.exit(0)
+}
+
+# Internal hook: prova que o verificador do modelo pega um bloco sem terminador. Não é
+# superfície pública; o CLI nunca passa esta flag.
+fn selftest() -> Nil {
+  val module = CModule(abiAsserts())
+  val function = CFunction("main", intType(), "int argc, char **argv")
+  module.functions.push(function)
+  if verify(module) {
+    os.exit(1)
+  }
+  terminate(function.entry(), "return 0;")
+  if not verify(module) {
+    os.exit(1)
+  }
+  os.exit(0)
 }
 
 start()
