@@ -116,6 +116,14 @@ registrada aqui para a fila não prometer o que a fase não entrega:
 | [#353](https://github.com/loxia-lang/loxia/issues/353) | import do módulo raiz | B (docs/scaffold) agora; A/C no loader | pós-F5 |
 | [#378](https://github.com/loxia-lang/loxia/issues/378) | `loxia test` no THIR | espera a exceção declarada do ADR-0168 §4 | F5 |
 | [#386](https://github.com/loxia-lang/loxia/issues/386) | cast `Any` → container parametrizado confia no tipo estático (I1/I3) | adiada; witness de elementos nos três motores ([ADR-0170](adr/0170-witness-de-containers-adiado.md)) | pós-F5/F6 |
+| [#413](https://github.com/loxia-lang/loxia/issues/413) | atribuição definitiva para devolver os casos seguros do slot `Any` local | recusa conservadora da #403 mantida; análise nova pós-freeze | pós-freeze |
+
+A 1.4 também pagou uma exceção de soundness que **não** é adiamento: a #403 (nomes de módulo
+nativo no escopo global e slot `Any` local em posição tipada) foi corrigida antes do F4, com a
+reserva no checker ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md), `E3014` nos três
+motores) e a recusa conservadora do slot local (`E4001`, caso `PENDING`). A #390 (ABI) também
+saiu da fila de dívida: o header é a fonte única e o gate é `tests/test_abi.py` (§2 do
+[ADR-0171](adr/0171-f4-emite-c.md)).
 
 ## Medição F0 (2026-11-27)
 

@@ -6,7 +6,7 @@ decisões adiadas no [ADR-0107](adr/0107-adiados-e-nao-objetivos.md) (linguagem/
 ou no ADR próprio (processo/release). Este arquivo é
 narrativa, não status: a fonte de status é a issue (aberta/fechada e milestone).
 
-## Onde estamos (2026-11-27)
+## Onde estamos (2026-12-03)
 
 - Repositório público; **1.3.0** é a release atual (no PyPI desde 2026-11-27); **1.2.0** foi
   a primeira com o servidor MCP e **1.1.0** a primeira release pública.
@@ -19,10 +19,15 @@ narrativa, não status: a fonte de status é a issue (aberta/fechada e milestone
   Foi também a leva mais pesada de entradas de quebra; a **2.0 fica adiada para o LTS**
   ([ADR-0160](adr/0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md)) e a linha 1.x continua.
 - **Motores**: o [ADR-0149](adr/0149-motores-primarios-thir-e-congelamento.md) mudou o eixo
-  do projeto — o nativo vira o produto e o `run` compila com cache. A **F0** foi entregue
-  ([#244](https://github.com/loxia-lang/loxia/issues/244),
-  [ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)): `run` compila, `--interpret` é o
-  oráculo, o cache tem limite e `loxia cache prune`. A F1 (IR de controle) está aberta.
+  do projeto — o nativo vira o produto e o `run` compila com cache. **F0–F3 entregues**:
+  `run` compila ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)), a IR de controle
+  é interna ([ADR-0153](adr/0153-ir-de-controle-desenho.md)), o lowering consome o THIR
+  ([ADR-0154](adr/0154-fronteira-do-thir.md)) e o avaliador THIR em Loxia fecha a paridade
+  ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)); `--interpret` é o
+  avaliador e o tree-walk é o oráculo ([ADR-0168](adr/0168-g3-interpretar-e-o-avaliador-thir.md)).
+  A linguagem congelou na **1.4** ([ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md));
+  a **F4** — o compilador em Loxia (THIR → C11 → `cc`,
+  [ADR-0171](adr/0171-f4-emite-c.md)) — é o próximo passo, com a F4.1 fechada em 2026-12-03.
 - **Editor/LSP**: as lacunas P1 e o [#46](https://github.com/loxia-lang/loxia/issues/46)
   estão fechados; o build frio do workspace deixou de rodar checker e o recheck por edição
   coalesce ([ADR-0143](adr/0143-lsp-didchange-coalescing-e-reuso.md),
@@ -53,28 +58,33 @@ issue.
 
 ## Agora (Now)
 
-1. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
+1. **F4 — compilador Loxia (THIR → C11 → `cc`)** ([#338](https://github.com/loxia-lang/loxia/issues/338)):
+   aberta em 2026-12-02 ([ADR-0171](adr/0171-f4-emite-c.md)); a **F4.1** (pré-requisitos)
+   fechou em 2026-12-03 com a #403 ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md)),
+   e o próximo passo é o **S1** — ler o THIR v1 canônico e fechar o contrato de CLI. O
+   compilador vira o default no G3 e o lowering Python congela no G3/G4.
+2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
    `run prog.lx` compila e executa o binário, `--interpret` mantém o tree-walk, o REPL segue
    interpretado e o cache não muda bytes. A medição cold/warm vive no
    [`plano-de-motores.md`](plano-de-motores.md).
-2. **F1 — IR de controle** ([#245](https://github.com/loxia-lang/loxia/issues/245)):
+3. **F1 — IR de controle** ([#245](https://github.com/loxia-lang/loxia/issues/245)):
    **entregue**: blocos, terminadores, phi e cleanup internos ao backend, com exceções,
    `match` e classes migrados ([ADR-0153](adr/0153-ir-de-controle-desenho.md)).
-3. **F2 — THIR + serialização** ([#270](https://github.com/loxia-lang/loxia/issues/270)):
+4. **F2 — THIR + serialização** ([#270](https://github.com/loxia-lang/loxia/issues/270)):
    **entregue em 2026-11-28**. O THIR é o contrato tipado entre checker e motores — modelo,
    produtor, serialização v1 com snapshot determinístico, e o lowering consome o THIR
    (side tables por identidade de nó e `analyze_captures` removidos; `.ll` do corpus
    byte a byte no gate). O desugaring de controle foi decidido fora do THIR
    ([ADR-0156](adr/0156-sem-desugaring-no-thir.md)); “v2” é só evolução de schema.
-4. **Publicar o cliente VS Code 1.1.0**: criar o publisher `loxia-lang` no Marketplace e o
+5. **Publicar o cliente VS Code 1.1.0**: criar o publisher `loxia-lang` no Marketplace e o
    namespace no Open VSX, configurar `VSCE_PAT`/`OVSX_PAT` e taguear no repo
    [`loxia-vscode`](https://github.com/loxia-lang/loxia-vscode). É o último item do
    ecossistema que não depende de código novo.
-5. **Parênteses opcionais em `if`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291)):
+6. **Parênteses opcionais em `if`/`while`** ([#291](https://github.com/loxia-lang/loxia/issues/291)):
    **entregue** (implementado em 2026-11-28, [ADR-0161](adr/0161-parenteses-opcionais-em-if-while.md));
    entra na **1.4** — parser, formatter, corpus/snapshots e spec.
-6. **Diagnósticos estruturados nos três motores** ([#261](https://github.com/loxia-lang/loxia/issues/261),
+7. **Diagnósticos estruturados nos três motores** ([#261](https://github.com/loxia-lang/loxia/issues/261),
    [ADR-0169](adr/0169-diagnosticos-estruturados-nos-tres-motores.md)): **entregue** (as três
    fatias: #374 envelope v2/`--json-out`/MCP, #375 THIR, #376 runtime nativo/sandbox de
    build/`--stdin`). A #261 fecha com o merge dos PRs empilhados.
@@ -95,8 +105,9 @@ issue.
   está definido ([ADR-0159](adr/0159-harness-de-paridade-e-soak-do-thir-eval.md)).
   O split do `main.lx` foi **entregue** (#321, 2026-11-30): `errors`/`payload`/`values`/
   `state` ficam fora do ciclo (`payload` é a folha; `state` depende dos outros três),
-  `eval`/`exec`/`call` são mutuamente recursivos e `main.lx` ficou só com o entry. Restam
-  S7 (harness pytest/ledger) e S8 (CI/soak) da #284.
+  `eval`/`exec`/`call` são mutuamente recursivos e `main.lx` ficou só com o entry. S7
+  (harness/ledger, 2026-11-30) e S8 (sinal contínuo de soak/fuzz) também entregues; a #284
+  está fechada.
 - **Piloto de `std.contracts`** em módulos da stdlib/exemplos e property tests
   ([ADR-0108](adr/0108-contratos-como-biblioteca.md)) — em andamento em
   `std.paths`/`std.convert`; `std.numeric`/`std.lists` ficaram só com property tests após o
@@ -107,8 +118,7 @@ issue.
 
 ## Depois (Later)
 
-- **F3–F6**: THIR eval em Loxia, compilador Loxia, front Loxia com ponte AST JSON e checker
-  Loxia, cada uma com os seus portões. O self-host do `loxia fmt`
+- **F5–F6**: front Loxia com ponte AST JSON e checker Loxia, cada uma com os seus portões. O self-host do `loxia fmt`
   ([ADR-0124](adr/0124-fmt-self-host-e-pacotes-por-repo.md)) anda junto do front.
 - **`mod.Type` e pré-declaração pós-freeze**: nomes de tipo qualificados (#320) depois da
   paridade de F5/F6 — gramática no front (F5) e resolução no checker (F6), não no Python; a
