@@ -357,6 +357,8 @@ PENDING: dict[str, str] = {
     "tests/cases/global_redeclare_retype.lx": "l2",
     "tests/cases/global_redeclare_typed_use.lx": "l2",
     "tests/cases/global_redeclare_any.lx": "l2",
+    "tests/cases/local_any_slot_assigned_typed_use.lx": "l2",
+    "tests/cases/local_any_slot_captured.lx": "l2",
     "tests/cases/local_any_slot_typed_use.lx": "l2",
     "tests/cases/native_module_value.lx": "l6",
 }

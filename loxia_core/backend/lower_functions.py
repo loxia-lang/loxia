@@ -341,6 +341,7 @@ class FunctionLowering(LoweringBase):
                     generic=capture.binding.generic,
                     generic_node=capture.binding.generic_node,
                     interface_name=capture.binding.interface_name,
+                    uninitialized_any=capture.binding.uninitialized_any,
                 )
 
         offset = 1
