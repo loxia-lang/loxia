@@ -52,9 +52,9 @@ emitted; a refusal leaves no file. The CLI:
 
 - `build --emit=c prog.lx` writes the C to **stdout** (same convention as `--emit=ll`);
 - `build --emit=c -o prog.c prog.lx` writes the file;
-- `--debug` (the legacy/`run` surface, `loxia --emit=c --debug`; `build` does not define
-  it) selects the checked runtime helpers (`lox_int_*_checked`); release arithmetic is
-  UB-clean wrap in C (`(int64_t)((uint64_t)a + (uint64_t)b)`);
+- `--debug` on the legacy surface (`loxia --emit=c --debug`; the `build` command does not
+  define the flag) selects the checked runtime helpers (`lox_int_*_checked`); release
+  arithmetic is UB-clean wrap in C (`(int64_t)((uint64_t)a + (uint64_t)b)`);
 - `-o`/`--debug` are no longer refused (the S1 refusal was a declared gap).
 
 ## Refusal and payload contract
