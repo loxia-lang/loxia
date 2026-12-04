@@ -2382,5 +2382,8 @@ construtos: `TInterp`, `TConditional`, `T?`/união/`Any` e `Bytes` pelo namespac
   4 casos novos; o modelo THIR não mudou.
 - `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
   `make c-measure`.
+- `Makefile`, `.pre-commit-config.yaml` e `AGENTS.md` — **updated**: `make test-fast` e o hook
+  pre-push excluem o `c_harness` (e o pre-push, `thir_eval`); o loop local caiu de 372 s
+  para 49 s nesta máquina (a mesma correção do Unit/coverage no CI).
 - `runtime/lox_runtime.h` — **no-change**: os typedefs dos optionais são do código gerado,
   não do ABI.

@@ -106,7 +106,7 @@ test-serial:
 	uv run pytest
 
 test-fast:
-	uv run pytest -m "not backend and not install and not thir_eval" -n $(TEST_JOBS)
+	uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n $(TEST_JOBS)
 
 test-backend:
 	uv run pytest -m "backend and not slow" -n $(TEST_JOBS)
