@@ -67,8 +67,8 @@ class Evaluator:
         """Devolve o binário (cache ou build novo); `None` se o build falhou.
 
         Uma falha de cache cai no build fora dele (o cache é desempenho, nunca muda o
-        resultado). No caminho sem cache o temporário precisa sobreviver até a execução,
-        por isso fica guardado na sessão.
+        resultado). No caminho sem cache — ou quando o `store` cai no fallback — o
+        temporário precisa sobreviver até a execução, por isso fica guardado na sessão.
         """
         prepared = self._prepare()
         if prepared is None:
@@ -100,7 +100,11 @@ class Evaluator:
         if built is None:
             scratch.cleanup()
             return None
-        if directory is None:
+        # O `store` cai no fallback quando o cache não é gravável; apagar o scratch aí
+        # mataria o binário que acabou de ser construído (o cache é desempenho, nunca
+        # correção). O fallback mora sob o scratch, então ele precisa sobreviver.
+        fallback_used = Path(built).is_relative_to(Path(scratch.name))
+        if directory is None or fallback_used:
             self._scratch = scratch
         else:
             scratch.cleanup()

@@ -32,14 +32,21 @@ requires_toolchain = pytest.mark.skipif(
 )
 
 
-def _cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+def _cli(
+    *args: str, timeout: int = 120, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """CLI num processo real: o avaliador é um filho e escreve nos fds do processo."""
+    child_env = None
+    if env is not None:
+        child_env = dict(os.environ)
+        child_env.update(env)
     return subprocess.run(
         [sys.executable, str(ENTRYPOINT), *args],
         capture_output=True,
         text=True,
         cwd=ROOT,
         timeout=timeout,
+        env=child_env,
         check=False,
     )
 
@@ -239,6 +246,37 @@ def test_keep_thir_grava_o_payload_e_mantem_a_saida(tmp_path: Path) -> None:
     assert document["schema_version"] == 1
     # O caminho de exibição do payload é o do programa, nunca o do temporário (I3).
     assert document["source_path"] == case
+
+
+@requires_toolchain
+@pytest.mark.skipif(
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="precisa de permissões POSIX efetivas (root ignora o diretório)",
+)
+def test_cache_nao_gravavel_roda_pelo_fallback(tmp_path: Path) -> None:
+    """#419: o `store` cai no scratch quando o cache não é gravável; o binário sobrevive."""
+    cache = tmp_path / "cache"
+    kind = cache / "thir-eval"
+    kind.mkdir(parents=True)
+    kind.chmod(0o555)
+    try:
+        thir = _cli(
+            "run",
+            "--engine=thir",
+            "tests/cases/int_division.lx",
+            env={"LOX_BUILD_CACHE": str(cache)},
+        )
+    finally:
+        kind.chmod(0o755)
+    oracle = run_cli("--engine=tree", "tests/cases/int_division.lx")
+
+    assert (thir.returncode, thir.stdout, thir.stderr) == (
+        oracle.returncode,
+        oracle.stdout,
+        oracle.stderr,
+    )
+    # O cache é desempenho: um diretório somente-leitura não pode virar erro de execução.
+    assert not any(kind.glob("*")), "o fallback não publica no cache"
 
 
 @requires_toolchain
