@@ -277,11 +277,17 @@ def _process_channels(result: subprocess.CompletedProcess[str]) -> tuple[str, st
     return (result.stdout, result.stderr, result.returncode)
 
 
-def classify(case: Path, toolchain: Toolchain) -> Outcome:
-    """Roda o caso pelo caminho C e compara com o oráculo nos três canais."""
+def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = None) -> Outcome:
+    """Roda o caso pelo caminho C e compara com o oráculo nos três canais.
+
+    Quando `digests` é passado, a emissão que o classificador já faz alimenta o manifesto
+    de digest (`sha256` do `.c`); assim o ledger não reemite o corpus numa segunda passada.
+    """
     case = case.resolve()
     name = case.relative_to(ROOT).as_posix()
     built = emit(case)
+    if digests is not None and built.returncode == 0:
+        digests[name] = hashlib.sha256(built.stdout.encode("utf-8")).hexdigest()
     want = oracle(case)
     if built.returncode != 0:
         if "E4001" in built.stderr:
@@ -345,11 +351,13 @@ def classify(case: Path, toolchain: Toolchain) -> Outcome:
     return Outcome(name, "identical", emitted=True)
 
 
-def measure(toolchain: Toolchain | None = None) -> Measurement:
+def measure(
+    toolchain: Toolchain | None = None, *, digests: dict[str, str] | None = None
+) -> Measurement:
     """Classifica o corpus inteiro e conta; divergência nunca é mascarada."""
     with tempfile.TemporaryDirectory(prefix="lox-c-harness-") as directory:
         engine = toolchain or Toolchain(Path(directory))
-        outcomes = [classify(case, engine) for case in CASES]
+        outcomes = [classify(case, engine, digests) for case in CASES]
         fixture = classify(CONSTRUCT_FIXTURE, engine)
     identical = sum(1 for item in outcomes if item.status == "identical")
     front_end = sum(1 for item in outcomes if item.status == "front_end")

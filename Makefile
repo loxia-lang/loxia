@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-ledger soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -50,7 +50,8 @@ help:
 	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
 	@echo "make c-coverage                cobertura do compilador F4 (tests/c_backend/coverage.json)"
 	@echo "make c-abi                     regrava a tabela de ABI gerada (precisa de cc+libgc)"
-	@echo "make c-harness                 harness completo do F4 (flags estritas, UBSan, O0/O2)"
+	@echo "make c-harness                 harness do F4 por compilador (flags estritas, UBSan, O0/O2)"
+	@echo "make c-ledger                  medição + manifesto do F4 (uma vez; independe do compilador)"
 	@echo "make c-measure                 mede o corpus e anexa a entrada da fatia ao ledger"
 	@echo "make fuzz                      fuzz com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
@@ -138,7 +139,10 @@ c-abi:
 	uv run python tools/c_abi.py --update
 
 c-harness:
-	uv run pytest -o addopts="" -m c_harness -n $(TEST_JOBS) -q
+	uv run pytest -o addopts="" -m "c_harness and not c_ledger" -n $(TEST_JOBS) -q
+
+c-ledger:
+	uv run pytest -o addopts="" -m c_ledger -q
 
 c-measure:
 	uv run python tools/c_measure.py --measure

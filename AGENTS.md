@@ -235,6 +235,7 @@ make check                      # full gate: lint + format + types + tests (~30 
 make check-serial               # same gate serial (investigate a failure)
 make check-fast                 # local loop: lint + format + types + tests + backend smoke
 make c-coverage                 # F4 compiler coverage ledger (tests/c_backend/coverage.json)
+make c-ledger                   # F4 whole-corpus measurement + digest manifest (once)
 make bench                      # benchmarks vs baseline
 uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
@@ -491,7 +492,7 @@ Automation:
 
 - `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
   `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`,
-  `c-coverage`.
+  `c-coverage`, `c-ledger`.
   `regen` is the single entry point for every generated artifact; a new writer is added to
   it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.

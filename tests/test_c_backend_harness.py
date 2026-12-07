@@ -118,6 +118,9 @@ def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -
     assert outcome.status != "divergence", outcome.detail
 
 
+_DIGESTS: dict[str, str] | None = None
+
+
 @pytest.mark.c_harness
 def test_debug_de_overflow_bate_com_o_tree(toolchain: Toolchain) -> None:
     """`--debug` troca o wrap por `lox_int_*_checked`; o R1014 e o site são do tree."""
@@ -133,9 +136,12 @@ def test_debug_de_overflow_bate_com_o_tree(toolchain: Toolchain) -> None:
 
 
 @pytest.mark.c_harness
+@pytest.mark.c_ledger
 @pytest.mark.timeout(900)
 def test_medicao_nao_tem_divergencias() -> None:
-    measurement = measure()
+    global _DIGESTS
+    _DIGESTS = {}
+    measurement = measure(digests=_DIGESTS)
 
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
@@ -145,9 +151,12 @@ def test_medicao_nao_tem_divergencias() -> None:
 
 
 @pytest.mark.c_harness
+@pytest.mark.c_ledger
 @pytest.mark.timeout(600)
 def test_manifesto_de_digest_esta_atualizado() -> None:
-    expected = manifest()
+    # `test_medicao` guarda os digests da mesma passada; se este teste rodar sozinho
+    # (ou em outro worker do xdist), cai no `manifest()` completo.
+    expected = _DIGESTS if _DIGESTS is not None else manifest()
     assert MANIFEST.exists(), "rode `make c-measure` para gerar o manifesto"
     payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 1
