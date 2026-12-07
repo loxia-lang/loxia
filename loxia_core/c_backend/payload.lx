@@ -92,6 +92,11 @@ fn parenSite(node: Any) -> Site {
   return siteOfSpan(field(node, "paren_span"))
 }
 
+# Site do `[` em `TIndex`/`TIndexSet`: é onde o tree aponta o panic de índice.
+fn bracketSite(node: Any) -> Site {
+  return siteOfSpan(field(node, "bracket_span"))
+}
+
 fn nameSite(node: Any) -> Site {
   return siteOfSpan(field(node, "name_span"))
 }

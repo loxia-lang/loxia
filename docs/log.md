@@ -2387,3 +2387,29 @@ construtos: `TInterp`, `TConditional`, `T?`/união/`Any` e `Bytes` pelo namespac
   para 49 s nesta máquina (a mesma correção do Unit/coverage no CI).
 - `runtime/lox_runtime.h` — **no-change**: os typedefs dos optionais são do código gerado,
   não do ABI.
+
+## 2026-12-07 — F4/S4a: containers, indexação, métodos, `for-in` e `is`/`as`
+
+Intervalo: `53531c4` (implementação) + o commit do ledger. A S4a
+([#433](https://github.com/loxia-lang/loxia/issues/433)) sobe o emissor a **25/31**
+construtos: containers boxeados, `TIndex`/`TIndexSet`, métodos de valor, `for-in`/
+`break`/`continue`, `is`/`as` e destructuring de tupla; medição 209/434 (105 emitidos +
+104 de front-end), 225 recusas, 0 divergências. A S4 foi dividida em S4a/S4b/S4c.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S4a, subset declarado (containers,
+  index, métodos, `for-in`, casts, destructuring), tabela de nós por fatia, casos
+  bloqueados por S4b/S5/S6/S7/#388 e medição 209/434.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): fatiamento, containers
+  boxeados, index/métodos, `for-in`/`R1012`, `is`/`as`, destructuring e bloqueados.
+- `docs/decisoes.md` — **updated**: parágrafo da S4a com a medição.
+- `docs/plano-de-motores.md` e `docs/roadmap.md` — **updated**: S3 entregue (PR #426),
+  S4a entregue (PR a abrir), S4b/S4c abertas e a meta de 30% emitido atingida.
+- `CHANGELOG.md` — **updated**: containers/index/métodos/`for-in`/`is`/`as` no `--emit=c`.
+- `loxia_core/AGENTS.md` e `tests/AGENTS.md` — **updated**: subset S4a e fixture de 25
+  construtos.
+- `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
+  `make c-measure --slice S4a`.
+- `docs/spec/erros.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
+  candidatos vêm de commits anteriores e de fontes que a S4a não tocou; a triagem fica
+  para a página dona do intervalo.

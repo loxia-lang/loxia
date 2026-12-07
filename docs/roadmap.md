@@ -67,14 +67,17 @@ issue.
    cache do compilador e `build --emit=c` recusando todo módulo com `E4001`. A **S2**
    ([#418](https://github.com/loxia-lang/loxia/issues/418)) entregou a ABI gerada do header,
    o modelo/writer C11, o subset declarado e o harness de verificação. A **S3**
-   ([#425](https://github.com/loxia-lang/loxia/issues/425)) está em PR: interpolação,
-   ternário, optionais/união/`Any`, `Bytes` pelo namespace estreito e panics `R1009` no C.
-   A medição está no ledger (`make c-coverage`): 156/434 idênticos = 52 emitidos (50
-   diferenciais + 2 PENDING) + 104 de front-end, 21/31 construtos,
-   0 divergências; o alvo de 30% **emitido** migra para S4 (emenda do ADR-0171). Os casos
-   S3 que também dependem de S4/S5 estão declarados como bloqueados na issue. O
-   compilador vira o default no G3 e o lowering Python congela lá
-   ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
+   ([#425](https://github.com/loxia-lang/loxia/issues/425)) entrou em `dev` pelo PR
+   [#426](https://github.com/loxia-lang/loxia/pull/426): interpolação, ternário,
+   optionais/união/`Any`, `Bytes` pelo namespace estreito e panics `R1009` no C. A S4 foi
+   dividida em três PRs ([#427](https://github.com/loxia-lang/loxia/issues/427)): a **S4a**
+   ([#433](https://github.com/loxia-lang/loxia/issues/433)) está em PR com containers,
+   indexação, métodos de valor, `for-in` e `is`/`as`. A medição está no ledger
+   (`make c-coverage`): **209/434 idênticos = 105 emitidos (103 diferenciais + 2 PENDING)
+   + 104 de front-end, 25/31 construtos, 0 divergências**; o alvo de 30% **emitido** foi
+   atingido na S4a. Os casos que dependem de S4b/S5/S6/S7/#388 estão declarados como
+   bloqueados nas issues das fatias. O compilador vira o default no G3 e o lowering Python
+   congela lá ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
    `run prog.lx` compila e executa o binário, `--interpret` mantém o tree-walk, o REPL segue

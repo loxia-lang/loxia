@@ -56,6 +56,10 @@ CONSTRUCTS: tuple[str, ...] = (
     "conditional",
     "optional-any",
     "bytes",
+    "containers",
+    "index",
+    "method-call",
+    "for-in",
 )
 CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"

@@ -77,7 +77,7 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 21
+    assert len(markers) == len(set(markers)) == 25
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -94,6 +94,12 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "lox_bytes_from_text",
         "(LoxOptInt)",
         "lox_print_any",
+        "lox_list_new",
+        "lox_list_get",
+        "lox_map_get_checked",
+        "lox_bytes_to_hex",
+        "lox_list_version",
+        "lox_type_matches_str",
     ):
         assert fragment in result.stdout, fragment
 
@@ -168,15 +174,15 @@ def test_manifesto_de_digest_esta_atualizado() -> None:
 
 
 @pytest.mark.c_harness
-def test_ledger_tem_a_s3_medida() -> None:
+def test_ledger_tem_a_ultima_fatia_medida() -> None:
     ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S3"
+    assert latest["slice"] == "S4a"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 21
+    assert latest["constructs"] == 25
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

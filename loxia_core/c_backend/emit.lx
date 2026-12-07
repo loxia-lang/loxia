@@ -12,10 +12,10 @@ import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, anyType, boolType, bytesType, cTypeOf, floatType, intType, nilType, plainType, stringType, voidType
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, floatType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
 from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
-from payload import Site, boolField, field, floatField, intField, kindOf, nameSite, nodeList, opSite, siteOf, textField
+from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
 
 class CValue {
   val ty: CType
@@ -41,6 +41,16 @@ class Slot {
   }
 }
 
+class LoopLabels {
+  val continueLabel: String
+  val breakLabel: String
+
+  fn init(continueLabel: String, breakLabel: String) {
+    this.continueLabel = continueLabel
+    this.breakLabel = breakLabel
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
@@ -49,6 +59,7 @@ class EmitState {
   val used: Map[String, Bool]
   val localNames: List[String]
   val debug: Bool
+  val loops: List[LoopLabels]
   var current: CBlock
   var function: CFunction
   var labels: Int
@@ -71,6 +82,7 @@ class EmitState {
     this.used = {}
     this.localNames = []
     this.debug = debug
+    this.loops = []
     this.current = function.entry()
     this.function = function
     this.labels = 0
@@ -168,11 +180,28 @@ fn scalarTag(kind: String) -> String {
   if kind == "bytes" {
     return "LOX_TAG_BYTES"
   }
+  if kind == "range" {
+    return "LOX_TAG_RANGE"
+  }
+  if kind == "list" {
+    return "LOX_TAG_LIST"
+  }
+  if kind == "map" {
+    return "LOX_TAG_MAP"
+  }
+  if kind == "tuple" {
+    return "LOX_TAG_TUPLE"
+  }
   return "LOX_TAG_INT"
 }
 
 fn isPointerKind(kind: String) -> Bool {
-  return kind == "string" or kind == "bytes"
+  return kind == "string" or
+    kind == "bytes" or
+    kind == "list" or
+    kind == "map" or
+    kind == "tuple" or
+    kind == "range"
 }
 
 # Condição de "ausente" de um `T?`: NULL para ponteiro, `present` para struct.
@@ -235,6 +264,60 @@ fn someText(value: CValue, target: CType) -> String {
     return "(LoxOptBool){1, (${value.text}) ? 1 : 0}"
   }
   return "(LoxOptInt){1, (int64_t)(${value.text})}"
+}
+
+# Guarda o box numa variável: `lox_list_push`/`lox_map_set` recebem tag e payload
+# separados e repetir um literal composto avaliaria a expressão duas vezes.
+fn boxToTemp(value: CValue, state: EmitState) -> String {
+  val name = newTemp(state, anyType())
+  emitLine(state, "${name} = ${boxText(value)};")
+  return name
+}
+
+# `LoxValue` -> representação estática publicada pelo checker. O tag é confiado
+# (o checker garante o tipo); `nil` só aparece quando o alvo é opcional/`Any`.
+fn unboxText(box: String, target: CType) -> String {
+  if target.isAny {
+    return box
+  }
+  if target.isNil {
+    return "0"
+  }
+  if target.optional {
+    if isPointerKind(target.kind) {
+      return "((${box}).tag == LOX_TAG_NIL ? NULL : (${target.cName})(intptr_t)(${box}).payload)"
+    }
+    if target.kind == "float" {
+      return "(LoxOptFloat){ (${box}).tag != LOX_TAG_NIL, (${box}).tag == LOX_TAG_FLOAT ? lox_double_from_bits((${box}).payload) : (double)((${box}).payload) }"
+    }
+    if target.kind == "bool" {
+      return "(LoxOptBool){ (${box}).tag != LOX_TAG_NIL, (int32_t)((${box}).payload != 0) }"
+    }
+    return "(LoxOptInt){ (${box}).tag != LOX_TAG_NIL, (int64_t)((${box}).payload) }"
+  }
+  if isPointerKind(target.kind) {
+    return "(${target.cName})(intptr_t)((${box}).payload)"
+  }
+  if target.kind == "float" {
+    return "((${box}).tag == LOX_TAG_FLOAT ? lox_double_from_bits((${box}).payload) : (double)((${box}).payload))"
+  }
+  if target.kind == "bool" {
+    return "((${box}).payload != 0)"
+  }
+  return "(int64_t)((${box}).payload)"
+}
+
+fn unboxValue(boxed: CValue, target: CType, node: Any, state: EmitState) -> CValue {
+  if target.isAny {
+    return CValue(target, boxed.text, false)
+  }
+  if target.isNil {
+    # `nil` não tem representação: o box ainda precisa ser "usado" para as flags
+    # estritas não acusarem `set but not used` no temporário.
+    emitLine(state, "(void)(${boxed.text});")
+    return CValue(target, "0", false)
+  }
+  return CValue(target, unboxText(boxed.text, target), false)
 }
 
 fn repackOptional(value: CValue) -> String {
@@ -475,6 +558,10 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     emitVarStmt(stmt, state, isGlobal)
     return
   }
+  if kind == "TDestructureStmt" {
+    emitDestructure(stmt, state, isGlobal)
+    return
+  }
   if kind == "TBlock" {
     for child in nodeList(stmt, "body") {
       if not state.current.terminated {
@@ -489,6 +576,23 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   }
   if kind == "TWhile" {
     emitWhile(stmt, state)
+    return
+  }
+  if kind == "TForIn" {
+    emitForIn(stmt, state)
+    return
+  }
+  if kind == "TBreak" or kind == "TContinue" {
+    if len(state.loops) == 0 {
+      refuse(state.diagnostics, stmt)
+      return
+    }
+    val loop = state.loops[len(state.loops) - 1]
+    var target = loop.breakLabel
+    if kind == "TContinue" {
+      target = loop.continueLabel
+    }
+    terminate(state.current, "goto ${target};")
     return
   }
   refuse(state.diagnostics, stmt)
@@ -512,6 +616,55 @@ fn declareSlot(state: EmitState, target: CType, id: Int, mutable: Bool, isGlobal
   return localSlot
 }
 
+fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: EmitState) -> Nil {
+  val kind = kindOf(pattern)
+  if kind == "TNamePattern" {
+    val id = intField(field(pattern, "decl"))
+    val decl = declOf(state, id)
+    var declared = cTypeOf(field(decl, "ty"))
+    if declared == nil {
+      if value.ty.isAny {
+        declared = anyType()
+      } else {
+        declared = value.ty
+      }
+    }
+    if declared == nil {
+      refuse(state.diagnostics, pattern)
+      return
+    }
+    val target = declared as CType
+    val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal)
+    val unboxed = unboxValue(value, target, pattern, state)
+    emitLine(state, "${slot.name} = ${unboxed.text};")
+    return
+  }
+  if kind == "TTuplePattern" {
+    var tuplePointer = value.text
+    if value.ty.isAny {
+      tuplePointer = unboxText(value.text, tupleType())
+    }
+    val site = siteOf(pattern)
+    var index = 0
+    for child in nodeList(pattern, "elements") {
+      val boxed = newTemp(state, anyType())
+      emitLine(
+        state,
+        "${boxed} = lox_tuple_get(${tuplePointer}, INT64_C(${index}), ${site.line}, ${site.column});",
+      )
+      emitDestructurePattern(child, CValue(anyType(), boxed, false), isGlobal, state)
+      index = index + 1
+    }
+    return
+  }
+  refuse(state.diagnostics, pattern)
+}
+
+fn emitDestructure(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
+  val value = emitExpr(field(stmt, "initializer"), state)
+  emitDestructurePattern(field(stmt, "pattern"), value, isGlobal, state)
+}
+
 fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val id = intField(field(stmt, "decl"))
   val decl = declOf(state, id)
@@ -523,7 +676,13 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     declared = cTypeOf(field(initializer, "storage_ty"))
   }
   if declared == nil {
-    refuse(state.diagnostics, stmt)
+    # O site mais útil é o inicializador (o tipo que o emissor não representa), não
+    # a declaração inteira; `val f = b.toHex` aponta o `TGet`.
+    if initializer != nil {
+      refuse(state.diagnostics, initializer)
+    } else {
+      refuse(state.diagnostics, stmt)
+    }
     return
   }
   val target = declared as CType
@@ -592,11 +751,488 @@ fn emitWhile(stmt: Any, state: EmitState) -> Nil {
   val test = emitExpr(field(stmt, "condition"), state)
   terminate(state.current, "if (${conditionText(test)}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
+  state.loops.push(LoopLabels(conditionLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
   if not state.current.terminated {
     terminate(state.current, "goto ${conditionLabel};")
   }
   newBlock(state, endLabel)
+}
+
+# Containers are always boxed in S4: the runtime `LoxList` owns `LoxValue`
+# elements, so the literal does not need the inferred element type (which the THIR
+# leaves `None` on nested literals) and nested lists work unchanged.
+fn iterationGuard(
+  pointer: String,
+  version: String,
+  getter: String,
+  message: String,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val bad = newLabel(state)
+  val ok = newLabel(state)
+  terminate(state.current, "if (${getter}(${pointer}) != ${version}) goto ${bad}; goto ${ok};")
+  newBlock(state, bad)
+  emitLine(state, panicText(site, "R1012", message))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+}
+
+fn emitForList(
+  stmt: Any,
+  slot: Slot,
+  target: CType,
+  pointer: String,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val index = newTemp(state, intType())
+  val limit = newTemp(state, intType())
+  val version = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  emitLine(state, "${limit} = lox_list_len(${pointer});")
+  emitLine(state, "${version} = lox_list_version(${pointer});")
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val continueLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  iterationGuard(
+    pointer,
+    version,
+    "lox_list_version",
+    "Can't modify a list while iterating over it.",
+    site,
+    state,
+  )
+  terminate(state.current, "if (${index} < ${limit}) goto ${bodyLabel}; goto ${endLabel};")
+  newBlock(state, bodyLabel)
+  val boxed = newTemp(state, anyType())
+  emitLine(state, "${boxed} = lox_list_get(${pointer}, ${index}, ${site.line}, ${site.column});")
+  val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
+  emitLine(state, "${slot.name} = ${value.text};")
+  state.loops.push(LoopLabels(continueLabel, endLabel))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${continueLabel};")
+  }
+  newBlock(state, continueLabel)
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, endLabel)
+}
+
+fn emitForMap(
+  stmt: Any,
+  slot: Slot,
+  target: CType,
+  pointer: String,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val index = newTemp(state, intType())
+  val limit = newTemp(state, intType())
+  val version = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  emitLine(state, "${limit} = lox_map_len(${pointer});")
+  emitLine(state, "${version} = lox_map_version(${pointer});")
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val continueLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  iterationGuard(
+    pointer,
+    version,
+    "lox_map_version",
+    "Can't modify a map while iterating over it.",
+    site,
+    state,
+  )
+  terminate(state.current, "if (${index} < ${limit}) goto ${bodyLabel}; goto ${endLabel};")
+  newBlock(state, bodyLabel)
+  val boxed = newTemp(state, anyType())
+  emitLine(state, "${boxed} = lox_map_key_at(${pointer}, ${index});")
+  val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
+  emitLine(state, "${slot.name} = ${value.text};")
+  state.loops.push(LoopLabels(continueLabel, endLabel))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${continueLabel};")
+  }
+  newBlock(state, continueLabel)
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, endLabel)
+}
+
+fn emitForRange(stmt: Any, slot: Slot, pointer: String, state: EmitState) -> Nil {
+  val index = newTemp(state, intType())
+  val end = newTemp(state, intType())
+  val step = newTemp(state, intType())
+  val inclusive = newTemp(state, intType())
+  emitLine(state, "${index} = lox_range_start(${pointer});")
+  emitLine(state, "${end} = lox_range_end(${pointer});")
+  emitLine(state, "${step} = lox_range_step(${pointer});")
+  emitLine(state, "${inclusive} = lox_range_inclusive(${pointer});")
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val continueLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  val condition = "(${step} > 0 ? (${inclusive} != 0 ? ${index} <= ${end} : ${index} < ${end}) : (${inclusive} != 0 ? ${index} >= ${end} : ${index} > ${end}))"
+  terminate(state.current, "if (${condition}) goto ${bodyLabel}; goto ${endLabel};")
+  newBlock(state, bodyLabel)
+  emitLine(state, "${slot.name} = ${index};")
+  state.loops.push(LoopLabels(continueLabel, endLabel))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${continueLabel};")
+  }
+  newBlock(state, continueLabel)
+  terminate(
+    state.current,
+    "if (${inclusive} != 0 && ${index} == ${end}) goto ${endLabel}; ${index} = ${index} + ${step}; goto ${conditionLabel};",
+  )
+  newBlock(state, endLabel)
+}
+
+fn emitForTuple(
+  stmt: Any,
+  slot: Slot,
+  target: CType,
+  pointer: String,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val index = newTemp(state, intType())
+  val limit = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  emitLine(state, "${limit} = lox_tuple_len(${pointer});")
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val continueLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  terminate(state.current, "if (${index} < ${limit}) goto ${bodyLabel}; goto ${endLabel};")
+  newBlock(state, bodyLabel)
+  val boxed = newTemp(state, anyType())
+  emitLine(state, "${boxed} = lox_tuple_get(${pointer}, ${index}, ${site.line}, ${site.column});")
+  val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
+  emitLine(state, "${slot.name} = ${value.text};")
+  state.loops.push(LoopLabels(continueLabel, endLabel))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${continueLabel};")
+  }
+  newBlock(state, continueLabel)
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, endLabel)
+}
+
+fn emitForBytes(stmt: Any, slot: Slot, pointer: String, site: Site, state: EmitState) -> Nil {
+  val index = newTemp(state, intType())
+  val limit = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  emitLine(state, "${limit} = lox_bytes_len(${pointer});")
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val continueLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  terminate(state.current, "if (${index} < ${limit}) goto ${bodyLabel}; goto ${endLabel};")
+  newBlock(state, bodyLabel)
+  emitLine(
+    state,
+    "${slot.name} = lox_bytes_at(${pointer}, ${index}, ${site.line}, ${site.column});",
+  )
+  state.loops.push(LoopLabels(continueLabel, endLabel))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${continueLabel};")
+  }
+  newBlock(state, continueLabel)
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, endLabel)
+}
+
+# O `DeclId` do `for-in` não carrega o tipo do elemento no THIR; ele vem do tipo do
+# iterável (ou do primeiro elemento de um literal). O emissor não infere semântica:
+# só lê o que o checker publicou.
+fn forElementType(node: Any, state: EmitState) -> CType? {
+  val ty = field(node, "ty")
+  if ty != nil {
+    val kind = kindOf(ty)
+    if kind == "list" {
+      return cTypeOf(field(ty, "element"))
+    }
+    if kind == "map" {
+      return cTypeOf(field(ty, "key"))
+    }
+    if kind == "tuple" {
+      return anyType()
+    }
+    if kind == "prim" {
+      val name = textField(field(ty, "name"))
+      if name == "Range" {
+        return intType()
+      }
+      if name == "String" {
+        return stringType()
+      }
+      if name == "Bytes" {
+        return intType()
+      }
+    }
+  }
+  val kind = kindOf(node)
+  if kind == "TRange" {
+    return intType()
+  }
+  if kind == "TTuple" {
+    return anyType()
+  }
+  if kind == "TList" {
+    for item in nodeList(node, "items") {
+      val itemTy = field(item, "ty")
+      if itemTy != nil {
+        val mapped = cTypeOf(itemTy)
+        if mapped != nil {
+          return mapped as CType
+        }
+      }
+    }
+    return anyType()
+  }
+  if kind == "TMap" {
+    for entry in nodeList(node, "entries") {
+      val pair = entry as List[Any]
+      if len(pair) == 2 {
+        val keyTy = field(pair[0], "ty")
+        if keyTy != nil {
+          return cTypeOf(keyTy)
+        }
+      }
+    }
+    return anyType()
+  }
+  return nil
+}
+
+# `for x in ...`: o `Decl` do laço traz o tipo do elemento; cada iteração reusa o
+# slot C (sem closures em S4a). `break`/`continue` vão para os labels do laço.
+fn emitForIn(stmt: Any, state: EmitState) -> Nil {
+  val declId = intField(field(stmt, "decl"))
+  val decl = declOf(state, declId)
+  val iterableNode = field(stmt, "iterable")
+  var declared = forElementType(iterableNode, state)
+  if declared == nil {
+    declared = cTypeOf(field(decl, "ty"))
+  }
+  if declared == nil {
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val target = declared as CType
+  val slot = declareSlot(state, target, declId, false, false)
+  val iterable = emitExpr(iterableNode, state)
+  if iterable.ty.optional {
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val site = siteOfSpan(field(decl, "span"))
+  if iterable.ty.kind == "list" {
+    emitForList(stmt, slot, target, iterable.text, site, state)
+    return
+  }
+  if iterable.ty.kind == "map" {
+    emitForMap(stmt, slot, target, iterable.text, site, state)
+    return
+  }
+  if iterable.ty.kind == "tuple" {
+    emitForTuple(stmt, slot, target, iterable.text, site, state)
+    return
+  }
+  if iterable.ty.kind == "range" {
+    emitForRange(stmt, slot, iterable.text, state)
+    return
+  }
+  if iterable.ty.kind == "bytes" {
+    emitForBytes(stmt, slot, iterable.text, site, state)
+    return
+  }
+  if iterable.ty.kind == "string" {
+    val list = newTemp(state, listType())
+    emitLine(state, "${list} = (LoxList *)lox_chars(${iterable.text});")
+    emitForList(stmt, slot, target, list, site, state)
+    return
+  }
+  refuse(state.diagnostics, stmt)
+}
+
+fn emitList(node: Any, state: EmitState) -> CValue {
+  val pointer = newTemp(state, listType())
+  emitLine(state, "${pointer} = (LoxList *)lox_list_new();")
+  for item in nodeList(node, "items") {
+    val boxed = boxToTemp(emitExpr(item, state), state)
+    emitLine(state, "lox_list_push(${pointer}, ${boxed}.tag, ${boxed}.payload);")
+  }
+  return CValue(listType(), pointer, false)
+}
+
+fn emitMap(node: Any, state: EmitState) -> CValue {
+  val pointer = newTemp(state, mapType())
+  emitLine(state, "${pointer} = (LoxMap *)lox_map_new();")
+  for entry in nodeList(node, "entries") {
+    val pair = entry as List[Any]
+    if len(pair) != 2 {
+      internal(state.diagnostics, "map entry without key/value")
+      return CValue(nilType(), "0", false)
+    }
+    val key = boxToTemp(emitExpr(pair[0], state), state)
+    val value = boxToTemp(emitExpr(pair[1], state), state)
+    val site = siteOf(node)
+    emitLine(
+      state,
+      "lox_map_set_literal(${pointer}, ${key}.tag, ${key}.payload, ${value}.tag, ${value}.payload, ${site.line}, ${site.column});",
+    )
+  }
+  return CValue(mapType(), pointer, false)
+}
+
+fn emitTuple(node: Any, state: EmitState) -> CValue {
+  val items = nodeList(node, "items")
+  val pointer = newTemp(state, tupleType())
+  emitLine(state, "${pointer} = (LoxTuple *)lox_tuple_new(INT64_C(${len(items)}));")
+  var index = 0
+  while index < len(items) {
+    val boxed = boxToTemp(emitExpr(items[index], state), state)
+    emitLine(state, "lox_tuple_set(${pointer}, INT64_C(${index}), ${boxed}.tag, ${boxed}.payload);")
+    index = index + 1
+  }
+  return CValue(tupleType(), pointer, false)
+}
+
+fn emitRange(node: Any, state: EmitState) -> CValue {
+  val start = coerce(emitExpr(field(node, "start"), state), intType(), node, state)
+  val end = coerce(emitExpr(field(node, "end"), state), intType(), node, state)
+  val site = opSite(node)
+  var inclusive = "0"
+  if boolField(field(node, "inclusive")) {
+    inclusive = "1"
+  }
+  val pointer = newTemp(state, rangeType())
+  emitLine(
+    state,
+    "${pointer} = (LoxRange *)lox_range_new(${start.text}, ${end.text}, INT64_C(1), ${inclusive}, ${site.line}, ${site.column});",
+  )
+  return CValue(rangeType(), pointer, false)
+}
+
+fn emitIndex(node: Any, state: EmitState) -> CValue {
+  val receiver = emitExpr(field(node, "receiver"), state)
+  val target = requireType(state, node)
+  if receiver.ty.optional {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val index = emitExpr(field(node, "index"), state)
+  val site = bracketSite(node)
+  if receiver.ty.kind == "list" {
+    if index.ty.cName != "int64_t" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val boxed = newTemp(state, anyType())
+    emitLine(
+      state,
+      "${boxed} = lox_list_get(${receiver.text}, ${index.text}, ${site.line}, ${site.column});",
+    )
+    return unboxValue(CValue(anyType(), boxed, false), target, node, state)
+  }
+  if receiver.ty.kind == "tuple" {
+    if index.ty.cName != "int64_t" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val boxed = newTemp(state, anyType())
+    emitLine(
+      state,
+      "${boxed} = lox_tuple_get(${receiver.text}, ${index.text}, ${site.line}, ${site.column});",
+    )
+    return unboxValue(CValue(anyType(), boxed, false), target, node, state)
+  }
+  if receiver.ty.kind == "map" {
+    val key = boxToTemp(index, state)
+    val boxed = newTemp(state, anyType())
+    emitLine(
+      state,
+      "${boxed} = lox_map_get_checked(${receiver.text}, ${key}.tag, ${key}.payload, ${site.line}, ${site.column});",
+    )
+    return unboxValue(CValue(anyType(), boxed, false), target, node, state)
+  }
+  if receiver.ty.kind == "bytes" {
+    if index.ty.cName != "int64_t" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val name = newTemp(state, intType())
+    emitLine(
+      state,
+      "${name} = lox_bytes_at(${receiver.text}, ${index.text}, ${site.line}, ${site.column});",
+    )
+    return CValue(intType(), name, false)
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
+}
+
+fn emitIndexSet(node: Any, state: EmitState) -> CValue {
+  val receiver = emitExpr(field(node, "receiver"), state)
+  if receiver.ty.optional {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val index = emitExpr(field(node, "index"), state)
+  val value = emitExpr(field(node, "value"), state)
+  val site = bracketSite(node)
+  if receiver.ty.kind == "list" {
+    if index.ty.cName != "int64_t" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val boxed = boxToTemp(value, state)
+    emitLine(
+      state,
+      "lox_list_set(${receiver.text}, ${index.text}, ${boxed}.tag, ${boxed}.payload, ${site.line}, ${site.column});",
+    )
+    return value
+  }
+  if receiver.ty.kind == "map" {
+    val key = boxToTemp(index, state)
+    val boxed = boxToTemp(value, state)
+    emitLine(
+      state,
+      "lox_map_set(${receiver.text}, ${key}.tag, ${key}.payload, ${boxed}.tag, ${boxed}.payload, ${site.line}, ${site.column});",
+    )
+    return value
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
 }
 
 fn emitExpr(node: Any, state: EmitState) -> CValue {
@@ -624,6 +1260,30 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
   }
   if kind == "TConditional" {
     return emitConditional(node, state)
+  }
+  if kind == "TList" {
+    return emitList(node, state)
+  }
+  if kind == "TMap" {
+    return emitMap(node, state)
+  }
+  if kind == "TTuple" {
+    return emitTuple(node, state)
+  }
+  if kind == "TRange" {
+    return emitRange(node, state)
+  }
+  if kind == "TIndex" {
+    return emitIndex(node, state)
+  }
+  if kind == "TIndexSet" {
+    return emitIndexSet(node, state)
+  }
+  if kind == "TIs" {
+    return emitIs(node, state)
+  }
+  if kind == "TAs" {
+    return emitAs(node, state)
   }
   if kind == "TCall" {
     return emitCall(node, state)
@@ -677,6 +1337,28 @@ fn emitConst(node: Any, state: EmitState) -> CValue {
   return CValue(nilType(), "0", false)
 }
 
+fn pointerStrText(kind: String, text: String) -> String {
+  if kind == "string" {
+    return text
+  }
+  if kind == "bytes" {
+    return "lox_bytes_str(${text})"
+  }
+  if kind == "range" {
+    return "lox_str_from_range(${text})"
+  }
+  if kind == "list" {
+    return "lox_str_from_list(${text})"
+  }
+  if kind == "map" {
+    return "lox_str_from_map(${text})"
+  }
+  if kind == "tuple" {
+    return "lox_str_from_tuple(${text})"
+  }
+  return "lox_str_nil()"
+}
+
 fn toStr(value: CValue) -> String {
   val ty = value.ty
   if ty.isAny {
@@ -686,11 +1368,8 @@ fn toStr(value: CValue) -> String {
     return "lox_str_nil()"
   }
   if ty.optional {
-    if ty.kind == "string" {
-      return "((${value.text}) == NULL ? lox_str_nil() : (${value.text}))"
-    }
-    if ty.kind == "bytes" {
-      return "((${value.text}) == NULL ? lox_str_nil() : lox_bytes_str(${value.text}))"
+    if isPointerKind(ty.kind) {
+      return "((${value.text}) == NULL ? lox_str_nil() : ${pointerStrText(ty.kind, value.text)})"
     }
     var some = "lox_str_from_int((${value.text}).value)"
     if ty.kind == "float" {
@@ -701,11 +1380,8 @@ fn toStr(value: CValue) -> String {
     }
     return "((${value.text}).present != 0 ? ${some} : lox_str_nil())"
   }
-  if ty.kind == "string" {
-    return value.text
-  }
-  if ty.kind == "bytes" {
-    return "lox_bytes_str(${value.text})"
+  if isPointerKind(ty.kind) {
+    return pointerStrText(ty.kind, value.text)
   }
   if ty.kind == "float" {
     return "lox_str_from_double(${value.text})"
@@ -764,6 +1440,13 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   }
   val name = newTemp(state, slot.ty)
   emitLine(state, "${name} = ${slot.name};")
+  # O `ty` do uso carrega o narrowing; o slot guarda o tipo de armazenamento. Quando
+  # o slot é `Any` e o uso foi estreitado (`x is (Int, String)`), o payload é
+  # reinterpretado no tipo de fluxo (o checker já garantiu o narrowing).
+  val flow = cTypeOf(field(node, "ty"))
+  if flow != nil and slot.ty.isAny and not slot.ty.sameAs(flow as CType) {
+    return unboxValue(CValue(slot.ty, name, false), flow as CType, node, state)
+  }
   return CValue(slot.ty, name, false)
 }
 
@@ -1002,15 +1685,39 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
   return CValue(boolType(), "false", false)
 }
 
+fn pointerEqualText(kind: String, left: String, right: String) -> String {
+  if kind == "string" {
+    return "(lox_str_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "bytes" {
+    return "(lox_bytes_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "range" {
+    return "(lox_range_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "list" {
+    return "(lox_list_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "map" {
+    return "(lox_map_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "tuple" {
+    return "(lox_tuple_equal(${left}, ${right}) != 0)"
+  }
+  return "false"
+}
+
 fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
   val leftKind = left.ty.kind
   val rightKind = right.ty.kind
   if leftKind == rightKind {
-    if leftKind == "string" {
-      return "(lox_str_equal(${left.text}, ${right.text}) != 0)"
-    }
-    if leftKind == "bytes" {
-      return "(lox_bytes_equal(${left.text}, ${right.text}) != 0)"
+    if leftKind == "string" or
+      leftKind == "bytes" or
+      leftKind == "range" or
+      leftKind == "list" or
+      leftKind == "map" or
+      leftKind == "tuple" {
+      return pointerEqualText(leftKind, left.text, right.text)
     }
     if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
       return "(${left.text} == ${right.text})"
@@ -1052,10 +1759,8 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
       return "( (void)(${left.text}), (void)(${right.text}), false )"
     }
     if isPointerKind(left.ty.kind) {
-      if left.ty.kind == "string" {
-        return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && lox_str_equal(${left.text}, ${right.text}) != 0))"
-      }
-      return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && lox_bytes_equal(${left.text}, ${right.text}) != 0))"
+      val equal = pointerEqualText(left.ty.kind, left.text, right.text)
+      return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && ${equal}))"
     }
     var leftValue = "(${left.text}).value"
     var rightValue = "(${right.text}).value"
@@ -1075,10 +1780,8 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
     return "( (void)(${optional.text}), (void)(${plain.text}), false )"
   }
   if isPointerKind(optional.ty.kind) {
-    if optional.ty.kind == "string" {
-      return "(${optional.text} != NULL && lox_str_equal(${optional.text}, ${plain.text}) != 0)"
-    }
-    return "(${optional.text} != NULL && lox_bytes_equal(${optional.text}, ${plain.text}) != 0)"
+    val equal = pointerEqualText(optional.ty.kind, optional.text, plain.text)
+    return "(${optional.text} != NULL && ${equal})"
   }
   var optionalValue = "(${optional.text}).value"
   var plainValue = plain.text
@@ -1244,6 +1947,56 @@ fn presentPayloadText(value: CValue, repr: CType) -> String {
   return "(${value.text}).value"
 }
 
+fn emitIs(node: Any, state: EmitState) -> CValue {
+  val operand = emitExpr(field(node, "operand"), state)
+  val text = typeText(field(node, "test_type"))
+  if text == nil {
+    refuse(state.diagnostics, node)
+    return CValue(boolType(), "false", false)
+  }
+  val boxed = boxToTemp(operand, state)
+  val result = newTemp(state, boolType())
+  emitLine(
+    state,
+    "${result} = lox_type_matches_str(${boxed}.tag, ${boxed}.payload, ${cLiteral(text ?? "")}) != 0;",
+  )
+  return CValue(boolType(), result, false)
+}
+
+fn emitAs(node: Any, state: EmitState) -> CValue {
+  val operand = emitExpr(field(node, "operand"), state)
+  val target = requireType(state, node)
+  val text = typeText(field(node, "target_type"))
+  if text == nil or target.isVoid {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val display = typeName(field(node, "target_type"))
+  if operand.ty.kind == "float" and target.kind == "int" and not target.optional {
+    val site = opSite(node)
+    val value = newTemp(state, intType())
+    emitLine(state, "${value} = lox_float_to_int(${operand.text}, ${site.line}, ${site.column});")
+    return CValue(intType(), value, false)
+  }
+  if operand.ty.kind == "int" and target.kind == "float" and not target.optional {
+    return CValue(floatType(), "(double)(${operand.text})", false)
+  }
+  val boxed = boxToTemp(operand, state)
+  val matched = newTemp(state, boolType())
+  emitLine(
+    state,
+    "${matched} = lox_type_matches_str(${boxed}.tag, ${boxed}.payload, ${cLiteral(text ?? "")}) != 0;",
+  )
+  val ok = newLabel(state)
+  val bad = newLabel(state)
+  terminate(state.current, "if (${matched}) goto ${ok}; goto ${bad};")
+  newBlock(state, bad)
+  emitLine(state, panicText(opSite(node), "R1011", "Can't cast value to ${display}."))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  return unboxValue(CValue(anyType(), boxed, false), target, node, state)
+}
+
 fn emitConditional(node: Any, state: EmitState) -> CValue {
   val repr = requireRepresentation(state, node)
   val condition = emitExpr(field(node, "condition"), state)
@@ -1394,18 +2147,340 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
     emitLine(state, "${value} = (LoxBytes *)lox_bytes_new(INT64_C(0));")
     return CValue(bytesType(), value, false)
   }
-  if name == "fromText" {
+  if name == "fromText" or name == "fromHex" or name == "fromBase64" {
     if len(arguments) != 1 {
-      internal(state.diagnostics, "Bytes.fromText arity")
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(bytesType(), "NULL", false)
     }
     val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
     if text.ty.cName != "LoxStr *" {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
     }
+    var function = "lox_bytes_from_text"
+    if name == "fromHex" {
+      function = "lox_bytes_from_hex"
+    }
+    if name == "fromBase64" {
+      function = "lox_bytes_from_base64"
+    }
     val value = newTemp(state, bytesType())
-    emitLine(state, "${value} = (LoxBytes *)lox_bytes_from_text(${text.text});")
+    emitLine(state, "${value} = (LoxBytes *)${function}(${text.text});")
     return CValue(bytesType(), value, false)
+  }
+  if name == "fromList" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(bytesType(), "NULL", false)
+    }
+    val list = coerce(emitExpr(arguments[0], state), listType(), arguments[0], state)
+    val site = parenSite(node)
+    val value = newTemp(state, bytesType())
+    emitLine(
+      state,
+      "${value} = (LoxBytes *)lox_bytes_from_list(${list.text}, ${site.line}, ${site.column});",
+    )
+    return CValue(bytesType(), value, false)
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
+}
+
+fn arityPanic(state: EmitState, node: Any, expected: Int, got: Int) -> Nil {
+  poisonAt(state, parenSite(node), "R1005", "Expected ${expected} arguments but got ${got}.")
+}
+
+fn emitParse(function: String, node: Any, state: EmitState) -> CValue {
+  val arguments = nodeList(node, "arguments")
+  if len(arguments) != 1 {
+    arityPanic(state, node, 1, len(arguments))
+    return CValue(anyType(), "(LoxValue){0, 0}", false)
+  }
+  val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+  val boxed = newTemp(state, anyType())
+  emitLine(state, "${boxed} = ${function}(${text.text});")
+  return unboxValue(CValue(anyType(), boxed, false), requireType(state, node), node, state)
+}
+
+fn mathValue(value: CValue) -> String {
+  if value.ty.kind == "float" {
+    return value.text
+  }
+  return "(double)(${value.text})"
+}
+
+fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
+  val arguments = nodeList(node, "arguments")
+  val target = requireType(state, node)
+  val site = parenSite(node)
+  if method == "abs" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(nilType(), "0", false)
+    }
+    val value = emitExpr(arguments[0], state)
+    if not isNumeric(value.ty) {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val result = newTemp(state, target)
+    if value.ty.kind == "int" {
+      emitLine(state, "${result} = lox_math_abs_int(${value.text});")
+    } else {
+      emitLine(state, "${result} = lox_math_abs_float(${value.text});")
+    }
+    return CValue(target, result, false)
+  }
+  if method == "sqrt" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(nilType(), "0", false)
+    }
+    val value = emitExpr(arguments[0], state)
+    if not isNumeric(value.ty) {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val result = newTemp(state, floatType())
+    emitLine(state, "${result} = lox_math_sqrt(${mathValue(value)});")
+    return CValue(floatType(), result, false)
+  }
+  if method == "floor" or method == "ceil" or method == "round" or method == "trunc" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(nilType(), "0", false)
+    }
+    val value = emitExpr(arguments[0], state)
+    if not isNumeric(value.ty) {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val function = "lox_math_${method}"
+    val result = newTemp(state, intType())
+    emitLine(state, "${result} = ${function}(${mathValue(value)}, ${site.line}, ${site.column});")
+    return CValue(intType(), result, false)
+  }
+  if method == "min" or method == "max" or method == "clamp" {
+    if method == "min" or method == "max" {
+      if len(arguments) != 2 {
+        arityPanic(state, node, 2, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+    } elif len(arguments) != 3 {
+      arityPanic(state, node, 3, len(arguments))
+      return CValue(nilType(), "0", false)
+    }
+    val values: List[CValue] = []
+    for argument in arguments {
+      val value = emitExpr(argument, state)
+      if not isNumeric(value.ty) {
+        refuse(state.diagnostics, node)
+        return CValue(nilType(), "0", false)
+      }
+      values.push(value)
+    }
+    if method == "clamp" {
+      val result = newTemp(state, floatType())
+      emitLine(
+        state,
+        "${result} = lox_math_clamp(${mathValue(values[0])}, ${mathValue(values[1])}, ${mathValue(values[2])}, ${site.line}, ${site.column});",
+      )
+      if target.kind == "int" {
+        return CValue(intType(), "(int64_t)(${result})", false)
+      }
+      return CValue(floatType(), result, false)
+    }
+    val function = "lox_math_${method}"
+    val result = newTemp(state, floatType())
+    emitLine(state, "${result} = ${function}(${mathValue(values[0])}, ${mathValue(values[1])});")
+    if target.kind == "int" {
+      return CValue(intType(), "(int64_t)(${result})", false)
+    }
+    return CValue(floatType(), result, false)
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
+}
+
+# `TCall(TGet(...))`: método de valor de List/Map/Bytes. O `TGet` como valor (method
+# value) continua `E4001`; é a lacuna declarada do motor nativo (`bytes_method_value`).
+fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
+  val receiverNode = field(callee, "receiver")
+  if kindOf(receiverNode) == "TVar" {
+    val ref = field(receiverNode, "ref")
+    if textField(field(ref, "storage")) == "BUILTIN" {
+      # Int/Float/math são namespaces nativos, não valores.
+      val namespace = textField(field(ref, "name"))
+      val method = textField(field(callee, "name"))
+      if namespace == "Int" and method == "parse" {
+        return emitParse("lox_parse_int", node, state)
+      }
+      if namespace == "Float" and method == "parse" {
+        return emitParse("lox_parse_float", node, state)
+      }
+      if namespace == "math" {
+        return emitMathCall(method, node, state)
+      }
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+  }
+  val receiver = emitExpr(receiverNode, state)
+  val name = textField(field(callee, "name"))
+  val arguments = nodeList(node, "arguments")
+  val site = nameSite(callee)
+  if not receiver.ty.optional {
+    return emitMethodDispatch(node, receiver, name, arguments, site, state)
+  }
+  if not isPointerKind(receiver.ty.kind) {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val target = requireType(state, node)
+  if not target.optional and not target.isAny {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val plain = plainType(receiver.ty.kind)
+  if plain == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, target)
+  val nilLabel = newLabel(state)
+  val someLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "if ((${receiver.text}) == NULL) goto ${nilLabel}; goto ${someLabel};")
+  newBlock(state, nilLabel)
+  emitLine(state, "${result} = ${target.zero};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, someLabel)
+  val value = emitMethodDispatch(
+    node,
+    CValue(plain as CType, receiver.text, false),
+    name,
+    arguments,
+    site,
+    state,
+  )
+  val coerced = coerce(value, target, node, state)
+  emitLine(state, "${result} = ${coerced.text};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(target, result, false)
+}
+
+fn emitMethodDispatch(
+  node: Any,
+  receiver: CValue,
+  name: String,
+  arguments: List[Any],
+  site: Site,
+  state: EmitState,
+) -> CValue {
+  # O receptor já foi avaliado; se a aridade falhar antes do uso, o temporário
+  # ainda precisa contar como usado sob as flags estritas.
+  emitLine(state, "(void)(${receiver.text});")
+  if receiver.ty.kind == "list" {
+    if name == "push" {
+      if len(arguments) != 1 {
+        arityPanic(state, node, 1, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val boxed = boxToTemp(emitExpr(arguments[0], state), state)
+      emitLine(state, "lox_list_push(${receiver.text}, ${boxed}.tag, ${boxed}.payload);")
+      return CValue(nilType(), "0", false)
+    }
+    if name == "pop" {
+      if len(arguments) != 0 {
+        arityPanic(state, node, 0, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val boxed = newTemp(state, anyType())
+      emitLine(state, "${boxed} = lox_list_pop(${receiver.text}, ${site.line}, ${site.column});")
+      return unboxValue(CValue(anyType(), boxed, false), requireType(state, node), node, state)
+    }
+  }
+  if receiver.ty.kind == "map" {
+    if name == "get" or name == "has" or name == "remove" {
+      if len(arguments) != 1 {
+        arityPanic(state, node, 1, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val key = boxToTemp(emitExpr(arguments[0], state), state)
+      if name == "has" {
+        val value = newTemp(state, boolType())
+        emitLine(
+          state,
+          "${value} = lox_map_has(${receiver.text}, ${key}.tag, ${key}.payload, ${site.line}, ${site.column}) != 0;",
+        )
+        return CValue(boolType(), value, false)
+      }
+      var function = "lox_map_get"
+      if name == "remove" {
+        function = "lox_map_remove"
+      }
+      val boxed = newTemp(state, anyType())
+      emitLine(
+        state,
+        "${boxed} = ${function}(${receiver.text}, ${key}.tag, ${key}.payload, ${site.line}, ${site.column});",
+      )
+      return unboxValue(CValue(anyType(), boxed, false), requireType(state, node), node, state)
+    }
+    if name == "keys" or name == "values" {
+      if len(arguments) != 0 {
+        arityPanic(state, node, 0, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      var function = "lox_map_keys"
+      if name == "values" {
+        function = "lox_map_values"
+      }
+      val value = newTemp(state, listType())
+      emitLine(state, "${value} = (LoxList *)${function}(${receiver.text});")
+      return CValue(listType(), value, false)
+    }
+  }
+  if receiver.ty.kind == "bytes" {
+    if name == "toHex" or name == "toText" or name == "toBase64" {
+      if len(arguments) != 0 {
+        arityPanic(state, node, 0, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      var function = "lox_bytes_to_hex"
+      if name == "toText" {
+        function = "lox_bytes_to_text"
+      }
+      if name == "toBase64" {
+        function = "lox_bytes_to_base64"
+      }
+      val value = newTemp(state, stringType())
+      emitLine(state, "${value} = (LoxStr *)${function}(${receiver.text});")
+      return CValue(stringType(), value, false)
+    }
+    if name == "toList" {
+      if len(arguments) != 0 {
+        arityPanic(state, node, 0, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val value = newTemp(state, listType())
+      emitLine(state, "${value} = (LoxList *)lox_bytes_to_list(${receiver.text});")
+      return CValue(listType(), value, false)
+    }
+    if name == "slice" {
+      if len(arguments) != 2 {
+        arityPanic(state, node, 2, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val start = coerce(emitExpr(arguments[0], state), intType(), arguments[0], state)
+      val end = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+      val value = newTemp(state, bytesType())
+      emitLine(
+        state,
+        "${value} = (LoxBytes *)lox_bytes_slice(${receiver.text}, ${start.text}, ${end.text}, ${site.line}, ${site.column});",
+      )
+      return CValue(bytesType(), value, false)
+    }
   }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
@@ -1417,8 +2492,7 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
     if isBytesNamespace(callee) {
       return emitBytesStatic(node, callee, state)
     }
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+    return emitGetCall(node, callee, state)
   }
   if kindOf(callee) != "TVar" {
     refuse(state.diagnostics, node)
@@ -1441,8 +2515,75 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
   if name == "str" {
     return emitStr(node, arguments, state)
   }
+  if name == "repr" {
+    # S4a cobre `repr` de Bytes (mesma forma de `str`); `repr` de String/instância
+    # continua fora do subset até S5.
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(stringType(), "NULL", false)
+    }
+    val value = emitExpr(arguments[0], state)
+    if value.ty.kind == "string" {
+      val name = newTemp(state, stringType())
+      emitLine(state, "${name} = (LoxStr *)lox_str_quote(${value.text});")
+      return CValue(stringType(), name, false)
+    }
+    if not canStr(value) {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val name = newTemp(state, stringType())
+    emitLine(state, "${name} = ${toStr(value)};")
+    return CValue(stringType(), name, false)
+  }
+  if name == "range" {
+    return emitRangeCall(node, arguments, state)
+  }
+  if name == "chars" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(listType(), "NULL", false)
+    }
+    val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    val value = newTemp(state, listType())
+    emitLine(state, "${value} = (LoxList *)lox_chars(${text.text});")
+    return CValue(listType(), value, false)
+  }
+  if name == "charCodeAt" {
+    if len(arguments) != 2 {
+      arityPanic(state, node, 2, len(arguments))
+      return CValue(intType(), "0", false)
+    }
+    val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    val index = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+    val site = parenSite(node)
+    val value = newTemp(state, intType())
+    emitLine(
+      state,
+      "${value} = lox_char_code_at(${text.text}, ${index.text}, ${site.line}, ${site.column});",
+    )
+    return CValue(intType(), value, false)
+  }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
+}
+
+# `range(start, end, step)` é o builtin nativo; `a..b` é `TRange` e não passa aqui.
+fn emitRangeCall(node: Any, arguments: List[Any], state: EmitState) -> CValue {
+  val site = parenSite(node)
+  if len(arguments) != 3 {
+    poisonAt(state, site, "R1005", "Expected 3 arguments but got ${len(arguments)}.")
+    return CValue(rangeType(), "NULL", false)
+  }
+  val start = coerce(emitExpr(arguments[0], state), intType(), arguments[0], state)
+  val end = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+  val step = coerce(emitExpr(arguments[2], state), intType(), arguments[2], state)
+  val pointer = newTemp(state, rangeType())
+  emitLine(
+    state,
+    "${pointer} = (LoxRange *)lox_range_new(${start.text}, ${end.text}, ${step.text}, 0, ${site.line}, ${site.column});",
+  )
+  return CValue(rangeType(), pointer, false)
 }
 
 fn optionalPlainValue(value: CValue) -> CValue {
@@ -1502,6 +2643,22 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
     emitLine(state, "lox_print_bytes(${value.text});")
     return
   }
+  if value.ty.cName == "LoxRange *" {
+    emitLine(state, "lox_print_range(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxList *" {
+    emitLine(state, "lox_print_list(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxMap *" {
+    emitLine(state, "lox_print_map(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxTuple *" {
+    emitLine(state, "lox_print_tuple(${value.text});")
+    return
+  }
   refuse(state.diagnostics, node)
 }
 
@@ -1518,7 +2675,7 @@ fn emitLen(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     internal(state.diagnostics, "len arity")
   }
   val value = emitExpr(arguments[0], state)
-  if value.ty.isAny or (value.ty.optional and not isPointerKind(value.ty.kind)) {
+  if value.ty.isAny or value.ty.optional {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
@@ -1530,6 +2687,21 @@ fn emitLen(node: Any, arguments: List[Any], state: EmitState) -> CValue {
   if value.ty.cName == "LoxBytes *" {
     val name = newTemp(state, intType())
     emitLine(state, "${name} = lox_bytes_len(${value.text});")
+    return CValue(intType(), name, false)
+  }
+  if value.ty.cName == "LoxList *" {
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = lox_list_len(${value.text});")
+    return CValue(intType(), name, false)
+  }
+  if value.ty.cName == "LoxMap *" {
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = lox_map_len(${value.text});")
+    return CValue(intType(), name, false)
+  }
+  if value.ty.cName == "LoxTuple *" {
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = lox_tuple_len(${value.text});")
     return CValue(intType(), name, false)
   }
   refuse(state.diagnostics, node)
@@ -1544,7 +2716,11 @@ fn canStr(value: CValue) -> Bool {
     value.ty.kind == "float" or
     value.ty.kind == "bool" or
     value.ty.kind == "string" or
-    value.ty.kind == "bytes"
+    value.ty.kind == "bytes" or
+    value.ty.kind == "list" or
+    value.ty.kind == "map" or
+    value.ty.kind == "tuple" or
+    value.ty.kind == "range"
 }
 
 fn emitStr(node: Any, arguments: List[Any], state: EmitState) -> CValue {
