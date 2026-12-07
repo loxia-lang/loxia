@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.c_backend_harness import MANIFEST, Measurement, manifest, measure
+from tests.c_backend_harness import MANIFEST, Measurement, measure
 from tools import c_coverage
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +93,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")
 
-    measurement = measure()
+    digests: dict[str, str] = {}
+    measurement = measure(digests=digests)
     if measurement.divergences:
         print(
             f"error: {measurement.divergences} divergence(s); ledger not written", file=sys.stderr
@@ -101,7 +102,6 @@ def main(argv: list[str] | None = None) -> int:
         for finding in measurement.findings[:20]:
             print(f"  {finding}", file=sys.stderr)
         return 1
-    digests = manifest()
     if len(digests) != measurement.emitted:
         print(
             "error: the digest manifest does not cover every emitted case: "

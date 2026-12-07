@@ -62,6 +62,13 @@ jobs:
       # rustup não ser disparado por vários workers ao mesmo tempo.
       - name: Install Rust toolchain
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the Rust crate build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/regex/target
+          key: rust-regex-${{ runner.os }}-${{ hashFiles('native/regex/Cargo.lock', 'native/regex/Cargo.toml', 'native/regex/src/**') }}
+          restore-keys: |
+            rust-regex-${{ runner.os }}-
       - name: Unit tests
         if: matrix.python != '3.13'
         run: uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
@@ -91,6 +98,32 @@ jobs:
         shell: bash
         run: echo "::warning title=Windows portable CI::known platform failures; see the suite log."
 
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Detect backend changes
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE" "$HEAD" | grep -Eq '(^loxia_core/backend/|^tests/test_backend.*\.py$|^tests/inprocess\.py$|^tests/conftest\.py$|^coverage-baseline-backend\.toml$|^tools/coverage_ratchet\.py$)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
   backend:
     name: Native backend
     runs-on: ubuntu-latest
@@ -107,7 +140,55 @@ jobs:
       # ("missing manifest in toolchain"), como aconteceu no CI.
       - name: Install Rust toolchain
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the Rust crate build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/regex/target
+          key: rust-regex-${{ runner.os }}-${{ hashFiles('native/regex/Cargo.lock', 'native/regex/Cargo.toml', 'native/regex/src/**') }}
+          restore-keys: |
+            rust-regex-${{ runner.os }}-
       # A suíte cargo do crate é a única guarda do catch_unwind/panic hook e do free.
+      - name: Rust tests (regex ABI)
+        working-directory: native/regex
+        run: cargo test --release --locked --offline
+      - name: Cache the runtime build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: lox-runtime-${{ runner.os }}-${{ hashFiles('runtime/**', 'loxia_core/backend/**', 'pyproject.toml') }}
+          restore-keys: |
+            lox-runtime-${{ runner.os }}-
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: Backend suite (functional)
+        env:
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make test-backend-all
+
+  backend-coverage:
+    name: Backend coverage
+    # O ratchet só protege quando o backend Python (congelado) ou a suíte que o cobre
+    # mudam; PRs da F4 não pagam os ~7 min. O funcional acima roda sempre.
+    if: needs.changes.outputs.backend == 'true'
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Cache the Rust crate build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/regex/target
+          key: rust-regex-${{ runner.os }}-${{ hashFiles('native/regex/Cargo.lock', 'native/regex/Cargo.toml', 'native/regex/src/**') }}
+          restore-keys: |
+            rust-regex-${{ runner.os }}-
       - name: Rust tests (regex ABI)
         working-directory: native/regex
         run: cargo test --release --locked --offline
@@ -168,6 +249,34 @@ jobs:
           LOX_REQUIRE_LLVM: "1"
           LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
         run: make c-harness
+
+  c-ledger:
+    name: C ledger
+    # A medição e o manifesto não dependem do compilador; rodam uma vez, em vez de quatro
+    # (a matriz `c-surface` fica com o diferencial, que é o que ela de fato policia).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Boehm GC and gcc
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev gcc
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: Cache the F4 compiler
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: c-backend-${{ runner.os }}-gcc-${{ hashFiles('loxia_core/c_backend/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            c-backend-${{ runner.os }}-gcc-
+      - name: F4 ledger (measure + manifest)
+        env:
+          CC: gcc
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make c-ledger
 
   thir-eval-smoke:
     name: THIR eval smoke
@@ -288,7 +397,7 @@ jobs:
     name: CI success
     if: always()
     needs:
-      [lint, typecheck, unit, backend, c-surface, thir-eval-smoke, docs, site, package, commits, dogfood]
+      [lint, typecheck, unit, changes, backend, backend-coverage, c-surface, c-ledger, thir-eval-smoke, docs, site, package, commits, dogfood]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs

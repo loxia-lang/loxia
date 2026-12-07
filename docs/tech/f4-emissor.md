@@ -193,8 +193,11 @@ The verification harness is a deliverable, not a good intention:
 - **`_Static_assert` perturbation:** an isolated header copy with one extra field must
   break the generated C compilation ([`tests/test_c_abi.py`](../../tests/test_c_abi.py)).
 
-The harness is marked `c_harness` and excluded from `make check`/`make test`; it runs in
-`make c-harness` (xdist) and in the `c-surface` CI matrix (gcc 11, clang 14, latest).
+The harness is marked `c_harness` and excluded from `make check`/`make test`; the
+compiler-dependent part runs in `make c-harness` (xdist) and in the `c-surface` CI matrix
+(gcc 11, clang 14, latest). The whole-corpus measurement and the digest manifest are
+`c_ledger`, compiler-independent, and run once in `make c-ledger` / the `c-ledger` CI job;
+`classify()` reuses its own emission to fill the manifest, so the ledger has a single pass.
 
 ## Commands
 
@@ -202,7 +205,8 @@ The harness is marked `c_harness` and excluded from `make check`/`make test`; it
 uv run main.py build --emit=c prog.lx             # C11 no stdout
 uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
-make c-harness    # corpus + flags estritas + UBSan + O0/O2 + digest
+make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
+make c-ledger     # medição + manifesto do .c (uma vez, independe do compilador)
 make c-measure    # mede e anexa a entrada da fatia ao ledger
 make c-coverage   # imprime o ledger
 ```
