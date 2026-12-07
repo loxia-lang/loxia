@@ -231,6 +231,38 @@ exatamente o que esta decisão preserva.
      na issue, não contados como recusa acidental. O denominador de 31 construtos continua; o
      alvo de 30% **emitido** segue em S4.
 
+- **2026-12-07 — S4 dividida em S4a/S4b/S4c; containers, index, métodos e `for-in` na S4a.**
+  A S4 ([#427](https://github.com/loxia-lang/loxia/issues/427)) não cabia num review
+  convergente: containers, controle, closures e genéricos no mesmo PR. A fatia foi dividida
+  em três PRs sequenciais, cada um com ledger e converge próprios: **S4a**
+  ([#433](https://github.com/loxia-lang/loxia/issues/433), 21 → 25/31), **S4b**
+  ([#434](https://github.com/loxia-lang/loxia/issues/434), 25 → 26/31) e **S4c**
+  ([#435](https://github.com/loxia-lang/loxia/issues/435), genéricos/variádicos, sem
+  marcador novo). Decisões da S4a:
+  1. **Containers sempre boxeados.** `TList`/`TMap`/`TTuple`/`TRange` são ponteiros do
+     runtime (`LoxList *` etc.) e cada elemento é um `LoxValue`; `T?` de container é o
+     mesmo ponteiro com `NULL` e união com container usa o box do runtime. Listas tipadas
+     (`lox_list_new_typed`) ficam como otimização posterior, sem mudança observável.
+  2. **Index e métodos.** `TIndex`/`TIndexSet` usam os acessores do runtime com o site do
+     `[` (`R1007`/`R1008`); `TIndex` de mapa usa `lox_map_get_checked` (`map.get` continua
+     não checado). `TCall(TGet(...))` cobre List/Map/Bytes e `Int.parse`/`Float.parse`/
+     `math.*`; `TGet` como valor continua `E4001` (method values são `PENDING`).
+  3. **`for-in`.** Range/List/Map/Tuple/String/Bytes; List/Map guardam a versão no início e
+     emitem `R1012` na mutação; `break`/`continue` usam labels/`goto`, sem `phi`.
+  4. **`is`/`as`.** O tipo do THIR é serializado no texto compacto do runtime
+     (`A/X/N/B/I/F/S/Y/R/L<>/M<>/T<>/U<>`) e `lox_type_matches_str` faz a checagem
+     recursiva; `as` falho é `R1011` no site. `fn`/class/enum ficam para S4b/S5.
+  5. **Destructuring.** `TDestructureStmt` cobre `TNamePattern`/`TTuplePattern` (aninhado).
+     O THIR v1 **não** tem padrão de `List`/`Map`; a issue #427 foi corrigida nesse ponto.
+  6. **Medição.** **209/434 idênticos = 105 emitidos (103 diferenciais + 2 `PENDING`) + 104
+     de front-end**, 225 recusas, **25/31**, 0 divergências. Os casos que também usam
+     S4b/S5/S6/S7/#388 ficam declarados bloqueados em #433 (funções, `match`, classes,
+     method values, `var x: Int`, host/std), não como recusa acidental.
+  7. **Bloqueados por decisão.** `#388` fica para S5 (slot tipado que começa `nil` e
+     redeclaração global); method values continuam `PENDING`; genéricos/variádicos e
+     spread vão para S4c; classes/enums/interfaces/`try`/`Result` são S5/S6. Nada disso
+     muda o contrato de I4: a recusa é sempre `E4001` explícita, nunca C aproximado.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

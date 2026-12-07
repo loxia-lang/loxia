@@ -14,6 +14,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S4a — containers, indexação, métodos, `for-in` e `is`/`as`**
+  ([#433](https://github.com/loxia-lang/loxia/issues/433), emenda do
+  [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir `List`/`Map`/
+  `Tuple`/`Range` (elementos boxeados no `LoxValue` do runtime), indexação com
+  `R1007`/`R1008`, métodos de valor de List/Map/Bytes e `Int.parse`/`Float.parse`/
+  `math.*`, `for-in` sobre Range/List/Map/Tuple/String/Bytes com `R1012`, `break`/
+  `continue`, `is`/`as` (`R1011`) e destructuring de tupla. A S4 foi dividida em
+  S4a/S4b/S4c; a medição vai a **209/434 idênticos (105 emitidos + 104 de front-end),
+  225 recusas, 25/31 construtos, 0 divergências**. Funções/closures/`match`, classes,
+  `#388` e host/std continuam `E4001` com o site e bloqueados nas fatias seguintes.
 - **F4/S3 — interpolação, ternário, optionais/`Any` e `Bytes`**
   ([#425](https://github.com/loxia-lang/loxia/issues/425), emenda do
   [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir `"Oi, ${nome}"`

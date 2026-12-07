@@ -36,7 +36,19 @@ def git_commit() -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def notes(measurement: Measurement) -> str:
+def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S4a":
+        return (
+            "S4a medido: containers boxeados (`TList`/`TMap`/`TTuple`/`TRange`), indexação "
+            "(`TIndex`/`TIndexSet` com R1007/R1008), métodos de valor (`TGet` + chamada "
+            "imediata: List/Map/Bytes, `Int.parse`/`Float.parse`/`math.*`), `for-in`/`break`/"
+            "`continue` (R1012), `is`/`as` sobre escalares/containers/uniões (R1011) e "
+            "destructuring de tupla. cases_emitted é o que o compilador emitiu e rodou idêntico "
+            "ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING "
+            f"aceitos) e cases_identical inclui os {measurement.front_end} casos de front-end "
+            "que falham antes do compilador. Funções/closures, `match`, genéricos/variádicos e "
+            "`#388` continuam bloqueados nas fatias seguintes."
+        )
     return (
         "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` "
         "(structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e "
@@ -88,7 +100,7 @@ def append_entry(measurement: Measurement, *, slice_name: str, text: str) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
-    parser.add_argument("--slice", default="S3", help="nome da fatia (default: S3)")
+    parser.add_argument("--slice", default="S4a", help="nome da fatia (default: S4a)")
     args = parser.parse_args(argv)
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")
@@ -109,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    append_entry(measurement, slice_name=args.slice, text=notes(measurement))
+    append_entry(measurement, slice_name=args.slice, text=notes(measurement, args.slice))
     write_manifest(digests)
     print(
         f"{args.slice}: {measurement.identical}/{measurement.total} idênticos "

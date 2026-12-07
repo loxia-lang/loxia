@@ -115,7 +115,7 @@ c-ledger` / the `c-ledger` CI job. `classify()` captures the digest in the same 
 the measurement already does, so the ledger does not re-emit the corpus. The digest
 manifest is `tests/c_backend/manifest.json` and the measured ledger entry is written by
 `make c-measure`, never by hand. `tests/c_backend/constructs.lx` is the fixture of the
-21 S2+S3 constructs, not a golden case.
+25 S2+S3+S4a constructs, not a golden case.
 
 ## Backend tests
 

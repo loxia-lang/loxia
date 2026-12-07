@@ -46,6 +46,22 @@
       "constructs_total": 31,
       "corpus_hash": "cfb0a5b422b025f83715eb73d638bdf243b21d39ea05a93b579dfec7f1269291",
       "notes": "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` (structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e `Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, containers, métodos de valor) ficam declarados como bloqueados, não como recusa acidental."
+    },
+    {
+      "date": "2026-12-07",
+      "slice": "S4a",
+      "measured": true,
+      "commit": "08acfa8",
+      "cases_total": 434,
+      "cases_identical": 209,
+      "cases_emitted": 105,
+      "front_end": 104,
+      "refusals": 225,
+      "divergences": 0,
+      "constructs": 25,
+      "constructs_total": 31,
+      "corpus_hash": "cfb0a5b422b025f83715eb73d638bdf243b21d39ea05a93b579dfec7f1269291",
+      "notes": "S4a medido: containers boxeados (`TList`/`TMap`/`TTuple`/`TRange`), indexação (`TIndex`/`TIndexSet` com R1007/R1008), métodos de valor (`TGet` + chamada imediata: List/Map/Bytes, `Int.parse`/`Float.parse`/`math.*`), `for-in`/`break`/`continue` (R1012), `is`/`as` sobre escalares/containers/uniões (R1011) e destructuring de tupla. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Funções/closures, `match`, genéricos/variádicos e `#388` continuam bloqueados nas fatias seguintes."
     }
   ]
 }

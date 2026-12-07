@@ -65,6 +65,22 @@ fn bytesType() -> CType {
   return CType("LoxBytes *", "NULL", false, false, false, false, "bytes")
 }
 
+fn listType() -> CType {
+  return CType("LoxList *", "NULL", false, false, false, false, "list")
+}
+
+fn mapType() -> CType {
+  return CType("LoxMap *", "NULL", false, false, false, false, "map")
+}
+
+fn tupleType() -> CType {
+  return CType("LoxTuple *", "NULL", false, false, false, false, "tuple")
+}
+
+fn rangeType() -> CType {
+  return CType("LoxRange *", "NULL", false, false, false, false, "range")
+}
+
 fn nilType() -> CType {
   return CType("int32_t", "0", false, true, false, false, "nil")
 }
@@ -79,6 +95,16 @@ fn anyType() -> CType {
 
 fn isScalarKind(kind: String) -> Bool {
   return kind == "int" or kind == "float" or kind == "bool" or kind == "string" or kind == "bytes"
+}
+
+# Containers are pointers to runtime structs; `T?` is the NULL pointer (I1: same
+# representation the tree sees through `nil`).
+fn isContainerKind(kind: String) -> Bool {
+  return kind == "list" or kind == "map" or kind == "tuple" or kind == "range"
+}
+
+fn isPointerType(kind: String) -> Bool {
+  return kind == "string" or kind == "bytes" or isContainerKind(kind)
 }
 
 fn plainType(kind: String) -> CType? {
@@ -97,6 +123,18 @@ fn plainType(kind: String) -> CType? {
   if kind == "bytes" {
     return bytesType()
   }
+  if kind == "list" {
+    return listType()
+  }
+  if kind == "map" {
+    return mapType()
+  }
+  if kind == "tuple" {
+    return tupleType()
+  }
+  if kind == "range" {
+    return rangeType()
+  }
   return nil
 }
 
@@ -112,7 +150,7 @@ fn payloadCName(kind: String) -> String {
 }
 
 fn optionalType(inner: CType) -> CType? {
-  if inner.kind == "string" or inner.kind == "bytes" {
+  if isPointerType(inner.kind) {
     return CType(inner.cName, "NULL", false, false, true, false, inner.kind)
   }
   if inner.kind == "int" {
@@ -157,7 +195,9 @@ fn unionType(members: List[Any]) -> CType? {
     return optionalType(inner)
   }
   for inner in nonNil {
-    if inner.isAny or inner.optional or not isScalarKind(inner.kind) {
+    if inner.isAny or
+      inner.optional or
+      not (isScalarKind(inner.kind) or isContainerKind(inner.kind)) {
       return nil
     }
   }
@@ -198,6 +238,18 @@ fn cTypeOf(ty: Any) -> CType? {
   if kind == "union" {
     return unionType(nodeList(ty, "members"))
   }
+  if kind == "list" {
+    return listType()
+  }
+  if kind == "map" {
+    return mapType()
+  }
+  if kind == "tuple" {
+    return tupleType()
+  }
+  if kind == "range" {
+    return rangeType()
+  }
   return nil
 }
 
@@ -207,6 +259,28 @@ fn typeName(ty: Any) -> String {
     val kind = kindOf(map)
     if kind == "prim" {
       return textField(field(map, "name"))
+    }
+    if kind == "list" {
+      return "List[${typeName(field(map, "element"))}]"
+    }
+    if kind == "map" {
+      return "Map[${typeName(field(map, "key"))}, ${typeName(field(map, "value"))}]"
+    }
+    if kind == "tuple" {
+      var text = "("
+      val items = nodeList(map, "items")
+      var index = 0
+      while index < len(items) {
+        if index > 0 {
+          text = text + ", "
+        }
+        text = text + typeName(items[index])
+        index = index + 1
+      }
+      return text + ")"
+    }
+    if kind == "range" {
+      return "Range"
     }
     if kind == "union" {
       var text = ""
@@ -221,4 +295,93 @@ fn typeName(ty: Any) -> String {
     return kind
   }
   return "?"
+}
+
+# Texto compacto que o runtime entende (`lox_type_matches_str`): A/X/N/B/I/F/S/Y/R,
+# L<>, M<,>, T<>, U<|>. `nil` = tipo fora do subset (S5/S6/S4b).
+fn typeText(ty: Any) -> String? {
+  if not (ty is Map[String, Any]) {
+    return nil
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "prim" {
+    val name = textField(field(map, "name"))
+    if name == "Any" {
+      return "A"
+    }
+    if name == "Never" {
+      return "X"
+    }
+    if name == "Nil" {
+      return "N"
+    }
+    if name == "Bool" {
+      return "B"
+    }
+    if name == "Int" {
+      return "I"
+    }
+    if name == "Float" {
+      return "F"
+    }
+    if name == "String" {
+      return "S"
+    }
+    if name == "Bytes" {
+      return "Y"
+    }
+    if name == "Range" {
+      return "R"
+    }
+    return nil
+  }
+  if kind == "list" {
+    val inner = typeText(field(map, "element"))
+    if inner == nil {
+      return nil
+    }
+    return "L<${inner ?? ""}>"
+  }
+  if kind == "map" {
+    val key = typeText(field(map, "key"))
+    val value = typeText(field(map, "value"))
+    if key == nil or value == nil {
+      return nil
+    }
+    return "M<${key ?? ""},${value ?? ""}>"
+  }
+  if kind == "tuple" {
+    var text = "T<"
+    var first = true
+    for item in nodeList(map, "items") {
+      val part = typeText(item)
+      if part == nil {
+        return nil
+      }
+      if not first {
+        text = text + ","
+      }
+      text = text + (part ?? "")
+      first = false
+    }
+    return text + ">"
+  }
+  if kind == "union" {
+    var text = "U<"
+    var first = true
+    for member in nodeList(map, "members") {
+      val part = typeText(member)
+      if part == nil {
+        return nil
+      }
+      if not first {
+        text = text + "|"
+      }
+      text = text + (part ?? "")
+      first = false
+    }
+    return text + ">"
+  }
+  return nil
 }

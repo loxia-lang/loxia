@@ -509,17 +509,56 @@ def test_emit_c_val_reatribuido_vira_panic_r1009(tmp_path: Path, toolchain: None
 
 
 @pytest.mark.backend
-def test_emit_c_bytes_fora_do_namespace_estreito_recusa(tmp_path: Path, toolchain: None) -> None:
-    """O caminho S3 é só `fromText`/`empty`; método de valor continua E4001 (S4/S5)."""
+def test_emit_c_bytes_metodo_de_valor_emite(tmp_path: Path, toolchain: None) -> None:
+    """S4a: `.toHex()` é chamada imediata de método de valor; method value segue E4001."""
     program = tmp_path / "prog.lx"
     program.write_text('val b = Bytes.fromText("x")\nprint(b.toHex())\n', encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    assert "lox_bytes_to_hex" in result.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_continua_recusado(tmp_path: Path, toolchain: None) -> None:
+    """Method value (`val f = b.toHex`) é lacuna declarada: `E4001` com o site."""
+    program = tmp_path / "prog.lx"
+    program.write_text('val b = Bytes.fromText("x")\nval f = b.toHex\n', encoding="utf-8")
 
     result = _cli("build", "--emit=c", str(program))
 
     assert result.returncode == 65
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:2:7:" in result.stderr
+    assert "prog.lx:2:9:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_math_clamp_low_maior_que_high_bate_com_tree(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`math.clamp` Int com low > high: mesmo panic/site do tree (R1000)."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text("print(math.clamp(1, 5, 0))\n", encoding="utf-8")
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
 
 
 @pytest.mark.backend
