@@ -202,3 +202,15 @@ for n in range(9223372036854775806, 9223372036854775807, 2) {
   edge = edge + 1
 }
 print(edge)
+
+# União numérica (não só `Any`) e a borda negativa de range().
+val unionNum: Int | Float = 3.9
+print(unionNum as Int)
+val unionNum2: Int | Float = 3
+print(unionNum2 as Float)
+
+var negEdge = 0
+for n in range(-9223372036854775807, -9223372036854775807 - 1, -2) {
+  negEdge = negEdge + 1
+}
+print(negEdge)
