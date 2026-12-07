@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest da S2 do compilador F4 (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2/S3 (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -17,13 +17,14 @@ from loxia_core.native_build import compiler_binary
 from tests.c_backend_harness import (
     CASES,
     CONSTRUCT_FIXTURE,
+    CONSTRUCTS,
     DIFFERENTIAL,
     MANIFEST,
-    S2_CONSTRUCTS,
     Toolchain,
     classify,
     corpus_hash,
     emit,
+    emit_debug,
     fixture_constructs,
     manifest,
     measure,
@@ -76,8 +77,8 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 17
-    assert set(markers) == set(S2_CONSTRUCTS)
+    assert len(markers) == len(set(markers)) == 21
+    assert set(markers) == set(CONSTRUCTS)
 
 
 @pytest.mark.c_harness
@@ -85,7 +86,15 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
     """Cada marcador precisa estar no C emitido como uma operação real (amostra)."""
     result = emit(CONSTRUCT_FIXTURE)
     assert result.returncode == 0, result.stderr
-    for fragment in ("lox_str_concat", "lox_float_div", "lox_shift", "lox_str_len"):
+    for fragment in (
+        "lox_str_concat",
+        "lox_float_div",
+        "lox_shift",
+        "lox_str_len",
+        "lox_bytes_from_text",
+        "(LoxOptInt)",
+        "lox_print_any",
+    ):
         assert fragment in result.stdout, fragment
 
 
@@ -110,6 +119,20 @@ def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -
 
 
 @pytest.mark.c_harness
+def test_debug_de_overflow_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """`--debug` troca o wrap por `lox_int_*_checked`; o R1014 e o site são do tree."""
+    case = ROOT / "tests" / "cases" / "number_edges.lx"
+    built = emit_debug(case)
+    assert built.returncode == 0, built.stderr
+
+    binary = toolchain.build(built.stdout, "-O0")
+    got = toolchain.run(binary)
+    want = run_cli("--engine=tree", "--debug", str(case), cwd=ROOT)
+
+    assert (got.stdout, got.stderr, got.returncode) == (want.stdout, want.stderr, want.returncode)
+
+
+@pytest.mark.c_harness
 @pytest.mark.timeout(900)
 def test_medicao_nao_tem_divergencias() -> None:
     measurement = measure()
@@ -117,7 +140,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 17
+    assert measurement.constructs == 21
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -136,15 +159,15 @@ def test_manifesto_de_digest_esta_atualizado() -> None:
 
 
 @pytest.mark.c_harness
-def test_ledger_tem_a_s2_medida() -> None:
+def test_ledger_tem_a_s3_medida() -> None:
     ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S2"
+    assert latest["slice"] == "S3"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 17
+    assert latest["constructs"] == 21
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

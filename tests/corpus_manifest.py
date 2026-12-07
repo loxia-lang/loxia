@@ -25,6 +25,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/errors/division_by_zero_int.lx",
         "tests/cases/errors/division_float_by_zero.lx",
         "tests/cases/errors/modulo_by_zero.lx",
+        "tests/cases/number_edges.lx",
     ),
     "l3": (
         "tests/cases/arguments_order.lx",
@@ -48,10 +49,12 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/nil_value.lx",
         "tests/cases/optional_scalars.lx",
         "tests/cases/optional_string_equality.lx",
+        "tests/cases/optional_equality_scalars.lx",
         "tests/cases/variables.lx",
     ),
     "l6": (
         "tests/cases/bytes/bytes_any.lx",
+        "tests/cases/bytes/bytes_basic.lx",
         "tests/cases/bytes/bytes_core.lx",
         "tests/cases/bytes/bytes_empty.lx",
         "tests/cases/bytes/bytes_errors.lx",
@@ -340,6 +343,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/return_newline.lx",
         "tests/cases/same_line_semicolon.lx",
         "tests/cases/ternary.lx",
+        "tests/cases/ternary_scalars.lx",
         "tests/cases/val_params.lx",
         "tests/cases/val_var.lx",
         "tests/cases/var_redeclare.lx",

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4/S2 construct fixture (not part of the golden corpus).
+# F4/S3 construct fixture (not part of the golden corpus).
 #
-# Exercises the 17 emitter constructs of S2. `tests/test_c_backend_harness.py` runs it
+# Exercises the 21 emitter constructs of S2+S3. `tests/test_c_backend_harness.py` runs it
 # against the tree oracle and validates the `# construct:` markers against
-# `S2_CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
+# `CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
 # Keep it deterministic and inside the declared subset.
 #
 # construct: module
@@ -77,6 +77,9 @@ while i < 3 {
 {
   var local = 42
   print(local)
+  # Local nunca lido: o C gerado precisa usar o slot para não cair em
+  # `-Wunused-but-set-variable` sob as flags estritas do harness.
+  var unused = 1
 }
 
 # construct: assign
@@ -85,3 +88,30 @@ print(g)
 
 # construct: discard
 1 + 2
+
+# construct: interp
+val who = "Ana"
+print("Oi, ${who}! ${1 + 2} ${1.5} ${true} ${nil}")
+
+# construct: conditional
+print((1 if who == "Ana" else 2))
+print((nil if false else 3))
+
+# construct: optional-any
+var maybe: Int? = nil
+print(maybe)
+maybe = 7
+print(maybe)
+print((maybe ?? 9))
+print((maybe and 3))
+print((maybe or 3))
+val boxed: Any = 1
+print(boxed)
+print((boxed ?? 0))
+print((true and 1))
+
+# construct: bytes
+val data = Bytes.fromText("é")
+print(data)
+print(len(data))
+print(data == Bytes.fromText("é"))

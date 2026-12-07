@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4 compiler: THIR -> C model for the declared S2 subset.
+# F4 compiler: THIR -> C model for the declared S3 subset.
 #
 # The emitter never infers types (I4): every decision comes from the THIR `ty`/`ref`/
-# `Decl` fields. A node outside the subset is `E4001` with its site, never "roughly
-# right" C. Evaluation order is left-to-right; every non-literal value gets a temporary
-# assigned in the current block, so C's unspecified operand order cannot leak.
+# `Decl` fields. The representation comes from `c_type` (`T?` structs, `LoxValue` for
+# unions/`Any`, pointers for `String?`/`Bytes?`); a node outside the subset is `E4001`
+# with its site, never "roughly right" C. Evaluation order is left-to-right; every
+# non-literal value gets a temporary assigned in the current block, so C's unspecified
+# operand order cannot leak.
 import std.strings as strings
 import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, boolType, cTypeOf, floatType, intType, nilType, stringType, voidType
-from c_writer import escapeC, escapeCString, render
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, floatType, intType, nilType, plainType, stringType, voidType
+from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
-from payload import boolField, field, floatField, intField, kindOf, nodeList, opSite, siteOf, textField
+from payload import Site, boolField, field, floatField, intField, kindOf, nameSite, nodeList, opSite, siteOf, textField
 
 class CValue {
   val ty: CType
@@ -44,6 +46,8 @@ class EmitState {
   val module: CModule
   val decls: Map[Int, Any]
   val slots: Map[Int, Slot]
+  val used: Map[String, Bool]
+  val localNames: List[String]
   val debug: Bool
   var current: CBlock
   var function: CFunction
@@ -64,6 +68,8 @@ class EmitState {
     this.module = module
     this.decls = decls
     this.slots = {}
+    this.used = {}
+    this.localNames = []
     this.debug = debug
     this.current = function.entry()
     this.function = function
@@ -147,15 +153,145 @@ fn newTemp(state: EmitState, ty: CType) -> String {
   return name
 }
 
+# --- representação, veracidade e coerções (S3) --------------------------------
+
+fn scalarTag(kind: String) -> String {
+  if kind == "float" {
+    return "LOX_TAG_FLOAT"
+  }
+  if kind == "bool" {
+    return "LOX_TAG_BOOL"
+  }
+  if kind == "string" {
+    return "LOX_TAG_STRING"
+  }
+  if kind == "bytes" {
+    return "LOX_TAG_BYTES"
+  }
+  return "LOX_TAG_INT"
+}
+
+fn isPointerKind(kind: String) -> Bool {
+  return kind == "string" or kind == "bytes"
+}
+
+# Condição de "ausente" de um `T?`: NULL para ponteiro, `present` para struct.
+fn optionalMissing(value: CValue) -> String {
+  if isPointerKind(value.ty.kind) {
+    return "(${value.text}) == NULL"
+  }
+  return "(${value.text}).present == 0"
+}
+
+fn optionalPayload(value: CValue, target: CType) -> String {
+  if isPointerKind(value.ty.kind) {
+    return value.text
+  }
+  if target.kind == "bool" {
+    return "((${value.text}).value != 0)"
+  }
+  return "(${value.text}).value"
+}
+
+# `T`/`T?`/`nil` -> `LoxValue` (o box dinâmico do runtime). Sempre uma expressão.
+fn boxText(value: CValue) -> String {
+  val ty = value.ty
+  if ty.isAny {
+    return value.text
+  }
+  if ty.isNil {
+    return "(LoxValue){LOX_TAG_NIL, INT64_C(0)}"
+  }
+  if ty.optional {
+    if isPointerKind(ty.kind) {
+      return "(LoxValue){ ((${value.text}) == NULL ? LOX_TAG_NIL : ${scalarTag(ty.kind)}), (int64_t)(intptr_t)(${value.text}) }"
+    }
+    var payload = "(${value.text}).present != 0 ? (int64_t)((${value.text}).value) : INT64_C(0)"
+    if ty.kind == "float" {
+      payload = "(${value.text}).present != 0 ? lox_bits_from_double((${value.text}).value) : INT64_C(0)"
+    }
+    return "(LoxValue){ ((${value.text}).present != 0 ? ${scalarTag(ty.kind)} : LOX_TAG_NIL), ${payload} }"
+  }
+  if ty.kind == "float" {
+    return "(LoxValue){LOX_TAG_FLOAT, lox_bits_from_double(${value.text})}"
+  }
+  if ty.kind == "bool" {
+    return "(LoxValue){LOX_TAG_BOOL, (${value.text}) ? INT64_C(1) : INT64_C(0)}"
+  }
+  if isPointerKind(ty.kind) {
+    return "(LoxValue){${scalarTag(ty.kind)}, (int64_t)(intptr_t)(${value.text})}"
+  }
+  return "(LoxValue){LOX_TAG_INT, (int64_t)(${value.text})}"
+}
+
+fn someText(value: CValue, target: CType) -> String {
+  if isPointerKind(target.kind) {
+    return value.text
+  }
+  if target.kind == "float" {
+    return "(LoxOptFloat){1, (double)(${value.text})}"
+  }
+  if target.kind == "bool" {
+    return "(LoxOptBool){1, (${value.text}) ? 1 : 0}"
+  }
+  return "(LoxOptInt){1, (int64_t)(${value.text})}"
+}
+
+fn repackOptional(value: CValue) -> String {
+  return "(LoxOptFloat){(${value.text}).present, (double)((${value.text}).value)}"
+}
+
+fn panicText(site: Site, code: String, message: String) -> String {
+  return "lox_panic(${site.line}, ${site.column}, ${cLiteral(code)}, ${cLiteral(message)});"
+}
+
+# Emite o panic e segue num bloco inalcançável (o `unreachable` do LLVM).
+fn poisonAt(state: EmitState, site: Site, code: String, message: String) -> Nil {
+  emitLine(state, panicText(site, code, message))
+  val label = newLabel(state)
+  terminate(state.current, "goto ${label};")
+  newBlock(state, label)
+}
+
+fn unwrapValue(
+  value: CValue,
+  target: CType,
+  site: Site,
+  code: String,
+  message: String,
+  state: EmitState,
+) -> CValue {
+  val ok = newLabel(state)
+  val missing = newLabel(state)
+  terminate(state.current, "if (${optionalMissing(value)}) goto ${missing}; goto ${ok};")
+  newBlock(state, missing)
+  emitLine(state, panicText(site, code, message))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  return CValue(target, optionalPayload(value, target), false)
+}
+
 fn truthy(value: CValue) -> String {
   if value.ty.isNil {
     return "0"
   }
+  if value.ty.isAny {
+    return "((${value.text}).tag != LOX_TAG_NIL && !((${value.text}).tag == LOX_TAG_BOOL && (${value.text}).payload == 0))"
+  }
+  if value.ty.optional {
+    if isPointerKind(value.ty.kind) {
+      return "(${value.text}) != NULL"
+    }
+    if value.ty.kind == "bool" {
+      return "((${value.text}).present != 0 && (${value.text}).value != 0)"
+    }
+    return "(${value.text}).present != 0"
+  }
   if value.ty.cName == "bool" {
     return value.text
   }
-  # Só `nil` e `false` são falsos: um Int/Float/String é sempre verdadeiro. O `(void)`
-  # usa o valor (sem ele, `-Wunused-but-set-variable` pega o temporário).
+  # Só `nil` e `false` são falsos: um Int/Float/String/Bytes é sempre verdadeiro. O
+  # `(void)` usa o valor (sem ele, `-Wunused-but-set-variable` pega o temporário).
   return "((void)(${value.text}), 1)"
 }
 
@@ -173,22 +309,86 @@ fn conditionText(value: CValue) -> String {
   return text
 }
 
+# Conversão de representação para um alvo publicado pelo checker. `optional` é o único
+# caso que abre bloco (unwrap checado); o resto é expressão.
 fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
   if value.ty.sameAs(target) {
     return value
   }
-  if target.cName == "double" and value.ty.cName == "int64_t" {
+  if target.isNil {
+    if value.ty.isNil {
+      return value
+    }
+    refuse(state.diagnostics, node)
+    return value
+  }
+  if target.isAny {
+    return CValue(target, boxText(value), false)
+  }
+  if value.ty.isAny {
+    # `Any` -> tipo estreito é `is`/`as` (S4), não coerção implícita.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if target.optional {
+    if value.ty.isNil {
+      return CValue(target, target.zero, false)
+    }
+    if value.ty.optional {
+      if value.ty.kind == target.kind {
+        return CValue(target, value.text, false)
+      }
+      if value.ty.kind == "int" and target.kind == "float" {
+        return CValue(target, repackOptional(value), false)
+      }
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    if value.ty.kind == target.kind {
+      return CValue(target, someText(value, target), false)
+    }
+    if value.ty.kind == "int" and target.kind == "float" {
+      return CValue(target, "(LoxOptFloat){1, (double)(${value.text})}", false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.optional {
+    if value.ty.kind == target.kind {
+      return unwrapValue(value, target, siteOf(node), "R1000", "Can't use nil value.", state)
+    }
+    if value.ty.kind == "int" and target.kind == "float" {
+      val unwrapped = unwrapValue(
+        value,
+        intType(),
+        siteOf(node),
+        "R1000",
+        "Can't use nil value.",
+        state,
+      )
+      return CValue(target, "(double)(${unwrapped.text})", false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.isNil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.kind == "int" and target.kind == "float" {
     return CValue(target, "(double)(${value.text})", false)
   }
-  if target.isNil and value.ty.isNil {
+  if value.ty.kind == target.kind {
     return value
   }
   refuse(state.diagnostics, node)
-  return CValue(target, value.text, false)
+  return CValue(nilType(), "0", false)
 }
 
 fn isNumeric(ty: CType) -> Bool {
-  return ty.cName == "int64_t" or ty.cName == "double"
+  # Por `kind`, não por `cName`: `T?` numérico (`LoxOptInt`) também é numérico na
+  # promoção de igualdade/comparação depois do unwrap.
+  return ty.kind == "int" or ty.kind == "float"
 }
 
 fn toFloat(value: CValue) -> String {
@@ -247,6 +447,14 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   if not state.current.terminated {
     terminate(state.current, "return 0;")
   }
+  # Locais nunca lidos: o preâmbulo usa o slot para o C compilar sob as flags estritas.
+  # Só slots locais (`localNames`), nunca os temporários: eles são sempre usados e um
+  # `(void)vN` só mudaria o digest.
+  for localName in state.localNames {
+    if not state.used.has(localName) {
+      main.uses.push(localName)
+    }
+  }
   if not verify(module) {
     internal(diagnostics, "the C model failed verification")
   }
@@ -286,6 +494,24 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   refuse(state.diagnostics, stmt)
 }
 
+fn declareSlot(state: EmitState, target: CType, id: Int, mutable: Bool, isGlobal: Bool) -> Slot {
+  if isGlobal {
+    val globalName = "g${state.globals}"
+    state.globals = state.globals + 1
+    state.module.globals.push(CGlobal(target, globalName))
+    val globalSlot = Slot(globalName, target, mutable)
+    state.slots[id] = globalSlot
+    return globalSlot
+  }
+  val localName = "l${state.locals}"
+  state.locals = state.locals + 1
+  state.function.decls.push(CDecl(target, localName))
+  state.localNames.push(localName)
+  val localSlot = Slot(localName, target, mutable)
+  state.slots[id] = localSlot
+  return localSlot
+}
+
 fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val id = intField(field(stmt, "decl"))
   val decl = declOf(state, id)
@@ -301,38 +527,38 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   val target = declared as CType
-  if initializer == nil {
-    refuse(state.diagnostics, stmt)
-    return
-  }
   if state.slots.has(id) {
-    # Redeclaração reusa o slot: um `val` anterior é R1009 em runtime, ainda fora do
-    # subset. Recusar é a lacuna declarada, nunca reassinar em silêncio.
+    # Redeclaração (mesmo `Decl`): um `val` anterior é R1009 no site do nome, como no
+    # tree; um `var` ganha um slot novo com o tipo da redeclaração (o tree troca o
+    # binding e leituras seguintes veem o valor novo, possivelmente de outro tipo).
     val existing = state.slots[id]
     if not existing.mutable {
+      poisonAt(
+        state,
+        nameSite(stmt),
+        "R1009",
+        "Can't redeclare immutable variable '${textField(field(decl, "name"))}'.",
+      )
+      return
+    }
+    if initializer == nil {
       refuse(state.diagnostics, stmt)
       return
     }
   }
+  if initializer == nil and not (target.optional or target.isAny) {
+    # `var x: Int` começa `nil` no tree; um `int64_t` não representa isso. Lacuna
+    # declarada (#388), nunca um zero silencioso.
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal)
+  if initializer == nil {
+    # O slot já nasce no zero do tipo (`nil` para `T?`/`Any`).
+    return
+  }
   val value = coerce(emitExpr(initializer, state), target, stmt, state)
-  val mutable = boolField(field(decl, "mutable"))
-  if isGlobal {
-    val name = "g${state.globals}"
-    state.globals = state.globals + 1
-    state.module.globals.push(CGlobal(target, name))
-    state.slots[id] = Slot(name, target, mutable)
-    emitLine(state, "${name} = ${value.text};")
-    return
-  }
-  if not isGlobal {
-    val name = "l${state.locals}"
-    state.locals = state.locals + 1
-    state.function.decls.push(CDecl(target, name))
-    state.slots[id] = Slot(name, target, mutable)
-    emitLine(state, "${name} = ${value.text};")
-    return
-  }
-  refuse(state.diagnostics, stmt)
+  emitLine(state, "${slot.name} = ${value.text};")
 }
 
 fn emitIf(stmt: Any, state: EmitState) -> Nil {
@@ -393,11 +619,26 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
   if kind == "TLogical" {
     return emitLogical(node, state)
   }
+  if kind == "TInterp" {
+    return emitInterp(node, state)
+  }
+  if kind == "TConditional" {
+    return emitConditional(node, state)
+  }
   if kind == "TCall" {
     return emitCall(node, state)
   }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
+}
+
+fn stringConstant(text: String, state: EmitState) -> CValue {
+  val name = "s${state.strings}"
+  state.strings = state.strings + 1
+  state.module.strings.push(
+    CString(name, "${name}_data", escapeCString(text), utf8.byteLen(text), len(text)),
+  )
+  return CValue(stringType(), "&${name}", false)
 }
 
 fn emitConst(node: Any, state: EmitState) -> CValue {
@@ -430,16 +671,81 @@ fn emitConst(node: Any, state: EmitState) -> CValue {
     return CValue(ty, floatLiteral(floatField(value)), false)
   }
   if ty.cName == "LoxStr *" {
-    val text = textField(value)
-    val name = "s${state.strings}"
-    state.strings = state.strings + 1
-    state.module.strings.push(
-      CString(name, "${name}_data", escapeCString(text), utf8.byteLen(text), len(text)),
-    )
-    return CValue(ty, "&${name}", false)
+    return stringConstant(textField(value), state)
   }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
+}
+
+fn toStr(value: CValue) -> String {
+  val ty = value.ty
+  if ty.isAny {
+    return "lox_str_from_any((${value.text}).tag, (${value.text}).payload)"
+  }
+  if ty.isNil {
+    return "lox_str_nil()"
+  }
+  if ty.optional {
+    if ty.kind == "string" {
+      return "((${value.text}) == NULL ? lox_str_nil() : (${value.text}))"
+    }
+    if ty.kind == "bytes" {
+      return "((${value.text}) == NULL ? lox_str_nil() : lox_bytes_str(${value.text}))"
+    }
+    var some = "lox_str_from_int((${value.text}).value)"
+    if ty.kind == "float" {
+      some = "lox_str_from_double((${value.text}).value)"
+    }
+    if ty.kind == "bool" {
+      some = "lox_str_from_bool((${value.text}).value)"
+    }
+    return "((${value.text}).present != 0 ? ${some} : lox_str_nil())"
+  }
+  if ty.kind == "string" {
+    return value.text
+  }
+  if ty.kind == "bytes" {
+    return "lox_bytes_str(${value.text})"
+  }
+  if ty.kind == "float" {
+    return "lox_str_from_double(${value.text})"
+  }
+  if ty.kind == "bool" {
+    return "lox_str_from_bool((int32_t)(${value.text}))"
+  }
+  if ty.kind == "int" {
+    return "lox_str_from_int(${value.text})"
+  }
+  return "lox_str_nil()"
+}
+
+fn emitInterp(node: Any, state: EmitState) -> CValue {
+  val pieces: List[CValue] = []
+  for part in nodeList(node, "parts") {
+    if part is String {
+      val text = part as String
+      if len(text) > 0 {
+        pieces.push(stringConstant(text, state))
+      }
+    } else {
+      val value = emitExpr(part, state)
+      val piece = newTemp(state, stringType())
+      emitLine(state, "${piece} = ${toStr(value)};")
+      pieces.push(CValue(stringType(), piece, false))
+    }
+  }
+  if len(pieces) == 0 {
+    return stringConstant("", state)
+  }
+  var result = pieces[0]
+  var index = 1
+  while index < len(pieces) {
+    val joined = newTemp(state, stringType())
+    emitLine(state, "${joined} = lox_str_concat(${result.text}, ${pieces[index].text});")
+    result = CValue(stringType(), joined, false)
+    index = index + 1
+  }
+  return result
 }
 
 fn emitVar(node: Any, state: EmitState) -> CValue {
@@ -451,6 +757,7 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   }
   val id = intField(field(ref, "decl"))
   val slot = slotOf(state, id)
+  state.used[slot.name] = true
   if slot.ty.isNil {
     # `nil` não tem representação: nenhum temporário para ficar "set but unused".
     return CValue(slot.ty, "0", false)
@@ -470,21 +777,44 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
   val id = intField(field(ref, "decl"))
   val slot = slotOf(state, id)
   if not slot.mutable {
-    # Atribuição a `val` é R1009 em runtime; fora do subset até a S5.
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+    # Atribuição a `val` é R1009 no site do nome, igual ao tree.
+    poisonAt(
+      state,
+      nameSite(node),
+      "R1009",
+      "'${textField(field(ref, "name"))}' is immutable; declare it with 'var' to allow assignment.",
+    )
+    return CValue(slot.ty, slot.name, false)
   }
   val value = coerce(emitExpr(field(node, "value"), state), slot.ty, node, state)
   emitLine(state, "${slot.name} = ${value.text};")
   return CValue(slot.ty, slot.name, false)
 }
 
+fn unwrapIfOptional(value: CValue, message: String, node: Any, state: EmitState) -> CValue {
+  if not value.ty.optional {
+    return value
+  }
+  val plain = plainType(value.ty.kind)
+  if plain == nil {
+    refuse(state.diagnostics, node)
+    return value
+  }
+  return unwrapValue(value, plain as CType, opSite(node), "R1006", message, state)
+}
+
 fn emitUnary(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
-  val operand = emitExpr(field(node, "operand"), state)
+  val raw = emitExpr(field(node, "operand"), state)
   val line = opLine(node)
   val column = opColumn(node)
   if operator == "MINUS" {
+    if raw.ty.isAny {
+      # Operador dinâmico sobre `Any` é S4 (`lox_any_*`).
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val operand = unwrapIfOptional(raw, "Operand must be a number.", node, state)
     if operand.ty.cName == "int64_t" {
       if state.debug {
         val name = newTemp(state, intType())
@@ -500,9 +830,14 @@ fn emitUnary(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   if operator == "BANG" or operator == "NOT" {
-    return CValue(boolType(), "!(${conditionText(operand)})", false)
+    return CValue(boolType(), "!(${conditionText(raw)})", false)
   }
   if operator == "TILDE" {
+    if raw.ty.isAny {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val operand = unwrapIfOptional(raw, "Operand must be an integer.", node, state)
     if operand.ty.cName != "int64_t" {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -667,37 +1002,152 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
   return CValue(boolType(), "false", false)
 }
 
-fn equality(operator: String, left: CValue, right: CValue, state: EmitState) -> CValue {
-  var equal = "false"
-  if left.ty.sameAs(right.ty) {
-    if left.ty.cName == "int64_t" {
-      equal = "(${left.text} == ${right.text})"
-    } elif left.ty.cName == "double" {
-      equal = "(${left.text} == ${right.text})"
-    } elif left.ty.cName == "bool" {
-      equal = "(${left.text} == ${right.text})"
-    } elif left.ty.cName == "LoxStr *" {
-      equal = "(lox_str_equal(${left.text}, ${right.text}) != 0)"
-    } elif left.ty.isNil {
-      equal = "true"
-    } else {
-      internal(state.diagnostics, "equality of an unsupported type")
+fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
+  val leftKind = left.ty.kind
+  val rightKind = right.ty.kind
+  if leftKind == rightKind {
+    if leftKind == "string" {
+      return "(lox_str_equal(${left.text}, ${right.text}) != 0)"
     }
-  } elif isNumeric(left.ty) and isNumeric(right.ty) {
-    equal = "(${toFloat(left)} == ${toFloat(right)})"
+    if leftKind == "bytes" {
+      return "(lox_bytes_equal(${left.text}, ${right.text}) != 0)"
+    }
+    if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
+      return "(${left.text} == ${right.text})"
+    }
+    internal(state.diagnostics, "equality of an unsupported type")
+    return "false"
   }
+  if isNumeric(left.ty) and isNumeric(right.ty) {
+    return "(${toFloat(left)} == ${toFloat(right)})"
+  }
+  return "( (void)(${left.text}), (void)(${right.text}), false )"
+}
+
+# `nil` é tag, ponteiro nulo ou `present == 0`; comparar com tipo sem representação de
+# nil é sempre `false` (I2: nada de coerção implícita).
+fn nilEqualityText(left: CValue, right: CValue) -> String {
+  if left.ty.isNil and right.ty.isNil {
+    return "true"
+  }
+  var other = right
+  if not left.ty.isNil {
+    other = left
+  }
+  if other.ty.isAny {
+    return "(${other.text}).tag == LOX_TAG_NIL"
+  }
+  if not other.ty.optional {
+    return "( (void)(${left.text}), (void)(${right.text}), false )"
+  }
+  if isPointerKind(other.ty.kind) {
+    return "(${other.text}) == NULL"
+  }
+  return "(${other.text}).present == 0"
+}
+
+fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
+  if both {
+    if left.ty.kind != right.ty.kind and not (isNumeric(left.ty) and isNumeric(right.ty)) {
+      return "( (void)(${left.text}), (void)(${right.text}), false )"
+    }
+    if isPointerKind(left.ty.kind) {
+      if left.ty.kind == "string" {
+        return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && lox_str_equal(${left.text}, ${right.text}) != 0))"
+      }
+      return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && lox_bytes_equal(${left.text}, ${right.text}) != 0))"
+    }
+    var leftValue = "(${left.text}).value"
+    var rightValue = "(${right.text}).value"
+    if isNumeric(left.ty) and isNumeric(right.ty) and left.ty.kind != right.ty.kind {
+      leftValue = "(double)(${leftValue})"
+      rightValue = "(double)(${rightValue})"
+    }
+    return "((${left.text}).present == (${right.text}).present && ((${left.text}).present == 0 || ${leftValue} == ${rightValue}))"
+  }
+  var optional = right
+  var plain = left
+  if left.ty.optional {
+    optional = left
+    plain = right
+  }
+  if optional.ty.kind != plain.ty.kind and not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
+    return "( (void)(${optional.text}), (void)(${plain.text}), false )"
+  }
+  if isPointerKind(optional.ty.kind) {
+    if optional.ty.kind == "string" {
+      return "(${optional.text} != NULL && lox_str_equal(${optional.text}, ${plain.text}) != 0)"
+    }
+    return "(${optional.text} != NULL && lox_bytes_equal(${optional.text}, ${plain.text}) != 0)"
+  }
+  var optionalValue = "(${optional.text}).value"
+  var plainValue = plain.text
+  if isNumeric(optional.ty) and isNumeric(plain.ty) and optional.ty.kind != plain.ty.kind {
+    optionalValue = "(double)(${optionalValue})"
+    plainValue = "(double)(${plainValue})"
+  }
+  return "((${optional.text}).present != 0 && ${optionalValue} == ${plainValue})"
+}
+
+fn equalityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
+  if left.ty.isAny or right.ty.isAny {
+    val boxedLeft = boxText(left)
+    val boxedRight = boxText(right)
+    return "(lox_any_equal((${boxedLeft}).tag, (${boxedLeft}).payload, (${boxedRight}).tag, (${boxedRight}).payload) != 0)"
+  }
+  if left.ty.isNil or right.ty.isNil {
+    return nilEqualityText(left, right)
+  }
+  if left.ty.optional and right.ty.optional {
+    return optionalEqualityText(left, right, true)
+  }
+  if left.ty.optional or right.ty.optional {
+    return optionalEqualityText(left, right, false)
+  }
+  return plainEqualityText(left, right, state, node)
+}
+
+fn equality(operator: String, left: CValue, right: CValue, node: Any, state: EmitState) -> CValue {
+  val equal = equalityText(left, right, state, node)
   if operator == "NOT_EQUAL" {
     return CValue(boolType(), "!(${equal})", false)
   }
   return CValue(boolType(), equal, false)
 }
 
+fn operandMessage(operator: String) -> String {
+  if operator == "PLUS" {
+    return "Operands must be two numbers or two strings."
+  }
+  if operator == "SLASH_SLASH" or
+    operator == "AMPERSAND" or
+    operator == "PIPE" or
+    operator == "CARET" or
+    operator == "LESS_LESS" or
+    operator == "GREATER_GREATER" or
+    operator == "GREATER_GREATER_GREATER" {
+    return "Operands must be integers."
+  }
+  return "Operands must be numbers."
+}
+
 fn emitBinary(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
-  val left = emitExpr(field(node, "left"), state)
-  val right = emitExpr(field(node, "right"), state)
+  val leftRaw = emitExpr(field(node, "left"), state)
+  val rightRaw = emitExpr(field(node, "right"), state)
   val line = opLine(node)
   val column = opColumn(node)
+  if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
+    return equality(operator, leftRaw, rightRaw, node, state)
+  }
+  if leftRaw.ty.isAny or rightRaw.ty.isAny {
+    # Aritmética dinâmica (`lox_any_*`) é S4; `Any` aqui é só armazenamento/igualdade.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val message = operandMessage(operator)
+  val left = unwrapIfOptional(leftRaw, message, node, state)
+  val right = unwrapIfOptional(rightRaw, message, node, state)
   if operator == "PLUS" and left.ty.cName == "LoxStr *" and right.ty.cName == "LoxStr *" {
     val name = newTemp(state, stringType())
     emitLine(state, "${name} = lox_str_concat(${left.text}, ${right.text});")
@@ -721,9 +1171,6 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   if left.ty.cName == "int64_t" and right.ty.cName == "int64_t" {
-    if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
-      return equality(operator, left, right, state)
-    }
     if operator == "LESS" or
       operator == "LESS_EQUAL" or
       operator == "GREATER" or
@@ -733,9 +1180,6 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
     return intBinary(operator, left, right, line, column, state.debug, state)
   }
   if isNumeric(left.ty) and isNumeric(right.ty) {
-    if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
-      return equality(operator, left, right, state)
-    }
     if operator == "LESS" or
       operator == "LESS_EQUAL" or
       operator == "GREATER" or
@@ -768,9 +1212,6 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
       return CValue(floatType(), name, false)
     }
   }
-  if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
-    return equality(operator, left, right, state)
-  }
   if operator == "LESS" or
     operator == "LESS_EQUAL" or
     operator == "GREATER" or
@@ -781,12 +1222,70 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
   return CValue(nilType(), "0", false)
 }
 
-fn emitLogical(node: Any, state: EmitState) -> CValue {
+fn requireRepresentation(state: EmitState, node: Any) -> CType {
+  val stored = cTypeOf(field(node, "storage_ty"))
+  if stored != nil {
+    return stored as CType
+  }
+  return requireType(state, node)
+}
+
+# Payload de `T?` já sabido presente (ramo "some" do `??`), sem checar de novo.
+fn presentPayloadText(value: CValue, repr: CType) -> String {
+  if isPointerKind(value.ty.kind) {
+    return value.text
+  }
+  if repr.kind == "bool" {
+    return "((${value.text}).value != 0)"
+  }
+  if repr.kind == "float" and value.ty.kind == "int" {
+    return "(double)((${value.text}).value)"
+  }
+  return "(${value.text}).value"
+}
+
+fn emitConditional(node: Any, state: EmitState) -> CValue {
+  val repr = requireRepresentation(state, node)
+  val condition = emitExpr(field(node, "condition"), state)
+  val result = newTemp(state, repr)
+  val thenLabel = newLabel(state)
+  val elseLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "if (${conditionText(condition)}) goto ${thenLabel}; goto ${elseLabel};")
+  newBlock(state, thenLabel)
+  val thenValue = coerce(emitExpr(field(node, "then_branch"), state), repr, node, state)
+  emitLine(state, "${result} = ${thenValue.text};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, elseLabel)
+  val elseValue = coerce(emitExpr(field(node, "else_branch"), state), repr, node, state)
+  emitLine(state, "${result} = ${elseValue.text};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(repr, result, false)
+}
+
+fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
-  val ty = requireType(state, node)
-  val result = newTemp(state, ty)
-  val left = coerce(emitExpr(field(node, "left"), state), ty, node, state)
-  emitLine(state, "${result} = ${left.text};")
+  val left = emitExpr(field(node, "left"), state)
+  var repr = requireRepresentation(state, node)
+  if left.ty.isAny {
+    repr = anyType()
+  } elif left.ty.optional and not (repr.optional or repr.isAny) {
+    # `a or 3` com `a: Int?` tem tipo estático Int, mas o ramo curto-circuitado ainda
+    # pode ser o opcional presente: a representação larga evita unwrap antes da
+    # veracidade (o tree devolve o valor sem panic).
+    repr = left.ty
+  }
+  if left.ty.isNil {
+    # Só `nil` é falso: `nil and x` é nil; `nil or x` é x.
+    if operator == "AND" {
+      return coerce(left, repr, node, state)
+    }
+    return coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  }
+  val result = newTemp(state, repr)
+  val leftValue = coerce(left, repr, node, state)
+  emitLine(state, "${result} = ${leftValue.text};")
   val rightLabel = newLabel(state)
   val endLabel = newLabel(state)
   if operator == "AND" {
@@ -795,15 +1294,132 @@ fn emitLogical(node: Any, state: EmitState) -> CValue {
     terminate(state.current, "if (!(${conditionText(left)})) goto ${rightLabel}; goto ${endLabel};")
   }
   newBlock(state, rightLabel)
-  val right = coerce(emitExpr(field(node, "right"), state), ty, node, state)
-  emitLine(state, "${result} = ${right.text};")
+  val rightValue = coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  emitLine(state, "${result} = ${rightValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
-  return CValue(ty, result, false)
+  return CValue(repr, result, false)
+}
+
+# Leitura de um `Any` que o checker estreitou (`TVar ty=Float storage_ty=Any`). O tipo
+# estreito vem do checker; o payload é o do box (o tree também não recheca o fluxo).
+fn anyPayloadText(value: CValue, repr: CType) -> String {
+  if repr.kind == "float" {
+    return "lox_double_from_bits((${value.text}).payload)"
+  }
+  if repr.kind == "bool" {
+    return "((${value.text}).payload != 0)"
+  }
+  if repr.kind == "string" {
+    return "((LoxStr *)(intptr_t)((${value.text}).payload))"
+  }
+  if repr.kind == "bytes" {
+    return "((LoxBytes *)(intptr_t)((${value.text}).payload))"
+  }
+  return "(${value.text}).payload"
+}
+
+fn emitCoalesce(node: Any, state: EmitState) -> CValue {
+  val left = emitExpr(field(node, "left"), state)
+  val repr = requireRepresentation(state, node)
+  if left.ty.isAny and repr.optional {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if left.ty.isNil {
+    return coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  }
+  if not (left.ty.optional or left.ty.isAny) {
+    # Um valor não-nil é sempre não-nil: o lado direito não é avaliado.
+    return coerce(left, repr, node, state)
+  }
+  val result = newTemp(state, repr)
+  var missing = optionalMissing(left)
+  if left.ty.isAny {
+    missing = "(${left.text}).tag == LOX_TAG_NIL"
+  }
+  val someLabel = newLabel(state)
+  val nilLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "if (${missing}) goto ${nilLabel}; goto ${someLabel};")
+  newBlock(state, someLabel)
+  var someText = left.text
+  if left.ty.isAny and not repr.isAny {
+    someText = anyPayloadText(left, repr)
+  } elif repr.optional or repr.isAny {
+    someText = coerce(left, repr, node, state).text
+  } else {
+    someText = presentPayloadText(left, repr)
+  }
+  emitLine(state, "${result} = ${someText};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, nilLabel)
+  val rightValue = coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  emitLine(state, "${result} = ${rightValue.text};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(repr, result, false)
+}
+
+fn emitLogical(node: Any, state: EmitState) -> CValue {
+  val operator = textField(field(node, "op"))
+  if operator == "QUESTION_QUESTION" {
+    return emitCoalesce(node, state)
+  }
+  return emitShortCircuit(node, state)
+}
+
+# Namespace nativo `Bytes` lido como valor (`Bytes.fromText`/`Bytes.empty`). O caminho é
+# estreito de propósito: `TGet` genérico e métodos de valor continuam S4/S5 (`E4001`).
+fn isBytesNamespace(callee: Any) -> Bool {
+  if kindOf(callee) != "TGet" {
+    return false
+  }
+  val receiver = field(callee, "receiver")
+  if kindOf(receiver) != "TVar" {
+    return false
+  }
+  val ref = field(receiver, "ref")
+  return textField(field(ref, "storage")) == "BUILTIN" and textField(field(ref, "name")) == "Bytes"
+}
+
+fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
+  val name = textField(field(callee, "name"))
+  val arguments = nodeList(node, "arguments")
+  if name == "empty" {
+    if len(arguments) != 0 {
+      internal(state.diagnostics, "Bytes.empty arity")
+    }
+    val value = newTemp(state, bytesType())
+    emitLine(state, "${value} = (LoxBytes *)lox_bytes_new(INT64_C(0));")
+    return CValue(bytesType(), value, false)
+  }
+  if name == "fromText" {
+    if len(arguments) != 1 {
+      internal(state.diagnostics, "Bytes.fromText arity")
+    }
+    val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if text.ty.cName != "LoxStr *" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val value = newTemp(state, bytesType())
+    emitLine(state, "${value} = (LoxBytes *)lox_bytes_from_text(${text.text});")
+    return CValue(bytesType(), value, false)
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
 }
 
 fn emitCall(node: Any, state: EmitState) -> CValue {
   val callee = field(node, "callee")
+  if kindOf(callee) == "TGet" {
+    if isBytesNamespace(callee) {
+      return emitBytesStatic(node, callee, state)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if kindOf(callee) != "TVar" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -829,32 +1445,71 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
   return CValue(nilType(), "0", false)
 }
 
+fn optionalPlainValue(value: CValue) -> CValue {
+  if isPointerKind(value.ty.kind) {
+    val plain = plainType(value.ty.kind)
+    return CValue(plain as CType, value.text, false)
+  }
+  if value.ty.kind == "bool" {
+    return CValue(boolType(), "((${value.text}).value != 0)", false)
+  }
+  if value.ty.kind == "float" {
+    return CValue(floatType(), "(${value.text}).value", false)
+  }
+  return CValue(intType(), "(${value.text}).value", false)
+}
+
+fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
+  if value.ty.isNil {
+    emitLine(state, "lox_print_nil();")
+    return
+  }
+  if value.ty.isAny {
+    emitLine(state, "lox_print_any((${value.text}).tag, (${value.text}).payload);")
+    return
+  }
+  if value.ty.optional {
+    val someLabel = newLabel(state)
+    val nilLabel = newLabel(state)
+    val endLabel = newLabel(state)
+    terminate(state.current, "if (${optionalMissing(value)}) goto ${nilLabel}; goto ${someLabel};")
+    newBlock(state, someLabel)
+    emitPrintValue(optionalPlainValue(value), node, state)
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, nilLabel)
+    emitLine(state, "lox_print_nil();")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return
+  }
+  if value.ty.cName == "int64_t" {
+    emitLine(state, "lox_print_int(${value.text});")
+    return
+  }
+  if value.ty.cName == "double" {
+    emitLine(state, "lox_print_float(${value.text});")
+    return
+  }
+  if value.ty.cName == "bool" {
+    emitLine(state, "lox_print_bool((int32_t)(${value.text}));")
+    return
+  }
+  if value.ty.cName == "LoxStr *" {
+    emitLine(state, "lox_print_str(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxBytes *" {
+    emitLine(state, "lox_print_bytes(${value.text});")
+    return
+  }
+  refuse(state.diagnostics, node)
+}
+
 fn emitPrint(node: Any, arguments: List[Any], state: EmitState) -> CValue {
   if len(arguments) != 1 {
     internal(state.diagnostics, "print arity")
   }
-  val value = emitExpr(arguments[0], state)
-  if value.ty.cName == "int64_t" {
-    emitLine(state, "lox_print_int(${value.text});")
-    return CValue(voidType(), "", true)
-  }
-  if value.ty.cName == "double" {
-    emitLine(state, "lox_print_float(${value.text});")
-    return CValue(voidType(), "", true)
-  }
-  if value.ty.cName == "bool" {
-    emitLine(state, "lox_print_bool((int32_t)(${value.text}));")
-    return CValue(voidType(), "", true)
-  }
-  if value.ty.cName == "LoxStr *" {
-    emitLine(state, "lox_print_str(${value.text});")
-    return CValue(voidType(), "", true)
-  }
-  if value.ty.isNil {
-    emitLine(state, "lox_print_nil();")
-    return CValue(voidType(), "", true)
-  }
-  refuse(state.diagnostics, node)
+  emitPrintValue(emitExpr(arguments[0], state), node, state)
   return CValue(voidType(), "", true)
 }
 
@@ -863,13 +1518,33 @@ fn emitLen(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     internal(state.diagnostics, "len arity")
   }
   val value = emitExpr(arguments[0], state)
+  if value.ty.isAny or (value.ty.optional and not isPointerKind(value.ty.kind)) {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if value.ty.cName == "LoxStr *" {
     val name = newTemp(state, intType())
     emitLine(state, "${name} = lox_str_len(${value.text});")
     return CValue(intType(), name, false)
   }
+  if value.ty.cName == "LoxBytes *" {
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = lox_bytes_len(${value.text});")
+    return CValue(intType(), name, false)
+  }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
+}
+
+fn canStr(value: CValue) -> Bool {
+  if value.ty.isNil or value.ty.isAny or value.ty.optional {
+    return true
+  }
+  return value.ty.kind == "int" or
+    value.ty.kind == "float" or
+    value.ty.kind == "bool" or
+    value.ty.kind == "string" or
+    value.ty.kind == "bytes"
 }
 
 fn emitStr(node: Any, arguments: List[Any], state: EmitState) -> CValue {
@@ -877,29 +1552,11 @@ fn emitStr(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     internal(state.diagnostics, "str arity")
   }
   val value = emitExpr(arguments[0], state)
-  var helper = ""
-  if value.ty.cName == "LoxStr *" {
-    return value
-  }
-  if value.ty.cName == "int64_t" {
-    helper = "lox_str_from_int"
-  } elif value.ty.cName == "double" {
-    helper = "lox_str_from_double"
-  } elif value.ty.cName == "bool" {
-    helper = "lox_str_from_bool"
-  } elif value.ty.isNil {
-    val name = newTemp(state, stringType())
-    emitLine(state, "${name} = lox_str_nil();")
-    return CValue(stringType(), name, false)
-  } else {
+  if not canStr(value) {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
   val name = newTemp(state, stringType())
-  if value.ty.cName == "bool" {
-    emitLine(state, "${name} = ${helper}((int32_t)(${value.text}));")
-  } else {
-    emitLine(state, "${name} = ${helper}(${value.text});")
-  }
+  emitLine(state, "${name} = ${toStr(value)};")
   return CValue(stringType(), name, false)
 }

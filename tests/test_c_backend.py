@@ -494,3 +494,45 @@ def test_compilador_que_nao_executa_e_erro_interno(
 
     assert result.returncode == 65
     assert "cannot execute the C compiler" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_val_reatribuido_vira_panic_r1009(tmp_path: Path, toolchain: None) -> None:
+    program = tmp_path / "prog.lx"
+    program.write_text("val x = 1\nx = 2\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    assert 'lox_panic(2, 1, "R1009"' in result.stdout
+    assert "is immutable; declare it with 'var' to allow assignment." in result.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_bytes_fora_do_namespace_estreito_recusa(tmp_path: Path, toolchain: None) -> None:
+    """O caminho S3 é só `fromText`/`empty`; método de valor continua E4001 (S4/S5)."""
+    program = tmp_path / "prog.lx"
+    program.write_text('val b = Bytes.fromText("x")\nprint(b.toHex())\n', encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:2:7:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_var_tipado_sem_inicializador_e_lacuna_declarada(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`var x: Int` guarda nil no tree; o C não tem representação (#388), recusa explícita."""
+    program = tmp_path / "prog.lx"
+    program.write_text("var x: Int\nprint(x)\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:1:1:" in result.stderr

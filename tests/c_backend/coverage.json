@@ -30,6 +30,22 @@
       "constructs_total": 31,
       "corpus_hash": "d456b657334236ea3a26cea70cffb027fdfa680047bcd8e255148077c7cbad3d",
       "notes": "S2 medido: ABI gerada com _Static_assert, modelo/writer C11 (blocos/goto), subset escalar/controle e harness completo (flags estritas, UBSan, -O0/-O2, digest). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; cases_identical inclui os 104 casos de front-end (check/sintaxe) que falham antes do compilador. O alvo de 30% do ADR-0171 foi re-baselizado: o custo do THIR→C não é o do emissor ingênuo sobre IR."
+    },
+    {
+      "date": "2026-12-04",
+      "slice": "S3",
+      "measured": true,
+      "commit": "6846d4d",
+      "cases_total": 434,
+      "cases_identical": 156,
+      "cases_emitted": 52,
+      "front_end": 104,
+      "refusals": 278,
+      "divergences": 0,
+      "constructs": 21,
+      "constructs_total": 31,
+      "corpus_hash": "cfb0a5b422b025f83715eb73d638bdf243b21d39ea05a93b579dfec7f1269291",
+      "notes": "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` (structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e `Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, containers, métodos de valor) ficam declarados como bloqueados, não como recusa acidental."
     }
   ]
 }

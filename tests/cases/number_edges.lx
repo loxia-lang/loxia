@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Bordas numéricas: INT64_MIN por aritmética (não há literal), -0.0, inf/NaN e overflow
+# de release. O caso também roda sob UBSan e -O0/-O2 no harness.
+
+print(-9223372036854775807 - 1)       # expect: -9223372036854775808
+print((0 - 9223372036854775807) - 1)  # expect: -9223372036854775808
+print(9223372036854775807 + 1)        # expect: -9223372036854775808
+print(-0.0)                           # expect: -0.0
+print(1e308 * 10)                     # expect: inf
+print(-(1e308 * 10))                  # expect: -inf
+
+val inf = 1e308 * 10
+val nan = inf - inf
+print(nan)         # expect: NaN
+print(nan == nan)  # expect: false
+print(nan < 1.0)   # expect: false
+print(1 // 2)      # expect: 0
+print(1 % 2)       # expect: 1

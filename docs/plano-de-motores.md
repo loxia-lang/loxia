@@ -131,14 +131,19 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | Fatia | Entrega | Aceite | Estado |
 | --- | --- | --- | --- |
 | S1 | payload THIR v1 + driver + `--emit=c` (recusa) | payload canônico byte a byte; recusa `E4001`; cache e determinismo | entregue (PR #420) |
-| S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos; cobertura medida (30% emitido → S3/S4) | em PR |
-| S3 | escalares, strings/`Bytes`, bordas numéricas | L0–L2 verdes; UBSan e `-O0`/`-O2` | a abrir |
+| S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos; cobertura medida (30% emitido → S4) | entregue (PR #424) |
+| S3 | interpolação, ternário, optionais/união/`Any`, `Bytes` (namespace estreito), `R1009`, bordas numéricas | 21 construtos; casos S3-only emitidos; UBSan e `-O0`/`-O2` | em PR |
 | S4 | expressões, controle, closures, `alloca`, chamada indireta | 21 construtos (~58%) | a abrir |
 | S5 | funções, classes/vtables, interfaces/enums | 26 construtos (~90%) | a abrir |
 | S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir |
 | S7 | runtime, GC, `lox_keep`, host calls | coleta forçada verde; 64 MiB; 10 k chamadas | a abrir |
 | S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | a abrir |
 | S9 | G1–G4 | 393/393, G2, G3 default, G4 docs/freeze | a abrir |
+
+A S3 antecipou para **21** os quatro construtos que a escada previa no S4; a contagem de
+S4–S6 precisa de re-baseline na abertura de cada fatia — o indicador é o ledger medido,
+não a linha da tabela.
+
 
 ### Triagem de issues vs freeze (2026-12-02)
 

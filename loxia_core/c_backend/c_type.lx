@@ -1,50 +1,167 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # F4 compiler: C types of the declared subset.
 #
-# A type is only a spelling plus its zero value; the emitter never derives layout. A
-# language type outside the S2 subset maps to `nil` and becomes an explicit `E4001`.
-from payload import field, kindOf, textField
+# A type is only a spelling plus its zero value; the emitter never derives layout. The
+# representation is decided here, from the THIR `ty` alone (I4): plain scalars are C
+# scalars, `T?` is a generated struct (or a NULL pointer for String/Bytes) and a union of
+# scalars / `Any` is the runtime `LoxValue` box. A type outside the subset maps to `nil`
+# and becomes an explicit `E4001`.
+from payload import field, kindOf, nodeList, textField
 
 class CType {
   val cName: String
   val zero: String
   val isVoid: Bool
   val isNil: Bool
+  # `T?`: `cName` is the optional struct (or the pointer type for String/Bytes).
+  val optional: Bool
+  # `Any` and unions of scalars: the runtime `LoxValue` box.
+  val isAny: Bool
+  # Scalar family: int, float, bool, string, bytes, nil, any, void.
+  val kind: String
 
-  fn init(cName: String, zero: String, isVoid: Bool, isNil: Bool) {
+  fn init(
+    cName: String,
+    zero: String,
+    isVoid: Bool,
+    isNil: Bool,
+    optional: Bool,
+    isAny: Bool,
+    kind: String,
+  ) {
     this.cName = cName
     this.zero = zero
     this.isVoid = isVoid
     this.isNil = isNil
+    this.optional = optional
+    this.isAny = isAny
+    this.kind = kind
   }
 
   fn sameAs(other: CType) -> Bool {
-    return this.cName == other.cName
+    return this.cName == other.cName and
+      this.optional == other.optional and
+      this.isAny == other.isAny
   }
 }
 
 fn intType() -> CType {
-  return CType("int64_t", "INT64_C(0)", false, false)
+  return CType("int64_t", "INT64_C(0)", false, false, false, false, "int")
 }
 
 fn floatType() -> CType {
-  return CType("double", "0.0", false, false)
+  return CType("double", "0.0", false, false, false, false, "float")
 }
 
 fn boolType() -> CType {
-  return CType("bool", "false", false, false)
+  return CType("bool", "false", false, false, false, false, "bool")
 }
 
 fn stringType() -> CType {
-  return CType("LoxStr *", "NULL", false, false)
+  return CType("LoxStr *", "NULL", false, false, false, false, "string")
+}
+
+fn bytesType() -> CType {
+  return CType("LoxBytes *", "NULL", false, false, false, false, "bytes")
 }
 
 fn nilType() -> CType {
-  return CType("int32_t", "0", false, true)
+  return CType("int32_t", "0", false, true, false, false, "nil")
 }
 
 fn voidType() -> CType {
-  return CType("void", "", true, false)
+  return CType("void", "", true, false, false, false, "void")
+}
+
+fn anyType() -> CType {
+  return CType("LoxValue", "(LoxValue){0, 0}", false, false, false, true, "any")
+}
+
+fn isScalarKind(kind: String) -> Bool {
+  return kind == "int" or kind == "float" or kind == "bool" or kind == "string" or kind == "bytes"
+}
+
+fn plainType(kind: String) -> CType? {
+  if kind == "int" {
+    return intType()
+  }
+  if kind == "float" {
+    return floatType()
+  }
+  if kind == "bool" {
+    return boolType()
+  }
+  if kind == "string" {
+    return stringType()
+  }
+  if kind == "bytes" {
+    return bytesType()
+  }
+  return nil
+}
+
+# C do payload de um escalar (`T?` struct fields and unboxed text).
+fn payloadCName(kind: String) -> String {
+  if kind == "float" {
+    return "double"
+  }
+  if kind == "bool" {
+    return "int32_t"
+  }
+  return "int64_t"
+}
+
+fn optionalType(inner: CType) -> CType? {
+  if inner.kind == "string" or inner.kind == "bytes" {
+    return CType(inner.cName, "NULL", false, false, true, false, inner.kind)
+  }
+  if inner.kind == "int" {
+    return CType("LoxOptInt", "(LoxOptInt){0, 0}", false, false, true, false, "int")
+  }
+  if inner.kind == "float" {
+    return CType("LoxOptFloat", "(LoxOptFloat){0, 0.0}", false, false, true, false, "float")
+  }
+  if inner.kind == "bool" {
+    return CType("LoxOptBool", "(LoxOptBool){0, 0}", false, false, true, false, "bool")
+  }
+  return nil
+}
+
+fn unionType(members: List[Any]) -> CType? {
+  val nonNil: List[CType] = []
+  var hasNil = false
+  for member in members {
+    val mapped = cTypeOf(member)
+    if mapped == nil {
+      return nil
+    }
+    val ty = mapped as CType
+    if ty.isNil {
+      hasNil = true
+    } else {
+      nonNil.push(ty)
+    }
+  }
+  if len(nonNil) == 0 {
+    return nilType()
+  }
+  if len(nonNil) == 1 {
+    val inner = nonNil[0]
+    if inner.isAny {
+      # `Any?` já carrega `nil` na tag: a representação é a mesma de `Any`.
+      return anyType()
+    }
+    if not hasNil {
+      return inner
+    }
+    return optionalType(inner)
+  }
+  for inner in nonNil {
+    if inner.isAny or inner.optional or not isScalarKind(inner.kind) {
+      return nil
+    }
+  }
+  return anyType()
 }
 
 # `nil` = tipo fora do subset (recusa declarada); nunca um tipo "aproximado".
@@ -52,31 +169,56 @@ fn cTypeOf(ty: Any) -> CType? {
   if not (ty is Map[String, Any]) {
     return nil
   }
-  if kindOf(ty) != "prim" {
+  val kind = kindOf(ty)
+  if kind == "prim" {
+    val name = textField(field(ty, "name"))
+    if name == "Int" {
+      return intType()
+    }
+    if name == "Float" {
+      return floatType()
+    }
+    if name == "Bool" {
+      return boolType()
+    }
+    if name == "String" {
+      return stringType()
+    }
+    if name == "Bytes" {
+      return bytesType()
+    }
+    if name == "Nil" {
+      return nilType()
+    }
+    if name == "Any" {
+      return anyType()
+    }
     return nil
   }
-  val name = textField(field(ty, "name"))
-  if name == "Int" {
-    return intType()
-  }
-  if name == "Float" {
-    return floatType()
-  }
-  if name == "Bool" {
-    return boolType()
-  }
-  if name == "String" {
-    return stringType()
-  }
-  if name == "Nil" {
-    return nilType()
+  if kind == "union" {
+    return unionType(nodeList(ty, "members"))
   }
   return nil
 }
 
 fn typeName(ty: Any) -> String {
   if ty is Map[String, Any] {
-    return textField(field(ty, "name"))
+    val map = ty as Map[String, Any]
+    val kind = kindOf(map)
+    if kind == "prim" {
+      return textField(field(map, "name"))
+    }
+    if kind == "union" {
+      var text = ""
+      for member in nodeList(map, "members") {
+        if len(text) > 0 {
+          text = text + " | "
+        }
+        text = text + typeName(member)
+      }
+      return text
+    }
+    return kind
   }
   return "?"
 }
