@@ -100,7 +100,7 @@ def append_entry(measurement: Measurement, *, slice_name: str, text: str) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
-    parser.add_argument("--slice", default="S3", help="nome da fatia (default: S3)")
+    parser.add_argument("--slice", default="S4a", help="nome da fatia (default: S4a)")
     args = parser.parse_args(argv)
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")

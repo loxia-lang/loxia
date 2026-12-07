@@ -159,3 +159,46 @@ for b in Bytes.fromText("a") {
   print(b)
 }
 print(soma)
+
+# Sem predecessor: o corpo sempre dá `break` e os dois braços do `if` terminam.
+# O writer não pode emitir rótulo órfão (`-Wunused-label` nas flags estritas).
+for n in xs {
+  if n == 1 {
+    break
+  } else {
+    break
+  }
+}
+for n in xs {
+  break
+}
+
+# Destructuring aninhado de tupla.
+val ((a1, b1), c1) = ((1, 2), 3)
+print(a1)
+print(b1)
+print(c1)
+
+# `as` numérico a partir de `Any`: promoção/truncamento como no tree.
+val anyFloat: Any = 3.9
+print(anyFloat as Int)
+val anyInt: Any = 3
+print(anyInt as Float)
+
+# `?.` com retorno Nil: o argumento não é avaliado quando o receptor é nil.
+val maybeList: List[Int]? = nil
+val ys: List[Int] = [1, 2]
+maybeList?.push(ys.pop())
+print(len(ys))
+
+# math.min/max/clamp em Int não podem passar por double (> 2^53).
+print(math.min(9007199254740993, 9007199254740995))
+print(math.max(9007199254740993, 9007199254740995))
+print(math.clamp(9007199254740993, 0, 9007199254740995))
+
+# range() com passo que não cai no fim, perto de INT64_MAX (sem overflow).
+var edge = 0
+for n in range(9223372036854775806, 9223372036854775807, 2) {
+  edge = edge + 1
+}
+print(edge)

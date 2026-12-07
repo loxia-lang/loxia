@@ -535,6 +535,33 @@ def test_emit_c_method_value_continua_recusado(tmp_path: Path, toolchain: None) 
 
 
 @pytest.mark.backend
+def test_emit_c_math_clamp_low_maior_que_high_bate_com_tree(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`math.clamp` Int com low > high: mesmo panic/site do tree (R1000)."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text("print(math.clamp(1, 5, 0))\n", encoding="utf-8")
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
 def test_emit_c_var_tipado_sem_inicializador_e_lacuna_declarada(
     tmp_path: Path, toolchain: None
 ) -> None:

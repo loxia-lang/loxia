@@ -152,7 +152,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 21
+    assert measurement.constructs == 25
     assert measurement.corpus_hash == corpus_hash()
 
 

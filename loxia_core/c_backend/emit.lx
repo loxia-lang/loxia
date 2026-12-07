@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4 compiler: THIR -> C model for the declared S3 subset.
+# F4 compiler: THIR -> C model for the declared S4a subset.
 #
 # The emitter never infers types (I4): every decision comes from the THIR `ty`/`ref`/
 # `Decl` fields. The representation comes from `c_type` (`T?` structs, `LoxValue` for
@@ -165,7 +165,7 @@ fn newTemp(state: EmitState, ty: CType) -> String {
   return name
 }
 
-# --- representação, veracidade e coerções (S3) --------------------------------
+# --- representação, veracidade e coerções (S3/S4a) ----------------------------
 
 fn scalarTag(kind: String) -> String {
   if kind == "float" {
@@ -898,9 +898,17 @@ fn emitForRange(stmt: Any, slot: Slot, pointer: String, state: EmitState) -> Nil
     terminate(state.current, "goto ${continueLabel};")
   }
   newBlock(state, continueLabel)
+  # O tree usa inteiros Python; o C não pode deixar `index + step` estourar i64
+  # quando o passo não cai exatamente no fim (ex.: MAX-1 com passo 2). Para antes
+  # do incremento não representável; o `INT64_MAX/MIN - step` é seguro porque o
+  # lado só é avaliado quando o sinal do passo corresponde.
+  val positiveOverflow = "(${step} > 0 && ${index} > INT64_MAX - ${step})"
+  val negativeOverflow = "(${step} < 0 && ${index} < INT64_MIN - ${step})"
   terminate(
     state.current,
-    "if (${inclusive} != 0 && ${index} == ${end}) goto ${endLabel}; ${index} = ${index} + ${step}; goto ${conditionLabel};",
+    "if (${inclusive} != 0 && ${index} == ${end}) goto ${endLabel}; " +
+      "if (${positiveOverflow} || ${negativeOverflow}) goto ${endLabel}; " +
+      "${index} = ${index} + ${step}; goto ${conditionLabel};",
   )
   newBlock(state, endLabel)
 }
@@ -1972,6 +1980,42 @@ fn emitAs(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val display = typeName(field(node, "target_type"))
+  if operand.ty.isAny and not target.optional and (target.kind == "int" or target.kind == "float") {
+    val site = opSite(node)
+    val boxed = boxToTemp(operand, state)
+    val intLabel = newLabel(state)
+    val floatLabel = newLabel(state)
+    val badLabel = newLabel(state)
+    val endLabel = newLabel(state)
+    terminate(
+      state.current,
+      "if (${boxed}.tag == LOX_TAG_INT) goto ${intLabel}; " +
+        "if (${boxed}.tag == LOX_TAG_FLOAT) goto ${floatLabel}; goto ${badLabel};",
+    )
+    newBlock(state, intLabel)
+    val result = newTemp(state, target)
+    if target.kind == "int" {
+      emitLine(state, "${result} = (int64_t)(${boxed}).payload;")
+    } else {
+      emitLine(state, "${result} = (double)(${boxed}).payload;")
+    }
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, floatLabel)
+    if target.kind == "int" {
+      emitLine(
+        state,
+        "${result} = lox_float_to_int(lox_double_from_bits((${boxed}).payload), ${site.line}, ${site.column});",
+      )
+    } else {
+      emitLine(state, "${result} = lox_double_from_bits((${boxed}).payload);")
+    }
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, badLabel)
+    emitLine(state, panicText(site, "R1011", "Can't cast value to ${display}."))
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return CValue(target, result, false)
+  }
   if operand.ty.kind == "float" and target.kind == "int" and not target.optional {
     val site = opSite(node)
     val value = newTemp(state, intType())
@@ -2279,6 +2323,43 @@ fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
       }
       values.push(value)
     }
+    if target.kind == "int" and
+      method == "clamp" and
+      values[0].ty.kind == "int" and
+      values[1].ty.kind == "int" and
+      values[2].ty.kind == "int" {
+      # Int não passa por double: `> 2^53` perderia precisão (I1). O clamp ainda
+      # precisa do panic `low <= high`, como o runtime.
+      val value = newTemp(state, intType())
+      val low = newTemp(state, intType())
+      val high = newTemp(state, intType())
+      emitLine(state, "${value} = ${values[0].text};")
+      emitLine(state, "${low} = ${values[1].text};")
+      emitLine(state, "${high} = ${values[2].text};")
+      val ok = newLabel(state)
+      val bad = newLabel(state)
+      terminate(state.current, "if (${low} > ${high}) goto ${bad}; goto ${ok};")
+      newBlock(state, bad)
+      emitLine(state, panicText(site, "R1000", "math.clamp() requires low <= high."))
+      terminate(state.current, "goto ${ok};")
+      newBlock(state, ok)
+      val result = "(${value} < ${low} ? ${low} : (${value} > ${high} ? ${high} : ${value}))"
+      return CValue(intType(), result, false)
+    }
+    if target.kind == "int" and
+      method != "clamp" and
+      values[0].ty.kind == "int" and
+      values[1].ty.kind == "int" {
+      val left = newTemp(state, intType())
+      val right = newTemp(state, intType())
+      emitLine(state, "${left} = ${values[0].text};")
+      emitLine(state, "${right} = ${values[1].text};")
+      var operator = "<"
+      if method == "max" {
+        operator = ">"
+      }
+      return CValue(intType(), "(${left} ${operator} ${right} ? ${left} : ${right})", false)
+    }
     if method == "clamp" {
       val result = newTemp(state, floatType())
       emitLine(
@@ -2337,7 +2418,7 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val target = requireType(state, node)
-  if not target.optional and not target.isAny {
+  if not target.optional and not target.isAny and not target.isNil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }

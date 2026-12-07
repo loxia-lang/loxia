@@ -109,13 +109,18 @@ to compile.
   site (`R1007`/`R1008`; map index is checked, `map.get` is not); `TCall(TGet(...))` for
   List (`push`/`pop`), Map (`get`/`has`/`remove`/`keys`/`values`), Bytes
   (`toHex`/`toText`/`toBase64`/`toList`/`slice`) and the native namespaces `Int.parse`,
-  `Float.parse`, `math.*`. `TGet` as a value (method value) is `E4001`; host namespaces
-  (`io`, `fs`, `term`) are S7.
+  `Float.parse`, `math.*`. `math.min`/`max`/`clamp` keep `Int` exact when every argument
+  is `Int` (no `double` round-trip, which loses precision above 2^53). `TGet` as a value
+  (method value) is `E4001`; host namespaces (`io`, `fs`, `term`) are S7.
 - **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`, `TForIn` (Range/List/Map/Tuple/
   String/Bytes) with the version guard `R1012`, `TBreak`/`TContinue` via `goto`/labels.
+  A `range()` loop stops before the increment would overflow `int64`, so a step that does
+  not land on the end is safe at `INT64_MAX`/`MIN`.
 - **Casts and tests:** `TIs`/`TAs` serialize the THIR type to the runtime text grammar
   (`lox_type_matches_str`) with `R1011` at the `as` site; `fn`/class/enum targets are
-  S4b/S5. `Int → Float` and `Float → Int` casts use the runtime conversion.
+  S4b/S5. `Int → Float` and `Float → Int` casts use the runtime conversion, including an
+  `Any`/union operand: the box tag is dispatched before the match, so `Any(3.9) as Int`
+  truncates like the tree instead of hitting `R1011`.
 - **Errors:** division/modulo/pow/shift panics with the operator site; indices and map
   keys with the bracket/key site; `R1009` on `val` assignment/redeclaration; `R1012` on
   mutation during iteration; `R1011` on a failed `as`.
@@ -145,7 +150,9 @@ the ADR ladder); S4a supports 25 of them (21 from S2+S3 + `containers`, `index`,
 `method-call`, `for-in`). `is`/`as`, `match` and destructuring are exercised in the fixture
 but are not separate markers, to keep the 17 → 21 → 25 → 26 series comparable. The fixture
 [`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 25 and
-must be identical to the oracle.
+must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
+casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
+`int64` edge and loops whose body always breaks (no orphan label under `-Werror`).
 
 ## Cases blocked by later slices
 

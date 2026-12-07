@@ -2413,3 +2413,28 @@ construtos: containers boxeados, `TIndex`/`TIndexSet`, métodos de valor, `for-i
   `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
   candidatos vêm de commits anteriores e de fontes que a S4a não tocou; a triagem fica
   para a página dona do intervalo.
+
+## 2026-12-07 — converge da F4/S4a (PR #436)
+
+Converge completo (dois revisores independentes) sobre `e26e779`. Achados corrigidos no
+mesmo PR, com regressão no fixture diferencial:
+
+- `as` numérico com operando `Any`/união: o box é despachado por tag antes do match, então
+  `Any(3.9) as Int` trunca e `Any(3) as Float` promove, como no tree.
+- `math.min`/`max`/`clamp` com todos os argumentos `Int` não passam mais por `double`
+  (perda de precisão acima de 2^53); `clamp` mantém o panic `low <= high`.
+- `for-in` sobre `range()` para antes do incremento que estouraria `int64`
+  (`INT64_MAX`/`MIN`), sem UBSan.
+- `?.` com retorno `Nil` (`xs?.push(...)`) é aceito; o argumento não é avaliado quando o
+  receptor é nil.
+- O writer só emite rótulo com `goto` de entrada; corpo que sempre dá `break` e `if` com os
+  dois braços terminando não geram `-Wunused-label`.
+- Testes: destructuring aninhado, casts numéricos via `Any`, `math` > 2^53, `range()` na
+  borda e `?.push` nil no fixture; caso dedicado para `math.clamp` com `low > high`.
+- Ledger/manifest regenerados no commit da correção (proveniência); `--slice` default passa
+  a ser `S4a`.
+
+- `docs/tech/f4-emissor.md` — **updated**: as quatro precisões acima no subset declarado.
+- `loxia_core/c_backend/{emit,c_writer}.lx` — **updated**: correções e labels.
+- `tests/c_backend/constructs.lx`, `tests/test_c_backend.py`,
+  `tests/test_c_backend_harness.py`, `tools/c_measure.py` — **updated**.
