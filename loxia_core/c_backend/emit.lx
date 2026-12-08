@@ -251,6 +251,9 @@ class ClassInfo {
   val vtableSize: Int
   val declSpan: Any
   val local: Bool
+  # Interfaces **próprias** do `implements` (S5d), na ordem da declaração. A tabela
+  # efetiva soma as herdadas da base sem duplicata (`effectiveInterfaces`).
+  val interfaces: List[String]
 
   fn init(
     name: String,
@@ -268,6 +271,7 @@ class ClassInfo {
     vtableSize: Int,
     declSpan: Any,
     local: Bool,
+    interfaces: List[String],
   ) {
     this.name = name
     this.display = display
@@ -284,6 +288,7 @@ class ClassInfo {
     this.vtableSize = vtableSize
     this.declSpan = declSpan
     this.local = local
+    this.interfaces = interfaces
   }
 }
 
@@ -323,6 +328,33 @@ class EnumInfo {
   }
 }
 
+# Interface pré-declarada (S5d): id 1.. na ordem de fonte, métodos na ordem da
+# interface e a closure default de cada método com corpo. A representação do valor é o
+# ponteiro de instância (tipo apagado): a interface não aloca nada em runtime. `defaults`
+# guarda o nome da global C da closure de cada default (emitida antes das statements de
+# topo, como o `_emit_interface_defaults` do lowering congelado).
+class InterfaceInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val decl: Int
+  val methodNodes: List[Any]
+  val methods: List[MethodInfo]
+  val defaults: Map[String, String]
+  val span: Any
+
+  fn init(name: String, display: String, id: Int, decl: Int, methodNodes: List[Any], span: Any) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.decl = decl
+    this.methodNodes = methodNodes
+    this.methods = []
+    this.defaults = {}
+    this.span = span
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
@@ -355,6 +387,10 @@ class EmitState {
   # usuário pré-declarados em ordem de fonte com id 1... `nominalIds["E:Nome"]` dá o
   # `E<id>` do texto de `is`/`as`.
   val enums: Map[String, Any]
+  # Interfaces (S5d) por nome em ordem de fonte: id 1.., métodos na ordem da interface
+  # e defaults pré-emitidos. `nominalIds["J:Nome"]` dá o `J<id>` de `is`/`as`/`fn`.
+  val interfaces: Map[String, Any]
+  val interfaceOrder: List[String]
   val nominalIds: Map[String, Any]
   # Id provisório da classe local em construção: a assinatura do `init` cita o próprio
   # `C<id>` antes de o escopo receber o layout pronto.
@@ -416,6 +452,8 @@ class EmitState {
     this.classes = {}
     this.classByDecl = {}
     this.enums = {}
+    this.interfaces = {}
+    this.interfaceOrder = []
     this.nominalIds = {}
     this.pendingNominal = {}
     this.localClassNames = {}
@@ -658,10 +696,10 @@ fn hasTypeVar(ty: Any) -> Bool {
   return false
 }
 
-# A anotação de um enum chega como `class` no THIR (o parser não distingue nome de
-# classe de nome de enum); a representação publicada pelo uso já é `enum`. Reescreve o
-# nó de tipo (recursivamente) para `enum` quando o nome está registrado, sem tocar em
-# classes de verdade. Determinístico: só o objeto do tipo muda.
+# A anotação de um enum ou de uma interface chega como `class` no THIR (o parser não
+# distingue os nomes nominais); a representação publicada pelo uso já é `enum`/
+# `interface`. Reescreve o nó de tipo (recursivamente) quando o nome está registrado, sem
+# tocar em classes de verdade. Determinístico: só o objeto do tipo muda.
 fn aliasEnumType(state: EmitState, ty: Any) -> Any {
   if not (ty is Map[String, Any]) {
     return ty
@@ -673,6 +711,11 @@ fn aliasEnumType(state: EmitState, ty: Any) -> Any {
     if state.enums.has(name) {
       val copy = copyAnyMap(map)
       copy["k"] = "enum"
+      return copy
+    }
+    if state.interfaces.has(name) {
+      val copy = copyAnyMap(map)
+      copy["k"] = "interface"
       return copy
     }
     return map
@@ -1215,12 +1258,20 @@ fn coerce(
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
+  # Interface é tipo apagado (ADR-0080/0146): o checker só permite instância de classe
+  # que implementa, então a conversão é o mesmo ponteiro, sem box/wrapper.
+  if target.kind == "interface" and not target.optional and value.ty.kind == "instance" {
+    return CValue(target, value.text, false, value.function)
+  }
   if target.optional {
     if value.ty.isNil {
       return CValue(target, target.zero, false)
     }
     if value.ty.optional {
       if value.ty.kind == target.kind {
+        return CValue(target, value.text, false, value.function)
+      }
+      if target.kind == "interface" and value.ty.kind == "instance" {
         return CValue(target, value.text, false, value.function)
       }
       if value.ty.kind == "int" and target.kind == "float" {
@@ -1232,6 +1283,9 @@ fn coerce(
     if value.ty.kind == target.kind {
       return CValue(target, someText(value, target), false, value.function)
     }
+    if target.kind == "interface" and value.ty.kind == "instance" {
+      return CValue(target, someText(value, target), false, value.function)
+    }
     if value.ty.kind == "int" and target.kind == "float" {
       return CValue(target, "(LoxOptFloat){1, (double)(${value.text})}", false)
     }
@@ -1240,6 +1294,9 @@ fn coerce(
   }
   if value.ty.optional {
     if value.ty.kind == target.kind {
+      return unwrapValue(value, target, siteOf(node), "R1000", "Can't use nil value.", state)
+    }
+    if target.kind == "interface" and value.ty.kind == "instance" {
       return unwrapValue(value, target, siteOf(node), "R1000", "Can't use nil value.", state)
     }
     if value.ty.kind == "int" and target.kind == "float" {
@@ -1364,10 +1421,17 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   }
   # Classes de topo antes de qualquer corpo: ids/`C<id>` e o slot global da classe
   # precisam existir quando uma função declarada antes da classe é emitida. Enums antes
-  # disso: o id/`E<id>` e os payloads são citados por assinaturas e corpos.
+  # disso: o id/`E<id>` e os payloads são citados por assinaturas e corpos. Interfaces
+  # entram entre os dois: o `J<id>` é citado por `implements` e por `fn`/`is`/`as`; as
+  # assinaturas dos métodos esperam os ids das classes.
   predeclareEnums(state, root)
+  predeclareInterfaces(state, root)
   predeclareClasses(state, root)
+  predeclareInterfaceMethods(state)
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
+  # Defaults de interface antes das statements: uma classe declarada antes da interface
+  # já monta o itab com a closure default (a mesma ordem do lowering Python).
+  emitInterfaceDefaults(state)
   for statement in nodeList(root, "statements") {
     if not state.current.terminated {
       emitStmt(statement, state, true)
@@ -1825,6 +1889,59 @@ fn classShadowRefused(state: EmitState, name: String) -> Bool {
   return state.classes.has(name) or state.localClassNames.has(name)
 }
 
+# --- interfaces (S5d) ---------------------------------------------------------
+
+fn interfaceLayout(state: EmitState, name: String) -> InterfaceInfo? {
+  if not state.interfaces.has(name) {
+    return nil
+  }
+  return state.interfaces[name] as InterfaceInfo
+}
+
+fn interfaceMethod(info: InterfaceInfo, name: String) -> MethodInfo? {
+  for method in info.methods {
+    if method.name == name {
+      return method
+    }
+  }
+  return nil
+}
+
+fn listHasString(items: List[String], value: String) -> Bool {
+  for item in items {
+    if item == value {
+      return true
+    }
+  }
+  return false
+}
+
+# Interfaces efetivas: próprias primeiro, depois as herdadas da base, sem duplicata
+# (a mesma regra de `ClassLayout.effective_interfaces` do lowering Python).
+fn effectiveInterfaces(layout: ClassInfo) -> List[String] {
+  val names: List[String] = []
+  for name in layout.interfaces {
+    if not listHasString(names, name) {
+      names.push(name)
+    }
+  }
+  if layout.superLayout != nil {
+    val base = layout.superLayout as ClassInfo
+    for name in effectiveInterfaces(base) {
+      if not listHasString(names, name) {
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
+# Assinatura C de um método de interface: prefixo próprio (`i<id>_`) para nunca colidir
+# com `m<classe>_` de uma classe de mesmo id.
+fn interfaceMethodCName(interfaceId: Int, name: String) -> String {
+  return "i${interfaceId}_${sanitizeMangle(name)}"
+}
+
 # Layout de uma classe (topo ou local): prefixo base→derivada, vtable copiada com
 # override no mesmo índice, `init` efetivo e ctor com os parâmetros dele.
 fn buildClassLayout(
@@ -1836,6 +1953,16 @@ fn buildClassLayout(
   local: Bool,
 ) -> ClassInfo {
   val name = textField(field(klass, "name"))
+  val interfaces: List[String] = []
+  for interfaceNode in nodeList(klass, "interfaces") {
+    val interfaceName = textField(interfaceNode)
+    if interfaceLayout(state, interfaceName) == nil {
+      refuse(state.diagnostics, klass)
+    }
+    if not listHasString(interfaces, interfaceName) {
+      interfaces.push(interfaceName)
+    }
+  }
   val baseFields: List[FieldInfo] = []
   var baseMethods = 0
   if superLayout != nil {
@@ -1925,6 +2052,7 @@ fn buildClassLayout(
     baseMethods + newMethods,
     field(klass, "span"),
     local,
+    interfaces,
   )
 }
 
@@ -1978,6 +2106,44 @@ fn predeclareEnums(state: EmitState, root: Map[String, Any]) -> Nil {
   }
 }
 
+# Pré-declaração das interfaces (S5d): id 1-based na ordem de fonte (a mesma do lowering
+# Python), nome de display e `nominalIds["J:Nome"]` para o texto de `is`/`as`/`fn`. A
+# interface não tem valor em runtime: o tipo apagado é o ponteiro da instância. As
+# assinaturas só são montadas depois das classes (`predeclareInterfaceMethods`), porque o
+# `fn_ty`/`K<...>` cita os `C<id>` das classes, inclusive as declaradas depois.
+fn predeclareInterfaces(state: EmitState, root: Map[String, Any]) -> Nil {
+  var nextId = 1
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TInterfaceDecl" {
+      continue
+    }
+    val interfaceNode = field(statement, "interface")
+    val name = textField(field(interfaceNode, "name"))
+    if state.interfaces.has(name) {
+      internal(state.diagnostics, "interface '${name}' declared twice")
+    }
+    var display = textField(field(interfaceNode, "display_name"))
+    if len(display) == 0 {
+      display = name
+    }
+    val methodNodes: List[Any] = []
+    for methodNode in nodeList(interfaceNode, "methods") {
+      methodNodes.push(methodNode)
+    }
+    state.interfaces[name] = InterfaceInfo(
+      name,
+      display,
+      nextId,
+      intField(field(interfaceNode, "decl")),
+      methodNodes,
+      field(interfaceNode, "span"),
+    )
+    state.nominalIds["J:${name}"] = nextId
+    state.interfaceOrder.push(name)
+    nextId = nextId + 1
+  }
+}
+
 # Pré-declaração: ids e slots de **todas** as classes de topo primeiro (um método pode
 # citar uma classe declarada depois), depois o layout de cada uma em ordem de fonte —
 # a superclasse precisa já ter layout (mesma regra do lowering Python).
@@ -2011,9 +2177,6 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     if state.classes.has(name) {
       internal(state.diagnostics, "class '${name}' declared twice")
     }
-    if len(nodeList(klass, "interfaces")) > 0 {
-      continue
-    }
     var superLayout: Any = nil
     if field(klass, "superclass") != nil {
       val superName = textField(field(klass, "superclass"))
@@ -2039,6 +2202,8 @@ fn createMethodInfo(
   index: Int,
   classId: Int,
   isInit: Bool,
+  cname: String = "",
+  register: Bool = true,
 ) -> MethodInfo {
   # `TFunction` não tem `span`; o site do método é o `decl_span` (nome + assinatura).
   val nodeSite: Map[String, Any] = { "span": field(fnNode, "decl_span") }
@@ -2078,8 +2243,17 @@ fn createMethodInfo(
     paramsText = paramsText + ", ${paramType.cName} p${indexParam}"
     indexParam = indexParam + 1
   }
-  val cf = CFunction(methodCName(classId, name), ret, paramsText)
-  state.module.functions.push(cf)
+  var functionName = cname
+  if len(functionName) == 0 {
+    functionName = methodCName(classId, name)
+  }
+  # Método abstrato de interface não tem corpo: a `CFunction` existe só como metadado de
+  # assinatura e não entra no módulo (um bloco de entrada sem terminador quebraria o
+  # verificador, e um stub estático sem uso quebraria `-Wunused-function`).
+  val cf = CFunction(functionName, ret, paramsText)
+  if register {
+    state.module.functions.push(cf)
+  }
   var display = textField(field(fnNode, "display_name"))
   if len(display) == 0 {
     display = name
@@ -2102,6 +2276,78 @@ fn createMethodInfo(
     element,
     isInit,
   )
+}
+
+# Assinaturas dos métodos de interface: só depois dos ids das classes, porque o `fn_ty`
+# publicado pelo checker cita `C<id>`/`J<id>` no texto `K<...>`. A `CFunction` de cada
+# default existe aqui; o corpo é emitido em `emitInterfaceDefaults`, antes das statements.
+fn predeclareInterfaceMethods(state: EmitState) -> Nil {
+  for name in state.interfaceOrder {
+    val info = state.interfaces[name] as InterfaceInfo
+    var index = 0
+    for methodNode in info.methodNodes {
+      val methodName = textField(field(methodNode, "name"))
+      val method = createMethodInfo(
+        state,
+        methodNode,
+        methodNode,
+        index,
+        info.id,
+        false,
+        interfaceMethodCName(info.id, methodName),
+        not boolField(field(methodNode, "abstract")),
+      )
+      info.methods.push(method)
+      index = index + 1
+    }
+  }
+}
+
+# Defaults: uma closure por método **não-abstrato** (inclusive o default de corpo vazio
+# `fn m() {}`), emitida antes das statements de topo para uma classe declarada antes da
+# interface já ter a closure no itab. `this` é a instância concreta (o checker só vê a
+# interface); chamar um método abstrato dentro do default despacha pelo itab da
+# implementação, nunca por uma chamada estática à interface. A closure vive numa global C
+# (raiz do GC), como o `g.iface.*` do lowering congelado.
+fn emitInterfaceDefaults(state: EmitState) -> Nil {
+  for name in state.interfaceOrder {
+    val info = state.interfaces[name] as InterfaceInfo
+    for method in info.methods {
+      if boolField(field(method.node, "abstract")) {
+        continue
+      }
+      val savedClass = state.currentClass
+      val savedLayout = state.currentLayout
+      state.currentClass = ""
+      state.currentLayout = nil
+      val cellTypes = captureTypes(state, method.node)
+      emitFunctionBody(
+        state,
+        method.node,
+        method.info,
+        cellTypes,
+        intField(field(method.node, "this_decl")),
+        interfaceType(name),
+      )
+      val closure = emitClosure(state, method.node, method.info)
+      val globalName = "gi${info.id}_${sanitizeMangle(method.name)}"
+      state.module.globals.push(CGlobal(fnType(), globalName))
+      emitLine(state, "${globalName} = ${closure.text};")
+      info.defaults[method.name] = globalName
+      state.currentClass = savedClass
+      state.currentLayout = savedLayout
+    }
+  }
+}
+
+# `TInterfaceDecl`: os ids, as assinaturas e as closures default já foram pré-emitidos;
+# a declaração não aloca nada em runtime (interface não é valor).
+fn emitInterfaceDecl(stmt: Any, state: EmitState) -> Nil {
+  val interfaceNode = field(stmt, "interface")
+  val name = textField(field(interfaceNode, "name"))
+  if interfaceLayout(state, name) == nil {
+    internal(state.diagnostics, "interface '${name}' was not predeclared")
+  }
 }
 
 fn createCtorFunction(state: EmitState, name: String, id: Int, init: Any) -> CFunction {
@@ -2141,7 +2387,8 @@ fn fieldBitSet(layout: ClassInfo, instance: String, field: FieldInfo) -> String 
 fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val klass = field(stmt, "klass")
   val name = textField(field(klass, "name"))
-  if len(nodeList(klass, "type_params")) > 0 or len(nodeList(klass, "interfaces")) > 0 {
+  if len(nodeList(klass, "type_params")) > 0 {
+    # Classe genérica (inclusive a que `implements` uma interface) é a lacuna da S5e.
     refuse(state.diagnostics, stmt)
     return
   }
@@ -2242,6 +2489,69 @@ fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
     initMin = effective.minimum
     initMax = len(effective.params)
   }
+  # Itab por interface efetiva (próprias + herdadas, ordem de `implements`/fonte): um
+  # array de `LoxClosure *` na ordem dos métodos da interface. Método da classe (próprio
+  # ou herdado) vence, lido do slot da vtable; senão a closure default da interface. A
+  # tabela e os itabs vivem em `lox_alloc_bytes` (GC) e a ordem nunca depende de hash.
+  val interfaceNames = effectiveInterfaces(layout)
+  var interfaceText = "NULL"
+  if len(interfaceNames) > 0 {
+    interfaceText = newTemp(state, classObjectType(name))
+    emitLine(
+      state,
+      "${interfaceText} = lox_alloc_bytes(sizeof(LoxInterfaceEntryRuntime) * (size_t)${len(interfaceNames)});",
+    )
+    var entryIndex = 0
+    for interfaceName in interfaceNames {
+      val found = interfaceLayout(state, interfaceName)
+      if found == nil {
+        val site = siteOfSpan(layout.declSpan)
+        abortAt(
+          state.diagnostics,
+          "E4001",
+          "not supported by the backend yet.",
+          site.file,
+          site.line,
+          site.column,
+        )
+        return
+      }
+      val info = found as InterfaceInfo
+      var itabText = "NULL"
+      if len(info.methods) > 0 {
+        itabText = newTemp(state, classObjectType(name))
+        emitLine(
+          state,
+          "${itabText} = lox_alloc_bytes(sizeof(void *) * (size_t)${len(info.methods)});",
+        )
+        for method in info.methods {
+          var closureText = ""
+          val implementation = classMethod(layout, method.name)
+          if implementation != nil {
+            val impl = implementation as MethodInfo
+            closureText = "((LoxClosure **)(${vtableText}))[${impl.index}]"
+          } elif info.defaults.has(method.name) {
+            closureText = info.defaults[method.name]
+          } else {
+            internal(state.diagnostics, "interface method '${interfaceName}.${method.name}'")
+          }
+          emitLine(
+            state,
+            "((LoxClosure **)(${itabText}))[${method.index}] = (LoxClosure *)(${closureText});",
+          )
+        }
+      }
+      emitLine(
+        state,
+        "((LoxInterfaceEntryRuntime *)(${interfaceText}))[${entryIndex}].interface_id = INT64_C(${info.id});",
+      )
+      emitLine(
+        state,
+        "((LoxInterfaceEntryRuntime *)(${interfaceText}))[${entryIndex}].itab = (void *)(${itabText});",
+      )
+      entryIndex = entryIndex + 1
+    }
+  }
   val displayText = stringConstant(layout.display, state).text
   emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->super = (void *)(${superText});")
   emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->id = INT64_C(${layout.id});")
@@ -2254,8 +2564,14 @@ fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
   emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init = (void *)(${initText});")
   emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init_min = INT64_C(${initMin});")
   emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init_max = INT64_C(${initMax});")
-  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->interface_count = INT64_C(0);")
-  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->interfaces = NULL;")
+  emitLine(
+    state,
+    "((LoxClassDescRuntime *)(${descriptor}))->interface_count = INT64_C(${len(interfaceNames)});",
+  )
+  emitLine(
+    state,
+    "((LoxClassDescRuntime *)(${descriptor}))->interfaces = (void *)(${interfaceText});",
+  )
   emitLine(state, "lox_register_class((void *)(${descriptor}));")
   emitLine(state, slotStore(layout.binding, descriptor))
   for method in layout.methods {
@@ -2481,6 +2797,61 @@ fn emitMethodCall(
   return CValue(method.ret, result, false)
 }
 
+# Chamada `obj.m(args)` com tipo estático de interface: a closure vem do itab da
+# instância (`lox_interface_method`: implementação da classe ou default da interface) e
+# é chamada com o `this` da instância. Argumentos/aridade seguem o dispatch de classe.
+fn emitInterfaceMethodCall(
+  node: Any,
+  receiver: CValue,
+  info: InterfaceInfo,
+  method: MethodInfo,
+  arguments: List[Any],
+  state: EmitState,
+) -> CValue {
+  emitLine(state, "(void)(${receiver.text});")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    method.params,
+    method.minimum,
+    method.variadic,
+    method.element,
+    method.node,
+  )
+  if not plan.ok {
+    if method.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(method.ret, method.ret.zero, false)
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = (LoxClosure *)lox_interface_method((void *)(${receiver.text}), INT64_C(${info.id}), INT64_C(${method.index}));",
+  )
+  setCallSite(state, node)
+  val target = methodCallTypeText(method.ret, method.params)
+  var args = ""
+  for value in plan.values {
+    args = args + ", ${value.text}"
+  }
+  if method.ret.isVoid {
+    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, method.ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
+  )
+  return CValue(method.ret, result, false)
+}
+
 # `obj?.campo`: NULL não avalia o resto e devolve o zero do tipo opcional; um receptor
 # presente é desembrulhado e o acesso segue pelo caminho estrito.
 fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
@@ -2493,7 +2864,7 @@ fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
     val nilTy = mappedNil as CType
     return CValue(nilTy, nilTy.zero, false)
   }
-  if receiver.ty.optional and receiver.ty.kind == "instance" {
+  if receiver.ty.optional and (receiver.ty.kind == "instance" or receiver.ty.kind == "interface") {
     val mapped = mapCType(state, field(node, "ty"))
     if mapped == nil {
       refuse(state.diagnostics, node)
@@ -2509,7 +2880,11 @@ fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
     emitLine(state, "${result} = ${resultTy.zero};")
     terminate(state.current, "goto ${endLabel};")
     newBlock(state, someLabel)
-    val plain = CValue(instanceType(receiver.ty.nominal), receiver.text, false)
+    var plainType = instanceType(receiver.ty.nominal)
+    if receiver.ty.kind == "interface" {
+      plainType = interfaceType(receiver.ty.nominal)
+    }
+    val plain = CValue(plainType, receiver.text, false)
     val value = emitInstanceGetPlain(node, plain, state)
     val coerced = coerce(value, resultTy, node, state)
     emitLine(state, "${result} = ${coerced.text};")
@@ -2531,8 +2906,18 @@ fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue
   val name = textField(field(node, "name"))
   val site = nameSite(node)
   if receiver.ty.kind == "interface" {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+    val found = interfaceLayout(state, receiver.ty.nominal)
+    if found == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val info = found as InterfaceInfo
+    val method = interfaceMethod(info, name)
+    if method == nil {
+      poisonAt(state, site, "R1004", "Undefined property '${name}'.")
+      return CValue(nilType(), "0", false)
+    }
+    return emitInterfaceBoundMethod(state, info, method as MethodInfo, receiver.text)
   }
   if receiver.ty.kind != "instance" {
     poisonAt(state, site, "R1014", "Only instances have properties.")
@@ -2578,6 +2963,23 @@ fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue
   val method = classMethod(layout, name)
   if method != nil {
     return emitBoundMethod(node, receiver, layout, method as MethodInfo, state)
+  }
+  # Método que só existe como default de interface: o bound method vem do itab da
+  # instância (a classe pode nem ter um slot de vtable com esse nome).
+  for interfaceName in effectiveInterfaces(layout) {
+    val foundInterface = interfaceLayout(state, interfaceName)
+    if foundInterface != nil {
+      val info = foundInterface as InterfaceInfo
+      val interfaceMethodInfo = interfaceMethod(info, name)
+      if interfaceMethodInfo != nil {
+        return emitInterfaceBoundMethod(
+          state,
+          info,
+          interfaceMethodInfo as MethodInfo,
+          receiver.text,
+        )
+      }
+    }
   }
   poisonAt(state, site, "R1004", "Undefined property '${name}'.")
   return CValue(nilType(), "0", false)
@@ -2667,7 +3069,32 @@ fn bindMethodClosure(
   instance: String,
   closure: String,
 ) -> CValue {
-  val thunk = methodThunk(state, layout, method)
+  return bindClosure(state, methodThunk(state, layout, method), method, instance, closure)
+}
+
+# Bound method de interface: a closure vem de `lox_interface_method` (itab da instância,
+# default quando a classe não sobrescreve) e o thunk de interface a chama com o `this`.
+fn emitInterfaceBoundMethod(
+  state: EmitState,
+  info: InterfaceInfo,
+  method: MethodInfo,
+  instance: String,
+) -> CValue {
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = (LoxClosure *)lox_interface_method((void *)(${instance}), INT64_C(${info.id}), INT64_C(${method.index}));",
+  )
+  return bindClosure(state, interfaceThunk(state, info, method), method, instance, closure)
+}
+
+fn bindClosure(
+  state: EmitState,
+  thunk: CFunction,
+  method: MethodInfo,
+  instance: String,
+  closure: String,
+) -> CValue {
   val env = newTemp(state, cellType())
   emitLine(state, "${env} = lox_alloc_env(INT64_C(2));")
   emitLine(state, "((void **)(${env}))[0] = (void *)(${closure});")
@@ -2734,7 +3161,32 @@ fn emitSuper(node: Any, state: EmitState) -> CValue {
 }
 
 fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunction {
-  val key = "${layout.id}.${method.name}"
+  return thunkFunction(
+    state,
+    "${layout.id}.${method.name}",
+    "th${layout.id}_${sanitizeMangle(method.name)}",
+    method,
+    instanceType(layout.name),
+  )
+}
+
+fn interfaceThunk(state: EmitState, info: InterfaceInfo, method: MethodInfo) -> CFunction {
+  return thunkFunction(
+    state,
+    "J${info.id}.${method.name}",
+    "thi${info.id}_${sanitizeMangle(method.name)}",
+    method,
+    interfaceType(info.name),
+  )
+}
+
+fn thunkFunction(
+  state: EmitState,
+  key: String,
+  name: String,
+  method: MethodInfo,
+  thisType: CType,
+) -> CFunction {
   if state.methodThunks.has(key) {
     return state.methodThunks[key] as CFunction
   }
@@ -2745,7 +3197,7 @@ fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunc
     paramsText = paramsText + ", ${param.cName} p${index}"
     index = index + 1
   }
-  val thunk = CFunction("th${layout.id}_${sanitizeMangle(method.name)}", method.ret, paramsText)
+  val thunk = CFunction(name, method.ret, paramsText)
   state.module.functions.push(thunk)
   state.methodThunks[key] = thunk
   val savedFunction = state.function
@@ -2766,7 +3218,7 @@ fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunc
   state.returnType = method.ret
   val closure = newTemp(state, fnType())
   emitLine(state, "${closure} = ((LoxClosure **)(env))[0];")
-  val instance = newTemp(state, instanceType(layout.name))
+  val instance = newTemp(state, thisType)
   emitLine(state, "${instance} = ((void **)(env))[1];")
   val target = methodCallTypeText(method.ret, method.params)
   var args = ""
@@ -4374,6 +4826,10 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   }
   if kind == "TEnumDecl" {
     emitEnumDecl(stmt, state)
+    return
+  }
+  if kind == "TInterfaceDecl" {
+    emitInterfaceDecl(stmt, state)
     return
   }
   if kind == "TReturn" {
@@ -6549,6 +7005,8 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
   var plain: CType? = nil
   if receiver.ty.kind == "instance" {
     plain = instanceType(receiver.ty.nominal)
+  } elif receiver.ty.kind == "interface" {
+    plain = interfaceType(receiver.ty.nominal)
   } else {
     plain = plainType(receiver.ty.kind)
   }
@@ -6591,6 +7049,20 @@ fn emitMethodDispatch(
   # O receptor já foi avaliado; se a aridade falhar antes do uso, o temporário
   # ainda precisa contar como usado sob as flags estritas.
   emitLine(state, "(void)(${receiver.text});")
+  if receiver.ty.kind == "interface" {
+    val found = interfaceLayout(state, receiver.ty.nominal)
+    if found == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val info = found as InterfaceInfo
+    val method = interfaceMethod(info, name)
+    if method == nil {
+      poisonAt(state, site, "R1004", "Undefined property '${name}'.")
+      return CValue(nilType(), "0", false)
+    }
+    return emitInterfaceMethodCall(node, receiver, info, method as MethodInfo, arguments, state)
+  }
   if receiver.ty.kind == "instance" {
     val found = valueLayout(state, receiver.ty.nominal)
     if found == nil {
@@ -6608,6 +7080,24 @@ fn emitMethodDispatch(
       # continua disponível via `TGet` e a chamada direta por `emitFunctionCall`.
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
+    }
+    # Default de interface visível pelo tipo estático da classe (`SoDefault().ola()`).
+    for interfaceName in effectiveInterfaces(layout) {
+      val foundInterface = interfaceLayout(state, interfaceName)
+      if foundInterface != nil {
+        val info = foundInterface as InterfaceInfo
+        val interfaceMethodInfo = interfaceMethod(info, name)
+        if interfaceMethodInfo != nil {
+          return emitInterfaceMethodCall(
+            node,
+            receiver,
+            info,
+            interfaceMethodInfo as MethodInfo,
+            arguments,
+            state,
+          )
+        }
+      }
     }
     poisonAt(state, site, "R1004", "Undefined property '${name}'.")
     return CValue(nilType(), "0", false)

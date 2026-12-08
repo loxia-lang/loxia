@@ -510,6 +510,53 @@ exatamente o que esta decisão preserva.
      `match_capture`/`match_literals`, `bytes_core`/`bytes_empty`,
      `selfhost_ast_enum`/`selfhost_ast_generic_enum`, `any_field_assign` e `std_results`.
 
+- **2026-12-08 — S5d: interfaces (itab, defaults e `is`/`as` `J<id>`).** A S5d
+  ([#446](https://github.com/loxia-lang/loxia/issues/446)) é a quarta das seis partes da S5
+  ([#441](https://github.com/loxia-lang/loxia/issues/441)), depois da S5a–S5c, e sobe a
+  **29/31** com o construto `interfaces`. Decisões:
+  1. **Registro e ids.** A interface ganha id **1..** na ordem de fonte (a mesma do
+     lowering Python), os nomes dos métodos na ordem da interface e
+     `nominalIds["J:Nome"]` alimentando o texto `J<id>` de `is`/`as`/`fn`. Os ids são
+     atribuídos **antes** das classes (um `implements`/campo/assinatura cita a interface
+     declarada depois) e as assinaturas `K<...>` só são montadas **depois** dos ids das
+     classes, porque citam `C<id>`.
+  2. **Declaração.** `TInterfaceDecl` é **no-op** em runtime, como o `TEnumDecl` da S5c:
+     interface não é valor (usar como expressão é erro do checker) e a representação é o
+     ponteiro da instância (tipo apagado), sem wrapper. A anotação nominal que o THIR
+     publica como `class` é reescrita para `interface` no mesmo passe recursivo que já
+     reescrevia enum (S5c).
+  3. **Defaults.** Cada método não-abstrato (inclusive o default de corpo vazio
+     `fn m() {}`) vira uma closure numa global C, emitida **antes das statements de topo**
+     com `this: InterfaceTy(I)`, como o `_emit_interface_defaults` da referência. `this`
+     só vê métodos da interface (sem campos/`super`/`init`); chamar um método abstrato
+     dentro do default despacha por `lox_interface_method(instância, interface_id,
+     índice)` na implementação concreta, nunca por uma chamada estática à interface. O
+     método abstrato não ganha `CFunction` no módulo (só metadados de assinatura).
+  4. **Itab.** Cada classe que `implements` (topo, derivada ou local) monta no statement
+     da classe um `LoxInterfaceEntryRuntime[interface_count]` com as interfaces
+     **efetivas** (próprias primeiro, depois as da base, sem duplicata — a mesma regra de
+     `ClassLayout.effective_interfaces`) e um array de `LoxClosure *` por interface na
+     ordem dos métodos: método da classe (próprio ou herdado) vence pelo slot da vtable;
+     sem override, a closure default da interface. Tudo em `lox_alloc_bytes` (GC) e a
+     ordem nunca depende de hash. O descritor grava `interface_count`/`interfaces` no
+     lugar do `0`/`NULL` da S5c.
+  5. **Dispatch e valor.** Chamada com tipo estático de interface (e o fallback de um
+     default visível pelo tipo estático da classe) carrega a closure do itab e a chama
+     com a instância no `this`; `obj.m` como valor é o bound method de interface
+     (`lox_interface_method` + thunk). `is`/`as` usam `J<id>` pelo matcher do runtime,
+     com `R1011` no site do `as`; `as` de `Any` que não implementa é o mesmo `R1011` do
+     tree. Nenhuma ABI nova: o descritor/itab e o matcher `J<id>` já existiam.
+  6. **Bloqueios declarados.** Classe genérica que `implements` interface continua
+     `E4001` (S5e) — `interfaces.lx` e `user_iterator.lx` ficam bloqueados só por isso; o
+     resto dos dois já é S5d. Interface genérica (v1 não existe), interface como valor,
+     `init`/campos em interface (checker) e exceções/host/std (S6/S7) seguem `E4001` com
+     o site. Sem sintaxe nova, sem THIR v2, sem ABI nova.
+  7. **Medição.** **330/436 idênticos = 226 emitidos (222 dos 311 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 106 recusas, **29/31**, 0
+     divergências. A S5d adicionou **8 emitidos** sobre a S5c: `interface_decl`,
+     `interface_instance_print`, `interface_union_optional`, `any_interface`, `fn_any`,
+     `generic_constraints`, `selfhost_ast_interface` e `errors/any_interface_cast`.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

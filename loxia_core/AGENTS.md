@@ -93,11 +93,12 @@ check (`make check` builds it).
 `loxia/c_backend.py` with the Python backend (stage0) and cached by the compiler's own
 closure. `main.lx` is the entry: it reads the THIR v1 payload through `payload.lx` (the
 total accessors leaf), validates the envelope/schema, expands type aliases, and writes the
-C only after the module emitted. There is no source parser and no fallback; the S5c subset
+C only after the module emitted. There is no source parser and no fallback; the S5d subset
 (scalars, strings, `Bytes`, interpolation, ternary, optionals/`Any`, containers, index,
 value methods, `for-in`, `is`/`as`, tuple destructuring, functions/closures/cells,
 `return`, literal/wildcard `match`, monomorphized generics, variadics/spread, classes with
-inheritance/`super`/bound methods and local classes, enums/`Result` and variant `match`)
+inheritance/`super`/bound methods and local classes, enums/`Result` and variant `match`,
+interfaces with `implements`/itab/defaults and interface dispatch)
 is declared in
 [`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) and everything outside is
 `E4001` with the node site.

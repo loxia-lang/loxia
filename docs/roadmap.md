@@ -90,8 +90,10 @@ issue.
    [#450](https://github.com/loxia-lang/loxia/pull/450) merged) →
    [S5c](https://github.com/loxia-lang/loxia/issues/445) enums/`Result`/`match` de
    variante (medida: 322/436 idênticos = 218 emitidos + 104 front-end, 28/31, 0
-   divergências; PR aberto, sem automerge) →
-   [S5d](https://github.com/loxia-lang/loxia/issues/446) interfaces (29/31) →
+   divergências; PR [#451](https://github.com/loxia-lang/loxia/pull/451) merged) →
+   [S5d](https://github.com/loxia-lang/loxia/issues/446) interfaces (medida: 330/436
+   idênticos = 226 emitidos + 104 front-end, 29/31, 0 divergências; PR aberto, sem
+   automerge) →
    [S5e](https://github.com/loxia-lang/loxia/issues/447) classes genéricas →
    [S5f](https://github.com/loxia-lang/loxia/issues/448) `#388`; cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que

@@ -14,6 +14,26 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5d — interfaces, itab e defaults** ([#446](https://github.com/loxia-lang/loxia/issues/446),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir interfaces.
+  Os ids são 1-based na ordem de fonte e `nominalIds["J:Nome"]` alimenta o texto `J<id>` de
+  `is`/`as`/`fn`; `TInterfaceDecl` é no-op em runtime (interface não é valor) e a
+  representação é o ponteiro da instância (tipo apagado, sem wrapper). Cada método
+  não-abstrato (inclusive o default de corpo vazio `fn m() {}`) vira uma closure numa
+  global C, emitida antes das statements de topo com `this: InterfaceTy(I)`; um default que
+  chama um método abstrato despacha pelo itab da implementação concreta, nunca por chamada
+  estática à interface. Cada classe que `implements` (topo, derivada ou local) monta um
+  `LoxInterfaceEntryRuntime[interface_count]` com as interfaces efetivas (próprias +
+  herdadas sem duplicata) e um itab de closures na ordem dos métodos: método da classe vence
+  pelo slot da vtable, senão a closure default; o descritor grava `interface_count`/
+  `interfaces` no lugar de `0`/`NULL`. Dispatch por tipo estático de interface (e o fallback
+  de um default visível pelo tipo da classe) chama a closure com a instância no `this`;
+  `obj.m` como valor é o bound method de interface. `is`/`as` usam `J<id>` com `R1011` no
+  site do `as`; a anotação nominal publicada como `class` no THIR é reescrita para
+  `interface`. Medição: **330/436 idênticos (226 emitidos + 104 de front-end), 106 recusas,
+  29/31 construtos, 0 divergências**. `interfaces.lx` e `user_iterator.lx` seguem
+  bloqueados só pela classe genérica que `implements` (S5e); classes genéricas (S5e),
+  `try`/entry (S6) e host/std (S7) continuam `E4001` com o site.
 - **F4/S5c — enums, `Result` e `match` de variante** ([#445](https://github.com/loxia-lang/loxia/issues/445),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir enums de
   usuário e os embutidos `Result` (id 0) e `BytesError` (id -1) como `LoxEnumValue`.
