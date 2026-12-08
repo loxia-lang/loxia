@@ -2507,3 +2507,53 @@ cada achado. Corrigidos no mesmo PR, com regressão:
   foi introduzida pela S4b e virou a issue
   [#438](https://github.com/loxia-lang/loxia/issues/438), referenciada na tabela de
   bloqueados de `docs/tech/f4-emissor.md`.
+
+## 2026-12-07 — F4/S4c, #438 e #439 (PR #440)
+
+Fatia **S4c** ([#435](https://github.com/loxia-lang/loxia/issues/435)) e o fix correlato
+de `and`/`or` ([#438](https://github.com/loxia-lang/loxia/issues/438)): monomorfização de
+funções e lambdas genéricas, variádicos/spread e o resultado `Bool` heterogêneo. A
+medição no ledger (`make c-coverage`): **262/436 idênticos = 158 emitidos (154 dos 311
+diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end, 174 recusas,
+26/31 construtos, 0 divergências**. Casos novos `variadic_core.lx` e
+`logical_truthy_left.lx` (LEVELS), e o fixture de construtos passa a exercitar genéricos,
+variádico com default, spread com mutação, `T = Nil`, `T = Range` e o `and`/`or` de #438.
+O spread passou a copiar a lista também no lowering de referência
+([#439](https://github.com/loxia-lang/loxia/issues/439), divergência I1 pré-existente).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S4c, subset de genéricos/variádicos/
+  spread, tabela de nós por fatia, casos bloqueados por S5/S6/S7/#388, fixture e medição.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): monomorfização/worklist,
+  lambdas genéricas, ABI variádico, spread copiado e o `and`/`or` heterogêneo de #438.
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S4c, S4b entregue (#437) e S4c em PR.
+- `CHANGELOG.md` — **updated**: genéricos, variádicos, spread e #438.
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S4c e fixture sem
+  marcador novo.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json`,
+  `tests/{ll,thir}/manifest.json`, `tests/oracle/frontend.json` — **generated**:
+  `make docs-sync`, `make ll-snapshot`, `make thir-snapshot`, `make ast-schema`,
+  `make oracle-update`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S4c`.
+- `docs/spec/erros.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: a S4c
+  toca só o compilador F4 e o lowering de referência; as candidatas vêm dos mesmos
+  commits anteriores ao intervalo, sem mudança nova nas `sources:` delas.
+
+Converge completo (dois revisores independentes) em `1c749d2`, com repro mínimo. Corrigidos
+no mesmo PR:
+
+- **Instância genérica com `T = Nil`.** Parâmetro sem representação era marcado como usado
+  mas não gerava uso no C (`-Werror=unused-parameter`); o prologue agora emite `(void)(p)`.
+- **`Range` como argumento de tipo.** `cTypeOf` não mapeava `prim Range`; `identidade(0..3)`
+  era `E4001` sem declaração. Agora mapeia para `LoxRange *`.
+- **`or` no lowering de referência.** O atalho de operando sempre verdadeiro cobria só
+  `and`; `1 or false`/`"x" or false` davam `E4002` com `--check` limpo. O `or` devolve o
+  esquerdo, como o tree.
+- **Testes.** O fixture cobre `T = Nil`, `T = Range`, a cópia do spread sob mutação e o
+  `and`/`or`; um teste `backend` exercita o orçamento de profundidade (E4001 com site); e
+  `variadic_core.lx` ganhou a mutação do resto do spread.
+- **RESSALVA resolvida.** O lowering de referência também copia a lista do spread
+  ([#439](https://github.com/loxia-lang/loxia/issues/439)); o caso de mutação entra em
+  LEVELS e é policiado nos três canais.
