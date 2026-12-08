@@ -2673,3 +2673,20 @@ Intervalo: `ed30ae1..HEAD` (F4/S5c, [#445](https://github.com/loxia-lang/loxia/i
   verdadeiros.
 
 <!-- triaged: ed30ae1 -->
+
+## 2026-12-08 — triagem pós-converge da S5c
+
+Intervalo: `c27751a..18747ea` (correções do converge e medição final da S5c).
+
+- `docs/decisoes.md` — **updated**: a S5c também registra a ordem de avaliação dos
+  argumentos da variante antes do `R1005` (I1) e a correção no lowering Python.
+- `docs/spec/erros.md` — **no-change**: a mensagem/site do `R1005` de aridade não mudou
+  (o `poisonAt` continua no parêntese); só a ordem de avaliação dos argumentos mudou.
+- `docs/spec/garantias.md` — **no-change**: o corpus (436 casos) e o manifesto não mudam de
+  conteúdo; o ledger só foi re-gerado no HEAD da feature.
+- `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; a correção de
+  `lower_enums.py` usa os construtores existentes.
+- `docs/tech/f4-emissor.md` — **no-change**: a página já descreve a S5c e a medição; a
+  mudança de fonte é o manifesto/ledger regenerado, que não altera o texto.
+
+<!-- triaged: 18747ea -->
