@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4/S4a construct fixture (not part of the golden corpus).
+# F4/S4b construct fixture (not part of the golden corpus).
 #
-# Exercises the 25 emitter constructs of S2+S3+S4a. `tests/test_c_backend_harness.py` runs it
+# Exercises the 26 emitter constructs of S2+S3+S4a+S4b. `tests/test_c_backend_harness.py` runs it
 # against the tree oracle and validates the `# construct:` markers against
 # `CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
 # Keep it deterministic and inside the declared subset.
@@ -214,3 +214,115 @@ for n in range(-9223372036854775807, -9223372036854775807 - 1, -2) {
   negEdge = negEdge + 1
 }
 print(negEdge)
+
+# construct: functions
+# Funções de topo/aninhadas, lambda, defaults, valor de função, `match` literal/wildcard
+# e célula por iteração no `for-in` (o slot C sozinho veria o último valor).
+fn somar(a: Int, b: Int = 10) -> Int {
+  return a + b
+}
+
+fn makeAdder(n: Int) -> fn(Int) -> Int {
+  return fn(x: Int) -> Int {
+    return x + n
+  }
+}
+
+fn pick(x: Int) -> String {
+  return match x {
+    0 => "zero"
+    _ => "other"
+  }
+}
+
+print(somar(1))
+print(somar(1, 2))
+val add = makeAdder(10)
+print(add(5))
+print(add)
+print(add == add)
+print(pick(0))
+print(pick(3))
+
+fn aplica(f: fn(Int) -> Int, x: Int) -> Int {
+  return f(x)
+}
+
+print(aplica(add, 1))
+
+var escolhida: fn(Int) -> Int = add
+escolhida = makeAdder(2)
+print(escolhida(1))
+
+var contador = 0
+
+fn incrementa() -> Nil {
+  contador = contador + 1
+}
+
+incrementa()
+incrementa()
+print(contador)
+
+var guardada: fn() -> Int
+for i in 0..2 {
+  fn captura() -> Int {
+    return i
+  }
+  if i == 1 {
+    guardada = captura
+  }
+}
+print(guardada())
+
+fn semRetorno() -> Nil {
+  return
+}
+
+print(semRetorno())
+
+fn retornaDeLoop(n: Int) -> Int {
+  for i in 0..10 {
+    if i == n {
+      return i
+    }
+  }
+  return -1
+}
+
+print(retornaDeLoop(3))
+
+# Função local recursiva (o slot existe antes das capturas: ela captura a própria
+# célula) e captura transitiva por dois níveis de closure.
+fn somaRecursiva(n: Int) -> Int {
+  fn parcial(k: Int) -> Int {
+    if k <= 0 {
+      return 0
+    }
+    return k + parcial(k - 1)
+  }
+  return parcial(n)
+}
+
+print(somaRecursiva(4))
+
+fn externo(a: Int) -> fn() -> Int {
+  fn meio() -> fn() -> Int {
+    return fn() -> Int {
+      return a
+    }
+  }
+  return meio()
+}
+
+print(externo(3)())
+
+# Igualdade de função é identidade; `fn?` normaliza a sentinela (que é nil) e o NULL.
+var naoInicial: fn() -> Int
+val optNil: (fn() -> Int)? = nil
+val optSent: (fn() -> Int)? = naoInicial
+print(naoInicial == nil)
+print(optSent == optNil)
+print(optSent == naoInicial)
+print(naoInicial == optSent)
+print(optSent == optSent)

@@ -100,3 +100,51 @@ fn bracketSite(node: Any) -> Site {
 fn nameSite(node: Any) -> Site {
   return siteOfSpan(field(node, "name_span"))
 }
+
+# Aliases de tipo são transparentes (`type F = fn(Int) -> Int`): o THIR guarda a
+# referência bruta mais a tabela `type_aliases`, e o emissor a expande num passe único
+# antes de mapear para C — nenhum nó depois disto vê um alias. Determinístico: só troca
+# o objeto do tipo, preserva listas e a ordem das chaves.
+fn expandTypeAliases(root: Map[String, Any]) -> Map[String, Any] {
+  val aliases: Map[String, Any] = {}
+  for entry in nodeList(root, "type_aliases") {
+    if entry is List[Any] {
+      val pair = entry as List[Any]
+      if len(pair) == 2 {
+        aliases[textField(pair[0])] = pair[1]
+      }
+    }
+  }
+  if len(aliases) == 0 {
+    return root
+  }
+  val expanded = expandAliasNode(root, aliases)
+  return expanded as Map[String, Any]
+}
+
+fn expandAliasNode(value: Any, aliases: Map[String, Any]) -> Any {
+  if value is List[Any] {
+    val items = value as List[Any]
+    val result: List[Any] = []
+    for item in items {
+      result.push(expandAliasNode(item, aliases))
+    }
+    return result
+  }
+  if not (value is Map[String, Any]) {
+    return value
+  }
+  val map = value as Map[String, Any]
+  if kindOf(map) == "class" and len(nodeList(map, "args")) == 0 {
+    val name = textField(field(map, "name"))
+    if aliases.has(name) {
+      return expandAliasNode(aliases[name], aliases)
+    }
+    return map
+  }
+  val result: Map[String, Any] = {}
+  for key in map.keys() {
+    result[key] = expandAliasNode(map[key], aliases)
+  }
+  return result
+}

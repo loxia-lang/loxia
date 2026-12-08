@@ -2438,3 +2438,72 @@ mesmo PR, com regressão no fixture diferencial:
 - `loxia_core/c_backend/{emit,c_writer}.lx` — **updated**: correções e labels.
 - `tests/c_backend/constructs.lx`, `tests/test_c_backend.py`,
   `tests/test_c_backend_harness.py`, `tools/c_measure.py` — **updated**.
+
+## 2026-12-07 — F4/S4b: funções, closures, células, `return` e `match`
+
+Intervalo: implementação da S4b ([#434](https://github.com/loxia-lang/loxia/issues/434)) +
+o commit do ledger. A fatia sobe o emissor a **26/31** construtos: funções de topo e
+aninhadas, lambdas, closures com células de captura, `return` com epílogo único,
+`lox_stack_enter`/`lox_stack_leave` (`R1015`/`R1003`), chamada direta/indireta com a
+assinatura estática do `FnTy`, defaults no call site direto, valores de função e `match`
+literal/wildcard; aliases de tipo passam a ser expandidos no payload. Medição: 250/434
+(146 emitidos + 104 de front-end), 184 recusas, 0 divergências.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S4b, subset de funções/closures/
+  `match`/aliases, tabela de nós por fatia, casos bloqueados por S4c/S5/S6/S7/#388 e
+  medição 250/434.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): ABI tipada, células e
+  ambiente, sentinela/predeclaração, defaults no call site, epílogo único, `match`
+  literal, aliases e entry `Result`.
+- `docs/decisoes.md` — **updated**: parágrafo da S4b com a medição.
+- `docs/plano-de-motores.md` e `docs/roadmap.md` — **updated**: S4a em `dev`, S4b entregue
+  (PR a abrir) e S4c aberta.
+- `CHANGELOG.md` — **updated**: funções/closures/`return`/`match` no `--emit=c`.
+- `loxia_core/AGENTS.md` e `tests/AGENTS.md` — **updated**: subset S4b, aliases no entry do
+  compilador e fixture de 26 construtos.
+- `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
+  `make c-measure --slice S4b`.
+- `docs/spec/erros.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: a S4b
+  toca só o compilador F4 (`loxia_core/c_backend/**`, fixture, harness e este conjunto de
+  páginas); as candidatas vêm dos mesmos commits anteriores ao intervalo da S4a, sem
+  mudança nova nas `sources:` delas — a triagem fica para a página dona do intervalo.
+
+## 2026-12-07 — converge da F4/S4b (PR #437)
+
+Converge completo (dois revisores independentes) sobre `4c60b66`, com repro mínimo para
+cada achado. Corrigidos no mesmo PR, com regressão:
+
+- **ABI de defaults sob `FnTy` estreitado.** `fn soma(a, b = 10)` usado como
+  `fn(Int) -> Int` fazia o emissor chamar a função C com um argumento a menos (UB,
+  stdout errado com `--check` limpo). A chamada direta agora usa a assinatura real da
+  `TFunction` (vence o `FnTy` estático) e preenche o default; a coerção de `fn` para uma
+  aridade menor em argumento/retorno é a mesma recusa de variância `E4001` do backend
+  Python. A anotação de `var`/`val` continua sem converter (L2).
+- **Chamada indireta com default real escondido.** A checagem de aridade estática disparava
+  `R1005` antes da recusa por falta de metadados; agora a chamada indireta cuja contagem
+  difere da assinatura estática é `E4001` (declarada), verificada antes do panic.
+- **Igualdade de `fn?`.** `pointerEqualText` não tinha o caso `fn`: `a == f` e
+  `a == b` (sentinela × `NULL`) davam `false` contra `true` do tree. A igualdade de função é
+  identidade com a sentinela normalizada (`lox_function_is_nil` dos dois lados).
+- **Docs.** Tabela de bloqueados ganhou `generic_local_function_capture.lx` (S4c) e
+  `this_in_lambda.lx`/`type_alias.lx` (S5); o subset descreve a assinatura real nos
+  defaults e a igualdade normalizada.
+- **Teste.** `test_diferencial_do_corpus` agora exige `emitted` para todo caso que o
+  manifesto registra como emitido (cobertura monotônica no `make c-harness`, não só no
+  `make c-ledger`); o fixture ganhou igualdade de `fn?` e uma função local recursiva com
+  captura transitiva; três testes de CLI cobrem os shapes de defaults/variância.
+
+- `docs/tech/f4-emissor.md` — **updated**: os quatro pontos acima no subset/na tabela.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): assinatura real nos
+  defaults, recusa de variância e igualdade de `fn?` normalizada.
+- `CHANGELOG.md` — **updated**: defaults atravessando anotação e igualdade de `fn?`.
+- `loxia_core/c_backend/{c_type,emit}.lx`, `tests/c_backend/constructs.lx`,
+  `tests/test_c_backend.py`, `tests/test_c_backend_harness.py` — **updated**.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: re-medição no HEAD
+  final (`make c-measure --slice S4b`).
+- **RESSALVA declarada:** o re-check apontou uma lacuna **pré-existente** de `and`/`or`
+  heterogêneo com resultado `Bool` (`print(1 and true)` é `E4001` no C e roda no tree); não
+  foi introduzida pela S4b e virou a issue
+  [#438](https://github.com/loxia-lang/loxia/issues/438), referenciada na tabela de
+  bloqueados de `docs/tech/f4-emissor.md`.

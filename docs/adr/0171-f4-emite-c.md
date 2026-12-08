@@ -263,6 +263,54 @@ exatamente o que esta decisão preserva.
      spread vão para S4c; classes/enums/interfaces/`try`/`Result` são S5/S6. Nada disso
      muda o contrato de I4: a recusa é sempre `E4001` explícita, nunca C aproximado.
 
+- **2026-12-07 — S4b: funções, closures, células, `return` e `match`.**
+  A S4b ([#434](https://github.com/loxia-lang/loxia/issues/434)) sobe a **26/31**
+  construtos. Decisões (as que o C precisa fixar, não a sintaxe):
+  1. **ABI de chamada tipada.** Cada `TFunction` vira uma função `static` C
+     `ret nome(void *env, <params tipados>)`; `Nil` é `void` e `env` vem sempre primeiro
+     (mesmo sem capturas). A closure é o `LoxClosure` do header e a chamada usa
+     `((ret (*)(void *, ...))closure->fn)(closure->env, ...)` com a assinatura derivada do
+     `FnTy` estático — sem `typedef` novo e sem ABI nova. `display` é `<fn nome>`/
+     `<lambda>`; `min_arity`/`max_arity` e `signature` (`K<min,variadic,n,params...,ret>`
+     via `lox_fn_sig_cached`) vêm dos parâmetros, então `fn(Int, Int = 1)` não satisfaz
+     `fn(Int) -> Int` no `is`/`as` (`R1011`).
+  2. **Células e ambiente.** `Decl.cell` vira uma célula de `lox_alloc_cell()` (16 bytes)
+     e o `lox_alloc_env(n)` guarda ponteiros de célula na ordem canônica de
+     `TFunction.captures`; a captura transitiva compartilha a célula e o `for-in` aloca
+     célula nova por iteração. Nenhum offset é calculado à mão: os campos vêm do header.
+  3. **Sentinela de função.** Variável `fn` não inicializada carrega
+     `lox_uninitialized_function` (imprime/compara como `nil`; chamar é `R1001`); `fn?` usa
+     `NULL`. Funções de topo são pré-declaradas com slot `NULL` (ler antes da declaração
+     executar é `R1003`, como no tree) e o `env` de captura normaliza a sentinela ao box
+     `nil` (ADR-0147). Igualdade de função é identidade **com a sentinela normalizada dos
+     dois lados** (`fn?` com `NULL` e `fn?` com a sentinela são ambos `nil`), como no tree.
+  4. **Defaults no call site.** Só a chamada **direta** preenche defaults (o default é
+     expressão constante por contrato do checker), e a assinatura real da `TFunction`
+     vence um `FnTy` estreitado (`val f: fn(Int) -> Int = soma` continua passando o
+     default, porque a anotação não converte em runtime, L2); a chamada indireta sem
+     metadados é `E4001`, como no lowering Python. Metadados de função atravessam
+     atribuição, condicional, `??`, `and`/`or` e slot (o mesmo `merge_callable_metadata`).
+     Uma coerção que apagaria defaults (um `fn` com mais parâmetros convertido para um
+     `fn` mais estreito em argumento/retorno) é a mesma recusa de variância `E4001` do
+     backend Python — nunca uma chamada C com argumento faltando (UB).
+  5. **Um epílogo por função.** Todo `TReturn` (inclusive dentro de `if`/`for`/`match`) dá
+     `goto` a um epílogo único com `lox_stack_leave` e o `ret`; `lox_stack_enter` no entry
+     usa o `decl_span` (o `R1015` aponta o site do tree) e o call site
+     (`lox_call_file`/`line`/`column`) vem do `paren_span` da chamada.
+  6. **`match` literal/wildcard.** Scrutinee avaliado uma vez e boxado; a comparação é
+     **estrita por tag** (o `literalMatches` do tree não promove `Int`/`Float`); o
+     resultado vai a um temp e cada braço dá `goto` ao join (sem `phi`). Padrões de
+     enum/classe são S5.
+  7. **Aliases e entry.** O THIR guarda a referência bruta do alias e a tabela
+     `type_aliases`; o compilador expande num passe determinístico antes de mapear tipos
+     (`F?`, `List[F]`, `as F`). `root.entry != nil` (`main -> Result`, ADR-0148) é `E4001`
+     (S6), nunca um `main` C implícito.
+  8. **Medição.** **250/434 idênticos = 146 emitidos (142 dos 309 diferenciais, 46,0%,
+     + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 184 recusas, **26/31**,
+     0 divergências. Os casos que também usam S4c/S5/S6/S7/#388 ficam declarados bloqueados
+     em #434 (genéricos/variádicos, classes/enums, method values, `try`/`Result`,
+     host/std, `#388`).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

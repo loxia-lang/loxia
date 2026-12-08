@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest do compilador F4, S2/S3 (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2-S4b (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -77,7 +77,7 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 25
+    assert len(markers) == len(set(markers)) == 26
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -100,6 +100,15 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "lox_bytes_to_hex",
         "lox_list_version",
         "lox_type_matches_str",
+        "lox_alloc_closure",
+        "lox_alloc_env",
+        "lox_alloc_cell",
+        "lox_stack_enter",
+        "lox_stack_leave",
+        "lox_fn_sig_cached",
+        "lox_function_is_nil",
+        "lox_print_function",
+        "lox_call_line",
     ):
         assert fragment in result.stdout, fragment
 
@@ -110,6 +119,10 @@ def test_diferencial_do_corpus(case: Path, toolchain: Toolchain) -> None:
     outcome = classify(case, toolchain)
 
     assert outcome.status != "divergence", outcome.detail
+    # Monotonicidade sem esperar o `make c-ledger`: um caso que o manifesto registra como
+    # emitido não pode regredir para recusa.
+    if _id(case) in _manifest_cases():
+        assert outcome.emitted, "case regressed from emitted to refusal"
 
 
 @pytest.mark.c_harness
@@ -125,6 +138,16 @@ def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -
 
 
 _DIGESTS: dict[str, str] | None = None
+_MANIFEST_CASES: set[str] | None = None
+
+
+def _manifest_cases() -> set[str]:
+    """Casos que o manifesto registra como emitidos: a cobertura não pode encolher."""
+    global _MANIFEST_CASES
+    if _MANIFEST_CASES is None:
+        payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        _MANIFEST_CASES = set(payload["cases"])
+    return _MANIFEST_CASES
 
 
 @pytest.mark.c_harness
@@ -152,7 +175,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 25
+    assert measurement.constructs == 26
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -179,10 +202,10 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S4a"
+    assert latest["slice"] == "S4b"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 25
+    assert latest["constructs"] == 26
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

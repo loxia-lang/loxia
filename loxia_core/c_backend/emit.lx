@@ -12,7 +12,7 @@ import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, anyType, boolType, bytesType, cTypeOf, floatType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, floatType, fnType, fnTypeOf, functionSlotType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
 from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
 from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
@@ -21,11 +21,16 @@ class CValue {
   val ty: CType
   val text: String
   val isVoid: Bool
+  # `TFunction` quando o valor é exatamente uma função declarada conhecida: é o que
+  # permite completar defaults numa chamada indireta (mesmo `FunctionInfo` do phi do
+  # backend Python).
+  val function: Any
 
-  fn init(ty: CType, text: String, isVoid: Bool) {
+  fn init(ty: CType, text: String, isVoid: Bool, function: Any = nil) {
     this.ty = ty
     this.text = text
     this.isVoid = isVoid
+    this.function = function
   }
 }
 
@@ -33,11 +38,18 @@ class Slot {
   val name: String
   val ty: CType
   val mutable: Bool
+  # Slot em célula (ADR-0046): `name` guarda o `void *` da célula de 16 bytes, não o
+  # valor. A carga/descarga é `*((<ty> *)name)`.
+  val cell: Bool
+  # `name` é um lvalue C (local/global/parâmetro); uma captura é a expressão do `env`.
+  val direct: Bool
 
-  fn init(name: String, ty: CType, mutable: Bool) {
+  fn init(name: String, ty: CType, mutable: Bool, cell: Bool, direct: Bool) {
     this.name = name
     this.ty = ty
     this.mutable = mutable
+    this.cell = cell
+    this.direct = direct
   }
 }
 
@@ -51,22 +63,63 @@ class LoopLabels {
   }
 }
 
+# Metadados de uma função/lambda já criada como `CFunction`: a assinatura textual do
+# runtime (`K<...>`), a aridade da closure e o nome determinístico da trace.
+class FnInfo {
+  val cf: CFunction
+  val minArity: Int
+  val maxArity: Int
+  val signature: String
+  # Nome determinístico da trace (`lox_stack_enter`).
+  val display: String
+  # Texto impresso/`str` da closure (`<fn soma>` ou `<lambda>`).
+  val closureDisplay: String
+
+  fn init(
+    cf: CFunction,
+    minArity: Int,
+    maxArity: Int,
+    signature: String,
+    display: String,
+    closureDisplay: String,
+  ) {
+    this.cf = cf
+    this.minArity = minArity
+    this.maxArity = maxArity
+    this.signature = signature
+    this.display = display
+    this.closureDisplay = closureDisplay
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
   val decls: Map[Int, Any]
-  val slots: Map[Int, Slot]
-  val used: Map[String, Bool]
-  val localNames: List[String]
+  # Bindings globais: módulo inteiro, visíveis de qualquer função.
+  val globals: Map[Int, Slot]
+  # `DeclId` da função -> `TFunction` já emitido (chamada direta conhece defaults).
+  val functions: Map[Int, Any]
+  var used: Map[String, Bool]
+  var localNames: List[String]
+  # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
+  # módulo: um `DeclId` é único e um global é visível de qualquer função.
+  val slotFunctions: Map[Int, Any]
   val debug: Bool
-  val loops: List[LoopLabels]
+  var loops: List[LoopLabels]
+  val sourcePath: String
   var current: CBlock
   var function: CFunction
+  var slots: Map[Int, Slot]
   var labels: Int
   var temps: Int
   var locals: Int
-  var globals: Int
+  var globalsCount: Int
+  var functionCount: Int
   var strings: Int
+  var returnLabel: String
+  var returnSlot: String
+  var returnType: CType
 
   fn init(
     diagnostics: Diagnostics,
@@ -74,22 +127,31 @@ class EmitState {
     decls: Map[Int, Any],
     debug: Bool,
     function: CFunction,
+    sourcePath: String,
   ) {
     this.diagnostics = diagnostics
     this.module = module
     this.decls = decls
-    this.slots = {}
+    this.globals = {}
+    this.functions = {}
     this.used = {}
     this.localNames = []
+    this.slotFunctions = {}
     this.debug = debug
     this.loops = []
+    this.sourcePath = sourcePath
     this.current = function.entry()
     this.function = function
+    this.slots = {}
     this.labels = 0
     this.temps = 0
     this.locals = 0
-    this.globals = 0
+    this.globalsCount = 0
+    this.functionCount = 0
     this.strings = 0
+    this.returnLabel = ""
+    this.returnSlot = ""
+    this.returnType = voidType()
   }
 }
 
@@ -130,8 +192,68 @@ fn slotOf(state: EmitState, id: Int) -> Slot {
   if state.slots.has(id) {
     return state.slots[id]
   }
+  if state.globals.has(id) {
+    return state.globals[id]
+  }
   internal(state.diagnostics, "use of an undeclared slot")
-  return Slot("?", nilType(), false)
+  return Slot("?", nilType(), false, false, true)
+}
+
+# Nome C de uma célula/valor de slot: capturas vêm do `env`, o resto é um lvalue.
+fn slotValue(slot: Slot) -> String {
+  if slot.cell {
+    return "*(( ${slot.ty.cName} *)${slot.name})"
+  }
+  return slot.name
+}
+
+fn slotStore(slot: Slot, text: String) -> String {
+  return "${slotValue(slot)} = ${text};"
+}
+
+# O slot é lido (não só escrito): evita `-Wunused-but-set-variable` no slot C.
+fn markUsed(state: EmitState, slot: Slot) -> Nil {
+  if slot.direct {
+    state.used[slot.name] = true
+  }
+}
+
+# Metadados de chamada do slot (`nil` = não se sabe qual função ele guarda).
+fn slotFunction(state: EmitState, id: Int) -> Any {
+  if state.slotFunctions.has(id) {
+    return state.slotFunctions[id]
+  }
+  return nil
+}
+
+fn setSlotFunction(state: EmitState, id: Int, function: Any) -> Nil {
+  if function != nil {
+    state.slotFunctions[id] = function
+  } elif state.slotFunctions.has(id) {
+    state.slotFunctions.remove(id)
+  }
+}
+
+# Um ramo `nil` não tem metadados (só o não-nulo é chamável); duas funções só
+# compartilham metadados quando são a mesma função (`merge_callable_metadata`).
+fn sameFunction(left: Any, right: Any) -> Bool {
+  if left == nil or right == nil {
+    return false
+  }
+  return intField(field(left, "id")) == intField(field(right, "id"))
+}
+
+fn mergeFunction(left: CValue, right: CValue) -> Any {
+  if left.ty.isNil {
+    return right.function
+  }
+  if right.ty.isNil {
+    return left.function
+  }
+  if sameFunction(left.function, right.function) {
+    return left.function
+  }
+  return nil
 }
 
 fn emitLine(state: EmitState, text: String) -> Nil {
@@ -180,6 +302,9 @@ fn scalarTag(kind: String) -> String {
   if kind == "bytes" {
     return "LOX_TAG_BYTES"
   }
+  if kind == "fn" {
+    return "LOX_TAG_FUNCTION"
+  }
   if kind == "range" {
     return "LOX_TAG_RANGE"
   }
@@ -198,14 +323,23 @@ fn scalarTag(kind: String) -> String {
 fn isPointerKind(kind: String) -> Bool {
   return kind == "string" or
     kind == "bytes" or
+    kind == "fn" or
     kind == "list" or
     kind == "map" or
     kind == "tuple" or
     kind == "range"
 }
 
+# `nil` de uma função é a sentinela (ou NULL, num slot `fn?`): não é `== NULL`.
+fn functionMissingText(text: String) -> String {
+  return "(lox_function_is_nil(${text}) != 0)"
+}
+
 # Condição de "ausente" de um `T?`: NULL para ponteiro, `present` para struct.
 fn optionalMissing(value: CValue) -> String {
+  if value.ty.kind == "fn" {
+    return functionMissingText(value.text)
+  }
   if isPointerKind(value.ty.kind) {
     return "(${value.text}) == NULL"
   }
@@ -222,6 +356,12 @@ fn optionalPayload(value: CValue, target: CType) -> String {
   return "(${value.text}).value"
 }
 
+# A sentinela de função boxa como a tag nil (ADR-0147): um `Any` que a recebe não é
+# uma função "presente" com display nil.
+fn fnBoxText(text: String) -> String {
+  return "(lox_function_is_nil(${text}) ? (LoxValue){LOX_TAG_NIL, INT64_C(0)} : (LoxValue){LOX_TAG_FUNCTION, (int64_t)(intptr_t)(${text})})"
+}
+
 # `T`/`T?`/`nil` -> `LoxValue` (o box dinâmico do runtime). Sempre uma expressão.
 fn boxText(value: CValue) -> String {
   val ty = value.ty
@@ -232,6 +372,9 @@ fn boxText(value: CValue) -> String {
     return "(LoxValue){LOX_TAG_NIL, INT64_C(0)}"
   }
   if ty.optional {
+    if ty.kind == "fn" {
+      return fnBoxText(value.text)
+    }
     if isPointerKind(ty.kind) {
       return "(LoxValue){ ((${value.text}) == NULL ? LOX_TAG_NIL : ${scalarTag(ty.kind)}), (int64_t)(intptr_t)(${value.text}) }"
     }
@@ -246,6 +389,9 @@ fn boxText(value: CValue) -> String {
   }
   if ty.kind == "bool" {
     return "(LoxValue){LOX_TAG_BOOL, (${value.text}) ? INT64_C(1) : INT64_C(0)}"
+  }
+  if ty.kind == "fn" {
+    return fnBoxText(value.text)
   }
   if isPointerKind(ty.kind) {
     return "(LoxValue){${scalarTag(ty.kind)}, (int64_t)(intptr_t)(${value.text})}"
@@ -351,7 +497,7 @@ fn unwrapValue(
   emitLine(state, panicText(site, code, message))
   terminate(state.current, "goto ${ok};")
   newBlock(state, ok)
-  return CValue(target, optionalPayload(value, target), false)
+  return CValue(target, optionalPayload(value, target), false, value.function)
 }
 
 fn truthy(value: CValue) -> String {
@@ -360,6 +506,10 @@ fn truthy(value: CValue) -> String {
   }
   if value.ty.isAny {
     return "((${value.text}).tag != LOX_TAG_NIL && !((${value.text}).tag == LOX_TAG_BOOL && (${value.text}).payload == 0))"
+  }
+  if value.ty.kind == "fn" {
+    # A sentinela de função não inicializada é nil, logo falsy (ADR-0046).
+    return "(lox_function_is_nil(${value.text}) == 0)"
   }
   if value.ty.optional {
     if isPointerKind(value.ty.kind) {
@@ -394,7 +544,27 @@ fn conditionText(value: CValue) -> String {
 
 # Conversão de representação para um alvo publicado pelo checker. `optional` é o único
 # caso que abre bloco (unwrap checado); o resto é expressão.
-fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
+fn coerce(
+  value: CValue,
+  target: CType,
+  node: Any,
+  state: EmitState,
+  variance: Bool = true,
+) -> CValue {
+  if variance and
+    value.ty.kind == "fn" and
+    target.kind == "fn" and
+    value.ty.fnArity > 0 and
+    target.fnArity > 0 and
+    value.ty.fnArity != target.fnArity {
+    # `fn(Int, Int = 1)` convertido para `fn(Int)` num argumento/retorno apagaria o
+    # default: a chamada indireta chamaria a função C com um argumento a menos (UB). A
+    # conversão é legal para o checker, então é recusa declarada (E4001) — nunca ABI
+    # errada. A anotação de `var`/`val` não converte em runtime (L2), então ali o flag é
+    # falso e o valor guarda a assinatura real (os metadados preenchem o default).
+    refuse(state.diagnostics, node)
+    return value
+  }
   if value.ty.sameAs(target) {
     return value
   }
@@ -419,7 +589,7 @@ fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
     }
     if value.ty.optional {
       if value.ty.kind == target.kind {
-        return CValue(target, value.text, false)
+        return CValue(target, value.text, false, value.function)
       }
       if value.ty.kind == "int" and target.kind == "float" {
         return CValue(target, repackOptional(value), false)
@@ -428,7 +598,7 @@ fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     if value.ty.kind == target.kind {
-      return CValue(target, someText(value, target), false)
+      return CValue(target, someText(value, target), false, value.function)
     }
     if value.ty.kind == "int" and target.kind == "float" {
       return CValue(target, "(LoxOptFloat){1, (double)(${value.text})}", false)
@@ -519,8 +689,42 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   }
   val main = CFunction("main", intType(), "int argc, char **argv")
   module.functions.push(main)
-  val state = EmitState(diagnostics, module, decls, debug, main)
   val source = textField(field(root, "source_path"))
+  val state = EmitState(diagnostics, module, decls, debug, main, source)
+  # `main -> Result` (ADR-0148) é o entry do S6: roda depois das statements de topo e
+  # não é uma função comum. Recusar antes de emitir, nunca ignorar o entry.
+  val entry = field(root, "entry")
+  if entry != nil {
+    var entryFile = ""
+    var entryLine = 0
+    var entryColumn = 0
+    if decls.has(intField(entry)) {
+      val entrySite = siteOf(decls[intField(entry)])
+      entryFile = entrySite.file
+      entryLine = entrySite.line
+      entryColumn = entrySite.column
+    }
+    abortAt(
+      diagnostics,
+      "E4001",
+      "not supported by the backend yet.",
+      entryFile,
+      entryLine,
+      entryColumn,
+    )
+  }
+  # As funções de topo são pré-declaradas (o checker faz o mesmo): uma chamada direta
+  # anterior à declaração já conhece defaults/aridade, e um corpo pode referenciar outra
+  # função de topo declarada depois dele. O slot global nasce NULL (R1003 na leitura,
+  # como no tree) e só é preenchido quando a declaração executa.
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) == "TFnDecl" {
+      val fnNode = field(statement, "fn")
+      val id = intField(field(fnNode, "id"))
+      state.functions[id] = fnNode
+      declareSlot(state, functionSlotType(len(nodeList(fnNode, "params"))), id, true, true, false)
+    }
+  }
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
   for statement in nodeList(root, "statements") {
     if not state.current.terminated {
@@ -544,6 +748,686 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   return render(module)
 }
 
+# --- funções, closures e células (S4b) ---------------------------------------
+
+# Binding de função é reatribuível (o tree trata `fn f` como um global normal); os
+# demais slots seguem o `Decl.mutable`.
+fn declMutable(decl: Any) -> Bool {
+  return boolField(field(decl, "mutable")) or textField(field(decl, "kind")) == "FUNCTION"
+}
+
+fn hasSlot(state: EmitState, id: Int) -> Bool {
+  return state.slots.has(id) or state.globals.has(id)
+}
+
+# Tipos das capturas na ordem canônica de `TFunction.captures`, resolvidos no escopo que
+# contém a declaração. O `env` guarda a célula (`void *`), não o valor.
+fn captureTypes(state: EmitState, fnNode: Any) -> List[CType] {
+  val result: List[CType] = []
+  for capture in nodeList(fnNode, "captures") {
+    val slot = slotOf(state, intField(field(capture, "decl")))
+    if not slot.cell {
+      internal(state.diagnostics, "captured variable is not boxed")
+    }
+    result.push(slot.ty)
+  }
+  return result
+}
+
+fn minArity(fnNode: Any) -> Int {
+  var minimum = 0
+  for param in nodeList(fnNode, "params") {
+    if not boolField(field(param, "variadic")) and field(param, "default") == nil {
+      minimum = minimum + 1
+    }
+  }
+  return minimum
+}
+
+fn maxArity(fnNode: Any) -> Int {
+  return len(nodeList(fnNode, "params"))
+}
+
+# Texto `K<min,variadic,n,params...,ret>` que o runtime entende: o `fn_ty` do checker já
+# traz os defaults em `min`; sem ele, monta dos parâmetros declarados.
+fn functionSignature(tyNode: Any, fnNode: Any, node: Any) -> String {
+  val fromType = typeText(tyNode)
+  if fromType != nil {
+    return fromType ?? ""
+  }
+  val params = nodeList(fnNode, "params")
+  var variadic = false
+  for param in params {
+    if boolField(field(param, "variadic")) {
+      variadic = true
+    }
+  }
+  var text = "K<${minArity(fnNode)},"
+  if variadic {
+    text = text + "1,"
+  } else {
+    text = text + "0,"
+  }
+  text = text + "${len(params)}"
+  for param in params {
+    val part = typeText(field(param, "ty"))
+    if part == nil {
+      return ""
+    }
+    text = text + ",${part ?? ""}"
+  }
+  val retPart = typeText(field(fnNode, "ret_ty"))
+  if retPart == nil {
+    return ""
+  }
+  return text + ",${retPart ?? ""}>"
+}
+
+fn createFunction(state: EmitState, fnNode: Any, node: Any, tyNode: Any) -> FnInfo {
+  if len(nodeList(fnNode, "type_params")) > 0 {
+    refuse(state.diagnostics, node)
+  }
+  if boolField(field(fnNode, "is_method")) or
+    boolField(field(fnNode, "abstract")) or
+    field(fnNode, "this_decl") != nil {
+    refuse(state.diagnostics, node)
+  }
+  val retMapped = cTypeOf(field(fnNode, "ret_ty"))
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
+  var paramsText = "void *env"
+  var index = 0
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      # Variádicos/spread são S4c.
+      refuse(state.diagnostics, param)
+    }
+    val mapped = cTypeOf(field(param, "ty"))
+    if mapped == nil {
+      refuse(state.diagnostics, param)
+    }
+    val paramType = mapped as CType
+    paramsText = paramsText + ", ${paramType.cName} p${index}"
+    index = index + 1
+  }
+  val cname = "fn${state.functionCount}"
+  state.functionCount = state.functionCount + 1
+  val cf = CFunction(cname, ret, paramsText)
+  state.module.functions.push(cf)
+  var display = textField(field(fnNode, "display_name"))
+  if len(display) == 0 {
+    display = "<fn>"
+  }
+  val signature = functionSignature(tyNode, fnNode, node)
+  if len(signature) == 0 {
+    refuse(state.diagnostics, node)
+  }
+  var closureDisplay = "<lambda>"
+  if field(fnNode, "name") != nil {
+    closureDisplay = "<fn ${display}>"
+  }
+  return FnInfo(cf, minArity(fnNode), maxArity(fnNode), signature, display, closureDisplay)
+}
+
+# `lox_alloc_closure` + env de células; os campos são os do header (nunca offset na mão).
+fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
+  val captures = nodeList(fnNode, "captures")
+  var envText = "NULL"
+  if len(captures) > 0 {
+    val env = newTemp(state, cellType())
+    emitLine(state, "${env} = lox_alloc_env(INT64_C(${len(captures)}));")
+    var index = 0
+    for capture in captures {
+      val slot = slotOf(state, intField(field(capture, "decl")))
+      if not slot.cell {
+        internal(state.diagnostics, "captured variable is not boxed")
+      }
+      markUsed(state, slot)
+      emitLine(state, "((void **)${env})[${index}] = ${slot.name};")
+      index = index + 1
+    }
+    envText = env
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = (LoxClosure *)lox_alloc_closure();")
+  emitLine(state, "${closure}->fn = (void *)(&${info.cf.name});")
+  emitLine(state, "${closure}->env = ${envText};")
+  emitLine(state, "${closure}->display = ${cLiteral(info.closureDisplay)};")
+  emitLine(state, "${closure}->min_arity = INT64_C(${info.minArity});")
+  emitLine(state, "${closure}->max_arity = INT64_C(${info.maxArity});")
+  emitLine(state, "${closure}->signature = lox_fn_sig_cached(${cLiteral(info.signature)});")
+  return CValue(fnTypeOf(info.maxArity, false), closure, false)
+}
+
+# Corpo da função num `CFunction` próprio: entrada da pilha, células dos parâmetros,
+# capturas lidas do `env` e epílogo único (`return` de qualquer bloco vai para ele).
+fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List[CType]) -> Nil {
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedLoops = state.loops
+  val savedLabels = state.labels
+  val savedTemps = state.temps
+  val savedLocals = state.locals
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+
+  state.function = info.cf
+  state.current = info.cf.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.loops = []
+  state.labels = 0
+  state.temps = 0
+  state.locals = 0
+
+  val decl = declOf(state, intField(field(fnNode, "id")))
+  val site = siteOf(decl)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var column = site.column
+  if column < 1 {
+    column = 1
+  }
+  emitLine(
+    state,
+    "lox_stack_enter(${cLiteral(info.display)}, ${cLiteral(file)}, ${site.line}, ${column});",
+  )
+  if len(nodeList(fnNode, "captures")) == 0 {
+    info.cf.uses.push("env")
+  }
+  var captureIndex = 0
+  for capture in nodeList(fnNode, "captures") {
+    val id = intField(field(capture, "decl"))
+    val captureDecl = declOf(state, id)
+    state.slots[id] = Slot(
+      "((void **)env)[${captureIndex}]",
+      cellTypes[captureIndex],
+      declMutable(captureDecl),
+      true,
+      false,
+    )
+    captureIndex = captureIndex + 1
+  }
+  var index = 0
+  for param in nodeList(fnNode, "params") {
+    val id = intField(field(param, "decl"))
+    val paramDecl = declOf(state, id)
+    val paramType = cTypeOf(field(param, "ty")) as CType
+    if boolField(field(paramDecl, "cell")) {
+      # Parâmetro capturado vive em célula: o valor chega no argumento e é copiado.
+      val cellName = "c${index}"
+      state.function.decls.push(CDecl(cellType(), cellName))
+      state.localNames.push(cellName)
+      emitLine(state, "${cellName} = lox_alloc_cell();")
+      emitLine(state, "*(( ${paramType.cName} *)${cellName}) = p${index};")
+      state.used["p${index}"] = true
+      state.slots[id] = Slot(cellName, paramType, declMutable(paramDecl), true, true)
+    } else {
+      state.slots[id] = Slot("p${index}", paramType, declMutable(paramDecl), false, true)
+      state.localNames.push("p${index}")
+    }
+    index = index + 1
+  }
+  state.returnType = info.cf.ret
+  state.returnLabel = newLabel(state)
+  if not info.cf.ret.isVoid {
+    state.returnSlot = newTemp(state, info.cf.ret)
+  }
+  for statement in nodeList(fnNode, "body") {
+    if not state.current.terminated {
+      emitStmt(statement, state, false)
+    }
+  }
+  if not state.current.terminated {
+    terminate(state.current, "goto ${state.returnLabel};")
+  }
+  newBlock(state, state.returnLabel)
+  emitLine(state, "lox_stack_leave();")
+  if info.cf.ret.isVoid {
+    terminate(state.current, "return;")
+  } else {
+    terminate(state.current, "return ${state.returnSlot};")
+  }
+  for localName in state.localNames {
+    if not state.used.has(localName) {
+      info.cf.uses.push(localName)
+    }
+  }
+
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.loops = savedLoops
+  state.labels = savedLabels
+  state.temps = savedTemps
+  state.locals = savedLocals
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+}
+
+# Slot de uma função: um slot de topo pré-declarado é só preenchido; um local nasce
+# na declaração (célula quando algum aninhado captura o binding).
+fn functionSlot(
+  state: EmitState,
+  id: Int,
+  isGlobal: Bool,
+  cell: Bool,
+  arity: Int,
+  node: Any,
+) -> Slot {
+  if hasSlot(state, id) {
+    val existing = slotOf(state, id)
+    if existing.ty.kind != "fn" {
+      # Mesmo nome declarado como variável e como função: o backend Python recusa
+      # ("redefined as a non-function") e um slot `int64_t` com closure não compila.
+      refuse(state.diagnostics, node)
+    }
+    return existing
+  }
+  val slot = declareSlot(state, fnTypeOf(arity, false), id, true, isGlobal, cell)
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
+  return slot
+}
+
+fn emitFnDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
+  val fnNode = field(stmt, "fn")
+  val id = intField(field(fnNode, "id"))
+  state.functions[id] = fnNode
+  val decl = declOf(state, id)
+  val info = createFunction(state, fnNode, stmt, field(fnNode, "fn_ty"))
+  # O slot existe antes das capturas: uma função recursiva se captura (célula própria).
+  val slot = functionSlot(
+    state,
+    id,
+    isGlobal,
+    boolField(field(decl, "cell")),
+    len(nodeList(fnNode, "params")),
+    stmt,
+  )
+  val cellTypes = captureTypes(state, fnNode)
+  val closure = emitClosure(state, fnNode, info)
+  emitLine(state, slotStore(slot, closure.text))
+  setSlotFunction(state, id, fnNode)
+  emitFunctionBody(state, fnNode, info, cellTypes)
+}
+
+fn emitLambda(node: Any, state: EmitState) -> CValue {
+  val fnNode = field(node, "fn")
+  state.functions[intField(field(fnNode, "id"))] = fnNode
+  val info = createFunction(state, fnNode, node, field(node, "storage_ty"))
+  val cellTypes = captureTypes(state, fnNode)
+  val closure = emitClosure(state, fnNode, info)
+  emitFunctionBody(state, fnNode, info, cellTypes)
+  return closure
+}
+
+fn emitReturn(stmt: Any, state: EmitState) -> Nil {
+  if len(state.returnLabel) == 0 {
+    # `return` fora de função já é erro do resolver (exit 65); nunca chega aqui.
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val valueNode = field(stmt, "value")
+  if valueNode == nil {
+    if state.returnType.isVoid {
+      terminate(state.current, "goto ${state.returnLabel};")
+      return
+    }
+    if state.returnType.optional or state.returnType.isAny {
+      emitLine(state, "${state.returnSlot} = ${state.returnType.zero};")
+      terminate(state.current, "goto ${state.returnLabel};")
+      return
+    }
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val value = emitExpr(valueNode, state)
+  if not state.returnType.isVoid {
+    val coerced = coerce(value, state.returnType, stmt, state)
+    emitLine(state, "${state.returnSlot} = ${coerced.text};")
+  } elif not value.isVoid {
+    emitLine(state, "(void)(${value.text});")
+  }
+  terminate(state.current, "goto ${state.returnLabel};")
+}
+
+# Assinatura C de uma chamada indireta: o cast vem do `FnTy` estático (decisão 7 do
+# ADR-0171), nunca de um nome de função.
+fn callTypeText(ret: CType, params: List[CType]) -> String {
+  var text = "${ret.cName} (*)(void *"
+  for param in params {
+    text = text + ", ${param.cName}"
+  }
+  return text + ")"
+}
+
+fn functionParamTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  for paramTy in nodeList(tyNode, "params") {
+    val mapped = cTypeOf(paramTy)
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+    }
+    result.push(mapped as CType)
+  }
+  return result
+}
+
+# Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada).
+fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  for param in nodeList(fnNode, "params") {
+    val mapped = cTypeOf(field(param, "ty"))
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+    }
+    result.push(mapped as CType)
+  }
+  return result
+}
+
+fn arityMessage(minimum: Int, maximum: Int, count: Int) -> String {
+  if minimum == maximum {
+    return "Expected ${minimum} arguments but got ${count}."
+  }
+  if count < minimum {
+    return "Expected at least ${minimum} arguments but got ${count}."
+  }
+  return "Expected ${minimum} to ${maximum} arguments but got ${count}."
+}
+
+fn setCallSite(state: EmitState, node: Any) -> Nil {
+  val site = parenSite(node)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var line = site.line
+  var column = site.column
+  if line < 1 {
+    line = 0
+    column = 0
+  } elif column < 1 {
+    column = 1
+  }
+  emitLine(state, "lox_call_file = ${cLiteral(file)};")
+  emitLine(state, "lox_call_line = ${line};")
+  emitLine(state, "lox_call_column = ${column};")
+}
+
+fn callArgumentsText(values: List[CValue]) -> String {
+  var text = ""
+  for value in values {
+    text = text + ", ${value.text}"
+  }
+  return text
+}
+
+# Chamada por closure: guarda a sentinela, completa defaults no call site (só quando o
+# callee é uma `fn` declarada conhecida) e chama com a assinatura estática.
+fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
+  if boolField(field(node, "spread")) or
+    field(node, "instance") != nil or
+    field(node, "class_instance") != nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val tyNode = field(calleeNode, "ty")
+  val calleeType = cTypeOf(tyNode)
+  if calleeType == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val calleeRepr = calleeType as CType
+  if calleeRepr.kind != "fn" {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if boolField(field(tyNode, "variadic")) {
+    # Variádicos/spread são S4c.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val callee = emitExpr(calleeNode, state)
+  var direct: Any = callee.function
+  if direct == nil and kindOf(calleeNode) == "TVar" {
+    val id = intField(field(field(calleeNode, "ref"), "decl"))
+    if state.functions.has(id) {
+      direct = state.functions[id]
+    }
+  }
+  # Com os metadados da função declarada a assinatura real vence o `FnTy` estático (que
+  # pode ter apagado defaults, ex.: `val f: fn(Int) -> Int = soma`).
+  var params: List[CType] = []
+  var retNode = field(tyNode, "ret")
+  if direct != nil {
+    params = functionDeclParamTypes(state, direct, node)
+    retNode = field(direct, "ret_ty")
+  } else {
+    params = functionParamTypes(state, tyNode, node)
+  }
+  val retMapped = cTypeOf(retNode)
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = ${callee.text};")
+  val arguments = nodeList(node, "arguments")
+  var minimum = intField(field(tyNode, "min_params"))
+  val maximum = len(params)
+  if direct != nil {
+    minimum = minArity(direct)
+  }
+  if calleeRepr.optional {
+    return emitOptionalCall(node, closure, params, ret, minimum, maximum, state)
+  }
+  # A sentinela não é chamável: R1001 no parêntese da chamada (o tree falha ali).
+  val bad = newLabel(state)
+  val ok = newLabel(state)
+  terminate(state.current, "if (${functionMissingText(closure)}) goto ${bad}; goto ${ok};")
+  newBlock(state, bad)
+  emitLine(state, panicText(parenSite(node), "R1001", "Can only call functions and classes."))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if direct == nil and len(values) != maximum {
+    # Chamada indireta sem `TFunction`: sem os metadados não há como rebaixar o default
+    # no call site — e a aridade estática (`min_params`) pode esconder um default real
+    # (`fn defs(a, b = 10)` usado como `fn(Int, Int) -> Int`). Recusa declarada, antes do
+    # panic de aridade; nunca uma chamada com argumento faltando (I1).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if len(values) < minimum or len(values) > maximum {
+    poisonAt(state, parenSite(node), "R1005", arityMessage(minimum, maximum, len(values)))
+    if ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(ret, ret.zero, false)
+  }
+  if len(values) < maximum {
+    val fnParams = nodeList(direct, "params")
+    var index = len(values)
+    while index < maximum {
+      val defaultExpr = field(fnParams[index], "default")
+      if defaultExpr == nil {
+        internal(state.diagnostics, "missing default for a function parameter")
+      }
+      values.push(emitExpr(defaultExpr, state))
+      index = index + 1
+    }
+  }
+  val coerced: List[CValue] = []
+  var index = 0
+  while index < len(values) {
+    coerced.push(coerce(values[index], params[index], node, state))
+    index = index + 1
+  }
+  setCallSite(state, node)
+  val target = callTypeText(ret, params)
+  val argumentsText = callArgumentsText(coerced)
+  if ret.isVoid {
+    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, ret)
+  emitLine(state, "${result} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+  return CValue(ret, result, false)
+}
+
+# `f?()`: nil não avalia os argumentos e devolve nil; a aridade é a estática (sem
+# defaults, como no backend Python).
+fn emitOptionalCall(
+  node: Any,
+  closure: String,
+  params: List[CType],
+  ret: CType,
+  minimum: Int,
+  maximum: Int,
+  state: EmitState,
+) -> CValue {
+  if minimum != maximum {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val arguments = nodeList(node, "arguments")
+  if len(arguments) != maximum {
+    poisonAt(state, parenSite(node), "R1005", arityMessage(maximum, maximum, len(arguments)))
+    return CValue(nilType(), "0", false)
+  }
+  val resultType = requireType(state, node)
+  val result = newTemp(state, resultType)
+  val nilLabel = newLabel(state)
+  val someLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(
+    state.current,
+    "if (${functionMissingText(closure)}) goto ${nilLabel}; goto ${someLabel};",
+  )
+  newBlock(state, someLabel)
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  val coerced: List[CValue] = []
+  var index = 0
+  while index < len(values) {
+    coerced.push(coerce(values[index], params[index], node, state))
+    index = index + 1
+  }
+  setCallSite(state, node)
+  val target = callTypeText(ret, params)
+  val argumentsText = callArgumentsText(coerced)
+  if ret.isVoid {
+    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    emitLine(state, "${result} = ${resultType.zero};")
+  } else {
+    val call = newTemp(state, ret)
+    emitLine(state, "${call} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    val value = coerce(CValue(ret, call, false), resultType, node, state)
+    emitLine(state, "${result} = ${value.text};")
+  }
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, nilLabel)
+  emitLine(state, "${result} = ${resultType.zero};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(resultType, result, false)
+}
+
+# --- match (S4b: literais e wildcard) ----------------------------------------
+
+# Comparação estrita pelo tag, como o tree (`literalMatches` não promove Int/Float).
+fn literalCondition(value: Any, boxed: String, node: Any, state: EmitState) -> String {
+  if value == nil {
+    return "((${boxed}).tag == LOX_TAG_NIL)"
+  }
+  if value is Bool {
+    var payload = "INT64_C(0)"
+    if value as Bool {
+      payload = "INT64_C(1)"
+    }
+    return "((${boxed}).tag == LOX_TAG_BOOL && (${boxed}).payload == ${payload})"
+  }
+  if value is Int {
+    return "((${boxed}).tag == LOX_TAG_INT && (${boxed}).payload == ${intLiteral(value as Int)})"
+  }
+  if value is String {
+    val literal = stringConstant(value as String, state)
+    return "((${boxed}).tag == LOX_TAG_STRING && lox_str_equal((LoxStr *)(intptr_t)(${boxed}).payload, ${literal.text}) != 0)"
+  }
+  refuse(state.diagnostics, node)
+  return "(0)"
+}
+
+fn emitMatch(node: Any, state: EmitState) -> CValue {
+  val repr = requireRepresentation(state, node)
+  val scrutinee = emitExpr(field(node, "scrutinee"), state)
+  if scrutinee.ty.kind == "float" or scrutinee.ty.kind == "fn" {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val boxed = boxToTemp(scrutinee, state)
+  val result = newTemp(state, repr)
+  val endLabel = newLabel(state)
+  for arm in nodeList(node, "arms") {
+    val pattern = field(arm, "pattern")
+    val patternKind = kindOf(pattern)
+    var condition = "1"
+    if patternKind == "TLiteralPattern" {
+      condition = literalCondition(field(pattern, "value"), boxed, pattern, state)
+    } elif patternKind != "TWildcardPattern" {
+      # Padrões de enum/classe são S5.
+      refuse(state.diagnostics, pattern)
+      return CValue(nilType(), "0", false)
+    }
+    val bodyLabel = newLabel(state)
+    val nextLabel = newLabel(state)
+    if condition == "1" {
+      terminate(state.current, "goto ${bodyLabel};")
+    } else {
+      terminate(state.current, "if (${condition}) goto ${bodyLabel}; goto ${nextLabel};")
+    }
+    newBlock(state, bodyLabel)
+    val value = coerce(emitExpr(field(arm, "body"), state), repr, arm, state)
+    emitLine(state, "${result} = ${value.text};")
+    if not state.current.terminated {
+      terminate(state.current, "goto ${endLabel};")
+    }
+    newBlock(state, nextLabel)
+  }
+  # O checker exige `_`; o tree ainda panicaria se nenhum braço casasse.
+  emitLine(state, panicText(siteOf(node), "R1014", "No match arm matched."))
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(repr, result, false)
+}
+
 fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val kind = kindOf(stmt)
   lineDirective(state, stmt)
@@ -560,6 +1444,18 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   }
   if kind == "TDestructureStmt" {
     emitDestructure(stmt, state, isGlobal)
+    return
+  }
+  if kind == "TFnDecl" {
+    emitFnDecl(stmt, state, isGlobal)
+    return
+  }
+  if kind == "TReturn" {
+    emitReturn(stmt, state)
+    return
+  }
+  if kind == "TTypeAlias" {
+    # Sem efeito em runtime; o THIR o mantém só para o dump refletir a declaração.
     return
   }
   if kind == "TBlock" {
@@ -598,20 +1494,31 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   refuse(state.diagnostics, stmt)
 }
 
-fn declareSlot(state: EmitState, target: CType, id: Int, mutable: Bool, isGlobal: Bool) -> Slot {
+fn declareSlot(
+  state: EmitState,
+  target: CType,
+  id: Int,
+  mutable: Bool,
+  isGlobal: Bool,
+  cell: Bool,
+) -> Slot {
+  var storage = target
+  if cell {
+    storage = cellType()
+  }
   if isGlobal {
-    val globalName = "g${state.globals}"
-    state.globals = state.globals + 1
-    state.module.globals.push(CGlobal(target, globalName))
-    val globalSlot = Slot(globalName, target, mutable)
-    state.slots[id] = globalSlot
+    val globalName = "g${state.globalsCount}"
+    state.globalsCount = state.globalsCount + 1
+    state.module.globals.push(CGlobal(storage, globalName))
+    val globalSlot = Slot(globalName, target, mutable, cell, true)
+    state.globals[id] = globalSlot
     return globalSlot
   }
   val localName = "l${state.locals}"
   state.locals = state.locals + 1
-  state.function.decls.push(CDecl(target, localName))
+  state.function.decls.push(CDecl(storage, localName))
   state.localNames.push(localName)
-  val localSlot = Slot(localName, target, mutable)
+  val localSlot = Slot(localName, target, mutable, cell, true)
   state.slots[id] = localSlot
   return localSlot
 }
@@ -634,9 +1541,13 @@ fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: Em
       return
     }
     val target = declared as CType
-    val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal)
+    val cell = boolField(field(decl, "cell"))
+    val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal, cell)
     val unboxed = unboxValue(value, target, pattern, state)
-    emitLine(state, "${slot.name} = ${unboxed.text};")
+    if cell {
+      emitLine(state, "${slot.name} = lox_alloc_cell();")
+    }
+    emitLine(state, slotStore(slot, unboxed.text))
     return
   }
   if kind == "TTuplePattern" {
@@ -686,11 +1597,11 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   val target = declared as CType
-  if state.slots.has(id) {
+  if hasSlot(state, id) {
     # Redeclaração (mesmo `Decl`): um `val` anterior é R1009 no site do nome, como no
     # tree; um `var` ganha um slot novo com o tipo da redeclaração (o tree troca o
     # binding e leituras seguintes veem o valor novo, possivelmente de outro tipo).
-    val existing = state.slots[id]
+    val existing = slotOf(state, id)
     if not existing.mutable {
       poisonAt(
         state,
@@ -705,19 +1616,38 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
       return
     }
   }
-  if initializer == nil and not (target.optional or target.isAny) {
+  if initializer == nil and not (target.optional or target.isAny or target.kind == "fn") {
     # `var x: Int` começa `nil` no tree; um `int64_t` não representa isso. Lacuna
-    # declarada (#388), nunca um zero silencioso.
+    # declarada (#388), nunca um zero silencioso. `fn` tem a sentinela do runtime.
     refuse(state.diagnostics, stmt)
     return
   }
-  val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal)
+  val cell = boolField(field(decl, "cell"))
+  val slot = declareSlot(state, target, id, declMutable(decl), isGlobal, cell)
+  if cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+    if target.kind == "fn" {
+      # A célula alocada é zerada (NULL); a função não inicializada usa a sentinela.
+      emitLine(state, slotStore(slot, target.zero))
+    }
+  }
   if initializer == nil {
     # O slot já nasce no zero do tipo (`nil` para `T?`/`Any`).
     return
   }
-  val value = coerce(emitExpr(initializer, state), target, stmt, state)
-  emitLine(state, "${slot.name} = ${value.text};")
+  # A anotação de `var`/`val` não converte em runtime (L2): o slot guarda a assinatura
+  # real do valor, e é o metadado da função que preenche defaults no call site.
+  val value = coerce(emitExpr(initializer, state), target, stmt, state, false)
+  emitLine(state, slotStore(slot, value.text))
+  setSlotFunction(state, id, value.function)
+}
+
+# `for-in` com variável capturada: cada iteração precisa de uma célula nova, senão
+# todas as closures veriam o último valor (ADR-0046, `for_in_capture`).
+fn beginIteration(state: EmitState, slot: Slot) -> Nil {
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
 }
 
 fn emitIf(stmt: Any, state: EmitState) -> Nil {
@@ -813,7 +1743,8 @@ fn emitForList(
   val boxed = newTemp(state, anyType())
   emitLine(state, "${boxed} = lox_list_get(${pointer}, ${index}, ${site.line}, ${site.column});")
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
-  emitLine(state, "${slot.name} = ${value.text};")
+  beginIteration(state, slot)
+  emitLine(state, slotStore(slot, value.text))
   state.loops.push(LoopLabels(continueLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
@@ -859,7 +1790,8 @@ fn emitForMap(
   val boxed = newTemp(state, anyType())
   emitLine(state, "${boxed} = lox_map_key_at(${pointer}, ${index});")
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
-  emitLine(state, "${slot.name} = ${value.text};")
+  beginIteration(state, slot)
+  emitLine(state, slotStore(slot, value.text))
   state.loops.push(LoopLabels(continueLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
@@ -890,7 +1822,8 @@ fn emitForRange(stmt: Any, slot: Slot, pointer: String, state: EmitState) -> Nil
   val condition = "(${step} > 0 ? (${inclusive} != 0 ? ${index} <= ${end} : ${index} < ${end}) : (${inclusive} != 0 ? ${index} >= ${end} : ${index} > ${end}))"
   terminate(state.current, "if (${condition}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
-  emitLine(state, "${slot.name} = ${index};")
+  beginIteration(state, slot)
+  emitLine(state, slotStore(slot, "${index}"))
   state.loops.push(LoopLabels(continueLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
@@ -936,7 +1869,8 @@ fn emitForTuple(
   val boxed = newTemp(state, anyType())
   emitLine(state, "${boxed} = lox_tuple_get(${pointer}, ${index}, ${site.line}, ${site.column});")
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
-  emitLine(state, "${slot.name} = ${value.text};")
+  beginIteration(state, slot)
+  emitLine(state, slotStore(slot, value.text))
   state.loops.push(LoopLabels(continueLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
@@ -962,9 +1896,10 @@ fn emitForBytes(stmt: Any, slot: Slot, pointer: String, site: Site, state: EmitS
   newBlock(state, conditionLabel)
   terminate(state.current, "if (${index} < ${limit}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
+  beginIteration(state, slot)
   emitLine(
     state,
-    "${slot.name} = lox_bytes_at(${pointer}, ${index}, ${site.line}, ${site.column});",
+    slotStore(slot, "lox_bytes_at(${pointer}, ${index}, ${site.line}, ${site.column})"),
   )
   state.loops.push(LoopLabels(continueLabel, endLabel))
   emitStmt(field(stmt, "body"), state, false)
@@ -1056,7 +1991,7 @@ fn emitForIn(stmt: Any, state: EmitState) -> Nil {
     return
   }
   val target = declared as CType
-  val slot = declareSlot(state, target, declId, false, false)
+  val slot = declareSlot(state, target, declId, false, false, boolField(field(decl, "cell")))
   val iterable = emitExpr(iterableNode, state)
   if iterable.ty.optional {
     refuse(state.diagnostics, stmt)
@@ -1296,6 +2231,12 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
   if kind == "TCall" {
     return emitCall(node, state)
   }
+  if kind == "TLambda" {
+    return emitLambda(node, state)
+  }
+  if kind == "TMatch" {
+    return emitMatch(node, state)
+  }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)
 }
@@ -1351,6 +2292,9 @@ fn pointerStrText(kind: String, text: String) -> String {
   }
   if kind == "bytes" {
     return "lox_bytes_str(${text})"
+  }
+  if kind == "fn" {
+    return "lox_str_from_function(${text})"
   }
   if kind == "range" {
     return "lox_str_from_range(${text})"
@@ -1435,33 +2379,80 @@ fn emitInterp(node: Any, state: EmitState) -> CValue {
 fn emitVar(node: Any, state: EmitState) -> CValue {
   val ref = field(node, "ref")
   val storage = textField(field(ref, "storage"))
-  if storage != "GLOBAL" and storage != "LOCAL" {
+  if storage != "GLOBAL" and storage != "LOCAL" and storage != "CAPTURE" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
   val id = intField(field(ref, "decl"))
+  if not hasSlot(state, id) {
+    # Referência a uma função de topo ainda não declarada na ordem de emissão: o tree
+    # falha na leitura do nome (R1003), nunca com uma chamada. Um `decl` fora de
+    # `decls` é payload inválido (E4002), como antes.
+    if state.decls.has(id) and textField(field(state.decls[id], "kind")) == "FUNCTION" {
+      poisonAt(
+        state,
+        siteOf(node),
+        "R1003",
+        "Undefined variable '${textField(field(ref, "name"))}'.",
+      )
+      return CValue(nilType(), "0", false)
+    }
+    internal(state.diagnostics, "use of an undeclared slot")
+  }
   val slot = slotOf(state, id)
-  state.used[slot.name] = true
+  markUsed(state, slot)
   if slot.ty.isNil {
     # `nil` não tem representação: nenhum temporário para ficar "set but unused".
     return CValue(slot.ty, "0", false)
   }
   val name = newTemp(state, slot.ty)
-  emitLine(state, "${name} = ${slot.name};")
+  emitLine(state, "${name} = ${slotValue(slot)};")
+  val metadata = slotFunction(state, id)
+  if slot.ty.kind == "fn" and not slot.ty.optional {
+    # Global pré-declarado que ainda não executou: o tree falha na leitura (R1003),
+    # não na chamada. A sentinela (não-NULL) segue para o guard da chamada.
+    val bad = newLabel(state)
+    val ok = newLabel(state)
+    terminate(state.current, "if (${name} == NULL) goto ${bad}; goto ${ok};")
+    newBlock(state, bad)
+    emitLine(
+      state,
+      panicText(siteOf(node), "R1003", "Undefined variable '${textField(field(ref, "name"))}'."),
+    )
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+  }
   # O `ty` do uso carrega o narrowing; o slot guarda o tipo de armazenamento. Quando
   # o slot é `Any` e o uso foi estreitado (`x is (Int, String)`), o payload é
   # reinterpretado no tipo de fluxo (o checker já garantiu o narrowing).
   val flow = cTypeOf(field(node, "ty"))
   if flow != nil and slot.ty.isAny and not slot.ty.sameAs(flow as CType) {
-    return unboxValue(CValue(slot.ty, name, false), flow as CType, node, state)
+    val narrowed = unboxValue(CValue(slot.ty, name, false), flow as CType, node, state)
+    return CValue(narrowed.ty, narrowed.text, false, metadata)
   }
-  return CValue(slot.ty, name, false)
+  if flow != nil and
+    slot.ty.optional and
+    not (flow as CType).optional and
+    slot.ty.kind == (flow as CType).kind {
+    # O checker estreitou `T?` para `T` (fluxo): o payload é o valor, mas a checagem
+    # de nil continua no C (nunca dispara num programa check-limpo).
+    val narrowed = unwrapValue(
+      CValue(slot.ty, name, false),
+      flow as CType,
+      siteOf(node),
+      "R1000",
+      "Can't use nil value.",
+      state,
+    )
+    return CValue(narrowed.ty, narrowed.text, false, metadata)
+  }
+  return CValue(slot.ty, name, false, metadata)
 }
 
 fn emitAssign(node: Any, state: EmitState) -> CValue {
   val ref = field(node, "ref")
   val storage = textField(field(ref, "storage"))
-  if storage != "GLOBAL" and storage != "LOCAL" {
+  if storage != "GLOBAL" and storage != "LOCAL" and storage != "CAPTURE" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
@@ -1475,11 +2466,12 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
       "R1009",
       "'${textField(field(ref, "name"))}' is immutable; declare it with 'var' to allow assignment.",
     )
-    return CValue(slot.ty, slot.name, false)
+    return CValue(slot.ty, slotValue(slot), false)
   }
   val value = coerce(emitExpr(field(node, "value"), state), slot.ty, node, state)
-  emitLine(state, "${slot.name} = ${value.text};")
-  return CValue(slot.ty, slot.name, false)
+  emitLine(state, slotStore(slot, value.text))
+  setSlotFunction(state, id, value.function)
+  return CValue(slot.ty, slotValue(slot), false, value.function)
 }
 
 fn unwrapIfOptional(value: CValue, message: String, node: Any, state: EmitState) -> CValue {
@@ -1693,9 +2685,18 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
   return CValue(boolType(), "false", false)
 }
 
+# Igualdade de função é identidade da closure, normalizando a sentinela (que é nil) dos
+# dois lados: `fn?` pode guardar NULL ou a sentinela e o tree compara os dois como nil.
+fn fnIdentityText(left: String, right: String) -> String {
+  return "((${left}) == (${right}) || (lox_function_is_nil(${left}) && lox_function_is_nil(${right})))"
+}
+
 fn pointerEqualText(kind: String, left: String, right: String) -> String {
   if kind == "string" {
     return "(lox_str_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "fn" {
+    return fnIdentityText(left, right)
   }
   if kind == "bytes" {
     return "(lox_bytes_equal(${left}, ${right}) != 0)"
@@ -1730,6 +2731,10 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
     if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
       return "(${left.text} == ${right.text})"
     }
+    if leftKind == "fn" {
+      # Igualdade de função é identidade da closure (ADR-0046).
+      return fnIdentityText(left.text, right.text)
+    }
     internal(state.diagnostics, "equality of an unsupported type")
     return "false"
   }
@@ -1752,6 +2757,10 @@ fn nilEqualityText(left: CValue, right: CValue) -> String {
   if other.ty.isAny {
     return "(${other.text}).tag == LOX_TAG_NIL"
   }
+  if other.ty.kind == "fn" {
+    # A sentinela de função não inicializada é `nil`, como no tree.
+    return functionMissingText(other.text)
+  }
   if not other.ty.optional {
     return "( (void)(${left.text}), (void)(${right.text}), false )"
   }
@@ -1765,6 +2774,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   if both {
     if left.ty.kind != right.ty.kind and not (isNumeric(left.ty) and isNumeric(right.ty)) {
       return "( (void)(${left.text}), (void)(${right.text}), false )"
+    }
+    if left.ty.kind == "fn" {
+      return fnIdentityText(left.text, right.text)
     }
     if isPointerKind(left.ty.kind) {
       val equal = pointerEqualText(left.ty.kind, left.text, right.text)
@@ -1786,6 +2798,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   }
   if optional.ty.kind != plain.ty.kind and not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
     return "( (void)(${optional.text}), (void)(${plain.text}), false )"
+  }
+  if optional.ty.kind == "fn" {
+    return fnIdentityText(optional.text, plain.text)
   }
   if isPointerKind(optional.ty.kind) {
     val equal = pointerEqualText(optional.ty.kind, optional.text, plain.text)
@@ -2050,15 +3065,17 @@ fn emitConditional(node: Any, state: EmitState) -> CValue {
   val endLabel = newLabel(state)
   terminate(state.current, "if (${conditionText(condition)}) goto ${thenLabel}; goto ${elseLabel};")
   newBlock(state, thenLabel)
-  val thenValue = coerce(emitExpr(field(node, "then_branch"), state), repr, node, state)
+  val thenRaw = emitExpr(field(node, "then_branch"), state)
+  val thenValue = coerce(thenRaw, repr, node, state)
   emitLine(state, "${result} = ${thenValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, elseLabel)
-  val elseValue = coerce(emitExpr(field(node, "else_branch"), state), repr, node, state)
+  val elseRaw = emitExpr(field(node, "else_branch"), state)
+  val elseValue = coerce(elseRaw, repr, node, state)
   emitLine(state, "${result} = ${elseValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
-  return CValue(repr, result, false)
+  return CValue(repr, result, false, mergeFunction(thenRaw, elseRaw))
 }
 
 fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
@@ -2091,11 +3108,21 @@ fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
     terminate(state.current, "if (!(${conditionText(left)})) goto ${rightLabel}; goto ${endLabel};")
   }
   newBlock(state, rightLabel)
-  val rightValue = coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  val rightRaw = emitExpr(field(node, "right"), state)
+  val rightValue = coerce(rightRaw, repr, node, state)
   emitLine(state, "${result} = ${rightValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
-  return CValue(repr, result, false)
+  return CValue(repr, result, false, mergeFunction(left, rightRaw))
+}
+
+# Nó cujo tipo de armazenamento publicado é exatamente `Nil`.
+fn isNilFlow(node: Any) -> Bool {
+  val ty = field(node, "storage_ty")
+  if kindOf(ty) != "prim" {
+    return false
+  }
+  return textField(field(ty, "name")) == "Nil"
 }
 
 # Leitura de um `Any` que o checker estreitou (`TVar ty=Float storage_ty=Any`). O tipo
@@ -2126,7 +3153,12 @@ fn emitCoalesce(node: Any, state: EmitState) -> CValue {
   if left.ty.isNil {
     return coerce(emitExpr(field(node, "right"), state), repr, node, state)
   }
-  if not (left.ty.optional or left.ty.isAny) {
+  if not left.ty.isAny and isNilFlow(field(node, "right")) {
+    # `a ?? nil` é o próprio `a` (nil ou o valor), sem mudar a representação —
+    # importante para a sentinela de função (ADR-0046).
+    return left
+  }
+  if not (left.ty.optional or left.ty.isAny or left.ty.kind == "fn") {
     # Um valor não-nil é sempre não-nil: o lado direito não é avaliado.
     return coerce(left, repr, node, state)
   }
@@ -2151,11 +3183,12 @@ fn emitCoalesce(node: Any, state: EmitState) -> CValue {
   emitLine(state, "${result} = ${someText};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, nilLabel)
-  val rightValue = coerce(emitExpr(field(node, "right"), state), repr, node, state)
+  val rightRaw = emitExpr(field(node, "right"), state)
+  val rightValue = coerce(rightRaw, repr, node, state)
   emitLine(state, "${result} = ${rightValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
-  return CValue(repr, result, false)
+  return CValue(repr, result, false, mergeFunction(left, rightRaw))
 }
 
 fn emitLogical(node: Any, state: EmitState) -> CValue {
@@ -2575,17 +3608,18 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
     }
     return emitGetCall(node, callee, state)
   }
-  if kindOf(callee) != "TVar" {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+  if kindOf(callee) == "TVar" {
+    val ref = field(callee, "ref")
+    if textField(field(ref, "storage")) == "BUILTIN" {
+      return emitBuiltinCall(node, textField(field(ref, "name")), state)
+    }
   }
-  val ref = field(callee, "ref")
-  val storage = textField(field(ref, "storage"))
-  val name = textField(field(ref, "name"))
-  if storage != "BUILTIN" {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
+  # Função declarada, local, captura, lambda ou qualquer expressão com tipo `fn`.
+  return emitFunctionCall(node, callee, state)
+}
+
+# Builtins de valor (`print`, `len`, `str`, `repr`, `range`, `chars`, `charCodeAt`).
+fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
   val arguments = nodeList(node, "arguments")
   if name == "print" {
     return emitPrint(node, arguments, state)
@@ -2682,7 +3716,7 @@ fn optionalPlainValue(value: CValue) -> CValue {
 }
 
 fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
-  if value.ty.isNil {
+  if value.isVoid or value.ty.isNil {
     emitLine(state, "lox_print_nil();")
     return
   }
@@ -2722,6 +3756,10 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
   }
   if value.ty.cName == "LoxBytes *" {
     emitLine(state, "lox_print_bytes(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxClosure *" {
+    emitLine(state, "lox_print_function(${value.text});")
     return
   }
   if value.ty.cName == "LoxRange *" {
@@ -2798,6 +3836,7 @@ fn canStr(value: CValue) -> Bool {
     value.ty.kind == "bool" or
     value.ty.kind == "string" or
     value.ty.kind == "bytes" or
+    value.ty.kind == "fn" or
     value.ty.kind == "list" or
     value.ty.kind == "map" or
     value.ty.kind == "tuple" or

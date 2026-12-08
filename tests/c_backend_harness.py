@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness de verificação do compilador F4, S2/S3 (ADR-0171 §8).
+"""Harness de verificação do compilador F4, S2-S4b (ADR-0171 §8).
 
 O harness é o substituto do verificador do LLVM: ele classifica o corpus inteiro e, para
 cada caso que o compilador aceita, compara o binário C com o oráculo tree-walk nos três
@@ -31,9 +31,9 @@ CASES: tuple[Path, ...] = tuple(sorted((ROOT / "tests" / "cases").rglob("*.lx"))
 DIFFERENTIAL: tuple[Path, ...] = tuple(
     sorted({ROOT / case for level in LEVELS.values() for case in level})
 )
-# Registro dos construtos do emissor (ADR-0171, ladder de 31): 17 da S2 + 4 da S3.
-# O fixture marca cada um com `# construct: <nome>`; a contagem do ledger é derivada do
-# fixture, nunca fixa.
+# Registro dos construtos do emissor (ADR-0171, ladder de 31): 17 da S2 + 4 da S3 +
+# 4 da S4a + `functions` da S4b. O fixture marca cada um com `# construct: <nome>`; a
+# contagem do ledger é derivada do fixture, nunca fixa.
 CONSTRUCTS: tuple[str, ...] = (
     "module",
     "global",
@@ -60,6 +60,7 @@ CONSTRUCTS: tuple[str, ...] = (
     "index",
     "method-call",
     "for-in",
+    "functions",
 )
 CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
