@@ -1462,7 +1462,7 @@ fn createCtorFunction(state: EmitState, name: String, id: Int, init: Any) -> CFu
       index = index + 1
     }
   }
-  val cf = CFunction("ctor${id}", instanceType(name), paramsText)
+  val cf = CFunction("ctor${id}", instanceType(name), paramsText, true)
   state.module.functions.push(cf)
   return cf
 }

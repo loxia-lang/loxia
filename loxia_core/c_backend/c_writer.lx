@@ -101,7 +101,7 @@ fn render(module: CModule) -> String {
   }
   for function in module.functions {
     if function.name != "main" {
-      lines.push("static ${function.ret.cName} ${function.name}(${function.params});")
+      lines.push("static ${unusedAttribute(function)}${function.ret.cName} ${function.name}(${function.params});")
     }
   }
   for function in module.functions {
@@ -110,8 +110,15 @@ fn render(module: CModule) -> String {
   return join(lines, "\n") + "\n"
 }
 
+fn unusedAttribute(function: CFunction) -> String {
+  if function.unused and function.name != "main" {
+    return "__attribute__((unused)) "
+  }
+  return ""
+}
+
 fn renderFunction(lines: List[String], function: CFunction) -> Nil {
-  var prefix = "static ${function.ret.cName}"
+  var prefix = "static ${unusedAttribute(function)}${function.ret.cName}"
   if function.name == "main" {
     prefix = "int"
   }
