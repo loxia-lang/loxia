@@ -258,7 +258,7 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-07 (`make c-measure`, ledger S4c):
+Measured on 2026-12-08 (`make c-measure SLICE=S4c`, ledger S4c):
 
 | Cases | Count |
 | --- | --- |

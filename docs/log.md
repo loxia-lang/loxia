@@ -2508,7 +2508,7 @@ cada achado. Corrigidos no mesmo PR, com regressão:
   [#438](https://github.com/loxia-lang/loxia/issues/438), referenciada na tabela de
   bloqueados de `docs/tech/f4-emissor.md`.
 
-## 2026-12-07 — F4/S4c, #438 e #439 (PR #440)
+## 2026-12-07/08 — F4/S4c, #438 e #439 (PR #440)
 
 Fatia **S4c** ([#435](https://github.com/loxia-lang/loxia/issues/435)) e o fix correlato
 de `and`/`or` ([#438](https://github.com/loxia-lang/loxia/issues/438)): monomorfização de
