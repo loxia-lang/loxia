@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Regressão: `print`/`str`/`??` de `Enum?`/`Classe?` no emissor C.
+#
+# `optionalPlainValue` derivava o tipo "presente" só de `plainType`, que não conhece
+# tipo nominal: o ramo presente de `T?` recebia um `CType` inválido e o emissor estourava
+# com R1011 num programa check-limpo (I4). Não é caso golden.
+enum E { A(Int) }
+
+class P {
+  val x: Int = 2
+}
+
+fn maybe(n: Int) -> E? {
+  if n > 0 {
+    return E.A(n)
+  }
+  return nil
+}
+
+fn point(b: Bool) -> P? {
+  if b {
+    return P()
+  }
+  return nil
+}
+
+print("${maybe(1)}")
+print("${maybe(0)}")
+print(maybe(0) ?? E.A(9))
+print(point(true))
+print(point(false) ?? point(true))

@@ -438,7 +438,11 @@ LoxStr *string_from_bytes(const char *data, size_t length,
                                  int64_t code_points) {
     LoxStr *result = lox_alloc(sizeof(LoxStr) + length + 1);
     char *copy = (char *)(result + 1);
-    memcpy(copy, data, length);
+    /* A zero-length string may carry a NULL source (empty `Bytes`): `memcpy` with a
+     * NULL pointer is undefined behaviour even for zero bytes. */
+    if (length > 0) {
+        memcpy(copy, data, length);
+    }
     copy[length] = '\0';
     result->byte_len = (int64_t)length;
     result->cp_len = code_points;

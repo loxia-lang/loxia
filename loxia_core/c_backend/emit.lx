@@ -12,7 +12,7 @@ import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, classObjectType, floatType, fnType, fnTypeOf, functionSlotType, instanceType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, classObjectType, enumObjectType, enumType, floatType, fnType, fnTypeOf, functionSlotType, instanceType, interfaceType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
 from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
 from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
@@ -287,6 +287,42 @@ class ClassInfo {
   }
 }
 
+# Variante de enum: nome estável + tipos THIR do payload (genéricos são apagados no
+# runtime: o payload é sempre um `LoxValue`).
+class EnumVariantInfo {
+  val name: String
+  val payload: List[Any]
+
+  fn init(name: String, payload: List[Any]) {
+    this.name = name
+    this.payload = payload
+  }
+}
+
+# Enum pré-declarado: id determinístico (usuário 1.. na ordem de declaração, `Result` 0,
+# `BytesError` -1), nome canônico (identidade) e nome de display (`Enum.Variante`).
+class EnumInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val typeParams: List[String]
+  val variants: List[EnumVariantInfo]
+
+  fn init(
+    name: String,
+    display: String,
+    id: Int,
+    typeParams: List[String],
+    variants: List[EnumVariantInfo],
+  ) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.typeParams = typeParams
+    this.variants = variants
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
@@ -315,6 +351,10 @@ class EmitState {
   # o mapa `C:Nome`/`E:Nome`/`J:Nome` -> id determinístico usado no texto de `is`/`as`.
   val classes: Map[String, Any]
   val classByDecl: Map[Int, Any]
+  # Enums (S5c) por nome canônico: `Result` (id 0) e `BytesError` (id -1) sempre, os de
+  # usuário pré-declarados em ordem de fonte com id 1... `nominalIds["E:Nome"]` dá o
+  # `E<id>` do texto de `is`/`as`.
+  val enums: Map[String, Any]
   val nominalIds: Map[String, Any]
   # Id provisório da classe local em construção: a assinatura do `init` cita o próprio
   # `C<id>` antes de o escopo receber o layout pronto.
@@ -375,6 +415,7 @@ class EmitState {
     this.slotFunctions = {}
     this.classes = {}
     this.classByDecl = {}
+    this.enums = {}
     this.nominalIds = {}
     this.pendingNominal = {}
     this.localClassNames = {}
@@ -617,14 +658,90 @@ fn hasTypeVar(ty: Any) -> Bool {
   return false
 }
 
-# Mapeamento de tipo do emissor: aplica a substituição corrente e então a representação
-# publicada pelo checker (I4). `nil` continua sendo "fora do subset".
+# A anotação de um enum chega como `class` no THIR (o parser não distingue nome de
+# classe de nome de enum); a representação publicada pelo uso já é `enum`. Reescreve o
+# nó de tipo (recursivamente) para `enum` quando o nome está registrado, sem tocar em
+# classes de verdade. Determinístico: só o objeto do tipo muda.
+fn aliasEnumType(state: EmitState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if state.enums.has(name) {
+      val copy = copyAnyMap(map)
+      copy["k"] = "enum"
+      return copy
+    }
+    return map
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = aliasEnumType(state, field(map, "element"))
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = aliasEnumType(state, field(map, "key"))
+    copy["value"] = aliasEnumType(state, field(map, "value"))
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(aliasEnumType(state, item))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(aliasEnumType(state, member))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(aliasEnumType(state, param))
+    }
+    copy["params"] = params
+    copy["ret"] = aliasEnumType(state, field(map, "ret"))
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = aliasEnumType(state, field(map, "fn"))
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(aliasEnumType(state, arg))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
+# Mapeamento de tipo do emissor: aplica a substituição corrente, resolve a anotação de
+# enum e então a representação publicada pelo checker (I4). `nil` continua sendo "fora
+# do subset".
 fn mapCType(state: EmitState, ty: Any) -> CType? {
-  return cTypeOf(resolveType(ty, state.typeSubst))
+  return cTypeOf(aliasEnumType(state, resolveType(ty, state.typeSubst)))
 }
 
 fn mapCTypeText(state: EmitState, ty: Any) -> String? {
-  return typeTextIds(resolveType(ty, state.typeSubst), nominalTextMap(state))
+  return typeTextIds(aliasEnumType(state, resolveType(ty, state.typeSubst)), nominalTextMap(state))
 }
 
 fn mapCTypeName(state: EmitState, ty: Any) -> String {
@@ -1243,7 +1360,9 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
     }
   }
   # Classes de topo antes de qualquer corpo: ids/`C<id>` e o slot global da classe
-  # precisam existir quando uma função declarada antes da classe é emitida.
+  # precisam existir quando uma função declarada antes da classe é emitida. Enums antes
+  # disso: o id/`E<id>` e os payloads são citados por assinaturas e corpos.
+  predeclareEnums(state, root)
   predeclareClasses(state, root)
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
   for statement in nodeList(root, "statements") {
@@ -1311,6 +1430,244 @@ fn nominalTextMap(state: EmitState) -> Map[String, Any] {
     merged[key] = state.pendingNominal[key]
   }
   return merged
+}
+
+# --- enums (S5c) --------------------------------------------------------------
+
+fn enumLayout(state: EmitState, name: String) -> EnumInfo? {
+  if not state.enums.has(name) {
+    return nil
+  }
+  return state.enums[name] as EnumInfo
+}
+
+fn enumVariant(info: EnumInfo, name: String) -> EnumVariantInfo? {
+  for variant in info.variants {
+    if variant.name == name {
+      return variant
+    }
+  }
+  return nil
+}
+
+# Tipo THIR do payload, com os parâmetros de tipo do enum substituídos pelo uso
+# (`Result[Int, String]` => `Ok` carrega `Int`). Um `TyVar` ainda não resolvido vira
+# `Any` (caixa), nunca uma representação inventada; `Nil` não tem representação.
+fn enumHasTypeParam(info: EnumInfo, name: String) -> Bool {
+  for param in info.typeParams {
+    if param == name {
+      return true
+    }
+  }
+  return false
+}
+
+# O payload cita um parâmetro de tipo do enum que o uso não resolveu? A anotação do
+# payload chega como `class` (o parser não distingue `T` de um nome de classe), então a
+# checagem olha o nome, não o `k`. Sem tipo concreto a representação é a caixa `Any`.
+fn enumPayloadUnresolved(info: EnumInfo, ty: Any, subst: Map[String, Any]) -> Bool {
+  if not (ty is Map[String, Any]) {
+    return false
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "var" or (kind == "class" and len(nodeList(map, "args")) == 0) {
+    val name = textField(field(map, "name"))
+    return enumHasTypeParam(info, name) and not subst.has(name)
+  }
+  if kind == "list" {
+    return enumPayloadUnresolved(info, field(map, "element"), subst)
+  }
+  if kind == "map" {
+    return enumPayloadUnresolved(info, field(map, "key"), subst) or
+      enumPayloadUnresolved(info, field(map, "value"), subst)
+  }
+  if kind == "tuple" {
+    for item in nodeList(map, "items") {
+      if enumPayloadUnresolved(info, item, subst) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "union" {
+    for member in nodeList(map, "members") {
+      if enumPayloadUnresolved(info, member, subst) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" {
+    for param in nodeList(map, "params") {
+      if enumPayloadUnresolved(info, param, subst) {
+        return true
+      }
+    }
+    return enumPayloadUnresolved(info, field(map, "ret"), subst)
+  }
+  if kind == "class" or kind == "enum" {
+    for arg in nodeList(map, "args") {
+      if enumPayloadUnresolved(info, arg, subst) {
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+fn enumPayloadType(state: EmitState, info: EnumInfo, enumTy: Any, payloadTy: Any) -> CType {
+  val subst = copyAnyMap(state.typeSubst)
+  val args = nodeList(enumTy, "args")
+  var index = 0
+  while index < len(info.typeParams) and index < len(args) {
+    val param = info.typeParams[index]
+    val arg = resolveType(args[index], state.typeSubst)
+    var unresolved = false
+    if kindOf(arg) == "var" and textField(field(arg, "name")) == param {
+      unresolved = true
+    }
+    if not unresolved {
+      subst[param] = arg
+    }
+    index = index + 1
+  }
+  if enumPayloadUnresolved(info, payloadTy, subst) {
+    return anyType()
+  }
+  val resolved = aliasEnumType(state, resolveType(payloadTy, subst))
+  val mapped = cTypeOf(resolved)
+  if mapped == nil {
+    return anyType()
+  }
+  return mapped as CType
+}
+
+fn enumVariantPayload(
+  state: EmitState,
+  info: EnumInfo,
+  variant: EnumVariantInfo,
+  enumTy: Any,
+) -> List[CType] {
+  val result: List[CType] = []
+  for payloadTy in variant.payload {
+    result.push(enumPayloadType(state, info, enumTy, payloadTy))
+  }
+  return result
+}
+
+# `Enum.Variante` com payload como *valor* é a mesma recusa do lowering Python
+# (`_enum_get`): o construtor só existe na chamada imediata.
+fn enumVariantValueNode(node: Any) -> Map[String, Any] {
+  val site: Map[String, Any] = { "span": field(node, "name_span") }
+  return site
+}
+
+fn emitEnumNew(state: EmitState, info: EnumInfo, variant: EnumVariantInfo, count: Int) -> String {
+  val pointer = newTemp(state, enumType(info.name))
+  emitLine(
+    state,
+    "${pointer} = lox_enum_new(${intLiteral(info.id)}, ${cLiteral(info.display)}, ${cLiteral(variant.name)}, INT64_C(${count}));",
+  )
+  return pointer
+}
+
+# `Enum.Variante` sem payload: constrói o valor no ponto do uso (o enum object não tem
+# representação em runtime, igual ao `_enum_decl` no-op do lowering Python).
+fn emitEnumVariantGet(node: Any, state: EmitState) -> CValue {
+  val enumName = textField(field(field(field(node, "receiver"), "ty"), "name"))
+  val found = enumLayout(state, enumName)
+  if found == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val info = found as EnumInfo
+  val variant = enumVariant(info, textField(field(node, "name")))
+  if variant == nil {
+    refuseWith(state, enumVariantValueNode(node), "not supported by the backend yet.")
+    return CValue(nilType(), "0", false)
+  }
+  if len((variant as EnumVariantInfo).payload) > 0 {
+    refuseWith(state, enumVariantValueNode(node), "not supported by the backend yet.")
+    return CValue(nilType(), "0", false)
+  }
+  val pointer = emitEnumNew(state, info, variant as EnumVariantInfo, 0)
+  return CValue(enumType(info.name), pointer, false)
+}
+
+# `Enum.Variante(args)`: aridade exata da variante (R1005 no parêntese), payload
+# coagido/boxeado como no tree e gravado por `lox_enum_set` depois de avaliar tudo.
+fn emitEnumConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
+  val enumName = textField(field(field(field(callee, "receiver"), "ty"), "name"))
+  val found = enumLayout(state, enumName)
+  if found == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val info = found as EnumInfo
+  val variantName = textField(field(callee, "name"))
+  val foundVariant = enumVariant(info, variantName)
+  if foundVariant == nil {
+    refuse(state.diagnostics, callee)
+    return CValue(nilType(), "0", false)
+  }
+  val variant = foundVariant as EnumVariantInfo
+  val arguments = nodeList(node, "arguments")
+  if len(arguments) != len(variant.payload) {
+    poisonAt(
+      state,
+      parenSite(node),
+      "R1005",
+      arityMessage(len(variant.payload), len(variant.payload), len(arguments)),
+    )
+    return CValue(enumType(info.name), "NULL", false)
+  }
+  var enumTy = resolveType(field(node, "ty"), state.typeSubst)
+  if kindOf(enumTy) != "enum" {
+    enumTy = resolveType(field(field(callee, "ty"), "ret"), state.typeSubst)
+  }
+  if kindOf(enumTy) != "enum" {
+    # Variante de enum genérico: o `TGet` publica `generic_fn`, e o tipo de uso está no
+    # `fn.ret` (`Box[T]`); os argumentos do enum continuam vindo daí.
+    enumTy = resolveType(field(field(field(callee, "ty"), "fn"), "ret"), state.typeSubst)
+  }
+  if kindOf(enumTy) != "enum" {
+    enumTy = { "k": "enum", "name": info.name, "args": [] }
+  }
+  val descs = enumVariantPayload(state, info, variant, enumTy)
+  val values: List[CValue] = []
+  var index = 0
+  for argument in arguments {
+    var value = emitExpr(argument, state)
+    if index < len(descs) {
+      value = coerce(value, descs[index], argument, state)
+    }
+    values.push(value)
+    index = index + 1
+  }
+  val pointer = emitEnumNew(state, info, variant, len(values))
+  index = 0
+  for value in values {
+    val boxed = boxToTemp(value, state)
+    emitLine(
+      state,
+      "lox_enum_set(${pointer}, INT64_C(${index}), (${boxed}).tag, (${boxed}).payload);",
+    )
+    index = index + 1
+  }
+  return CValue(enumType(info.name), pointer, false)
+}
+
+# `TEnumDecl`: o layout já foi pré-declarado; a declaração não aloca nada em runtime
+# (o enum object só existe como namespace estático de variantes).
+fn emitEnumDecl(stmt: Any, state: EmitState) -> Nil {
+  val enumNode = field(stmt, "enum")
+  val name = textField(field(enumNode, "name"))
+  val info = enumLayout(state, name)
+  if info == nil {
+    internal(state.diagnostics, "enum '${name}' was not predeclared")
+  }
 }
 
 # Layout de um valor estático: a classe global de mesmo nome vence (o slot do lowering
@@ -1559,6 +1916,56 @@ fn buildClassLayout(
     field(klass, "span"),
     local,
   )
+}
+
+# Pré-declaração: `Result` (id 0) e `BytesError` (id -1) são embutidos e sempre existem;
+# os enums de usuário entram em ordem de fonte com id 1... (identidade determinística).
+# O enum de usuário genérico também ganha id: o runtime apaga os argumentos de tipo, então
+# todas as instanciações compartilham a mesma identidade, como o `key` do tree.
+fn predeclareEnums(state: EmitState, root: Map[String, Any]) -> Nil {
+  val okPayload: List[Any] = [{ "k": "var", "name": "T", "id": -1, "bounds": [] }]
+  val errPayload: List[Any] = [{ "k": "var", "name": "E", "id": -2, "bounds": [] }]
+  val resultVariants: List[EnumVariantInfo] = [
+    EnumVariantInfo("Ok", okPayload),
+    EnumVariantInfo("Err", errPayload),
+  ]
+  val result = EnumInfo("Result", "Result", 0, ["T", "E"], resultVariants)
+  state.enums["Result"] = result
+  state.nominalIds["E:Result"] = 0
+  val stringTy: List[Any] = [{ "k": "prim", "name": "String" }]
+  val bytesErrorVariants: List[EnumVariantInfo] = [
+    EnumVariantInfo("InvalidHex", stringTy),
+    EnumVariantInfo("InvalidBase64", stringTy),
+    EnumVariantInfo("InvalidUtf8", stringTy),
+  ]
+  val bytesError = EnumInfo("BytesError", "BytesError", -1, [], bytesErrorVariants)
+  state.enums["BytesError"] = bytesError
+  state.nominalIds["E:BytesError"] = -1
+  var nextId = 1
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TEnumDecl" {
+      continue
+    }
+    val enumNode = field(statement, "enum")
+    val name = textField(field(enumNode, "name"))
+    val variants: List[EnumVariantInfo] = []
+    for variantNode in nodeList(enumNode, "variants") {
+      variants.push(
+        EnumVariantInfo(textField(field(variantNode, "name")), nodeList(variantNode, "payload")),
+      )
+    }
+    val typeParams: List[String] = []
+    for param in nodeList(enumNode, "type_params") {
+      typeParams.push(textField(param))
+    }
+    var display = textField(field(enumNode, "display_name"))
+    if len(display) == 0 {
+      display = name
+    }
+    state.enums[name] = EnumInfo(name, display, nextId, typeParams, variants)
+    state.nominalIds["E:${name}"] = nextId
+    nextId = nextId + 1
+  }
 }
 
 # Pré-declaração: ids e slots de **todas** as classes de topo primeiro (um método pode
@@ -2705,9 +3112,10 @@ fn emitFunctionBody(
     state,
     "lox_stack_enter(${cLiteral(info.display)}, ${cLiteral(file)}, ${site.line}, ${column});",
   )
-  if len(nodeList(fnNode, "captures")) == 0 {
-    info.cf.uses.push("env")
-  }
+  # `env` é o primeiro parâmetro C de toda função e pode não ser lido (sem capturas, ou
+  # captura só de `Nil`, que não tem representação): sob `-Werror=unused-parameter` ele
+  # precisa de um uso real mesmo assim.
+  info.cf.uses.push("env")
   var captureIndex = 0
   for capture in nodeList(fnNode, "captures") {
     val id = intField(field(capture, "decl"))
@@ -3753,7 +4161,7 @@ fn emitOptionalCall(
   return CValue(resultType, result, false)
 }
 
-# --- match (S4b: literais e wildcard) ----------------------------------------
+# --- match (S4b: literais/wildcard; S5c: variantes de enum) ------------------
 
 # Comparação estrita pelo tag, como o tree (`literalMatches` não promove Int/Float).
 fn literalCondition(value: Any, boxed: String, node: Any, state: EmitState) -> String {
@@ -3778,14 +4186,112 @@ fn literalCondition(value: Any, boxed: String, node: Any, state: EmitState) -> S
   return "(0)"
 }
 
+# Padrão de variante: identidade do enum (id determinístico, seguro contra dois enums com
+# a mesma variante) + nome estável da variante. Estrito por tag: sem promoção, e um
+# não-enum nunca casa (o checker já exige um enum como scrutinee).
+fn variantCondition(info: EnumInfo, pattern: Any, boxed: String, state: EmitState) -> String {
+  val variant = enumVariant(info, textField(field(pattern, "variant")))
+  if variant == nil {
+    refuse(state.diagnostics, pattern)
+    return "(0)"
+  }
+  return "((${boxed}).tag == LOX_TAG_ENUM && ((const LoxEnumValue *)(intptr_t)(${boxed}).payload)->enum_id == ${intLiteral(info.id)} && lox_enum_variant_index((const void *)(intptr_t)(${boxed}).payload, ${cLiteral((variant as EnumVariantInfo).name)}) != 0)"
+}
+
+# Bindings do payload no início do bloco do arm: slot (ou célula, quando um aninhado
+# captura) com o tipo do payload resolvido pelo uso. `Nil` não tem representação: fica um
+# slot dummy lido como `nil`; um payload sem tipo concreto fica em `Any`.
+fn emitVariantBindings(
+  pattern: Any,
+  info: EnumInfo,
+  enumTy: Any,
+  boxed: String,
+  state: EmitState,
+) -> Nil {
+  val found = enumVariant(info, textField(field(pattern, "variant")))
+  if found == nil {
+    refuse(state.diagnostics, pattern)
+    return
+  }
+  val descs = enumVariantPayload(state, info, found as EnumVariantInfo, enumTy)
+  var index = 0
+  for binding in nodeList(pattern, "bindings") {
+    val id = intField(binding)
+    val decl = declOf(state, id)
+    val cell = boolField(field(decl, "cell"))
+    val site = siteOf(decl)
+    var desc = anyType()
+    if index < len(descs) {
+      desc = descs[index]
+    }
+    var value = CValue(nilType(), "0", false)
+    if not desc.isNil {
+      val raw = newTemp(state, anyType())
+      emitLine(
+        state,
+        "${raw} = lox_enum_payload((const void *)(intptr_t)(${boxed}).payload, INT64_C(${index}), ${site.line}, ${site.column});",
+      )
+      value = unboxValue(CValue(anyType(), raw, false), desc, decl, state)
+    }
+    val slot = declareSlot(state, desc, id, false, false, cell)
+    if cell {
+      emitLine(state, "${slot.name} = lox_alloc_cell();")
+    }
+    emitLine(state, slotStore(slot, value.text))
+    index = index + 1
+  }
+}
+
 fn emitMatch(node: Any, state: EmitState) -> CValue {
   val repr = requireRepresentation(state, node)
-  val scrutinee = emitExpr(field(node, "scrutinee"), state)
+  val scrutineeNode = field(node, "scrutinee")
+  val scrutinee = emitExpr(scrutineeNode, state)
   if scrutinee.ty.kind == "float" or scrutinee.ty.kind == "fn" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val boxed = boxToTemp(scrutinee, state)
+  var hasVariant = false
+  var needsBox = false
+  for arm in nodeList(node, "arms") {
+    val armKind = kindOf(field(arm, "pattern"))
+    if armKind == "TVariantPattern" {
+      hasVariant = true
+    }
+    if armKind == "TVariantPattern" or armKind == "TLiteralPattern" {
+      needsBox = true
+    }
+  }
+  # O tipo estático do scrutinee decide o enum e os payloads (o checker garante que o
+  # padrão pertence a esse enum e que o match é exaustivo).
+  var enumInfo: Any = nil
+  var enumTy: Any = nil
+  if hasVariant {
+    var scrutineeTy = resolveType(field(scrutineeNode, "storage_ty"), state.typeSubst)
+    scrutineeTy = aliasEnumType(state, scrutineeTy)
+    if kindOf(scrutineeTy) != "enum" {
+      scrutineeTy = resolveType(field(scrutineeNode, "ty"), state.typeSubst)
+      scrutineeTy = aliasEnumType(state, scrutineeTy)
+    }
+    if kindOf(scrutineeTy) != "enum" {
+      refuse(state.diagnostics, scrutineeNode)
+      return CValue(nilType(), "0", false)
+    }
+    val found = enumLayout(state, textField(field(scrutineeTy, "name")))
+    if found == nil {
+      refuse(state.diagnostics, scrutineeNode)
+      return CValue(nilType(), "0", false)
+    }
+    enumInfo = found
+    enumTy = scrutineeTy
+  }
+  # Só literais/variantes leem a caixa; um `match` só com `_` avalia o scrutinee pelos
+  # efeitos e não pode deixar um `LoxValue` set-but-unused sob as flags estritas.
+  var boxed = ""
+  if needsBox {
+    boxed = boxToTemp(scrutinee, state)
+  } else {
+    emitLine(state, "(void)(${scrutinee.text});")
+  }
   val result = newTemp(state, repr)
   val endLabel = newLabel(state)
   for arm in nodeList(node, "arms") {
@@ -3794,8 +4300,11 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
     var condition = "1"
     if patternKind == "TLiteralPattern" {
       condition = literalCondition(field(pattern, "value"), boxed, pattern, state)
+    } elif patternKind == "TVariantPattern" {
+      condition = variantCondition(enumInfo as EnumInfo, pattern, boxed, state)
     } elif patternKind != "TWildcardPattern" {
-      # Padrões de enum/classe são S5.
+      # O THIR v1 só publica literal/wildcard/variante; qualquer outro é recusa
+      # defensiva, nunca um "quase certo".
       refuse(state.diagnostics, pattern)
       return CValue(nilType(), "0", false)
     }
@@ -3807,6 +4316,9 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
       terminate(state.current, "if (${condition}) goto ${bodyLabel}; goto ${nextLabel};")
     }
     newBlock(state, bodyLabel)
+    if patternKind == "TVariantPattern" {
+      emitVariantBindings(pattern, enumInfo as EnumInfo, enumTy, boxed, state)
+    }
     val value = coerce(emitExpr(field(arm, "body"), state), repr, arm, state)
     emitLine(state, "${result} = ${value.text};")
     if not state.current.terminated {
@@ -3845,6 +4357,10 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   }
   if kind == "TClassDecl" {
     emitClassDecl(stmt, state, isGlobal)
+    return
+  }
+  if kind == "TEnumDecl" {
+    emitEnumDecl(stmt, state)
     return
   }
   if kind == "TReturn" {
@@ -4598,6 +5114,11 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
     return emitSuper(node, state)
   }
   if kind == "TGet" {
+    # O enum object não tem valor em runtime: `Enum.Variante` é resolvido pelo nome,
+    # nunca por um slot (o binding do enum não é lido).
+    if kindOf(field(field(node, "receiver"), "ty")) == "enum_object" {
+      return emitEnumVariantGet(node, state)
+    }
     val receiver = emitExpr(field(node, "receiver"), state)
     return emitInstanceGet(node, receiver, state)
   }
@@ -4806,6 +5327,12 @@ fn emitInterp(node: Any, state: EmitState) -> CValue {
 }
 
 fn emitVar(node: Any, state: EmitState) -> CValue {
+  if kindOf(field(node, "ty")) == "enum_object" {
+    # O enum object como valor (`val e = Cor`) é a mesma recusa declarada do lowering
+    # Python (`Enum object as value`); `Cor.Verde` continua resolvido pelo nome.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   val ref = field(node, "ref")
   val storage = textField(field(ref, "storage"))
   if storage != "GLOBAL" and storage != "LOCAL" and storage != "CAPTURE" {
@@ -5758,7 +6285,7 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
     emitLine(state, "${value} = (LoxBytes *)lox_bytes_new(INT64_C(0));")
     return CValue(bytesType(), value, false)
   }
-  if name == "fromText" or name == "fromHex" or name == "fromBase64" {
+  if name == "fromText" {
     if len(arguments) != 1 {
       arityPanic(state, node, 1, len(arguments))
       return CValue(bytesType(), "NULL", false)
@@ -5768,16 +6295,29 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
     }
-    var function = "lox_bytes_from_text"
-    if name == "fromHex" {
-      function = "lox_bytes_from_hex"
+    val value = newTemp(state, bytesType())
+    emitLine(state, "${value} = (LoxBytes *)lox_bytes_from_text(${text.text});")
+    return CValue(bytesType(), value, false)
+  }
+  if name == "fromHex" or name == "fromBase64" {
+    if len(arguments) != 1 {
+      arityPanic(state, node, 1, len(arguments))
+      return CValue(nilType(), "0", false)
     }
+    val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if text.ty.cName != "LoxStr *" {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    var function = "lox_bytes_from_hex"
     if name == "fromBase64" {
       function = "lox_bytes_from_base64"
     }
-    val value = newTemp(state, bytesType())
-    emitLine(state, "${value} = (LoxBytes *)${function}(${text.text});")
-    return CValue(bytesType(), value, false)
+    # `fromHex`/`fromBase64` devolvem `Result[Bytes, BytesError]` (enum).
+    val target = requireType(state, node)
+    val value = newTemp(state, target)
+    emitLine(state, "${value} = (void *)${function}(${text.text});")
+    return CValue(target, value, false)
   }
   if name == "fromList" {
     if len(arguments) != 1 {
@@ -6120,15 +6660,33 @@ fn emitMethodDispatch(
     }
   }
   if receiver.ty.kind == "bytes" {
-    if name == "toHex" or name == "toText" or name == "toBase64" {
+    if name == "concat" {
+      if len(arguments) != 1 {
+        arityPanic(state, node, 1, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      val other = coerce(emitExpr(arguments[0], state), bytesType(), arguments[0], state)
+      val value = newTemp(state, bytesType())
+      emitLine(state, "${value} = (LoxBytes *)lox_bytes_concat(${receiver.text}, ${other.text});")
+      return CValue(bytesType(), value, false)
+    }
+    if name == "toText" {
+      if len(arguments) != 0 {
+        arityPanic(state, node, 0, len(arguments))
+        return CValue(nilType(), "0", false)
+      }
+      # `toText` devolve `Result[String, BytesError]` (enum), não `String`.
+      val target = requireType(state, node)
+      val value = newTemp(state, target)
+      emitLine(state, "${value} = (void *)lox_bytes_to_text(${receiver.text});")
+      return CValue(target, value, false)
+    }
+    if name == "toHex" or name == "toBase64" {
       if len(arguments) != 0 {
         arityPanic(state, node, 0, len(arguments))
         return CValue(nilType(), "0", false)
       }
       var function = "lox_bytes_to_hex"
-      if name == "toText" {
-        function = "lox_bytes_to_text"
-      }
       if name == "toBase64" {
         function = "lox_bytes_to_base64"
       }
@@ -6167,6 +6725,10 @@ fn emitMethodDispatch(
 fn emitCall(node: Any, state: EmitState) -> CValue {
   val callee = field(node, "callee")
   if kindOf(callee) == "TGet" {
+    if kindOf(field(field(callee, "receiver"), "ty")) == "enum_object" {
+      # `Enum.Variante(args)`: construção com payload, antes do dispatch de método.
+      return emitEnumConstruction(node, callee, state)
+    }
     if isBytesNamespace(callee) {
       return emitBytesStatic(node, callee, state)
     }
@@ -6268,8 +6830,34 @@ fn emitRangeCall(node: Any, arguments: List[Any], state: EmitState) -> CValue {
   return CValue(rangeType(), pointer, false)
 }
 
+# Tipo "presente" de um ponteiro nominal: a representação é o mesmo `void *`, mas o
+# `kind`/`nominal` precisam sobreviver ao print/str de um `T?` (instância, classe,
+# interface ou enum).
+fn plainNominalType(ty: CType) -> CType? {
+  if ty.kind == "instance" {
+    return instanceType(ty.nominal)
+  }
+  if ty.kind == "class" {
+    return classObjectType(ty.nominal)
+  }
+  if ty.kind == "interface" {
+    return interfaceType(ty.nominal)
+  }
+  if ty.kind == "enum" {
+    return enumType(ty.nominal)
+  }
+  if ty.kind == "enum_object" {
+    return enumObjectType(ty.nominal)
+  }
+  return nil
+}
+
 fn optionalPlainValue(value: CValue) -> CValue {
   if isPointerKind(value.ty.kind) {
+    val nominal = plainNominalType(value.ty)
+    if nominal != nil {
+      return CValue(nominal as CType, value.text, false)
+    }
     val plain = plainType(value.ty.kind)
     return CValue(plain as CType, value.text, false)
   }

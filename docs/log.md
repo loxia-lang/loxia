@@ -2627,3 +2627,40 @@ emitidos sobre a S5a.
   fixture/ledger e a documentação da fatia, sem mudar a especificação da linguagem, a
   stdlib, o runtime ou o THIR. `docs/decisoes.md` e `docs/tech/f4-emissor.md` aparecem
   como pendentes porque foram editados sem commit ainda; o commit da S5b os fecha.
+
+## 2026-12-08 — S5c: enums, `Result` e `match` de variante
+
+Intervalo: `ed30ae1..HEAD` (F4/S5c, [#445](https://github.com/loxia-lang/loxia/issues/445)).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S5c, modelo de enums (ids 0/-1/1..,
+  `TEnumDecl` no-op, construção/`lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` por
+  id da variante com bindings, `is`/`as` `E<id>`, anotação `class`→`enum`), tabela de nós
+  por fatia, fixture (28 construtos), casos bloqueados (`bytes_result` por S6,
+  `any_slot_match_enum` por #388) e medição (322/436 = 218 emitidos + 104 de front-end,
+  28/31).
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08, S5c): registro/ids,
+  declaração no-op e enum object como valor recusado, construção/aridade/payload,
+  reescrita da anotação, `match` de variante, valor/`is`/`as` e bloqueios declarados.
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S5c, medição e o PR da S5b como entregue.
+- `CHANGELOG.md` — **updated**: enums/`Result`/`match` de variante no `--emit=c`.
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S5c e fixture de 28
+  construtos.
+- `tests/c_backend/constructs.lx` — **updated**: enum de usuário com payload, enum
+  genérico recursivo, `Result` embutido e `# construct: enums`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S5c` (218 digests).
+- `tests/test_c_backend_harness.py` — **updated**: o ledger espera S5c/28 e as operações
+  de enum aparecem no C do fixture.
+- `runtime/strings.c` — **updated**: guard de `memcpy` com fonte NULL e comprimento zero
+  (string vazia vinda de `Bytes` vazio); sem mudança de ABI.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
+  candidatos vêm de commits anteriores ao intervalo (o freshness lista o último commit da
+  página contra o das `sources:`); a S5c muda só o compilador F4, o fixture/ledger, o
+  guard de `memcpy` com fonte NULL no runtime e a documentação da fatia, sem mudar a
+  especificação da linguagem, a stdlib, o THIR ou o comportamento do interpretador. O
+  guard não altera ABI nem mensagem de erro, então `erros.md`/`garantias.md` continuam
+  verdadeiros.
+
+<!-- triaged: ed30ae1 -->

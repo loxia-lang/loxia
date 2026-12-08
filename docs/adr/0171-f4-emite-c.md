@@ -454,6 +454,59 @@ exatamente o que esta decisão preserva.
      `super`/`super_with_this`/`super_in_closure`, `fields_inheritance`, `class_identity*`,
      `class_object_value`, `default_params` e `local_class_*` (5).
 
+- **2026-12-08 — S5c: enums, `Result` e `match` de variante.** A S5c
+  ([#445](https://github.com/loxia-lang/loxia/issues/445)) é a terceira das seis partes da
+  S5 ([#441](https://github.com/loxia-lang/loxia/issues/441)), depois da S5a/S5b, e sobe a
+  **28/31** com o construto `enums`. Decisões:
+  1. **Registro e ids.** `Result` é embutido e **sempre id 0**, `BytesError` é **-1**; o
+     enum de usuário ganha id **1..** na ordem de fonte (inclusive o genérico: o runtime
+     apaga os argumentos de tipo, então todas as instanciações compartilham a identidade,
+     como o `key` do tree). `nominalIds["E:Nome"]` alimenta o texto `E<id>` de `is`/`as`;
+     o id de enum nunca reusa o `C<id>` de classe.
+  2. **Declaração e objeto.** `TEnumDecl` é **no-op** em runtime, como o `_enum_decl` do
+     lowering Python: o enum object não tem valor e `Enum.Variante` é resolvido pelo nome.
+     O enum object como valor (`val e = Cor`) é `E4001`, a mesma recusa da referência —
+     não há ABI nova para um objeto que a lista de aceite não pede.
+  3. **Construção.** `TCall(TGet)` com receptor `enum_object` é interceptado antes do
+     dispatch de método: os argumentos são avaliados da esquerda para a direita e
+     coagidos/boxeados pelo payload resolvido do **uso** (`Result[Int, String]` => `Int`);
+     um `TyVar` ainda não resolvido — inclusive o payload serializado como `class` com o
+     nome de um parâmetro do enum — vira caixa `Any` (sem representação inventada) e `Nil`
+     boxa a tag nil. A aridade é a da variante (`R1005` no parêntese) e o valor é
+     `lox_enum_new(enum_id, display_name, variant_name, count)` + `lox_enum_set` por
+     payload. `Enum.Variante` sem payload constrói `count = 0` no ponto do uso; com payload
+     como valor é `E4001` (a recusa da referência).
+  4. **Anotação.** O THIR publica a anotação `Enum` como `class` (o parser não distingue
+     nome de classe de enum); o mapeamento de representação reescreve esse nó para `enum`
+     (recursivamente em `List`/`Map`/tupla/união/`fn`), então parâmetro, campo, `val` e
+     `is`/`as` chegam à mesma representação `void *`/`E<id>`.
+  5. **`match` de variante.** O scrutinee é avaliado uma vez (boxado só quando um braço lê
+     a caixa) e o braço casa o **id do enum** mais o **nome estável da variante**, estrito
+     por tag (sem promoção); o checker já garante que o padrão pertence ao enum e que o
+     `match` é exaustivo (`E3023`). Os bindings do payload são declarados no início do
+     bloco do braço — célula quando um aninhado captura, slot dummy para `Nil`, caixa
+     `Any` para payload sem tipo concreto — e lidos com `lox_enum_payload`; braços não
+     escolhidos não avaliam; o resultado vai a um temp e cada braço faz `goto` para o join
+     (sem `phi`).
+  6. **Valor.** `LoxEnumValue *`; `print`/`str`/interpolação por `lox_print_enum`/
+     `lox_str_from_enum`, igualdade por `lox_enum_equal` (identidade de enum + variante +
+     payload, nunca identidade de objeto) e `is`/`as` por `lox_type_matches_str` com
+     `R1011` no site do `as`. O ramo presente de um `T?` nominal (`E?`, classe/instância)
+     preserva kind/nome no `print`/`str`/`??` — `plainType` só não bastava e estourava o
+     emissor num programa check-limpo. `Bytes.fromHex`/`fromBase64`/`toText` devolvem o
+     `Result` embutido (`Bytes.concat` também passa a emitir).
+  7. **Bloqueios declarados.** `bytes_result` depende de `is Exception` (classes
+     `Exception`/`RuntimeError` são S6) e `any_slot_match_enum` de `var e: E` começando
+     `nil` (#388, S5f); interfaces (S5d), classes genéricas (S5e), `try`/entry `Result`
+     (S6) e host/std (S7) continuam `E4001` com o site. Sem sintaxe nova, sem THIR v2, sem
+     ABI nova; o runtime só ganhou o guard de `memcpy` com fonte NULL e comprimento zero
+     (string vazia de `Bytes` vazio), sem mudança de layout.
+  8. **Medição.** **322/436 idênticos = 218 emitidos (214 dos 311 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 114 recusas, **28/31**, 0
+     divergências. A S5c adicionou **13 emitidos** sobre a S5b: `enums`, `result*` (4),
+     `match_capture`/`match_literals`, `bytes_core`/`bytes_empty`,
+     `selfhost_ast_enum`/`selfhost_ast_generic_enum`, `any_field_assign` e `std_results`.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.
