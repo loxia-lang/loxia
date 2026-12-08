@@ -77,7 +77,7 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 26
+    assert len(markers) == len(set(markers)) == 27
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -175,7 +175,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 26
+    assert measurement.constructs == 27
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -202,10 +202,10 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S4c"
+    assert latest["slice"] == "S5a"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 26
+    assert latest["constructs"] == 27
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -225,7 +225,7 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c() -> None:
-    result = emit(ROOT / "tests" / "cases" / "classes.lx")
+    result = emit(ROOT / "tests" / "cases" / "exceptions.lx")
 
     assert result.returncode == 65
     assert result.stdout == ""

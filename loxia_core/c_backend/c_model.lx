@@ -84,12 +84,16 @@ class CFunction {
 class CModule {
   val asserts: List[String]
   val strings: List[CString]
+  # Tipos gerados pelo emissor (struct de instância por classe). Ficam depois dos
+  # typedefs de `c_writer` (`LoxOptInt` etc.) e antes das globals.
+  val types: List[String]
   val globals: List[CGlobal]
   val functions: List[CFunction]
 
   fn init(asserts: List[String]) {
     this.asserts = asserts
     this.strings = []
+    this.types = []
     this.globals = []
     this.functions = []
   }

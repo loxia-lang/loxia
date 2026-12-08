@@ -135,8 +135,13 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | S3 | interpolação, ternário, optionais/união/`Any`, `Bytes` (namespace estreito), `R1009`, bordas numéricas | 21 construtos; casos S3-only emitidos; UBSan e `-O0`/`-O2` | entregue (PR #426) |
 | S4a | containers, indexação, métodos de valor, `for-in`, `is`/`as`, destructuring de tupla | 25 construtos; 209/434 idênticos = 105 emitidos + 104 front-end; 0 divergências | entregue (PR #436) |
 | S4b | funções, closures, cells, retorno, `match`, ABI de chamada | 26 construtos; 250/434 idênticos = 146 emitidos + 104 front-end; 0 divergências | entregue (PR #437) |
-| S4c | genéricos, variádicos e spread; `and`/`or` heterogêneo (#438) | casos S4-only polimórficos emitidos; 262/436 idênticos = 158 emitidos + 104 front-end; 26/31; 0 divergências | entregue (PR a abrir) |
-| S5 | classes/vtables, interfaces/enums | 26 construtos (~90%) | a abrir |
+| S4c | genéricos, variádicos e spread; `and`/`or` heterogêneo (#438) | casos S4-only polimórficos emitidos; 262/436 idênticos = 158 emitidos + 104 front-end; 26/31; 0 divergências | entregue (PR #440) |
+| S5a | classes núcleo: campos, `init`, métodos/vtable, `this`, valor de classe, bound method | 27 construtos; 292/436 idênticos = 188 emitidos + 104 front-end; 0 divergências | medição feita, PR a abrir ([#443](https://github.com/loxia-lang/loxia/issues/443)) |
+| S5b | herança, `super`, classes locais | casos de herança/local emitidos; sem marcador novo | a abrir ([#444](https://github.com/loxia-lang/loxia/issues/444), bloqueada pela S5a) |
+| S5c | enums, `Result`/`BytesError`, `match` de variante | 28 construtos; casos de enum/`Result` emitidos | a abrir ([#445](https://github.com/loxia-lang/loxia/issues/445), bloqueada pela S5a) |
+| S5d | interfaces (itab, defaults, `is`/`as` `J<id>`) | 29 construtos; casos de interface emitidos | a abrir ([#446](https://github.com/loxia-lang/loxia/issues/446), bloqueada pela S5a) |
+| S5e | classes genéricas monomorfizadas | casos genéricos emitidos; sem marcador novo | a abrir ([#447](https://github.com/loxia-lang/loxia/issues/447), bloqueada por S5a/S5b/S5d) |
+| S5f | família `#388` (slot tipado que começa `nil`, redeclaração global) | casos `#388` emitidos ou recusa declarada | a abrir ([#448](https://github.com/loxia-lang/loxia/issues/448), bloqueada pela S5a) |
 | S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir |
 | S7 | runtime, GC, `lox_keep`, host calls | coleta forçada verde; 64 MiB; 10 k chamadas | a abrir |
 | S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | a abrir |
@@ -145,6 +150,15 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 A S3 antecipou para **21** os quatro construtos que a escada previa no S4; a contagem de
 S4–S6 precisa de re-baseline na abertura de cada fatia — o indicador é o ledger medido,
 não a linha da tabela.
+
+A **S5** foi dividida em **seis PRs sequenciais** em 2026-12-08
+([#441](https://github.com/loxia-lang/loxia/issues/441)) — classes núcleo, herança/local,
+enums, interfaces, classes genéricas e `#388` — porque um único PR não cabe em review
+convergente e as partes editam o mesmo `emit.lx`. A ordem é a da tabela; cada PR termina com
+`make c-measure SLICE=S5x` (ledger monotônico), **`lox-converge` completo** e PR em inglês
+para `dev` por squash, **sem automerge**. A S5d fecha **29/31**; S5e/S5f adicionam casos
+emitidos sem marcador novo.
+
 
 
 ### Triagem de issues vs freeze (2026-12-02)

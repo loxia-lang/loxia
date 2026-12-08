@@ -358,6 +358,46 @@ exatamente o que esta decisão preserva.
      declarada).
   6. **Medição.** **262/436 idênticos = 158 emitidos (154 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 174 recusas, **26/31**, 0 divergências. A S4c adicionou 12 emitidos: sete casos de genéricos/lambda/local, `variadic_core` e `logical_truthy_left` (novos) e três casos que só precisavam de lambda com parâmetro inferido (`nested_destructure`, `std_lists`, `std_maps`).
 
+- **2026-12-08 — S5a: classes núcleo (descritor, vtable, campos, `init`, `this` e bound
+  method).** A S5a ([#443](https://github.com/loxia-lang/loxia/issues/443)) é a primeira
+  das seis partes da S5 ([#441](https://github.com/loxia-lang/loxia/issues/441)) e sobe a
+  **27/31** construtos. Decisões:
+  1. **Representação.** Cada classe de topo ganha um struct C gerado
+     `{ void *klass; int64_t bitmap; <campos tipados>; }`, com os campos na ordem de
+     declaração e o campo `Any` inline como `LoxValue` (duas palavras, ADR-0145). O valor
+     de instância é `void *` na representação comum; o cast para o struct acontece só no
+     acesso ao campo, então o emissor **nunca calcula offset à mão**. O runtime continua
+     lendo só `klass`/`bitmap` do header (print/str de instância).
+  2. **Descritor, vtable e ctor.** O descritor `LoxClassDescRuntime` (10 campos), a vtable
+     de `LoxClosure *` (ordem de declaração, `init` fora dela) e a closure de `init` são
+     construídos **no statement da classe** e registrados com `lox_register_class`, como
+     o lowering Python (ADR-0048); o slot global da classe começa `NULL` e a leitura antes
+     da declaração é `R1003`. O ctor aloca `sizeof(struct)` com `lox_alloc_bytes`, grava o
+     descritor, roda os inicializadores constantes na ordem, chama `init` pela closure e
+     confere o bitmap de todo campo sem inicializador (`R1013` no site do campo).
+  3. **Campos e `this`.** Leitura/escrita usam o bitmap e os panics do tree no site do
+     nome (`R1004` undefined, `R1009` imutável, `R1014` não-instância); `val` pode ser
+     escrito uma vez dentro de `init` (bitmap) e nunca fora. `this` é o segundo parâmetro C
+     de `ret nome(void *env, void *this, <params>)`; uma lambda/método aninhado captura
+     `this` pela célula normal. Bound method é uma `LoxClosure` com
+     `env = {method_closure, instance}` e um thunk por método (ADR-0048), então
+     `class_bound_method`/`print_bound_method` são idênticos ao tree.
+  4. **Valor de classe e `is`/`as`.** Classe é valor de primeira classe (slot/descritor,
+     `print`/`str` = nome, `==` = identidade); `is`/`as` de classe usam o texto `C<id>` do
+     runtime e `as` falho é `R1011` no site. `ClassObjectTy`, `ClassTy` e `Instance`
+     viajam no `c_type` como `void *` nominal; o `ty`/`storage_ty` do checker continua
+     sendo a única fonte (I4).
+  5. **Bloqueios declarados.** Herança/`super`/classes locais (S5b), enums/`Result`/
+     `match` de variante (S5c), interfaces (S5d), classes genéricas (S5e) e `#388` (S5f)
+     continuam `E4001` com o site; `bytes_method_value` continua `PENDING` (S7); sem
+     sintaxe nova, sem THIR v2, sem ABI nova.
+  6. **Medição.** **292/436 idênticos = 188 emitidos (184 dos 311 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 144 recusas, **27/31**, 0
+     divergências. A S5a adicionou **30 emitidos** sobre a S4c (casos class-only sem
+     herança/local/enum/interface, `Any`/narrowing, `variadic`, `nil_aware`,
+     `optional_receiver` e bound methods); `class_identity`/`class_object_value`/
+     `default_params`/inheritance/local ficam para a S5b.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

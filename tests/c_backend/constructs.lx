@@ -393,3 +393,30 @@ fn primeiroResto(...xs: Int) -> Int {
 val listaDoSpread = [1, 2, 3]
 print(primeiroResto(...listaDoSpread))
 print(listaDoSpread)
+
+# Classes (S5a): layout/bitmap, init, método com `this`, valor de classe, bound method
+# e `is`/`as` `C<id>`.
+# construct: classes
+class Ponto {
+  var x: Int = 1
+  val nome: String
+
+  fn init(nome: String) {
+    this.nome = nome
+  }
+
+  fn soma(d: Int) -> Int {
+    return this.x + d
+  }
+}
+
+val ponto = Ponto("a")
+print(ponto.x)
+print(ponto.soma(2))
+val criarPonto = Ponto
+val outro = criarPonto("b")
+print(outro.nome)
+print(outro is Ponto)
+val metodo = outro.soma
+print(metodo(4))
+print(Ponto)

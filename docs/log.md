@@ -2557,3 +2557,37 @@ no mesmo PR:
 - **RESSALVA resolvida.** O lowering de referência também copia a lista do spread
   ([#439](https://github.com/loxia-lang/loxia/issues/439)); o caso de mutação entra em
   LEVELS e é policiado nos três canais.
+
+## 2026-12-08 — S5a: classes núcleo
+
+Fatia [#443](https://github.com/loxia-lang/loxia/issues/443): `--emit=c` passa a emitir
+classes de topo (struct de instância, descritor/vtable/`init`, ctor/bitmap, campos,
+`this`, classe como valor, `is`/`as` `C<id>` e bound method). Medição: **292/436
+idênticos = 188 emitidos (184 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação)
++ 104 de front-end**, 144 recusas, **27/31**, 0 divergências; +30 emitidos sobre a S4c.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S5a, subset de classes, tabela de nós
+  por fatia, casos bloqueados por S5b/S5c/S5d/S5e/S5f/S6/S7, fixture (27 construtos) e
+  medição.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08): layout da instância,
+  descritor/vtable/ctor em runtime, bitmap/`val`/`this`, valor de classe, bound method e
+  `C<id>`.
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S5a (medição feita, PR a abrir) e o fatiamento S5a–S5f.
+- `CHANGELOG.md` — **updated**: classes núcleo no `--emit=c`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S5a` (188 digests).
+- `tests/test_c_backend.py`, `tests/test_c_backend_harness.py` — **updated**: a recusa
+  genérica passa a usar `try`/`raise` (S6, estável) e o ledger espera S5a/27.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json`,
+  `tests/{ll,thir}/manifest.json`, `tests/oracle/frontend.json` — **no-change** nesta
+  fatia: o comportamento da linguagem não mudou; o compilador F4 é o artefato.
+- Demais páginas candidatas (`docs/spec/erros.md`, `docs/stdlib/*`, `docs/tech/*`) —
+  **no-change**: a S5a toca só o compilador F4, o ledger e o fixture; sem mudança nova
+  nas `sources:` delas.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
+  candidatos vêm de commits anteriores ao intervalo (S4c e arredores); a S5a muda o
+  compilador F4, o fixture/ledger e a documentação da fatia, sem mudar a especificação da
+  linguagem, a stdlib ou o THIR. `docs/decisoes.md` e `docs/tech/f4-emissor.md` aparecem
+  como pendentes porque foram editados sem commit ainda; o commit da S5a os fecha.

@@ -75,13 +75,23 @@ issue.
    indexação, métodos de valor, `for-in` e `is`/`as`; a **S4b**
    ([#434](https://github.com/loxia-lang/loxia/issues/434)) entrou com funções,
    closures/células, `return`, valores de função e `match` literal/wildcard; a **S4c**
-   ([#435](https://github.com/loxia-lang/loxia/issues/435)) está em PR com
-   monomorfização de genéricos, variádicos/spread e `and`/`or` heterogêneo (#438). A
+   ([#435](https://github.com/loxia-lang/loxia/issues/435)) entrou em `dev` pelo PR
+   [#440](https://github.com/loxia-lang/loxia/pull/440) com monomorfização de genéricos,
+   variádicos/spread e `and`/`or` heterogêneo (#438). A
    medição está no ledger (`make c-coverage`): **262/436 idênticos = 158 emitidos (154 dos
    311 diferenciais, 49,5%, + 2 PENDING + 2 de erro de compilação) + 104 de front-end,
-   26/31 construtos, 0 divergências**; o alvo de 30% **emitido** foi atingido na S4a. Os
-   casos que dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das
-   fatias. O compilador vira o default no G3 e o lowering Python congela lá
+   26/31 construtos, 0 divergências**; o alvo de 30% **emitido** foi atingido na S4a. A
+   **S5** foi dividida em seis PRs ([#441](https://github.com/loxia-lang/loxia/issues/441)):
+   [S5a](https://github.com/loxia-lang/loxia/issues/443) classes núcleo (medida:
+   292/436 idênticos = 188 emitidos + 104 front-end, 27/31, 0 divergências) →
+   [S5b](https://github.com/loxia-lang/loxia/issues/444) herança/local →
+   [S5c](https://github.com/loxia-lang/loxia/issues/445) enums →
+   [S5d](https://github.com/loxia-lang/loxia/issues/446) interfaces (29/31) →
+   [S5e](https://github.com/loxia-lang/loxia/issues/447) classes genéricas →
+   [S5f](https://github.com/loxia-lang/loxia/issues/448) `#388`; cada PR termina com
+   `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que
+   dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das fatias. O
+   compilador vira o default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
