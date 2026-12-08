@@ -487,6 +487,12 @@ b"""));''',
         "raise; dentro de except relança R1010",
     ),
     ('val m = {1: "a", 1: "b"}; print(m);', "map literal: chave duplicada"),
+    (
+        "enum E { A(Int) } "
+        'fn side(n: Int) -> Int { print("side${n}"); return n } '
+        "print(E.A(side(1), side(2)));",
+        "enum: aridade errada avalia os argumentos antes do R1005",
+    ),
 ]
 
 

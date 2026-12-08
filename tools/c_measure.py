@@ -37,6 +37,33 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5c":
+        return (
+            "S5c medido: enums de usuário e os embutidos `Result` (id 0) e `BytesError` "
+            "(id -1) em `LoxEnumValue`. `TEnumDecl` é no-op em runtime (o enum object não "
+            "tem valor; `Enum.Variante` é resolvido pelo nome) e `TEnumDecl` de usuário "
+            "ganha id 1.. na ordem de fonte (genérico também: o runtime apaga os "
+            "argumentos de tipo). Construção `Enum.Variante(args)` avalia os argumentos "
+            "da esquerda para a direita, coage/boxa pelo payload resolvido do uso "
+            "(`Result[Int, String]` => `Int`), aridade exata com R1005 no parêntese, "
+            "`lox_enum_new`/`lox_enum_set`; variante sem payload constrói `count = 0` e "
+            "variante com payload como valor é E4001 (a mesma recusa do lowering Python). "
+            "`TMatch` de variante avalia o scrutinee uma vez, boxa, compara id do enum + "
+            "nome da variante (estrito por tag, sem promoção) e liga os bindings do "
+            "payload (célula quando capturados, `Nil` sem representação, `Any` para "
+            "payload sem tipo concreto); arms não escolhidos não avaliam e o resultado "
+            "vai a um temp com `goto` join. `print`/`str`/interpolação/igualdade usam o "
+            "runtime; `is`/`as` `E<id>` no texto de tipo, com `R1011` no site do `as`; a "
+            "anotação `Enum` publicada como `class` no THIR é reescrita para `enum` na "
+            "representação. `enums` passa a ser o 28º construto. `bytes_result` continua "
+            "E4001 por `is Exception` (exceções embutidas são S6) e "
+            "`any_slot_match_enum` por `var e: E` sem inicializador (#388, S5f); "
+            "interfaces (S5d), classes genéricas (S5e), `try`/entry `Result` (S6) e "
+            "host/std (S7) seguem declarados. cases_emitted é o que o compilador emitiu e "
+            "rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos "
+            "(inclusive PENDING aceitos) e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     if slice_name == "S5b":
         return (
             "S5b medido: herança com prefixo base→derivada no struct C (o offset de um "

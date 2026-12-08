@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest do compilador F4, S2-S5b (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2-S5c (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -74,6 +74,69 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 
 
 @pytest.mark.c_harness
+def test_print_de_optional_nominal_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """`print`/`str`/`??` de `Enum?`/`Classe?` mantêm o tipo nominal no ramo presente.
+
+    Regressão: `optionalPlainValue` derivava o tipo presente só de `plainType`, que não
+    conhece tipo nominal; `print(enum?)`/`print(instância?)` estouravam o emissor com
+    R1011 num programa check-limpo (I4).
+    """
+    case = ROOT / "tests" / "c_backend" / "optional_nominal.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_enum_aridade_avalia_argumentos_antes_do_r1005(toolchain: Toolchain) -> None:
+    """A variante com aridade errada avalia os argumentos antes do R1005, como o tree."""
+    case = ROOT / "tests" / "c_backend" / "enum_arity_side_effect.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
+    """As lacunas do S5c declaradas no ADR continuam `E4001`, nunca um valor errado."""
+    sources = {
+        "enum_object_as_value": "enum E { A }\nprint(E)\n",
+        "variant_with_payload_as_value": ("enum E { A(Int) }\nval f = E.A\nprint(f(1))\n"),
+    }
+    for name, source in sources.items():
+        case = tmp_path / f"{name}.lx"
+        case.write_text(source, encoding="utf-8")
+        built = emit(case)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
+
+    for name in ("bytes/bytes_result.lx", "errors/any_slot_match_enum.lx"):
+        built = emit(ROOT / "tests" / "cases" / name)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
+
+
+@pytest.mark.c_harness
+def test_enum_generico_com_payload_inferido_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """Variante de enum genérico sem tipo concreto boxa `Any`, como o `match` espera.
+
+    Regressão: o payload `T` é serializado como `class`; sem olhar o nome do parâmetro do
+    enum, o emissor derivava `instance T` e recusava a coerção do argumento (E4001
+    acidental num programa check-limpo).
+    """
+    case = ROOT / "tests" / "c_backend" / "generic_enum_payload.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_identidade_de_classe_local_reexecutada(toolchain: Toolchain) -> None:
     """Duas execuções do mesmo `class` local são descritores distintos (`is`/`as`)."""
     for name in (
@@ -124,7 +187,7 @@ def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 27
+    assert len(markers) == len(set(markers)) == 28
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -156,6 +219,12 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "lox_function_is_nil",
         "lox_print_function",
         "lox_call_line",
+        "lox_enum_new",
+        "lox_enum_set",
+        "lox_enum_variant_index",
+        "lox_enum_payload",
+        "lox_print_enum",
+        "lox_enum_equal",
     ):
         assert fragment in result.stdout, fragment
 
@@ -222,7 +291,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 27
+    assert measurement.constructs == 28
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -249,11 +318,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S5b"
+    assert latest["slice"] == "S5c"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 27
-    assert "S5b" in latest["notes"]
+    assert latest["constructs"] == 28
+    assert "S5c" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

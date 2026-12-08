@@ -14,6 +14,26 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5c — enums, `Result` e `match` de variante** ([#445](https://github.com/loxia-lang/loxia/issues/445),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir enums de
+  usuário e os embutidos `Result` (id 0) e `BytesError` (id -1) como `LoxEnumValue`.
+  `TEnumDecl` é no-op em runtime (o enum object não tem valor; `Cor.Verde` resolve pelo
+  nome) e o enum object como valor é `E4001`, como no lowering Python. `Enum.Variante(args)`
+  avalia os argumentos da esquerda para a direita, coage/boxa pelo payload resolvido do uso,
+  tem aridade exata (`R1005` no parêntese) e constrói com `lox_enum_new`/`lox_enum_set`;
+  variante sem payload constrói `count = 0` e variante com payload como valor é `E4001`.
+  `match` de variante compara o id do enum + o nome da variante (estrito por tag), liga os
+  bindings do payload no braço (célula quando capturados, `Nil` sem representação, `Any`
+  para payload sem tipo concreto) e não avalia braços não escolhidos. `print`/`str`/
+  interpolação/igualdade usam o runtime e `is`/`as` usam `E<id>` com `R1011` no site; a
+  anotação `Enum` publicada como `class` no THIR chega à representação de enum.
+  `Bytes.fromHex`/`fromBase64`/`toText` devolvem o `Result` embutido e `Bytes.concat` passa
+  a emitir. A aridade errada de uma variante avalia os argumentos antes do `R1005`, como
+  o tree; o lowering Python de referência recebeu a mesma correção. Medição: **322/436
+  idênticos (218 emitidos + 104 de front-end), 114 recusas, 28/31 construtos, 0
+  divergências**. `bytes_result` (`is Exception`, S6) e
+  `any_slot_match_enum` (#388, S5f) seguem declarados; interfaces (S5d), classes genéricas
+  (S5e), `try`/entry (S6) e host/std (S7) continuam `E4001` com o site.
 - **F4/S5b — herança, `super` e classes locais** ([#444](https://github.com/loxia-lang/loxia/issues/444),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir herança
   com prefixo base→derivada no struct (o offset de um campo da base é o mesmo na

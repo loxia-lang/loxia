@@ -2627,3 +2627,66 @@ emitidos sobre a S5a.
   fixture/ledger e a documentação da fatia, sem mudar a especificação da linguagem, a
   stdlib, o runtime ou o THIR. `docs/decisoes.md` e `docs/tech/f4-emissor.md` aparecem
   como pendentes porque foram editados sem commit ainda; o commit da S5b os fecha.
+
+## 2026-12-08 — S5c: enums, `Result` e `match` de variante
+
+Intervalo: `ed30ae1..HEAD` (F4/S5c, [#445](https://github.com/loxia-lang/loxia/issues/445)).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S5c, modelo de enums (ids 0/-1/1..,
+  `TEnumDecl` no-op, construção/`lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` por
+  id da variante com bindings, `is`/`as` `E<id>`, anotação `class`→`enum`), tabela de nós
+  por fatia, fixture (28 construtos), casos bloqueados (`bytes_result` por S6,
+  `any_slot_match_enum` por #388) e medição (322/436 = 218 emitidos + 104 de front-end,
+  28/31).
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08, S5c): registro/ids,
+  declaração no-op e enum object como valor recusado, construção/aridade/payload,
+  reescrita da anotação, `match` de variante, valor/`is`/`as` e bloqueios declarados.
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S5c, medição e o PR da S5b como entregue.
+- `CHANGELOG.md` — **updated**: enums/`Result`/`match` de variante no `--emit=c`.
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S5c e fixture de 28
+  construtos.
+- `tests/c_backend/constructs.lx` — **updated**: enum de usuário com payload, enum
+  genérico recursivo, `Result` embutido e `# construct: enums`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S5c` (218 digests).
+- `tests/test_c_backend_harness.py` — **updated**: o ledger espera S5c/28 e as operações
+  de enum aparecem no C do fixture.
+- `runtime/strings.c` — **updated**: guard de `memcpy` com fonte NULL e comprimento zero
+  (string vazia vinda de `Bytes` vazio); sem mudança de ABI.
+- `loxia_core/backend/lower_enums.py` — **updated**: a variante com aridade errada avalia
+  os argumentos antes do `R1005`, como o tree (correção de regressão em I1); o F4 faz o
+  mesmo. `tests/c_backend/enum_arity_side_effect.lx` e o caso inline de
+  `tests/test_backend.py` policiam os dois motores.
+- `loxia_core/c_backend/emit.lx` — **updated**: a condição de `match` perde o par de
+  parênteses externo antes de virar `if (...)`, senão o clang recusa `match nil` com
+  `-Wparentheses-equality` (a matriz `c-surface` pegou o caso `match_literals`); e os
+  testes negativos de enum (objeto de enum, variante com payload como valor e as duas
+  recusas declaradas) entram no `c_harness`.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
+  candidatos vêm de commits anteriores ao intervalo (o freshness lista o último commit da
+  página contra o das `sources:`); a S5c muda só o compilador F4, o fixture/ledger, o
+  guard de `memcpy` com fonte NULL no runtime e a documentação da fatia, sem mudar a
+  especificação da linguagem, a stdlib, o THIR ou o comportamento do interpretador. O
+  guard não altera ABI nem mensagem de erro, então `erros.md`/`garantias.md` continuam
+  verdadeiros.
+
+<!-- triaged: ed30ae1 -->
+
+## 2026-12-08 — triagem pós-converge da S5c
+
+Intervalo: `c27751a..18747ea` (correções do converge e medição final da S5c).
+
+- `docs/decisoes.md` — **updated**: a S5c também registra a ordem de avaliação dos
+  argumentos da variante antes do `R1005` (I1) e a correção no lowering Python.
+- `docs/spec/erros.md` — **no-change**: a mensagem/site do `R1005` de aridade não mudou
+  (o `poisonAt` continua no parêntese); só a ordem de avaliação dos argumentos mudou.
+- `docs/spec/garantias.md` — **no-change**: o corpus (436 casos) e o manifesto não mudam de
+  conteúdo; o ledger só foi re-gerado no HEAD da feature.
+- `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; a correção de
+  `lower_enums.py` usa os construtores existentes.
+- `docs/tech/f4-emissor.md` — **no-change**: a página já descreve a S5c e a medição; a
+  mudança de fonte é o manifesto/ledger regenerado, que não altera o texto.
+
+<!-- triaged: 18747ea -->

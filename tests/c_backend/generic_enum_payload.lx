@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Regressão: enum genérico construído onde o checker deixa o argumento de tipo em aberto.
+#
+# `Box.Full(3)` dentro de `unwrap(...)` chega com `TCall.ty == null` e o argumento de tipo
+# ainda `TyVar`; o payload `T` é publicado como `class` (o parser não distingue `T` de um
+# nome de classe). Sem tratar o parâmetro como não resolvido, o emissor caía numa
+# representação `instance T` e recusava a coerção do argumento (E4001 acidental). A
+# representação correta é a caixa `Any`, casada com o `match` do mesmo enum.
+enum Box[T] { Full(T) }
+
+fn unwrap[T](b: Box[T]) -> T? {
+  return match b {
+    Box.Full(v) => v
+  }
+}
+
+print(unwrap(Box.Full(3)))
+print(unwrap(Box.Full("s")) ?? "none")
+
+fn first[T](r: Result[T, String]) -> T? {
+  return match r {
+    Result.Ok(v) => v
+    Result.Err(_e) => nil
+  }
+}
+
+print(first(Result.Ok(7)))
+val err: Result[Int, String] = Result.Err("e")
+print(first(err))

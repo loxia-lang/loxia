@@ -211,6 +211,10 @@ class EnumLowering(LoweringBase):
                 self._line(expr.paren_span),
             )
         if len(expr.arguments) != len(variant.payload):
+            # O tree avalia os argumentos antes de o `LoxEnumVariant.call` checar a
+            # aridade; os efeitos colaterais fazem parte de I1.
+            for argument in expr.arguments:
+                self._expr(argument)
             self._poison(
                 expr.paren_span,
                 f"Expected {len(variant.payload)} arguments but got {len(expr.arguments)}.",

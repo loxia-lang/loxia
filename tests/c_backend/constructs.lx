@@ -469,3 +469,51 @@ fn localClass(n: Int) -> Int {
 }
 
 print(localClass(10))
+
+# S5c: enum de usuário com payload, `match` de variante (bindings, estrito por tag,
+# `_`/zero-payload), enum genérico apagado no runtime e o `Result` embutido.
+# construct: enums
+enum Forma { Circulo(Float), Retangulo(Float, Float), Vazio }
+
+fn area(f: Forma) -> Float {
+  return match f {
+    Forma.Circulo(r) => 3.0 * r * r
+    Forma.Retangulo(w, h) => w * h
+    Forma.Vazio => 0.0
+  }
+}
+
+print(Forma.Circulo(2.0))
+print(Forma.Vazio)
+print(area(Forma.Retangulo(2.0, 3.0)))
+print(Forma.Vazio == Forma.Vazio)
+print(Forma.Vazio is Forma)
+
+enum Arvore[T] { Folha(T), No(Arvore[T], Arvore[T]) }
+
+fn valor(t: Arvore[Int]) -> Int {
+  return match t {
+    Arvore.Folha(v) => v
+    Arvore.No(l, r) => valor(l) + valor(r)
+  }
+}
+
+print(valor(Arvore.No(Arvore.Folha(1), Arvore.Folha(2))))
+
+fn dividir(a: Int, b: Int) -> Result[Int, String] {
+  if b == 0 {
+    return Result.Err("zero")
+  }
+  return Result.Ok(a // b)
+}
+
+fn ler(resultado: Result[Int, String]) -> String {
+  return match resultado {
+    Result.Ok(v) => "ok ${v}"
+    Result.Err(e) => "err ${e}"
+  }
+}
+
+print(ler(dividir(8, 2)))
+print(ler(dividir(1, 0)))
+print(dividir(1, 0))
