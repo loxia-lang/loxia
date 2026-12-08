@@ -2733,5 +2733,9 @@ Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/i
   anteriores ao intervalo; a S5d muda só o compilador F4, o fixture/ledger e a documentação
   da fatia, sem mudar a especificação da linguagem (interfaces já eram o oráculo do tree), a
   stdlib, o runtime ou o THIR. O corpus (436 casos) e o hash não mudam.
+- `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; a correção de
+  `super` no lowering Python usa os construtores existentes.
+- `docs/tech/f4-emissor.md` — **updated**: já recebeu o estado/medição da S5d e os bloqueios
+  corrigidos no commit do converge; a página é a fonte, não uma candidata pendente.
 
 <!-- triaged: 68ff3a2 -->
