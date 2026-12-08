@@ -120,7 +120,7 @@
     "tests/cases/local_class_capture_init.lx": "43c170572127c0dabd1131abf2853a9d43fab12c327856e0947edde28cf97385",
     "tests/cases/local_class_captured.lx": "ff1540c854851aa49a9f178ce9ceb44e339b839635342b531d6cb1055a922398",
     "tests/cases/local_class_fields.lx": "34e9d67c6b86598a721405a363a336ef8c6e69d1a942624b5e6f87631b734bca",
-    "tests/cases/local_class_shadow_block.lx": "2cb6b5dae69a9ef8b979f4dd876fdaab9be62b41808db1414dfbe2517a8ddd5a",
+    "tests/cases/local_class_shadow_block.lx": "e1469cdba2355df69dc70bca7f32038873ae9e02abf1eb0a956c385c5e6cc6e3",
     "tests/cases/local_function.lx": "9f16cb34469e15728b44b224b2a665c25ae661ce34d45bf269c40db5b06f84af",
     "tests/cases/logical.lx": "0f986fcc875f66a1dc6cd8013cc4d53bbb3420b6c47d32ad24fb0aec495c115d",
     "tests/cases/logical_truthy_left.lx": "5c31dca7a0f8c11a6cd62f37e38eda0c2cee1ce07f2af269b73c42a977c11b00",
