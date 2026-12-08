@@ -14,6 +14,17 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5a — classes núcleo** ([#443](https://github.com/loxia-lang/loxia/issues/443),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir classes
+  de topo — struct de instância por classe (campo `Any` inline), descritor/vtable/closure
+  de `init` construídos no statement e registrados, ctor com inicializadores constantes e
+  bitmap (`R1013` no site do campo), `this`, campos `val`/`var` (`R1004`/`R1009`/`R1014`
+  no site do nome), classe como valor (`R1003` antes da declaração), `is`/`as` `C<id>`
+  (`R1011` no site), `print`/`str`/`==` e bound method (closure com
+  `{method_closure, instance}` e thunk por método). Medição: **292/436 idênticos (188
+  emitidos + 104 de front-end), 144 recusas, 27/31 construtos, 0 divergências**. Herança/
+  `super`/classes locais (S5b), enums/`Result` (S5c), interfaces (S5d), classes genéricas
+  (S5e), `#388` (S5f) e o resto de S6/S7 continuam `E4001` com o site.
 - **F4/S4c — genéricos, variádicos e spread** ([#435](https://github.com/loxia-lang/loxia/issues/435),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a monomorfizar
   funções e lambdas genéricas a partir do `TCall.instance` do checker (símbolo C

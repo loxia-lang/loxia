@@ -12,7 +12,7 @@ import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, floatType, fnType, fnTypeOf, functionSlotType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, classObjectType, floatType, fnType, fnTypeOf, functionSlotType, instanceType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
 from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
 from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
@@ -156,6 +156,126 @@ class CallPlan {
   }
 }
 
+# Campo de uma classe: `index` é o bit do bitmap (ordinal) e `member` é o nome do
+# membro no struct C gerado (`f0`, `f1`, ...), nunca o nome Lox (que pode colidir com
+# `klass`/`bitmap` ou com uma palavra-chave do C).
+class FieldInfo {
+  val name: String
+  val member: String
+  val ty: CType
+  val mutable: Bool
+  val index: Int
+  val initializer: Any
+  val line: Int
+  val column: Int
+
+  fn init(
+    name: String,
+    member: String,
+    ty: CType,
+    mutable: Bool,
+    index: Int,
+    initializer: Any,
+    line: Int,
+    column: Int,
+  ) {
+    this.name = name
+    this.member = member
+    this.ty = ty
+    this.mutable = mutable
+    this.index = index
+    this.initializer = initializer
+    this.line = line
+    this.column = column
+  }
+}
+
+# Método: `info` é a `CFunction`/assinatura; `index` é o slot da vtable (init não
+# entra na vtable). `params` é a representação C dos parâmetros do usuário (o
+# variádico termina em `LoxList *`), sem o `this`.
+class MethodInfo {
+  val name: String
+  val node: Any
+  val info: FnInfo
+  val index: Int
+  val params: List[CType]
+  val ret: CType
+  val minimum: Int
+  val variadic: Bool
+  val element: CType?
+  val isInit: Bool
+
+  fn init(
+    name: String,
+    node: Any,
+    info: FnInfo,
+    index: Int,
+    params: List[CType],
+    ret: CType,
+    minimum: Int,
+    variadic: Bool,
+    element: CType?,
+    isInit: Bool,
+  ) {
+    this.name = name
+    this.node = node
+    this.info = info
+    this.index = index
+    this.params = params
+    this.ret = ret
+    this.minimum = minimum
+    this.variadic = variadic
+    this.element = element
+    this.isInit = isInit
+  }
+}
+
+# Classe de topo pré-declarada: o layout decide o acesso a campo, a vtable o dispatch e
+# o `global` o valor de classe (descritor). Descritor/vtable/closures são construídos no
+# statement da declaração, como o lowering Python (ADR-0048).
+class ClassInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val structName: String
+  val decl: Int
+  val global: Slot
+  val fields: List[FieldInfo]
+  val methods: List[MethodInfo]
+  val initMethod: Any
+  val ctor: CFunction
+  val vtableSize: Int
+  val declSpan: Any
+
+  fn init(
+    name: String,
+    display: String,
+    id: Int,
+    structName: String,
+    decl: Int,
+    global: Slot,
+    fields: List[FieldInfo],
+    methods: List[MethodInfo],
+    init: Any,
+    ctor: CFunction,
+    vtableSize: Int,
+    declSpan: Any,
+  ) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.structName = structName
+    this.decl = decl
+    this.global = global
+    this.fields = fields
+    this.methods = methods
+    this.initMethod = init
+    this.ctor = ctor
+    this.vtableSize = vtableSize
+    this.declSpan = declSpan
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
@@ -180,6 +300,18 @@ class EmitState {
   # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
   # módulo: um `DeclId` é único e um global é visível de qualquer função.
   val slotFunctions: Map[Int, Any]
+  # Classes de topo por nome (S5a). `nominalIds` é o mapa `C:Nome`/`E:Nome`/`J:Nome`
+  # -> id determinístico usado no texto de `is`/`as`.
+  val classes: Map[String, Any]
+  val nominalIds: Map[String, Any]
+  var classCount: Int
+  # Dentro de `init` uma escrita em campo `val` é permitida (uma vez); fora dele é
+  # R1009. Restaurado por corpo de função.
+  var inInit: Bool
+  # Nome da classe dona do corpo corrente (para `this`/layout).
+  var currentClass: String
+  # Thunk de bound method por `classe.método` (emitted once, como o lowering Python).
+  val methodThunks: Map[String, Any]
   val debug: Bool
   var loops: List[LoopLabels]
   val sourcePath: String
@@ -218,6 +350,12 @@ class EmitState {
     this.used = {}
     this.localNames = []
     this.slotFunctions = {}
+    this.classes = {}
+    this.nominalIds = {}
+    this.classCount = 0
+    this.inInit = false
+    this.currentClass = ""
+    this.methodThunks = {}
     this.debug = debug
     this.loops = []
     this.sourcePath = sourcePath
@@ -458,7 +596,7 @@ fn mapCType(state: EmitState, ty: Any) -> CType? {
 }
 
 fn mapCTypeText(state: EmitState, ty: Any) -> String? {
-  return typeText(resolveType(ty, state.typeSubst))
+  return typeTextIds(resolveType(ty, state.typeSubst), state.nominalIds)
 }
 
 fn mapCTypeName(state: EmitState, ty: Any) -> String {
@@ -649,6 +787,15 @@ fn scalarTag(kind: String) -> String {
   if kind == "tuple" {
     return "LOX_TAG_TUPLE"
   }
+  if kind == "class" {
+    return "LOX_TAG_CLASS"
+  }
+  if kind == "instance" or kind == "interface" {
+    return "LOX_TAG_INSTANCE"
+  }
+  if kind == "enum" {
+    return "LOX_TAG_ENUM"
+  }
   return "LOX_TAG_INT"
 }
 
@@ -659,7 +806,12 @@ fn isPointerKind(kind: String) -> Bool {
     kind == "list" or
     kind == "map" or
     kind == "tuple" or
-    kind == "range"
+    kind == "range" or
+    kind == "class" or
+    kind == "instance" or
+    kind == "interface" or
+    kind == "enum" or
+    kind == "enum_object"
 }
 
 # `nil` de uma função é a sentinela (ou NULL, num slot `fn?`): não é `== NULL`.
@@ -1062,6 +1214,9 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
       }
     }
   }
+  # Classes de topo antes de qualquer corpo: ids/`C<id>` e o slot global da classe
+  # precisam existir quando uma função declarada antes da classe é emitida.
+  predeclareClasses(state, root)
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
   for statement in nodeList(root, "statements") {
     if not state.current.terminated {
@@ -1083,6 +1238,857 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
     internal(diagnostics, "the C model failed verification")
   }
   return render(module)
+}
+
+# --- classes (S5a) -----------------------------------------------------------
+
+fn classLayout(state: EmitState, name: String) -> ClassInfo? {
+  if not state.classes.has(name) {
+    return nil
+  }
+  return state.classes[name] as ClassInfo
+}
+
+fn classField(layout: ClassInfo, name: String) -> FieldInfo? {
+  for field in layout.fields {
+    if field.name == name {
+      return field
+    }
+  }
+  return nil
+}
+
+fn classMethod(layout: ClassInfo, name: String) -> MethodInfo? {
+  for method in layout.methods {
+    if method.name == name {
+      return method
+    }
+  }
+  return nil
+}
+
+fn classInit(layout: ClassInfo) -> MethodInfo? {
+  if layout.initMethod == nil {
+    return nil
+  }
+  return layout.initMethod as MethodInfo
+}
+
+# `is`/`as` e o nome C determinístico de um método; nunca depende de hash.
+fn methodCName(classId: Int, name: String) -> String {
+  return "m${classId}_${sanitizeMangle(name)}"
+}
+
+# Pré-declaração: ids e slots de **todas** as classes de topo primeiro (uma método
+# pode citar uma classe declarada depois), depois o layout de cada uma. Classes com
+# herança/interfaces continuam sem layout nesta fatia (a declaração recusa E4001).
+fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TClassDecl" {
+      continue
+    }
+    val klass = field(statement, "klass")
+    val name = textField(field(klass, "name"))
+    val decl = intField(field(klass, "decl"))
+    if not state.globals.has(decl) {
+      declareSlot(state, classObjectType(name), decl, false, true, false)
+    }
+    if len(nodeList(klass, "type_params")) > 0 {
+      continue
+    }
+    val id = state.classCount + 1
+    state.classCount = id
+    state.nominalIds["C:${name}"] = id
+  }
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TClassDecl" {
+      continue
+    }
+    val klass = field(statement, "klass")
+    val name = textField(field(klass, "name"))
+    if len(nodeList(klass, "type_params")) > 0 {
+      continue
+    }
+    if state.classes.has(name) {
+      internal(state.diagnostics, "class '${name}' declared twice")
+    }
+    if field(klass, "superclass") != nil or len(nodeList(klass, "interfaces")) > 0 {
+      continue
+    }
+    val id = intField(state.nominalIds["C:${name}"])
+    val structName = "LoxInst${id}"
+    val global = state.globals[intField(field(klass, "decl"))]
+    val fields: List[FieldInfo] = []
+    var structFields = "void *klass; int64_t bitmap;"
+    var index = 0
+    for fieldNode in nodeList(klass, "fields") {
+      var tyNode = field(fieldNode, "ty")
+      if tyNode == nil {
+        tyNode = field(field(fieldNode, "initializer"), "ty")
+      }
+      val mapped = mapCType(state, tyNode)
+      if mapped == nil {
+        refuse(state.diagnostics, fieldNode)
+      }
+      val fieldTy = mapped as CType
+      val site = siteOf(fieldNode)
+      val member = "f${index}"
+      fields.push(
+        FieldInfo(
+          textField(field(fieldNode, "name")),
+          member,
+          fieldTy,
+          boolField(field(fieldNode, "mutable")),
+          index,
+          field(fieldNode, "initializer"),
+          site.line,
+          site.column,
+        ),
+      )
+      structFields = structFields + " ${fieldTy.cName} ${member};"
+      index = index + 1
+    }
+    state.module.types.push("typedef struct { ${structFields} } ${structName};")
+    val methods: List[MethodInfo] = []
+    var init: Any = nil
+    var vtable = 0
+    for methodNode in nodeList(klass, "methods") {
+      val isInit = boolField(field(methodNode, "is_init"))
+      if isInit {
+        init = createMethodInfo(state, methodNode, methodNode, -1, id, true)
+      } else {
+        methods.push(createMethodInfo(state, methodNode, methodNode, vtable, id, false))
+        vtable = vtable + 1
+      }
+    }
+    val ctor = createCtorFunction(state, name, id, init)
+    val display = textField(field(klass, "display_name"))
+    state.classes[name] = ClassInfo(
+      name,
+      display,
+      id,
+      structName,
+      intField(field(klass, "decl")),
+      global,
+      fields,
+      methods,
+      init,
+      ctor,
+      vtable,
+      field(klass, "span"),
+    )
+  }
+}
+
+fn createMethodInfo(
+  state: EmitState,
+  fnNode: Any,
+  node: Any,
+  index: Int,
+  classId: Int,
+  isInit: Bool,
+) -> MethodInfo {
+  # `TFunction` não tem `span`; o site do método é o `decl_span` (nome + assinatura).
+  val nodeSite: Map[String, Any] = { "span": field(fnNode, "decl_span") }
+  if len(nodeList(fnNode, "type_params")) > 0 {
+    refuse(state.diagnostics, nodeSite)
+  }
+  val name = textField(field(fnNode, "name"))
+  var ret = voidType()
+  if not isInit {
+    val mapped = mapCType(state, field(fnNode, "ret_ty"))
+    if mapped == nil {
+      refuse(state.diagnostics, nodeSite)
+    }
+    ret = mapped as CType
+    if ret.isNil {
+      ret = voidType()
+    }
+  }
+  var paramsText = "void *env, void *pthis"
+  val params: List[CType] = []
+  var indexParam = 0
+  for param in nodeList(fnNode, "params") {
+    if not isInit and field(param, "default") != nil {
+      # Defaults em método não-init são a mesma lacuna declarada do lowering Python:
+      # a chamada indireta (bound method/valor) não teria os metadados para preencher.
+      refuse(state.diagnostics, nodeSite)
+    }
+    var paramType = listType()
+    if not boolField(field(param, "variadic")) {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, nodeSite)
+      }
+      paramType = mapped as CType
+    }
+    params.push(paramType)
+    paramsText = paramsText + ", ${paramType.cName} p${indexParam}"
+    indexParam = indexParam + 1
+  }
+  val cf = CFunction(methodCName(classId, name), ret, paramsText)
+  state.module.functions.push(cf)
+  var display = textField(field(fnNode, "display_name"))
+  if len(display) == 0 {
+    display = name
+  }
+  val signature = functionSignature(state, field(fnNode, "fn_ty"), fnNode, nodeSite)
+  if len(signature) == 0 {
+    refuse(state.diagnostics, nodeSite)
+  }
+  val variadic = hasVariadicParam(fnNode)
+  val element = declVariadicElement(state, fnNode, nodeSite)
+  return MethodInfo(
+    name,
+    fnNode,
+    FnInfo(cf, minArity(fnNode), maxArity(fnNode), variadic, signature, display, "<fn ${name}>"),
+    index,
+    params,
+    ret,
+    minArity(fnNode),
+    variadic,
+    element,
+    isInit,
+  )
+}
+
+fn createCtorFunction(state: EmitState, name: String, id: Int, init: Any) -> CFunction {
+  var paramsText = "void *env"
+  if init != nil {
+    val method = init as MethodInfo
+    var index = 0
+    for param in method.params {
+      paramsText = paramsText + ", ${param.cName} p${index}"
+      index = index + 1
+    }
+  }
+  val cf = CFunction("ctor${id}", instanceType(name), paramsText, true)
+  state.module.functions.push(cf)
+  return cf
+}
+
+fn classFieldText(layout: ClassInfo, instance: String, field: FieldInfo) -> String {
+  return "(((${layout.structName} *)(${instance}))->${field.member})"
+}
+
+fn classBitmapText(layout: ClassInfo, instance: String) -> String {
+  return "(((${layout.structName} *)(${instance}))->bitmap)"
+}
+
+fn setFieldBit(state: EmitState, layout: ClassInfo, instance: String, field: FieldInfo) -> Nil {
+  emitLine(
+    state,
+    "${classBitmapText(layout, instance)} = ${classBitmapText(layout, instance)} | (INT64_C(1) << ${field.index});",
+  )
+}
+
+fn fieldBitSet(layout: ClassInfo, instance: String, field: FieldInfo) -> String {
+  return "(${classBitmapText(layout, instance)} & (INT64_C(1) << ${field.index})) != 0"
+}
+
+fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
+  val klass = field(stmt, "klass")
+  val name = textField(field(klass, "name"))
+  if not isGlobal {
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  if len(nodeList(klass, "type_params")) > 0 or
+    field(klass, "superclass") != nil or
+    len(nodeList(klass, "interfaces")) > 0 {
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val found = classLayout(state, name)
+  if found == nil {
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val layout = found as ClassInfo
+  if layout.decl != intField(field(klass, "decl")) {
+    # Classe local sombreando uma de topo: S5b, nunca o layout errado.
+    refuse(state.diagnostics, stmt)
+    return
+  }
+  val descriptor = newTemp(state, classObjectType(name))
+  emitLine(state, "${descriptor} = lox_alloc_bytes(sizeof(LoxClassDescRuntime));")
+  var vtableText = "NULL"
+  if layout.vtableSize > 0 {
+    val vtable = newTemp(state, classObjectType(name))
+    emitLine(state, "${vtable} = lox_alloc_bytes(sizeof(void *) * (size_t)${layout.vtableSize});")
+    for method in layout.methods {
+      val closure = emitClosure(state, method.node, method.info)
+      emitLine(
+        state,
+        "((LoxClosure **)(${vtable}))[${method.index}] = (LoxClosure *)(${closure.text});",
+      )
+    }
+    vtableText = vtable
+  }
+  var initText = "NULL"
+  var initMin = 0
+  var initMax = 0
+  if layout.initMethod != nil {
+    val init = layout.initMethod as MethodInfo
+    val closure = emitClosure(state, init.node, init.info)
+    initText = closure.text
+    initMin = init.minimum
+    initMax = len(init.params)
+  }
+  val displayText = stringConstant(layout.display, state).text
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->super = NULL;")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->id = INT64_C(${layout.id});")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->name = (void *)(${displayText});")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->vtable = (void *)(${vtableText});")
+  emitLine(
+    state,
+    "((LoxClassDescRuntime *)(${descriptor}))->field_count = INT64_C(${len(layout.fields)});",
+  )
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init = (void *)(${initText});")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init_min = INT64_C(${initMin});")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->init_max = INT64_C(${initMax});")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->interface_count = INT64_C(0);")
+  emitLine(state, "((LoxClassDescRuntime *)(${descriptor}))->interfaces = NULL;")
+  emitLine(state, "lox_register_class((void *)(${descriptor}));")
+  emitLine(state, slotStore(layout.global, descriptor))
+  for method in layout.methods {
+    emitMethodBody(state, layout, method)
+  }
+  if layout.initMethod != nil {
+    emitMethodBody(state, layout, layout.initMethod as MethodInfo)
+  }
+  emitCtorBody(state, layout)
+}
+
+fn emitMethodBody(state: EmitState, layout: ClassInfo, method: MethodInfo) -> Nil {
+  val savedInInit = state.inInit
+  val savedClass = state.currentClass
+  state.inInit = method.isInit
+  state.currentClass = layout.name
+  val cellTypes = captureTypes(state, method.node)
+  emitFunctionBody(
+    state,
+    method.node,
+    method.info,
+    cellTypes,
+    intField(field(method.node, "this_decl")),
+    instanceType(layout.name),
+  )
+  state.inInit = savedInInit
+  state.currentClass = savedClass
+}
+
+fn emitCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedLoops = state.loops
+  val savedLabels = state.labels
+  val savedTemps = state.temps
+  val savedLocals = state.locals
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+  val savedInInit = state.inInit
+  val savedClass = state.currentClass
+  val savedNested = state.nestedCallables
+
+  state.function = layout.ctor
+  state.current = layout.ctor.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.loops = []
+  state.labels = 0
+  state.temps = 0
+  state.locals = 0
+  state.inInit = false
+  state.currentClass = layout.name
+  state.nestedCallables = copyIntMap(state.nestedCallables)
+  layout.ctor.uses.push("env")
+
+  val site = siteOfSpan(layout.declSpan)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var column = site.column
+  if column < 1 {
+    column = 1
+  }
+  emitLine(
+    state,
+    "lox_stack_enter(${cLiteral(layout.display)}, ${cLiteral(file)}, ${site.line}, ${column});",
+  )
+  val instance = newTemp(state, instanceType(layout.name))
+  emitLine(state, "${instance} = lox_alloc_bytes(sizeof(${layout.structName}));")
+  emitLine(state, "(((${layout.structName} *)(${instance}))->klass) = ${slotValue(layout.global)};")
+  emitLine(state, "(((${layout.structName} *)(${instance}))->bitmap) = INT64_C(0);")
+  for field in layout.fields {
+    if field.initializer != nil {
+      val value = emitExpr(field.initializer, state)
+      val coerced = coerce(value, field.ty, field.initializer, state)
+      emitLine(state, "${classFieldText(layout, instance, field)} = ${coerced.text};")
+      setFieldBit(state, layout, instance, field)
+    }
+  }
+  if layout.initMethod != nil {
+    val init = layout.initMethod as MethodInfo
+    val closure = classInitClosureText(layout, instance)
+    val target = methodCallTypeText(init.ret, init.params)
+    var args = ""
+    var index = 0
+    while index < len(init.params) {
+      args = args + ", p${index}"
+      index = index + 1
+    }
+    if init.ret.isVoid {
+      emitLine(
+        state,
+        "((${target})(((LoxClosure *)(${closure}))->fn))(((LoxClosure *)(${closure}))->env, ${instance}${args});",
+      )
+    } else {
+      val ignored = newTemp(state, init.ret)
+      emitLine(
+        state,
+        "${ignored} = ((${target})(((LoxClosure *)(${closure}))->fn))(((LoxClosure *)(${closure}))->env, ${instance}${args});",
+      )
+    }
+  }
+  for field in layout.fields {
+    if field.initializer == nil {
+      val ok = newLabel(state)
+      val bad = newLabel(state)
+      terminate(
+        state.current,
+        "if (${fieldBitSet(layout, instance, field)}) goto ${ok}; goto ${bad};",
+      )
+      newBlock(state, bad)
+      emitLine(
+        state,
+        panicText(
+          Site(file, field.line, field.column),
+          "R1013",
+          "Field '${field.name}' must be initialized.",
+        ),
+      )
+      terminate(state.current, "goto ${ok};")
+      newBlock(state, ok)
+    }
+  }
+  emitLine(state, "lox_stack_leave();")
+  terminate(state.current, "return ${instance};")
+  for localName in state.localNames {
+    if not state.used.has(localName) {
+      layout.ctor.uses.push(localName)
+    }
+  }
+
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.loops = savedLoops
+  state.labels = savedLabels
+  state.temps = savedTemps
+  state.locals = savedLocals
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+  state.inInit = savedInInit
+  state.currentClass = savedClass
+  state.nestedCallables = savedNested
+}
+
+fn classInitClosureText(layout: ClassInfo, instance: String) -> String {
+  return "(((${layout.structName} *)(${instance}))->klass == NULL ? NULL : ((LoxClassDescRuntime *)(((${layout.structName} *)(${instance}))->klass))->init)"
+}
+
+fn methodCallTypeText(ret: CType, params: List[CType]) -> String {
+  var text = "${ret.cName} (*)(void *, void *"
+  for param in params {
+    text = text + ", ${param.cName}"
+  }
+  return text + ")"
+}
+
+# Chamada de método: receiver já avaliado; a vtable vem do descritor da instância.
+fn emitMethodCall(
+  node: Any,
+  receiver: CValue,
+  layout: ClassInfo,
+  method: MethodInfo,
+  arguments: List[Any],
+  site: Site,
+  state: EmitState,
+) -> CValue {
+  emitLine(state, "(void)(${receiver.text});")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    method.params,
+    method.minimum,
+    method.variadic,
+    method.element,
+    method.node,
+  )
+  if not plan.ok {
+    if method.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(method.ret, method.ret.zero, false)
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = ((LoxClosure **)((LoxClassDescRuntime *)(((${layout.structName} *)(${receiver.text}))->klass))->vtable)[${method.index}];",
+  )
+  setCallSite(state, node)
+  val target = methodCallTypeText(method.ret, method.params)
+  var args = ""
+  var index = 0
+  for value in plan.values {
+    args = args + ", ${value.text}"
+    index = index + 1
+  }
+  if method.ret.isVoid {
+    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, method.ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
+  )
+  return CValue(method.ret, result, false)
+}
+
+# `obj?.campo`: NULL não avalia o resto e devolve o zero do tipo opcional; um receptor
+# presente é desembrulhado e o acesso segue pelo caminho estrito.
+fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
+  if receiver.ty.isNil and boolField(field(node, "optional")) {
+    val mappedNil = mapCType(state, field(node, "ty"))
+    if mappedNil == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val nilTy = mappedNil as CType
+    return CValue(nilTy, nilTy.zero, false)
+  }
+  if receiver.ty.optional and receiver.ty.kind == "instance" {
+    val mapped = mapCType(state, field(node, "ty"))
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val resultTy = mapped as CType
+    val result = newTemp(state, resultTy)
+    val nilLabel = newLabel(state)
+    val someLabel = newLabel(state)
+    val endLabel = newLabel(state)
+    terminate(state.current, "if ((${receiver.text}) == NULL) goto ${nilLabel}; goto ${someLabel};")
+    newBlock(state, nilLabel)
+    emitLine(state, "${result} = ${resultTy.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, someLabel)
+    val plain = CValue(instanceType(receiver.ty.nominal), receiver.text, false)
+    val value = emitInstanceGetPlain(node, plain, state)
+    val coerced = coerce(value, resultTy, node, state)
+    emitLine(state, "${result} = ${coerced.text};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return CValue(resultTy, result, false)
+  }
+  return emitInstanceGetPlain(node, receiver, state)
+}
+
+# `TGet` de instância: campo (bitmap) antes de método (bound), como o tree.
+fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue {
+  if receiver.ty.kind == "bytes" {
+    # Method value de Bytes (`val f = b.toHex`) é PENDING (S7); a chamada imediata
+    # `b.toHex()` continua em `emitGetCall`.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val name = textField(field(node, "name"))
+  val site = nameSite(node)
+  if receiver.ty.kind == "interface" {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if receiver.ty.kind != "instance" {
+    poisonAt(state, site, "R1014", "Only instances have properties.")
+    return CValue(nilType(), "0", false)
+  }
+  val found = classLayout(state, receiver.ty.nominal)
+  if found == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val layout = found as ClassInfo
+  val maybeField = classField(layout, name)
+  if maybeField != nil {
+    val instance = newTemp(state, instanceType(layout.name))
+    emitLine(state, "${instance} = ${receiver.text};")
+    val ok = newLabel(state)
+    val bad = newLabel(state)
+    terminate(
+      state.current,
+      "if (${fieldBitSet(layout, instance, maybeField as FieldInfo)}) goto ${ok}; goto ${bad};",
+    )
+    newBlock(state, bad)
+    emitLine(state, panicText(site, "R1004", "Undefined property '${name}'."))
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+    val value = newTemp(state, (maybeField as FieldInfo).ty)
+    emitLine(state, "${value} = ${classFieldText(layout, instance, maybeField as FieldInfo)};")
+    val stored = CValue((maybeField as FieldInfo).ty, value, false)
+    # O `ty` do uso carrega o narrowing (`Any` -> classe, `T?` -> `T`); o slot
+    # continua na representação de armazenamento e o payload é reinterpretado aqui.
+    val flowMapped = mapCType(state, field(node, "ty"))
+    if flowMapped != nil {
+      val flow = flowMapped as CType
+      if stored.ty.isAny and not stored.ty.sameAs(flow) {
+        return unboxValue(stored, flow, node, state)
+      }
+      if stored.ty.optional and not flow.optional and stored.ty.kind == flow.kind {
+        return unwrapValue(stored, flow, siteOf(node), "R1000", "Can't use nil value.", state)
+      }
+    }
+    return stored
+  }
+  val method = classMethod(layout, name)
+  if method != nil {
+    return emitBoundMethod(node, receiver, layout, method as MethodInfo, state)
+  }
+  poisonAt(state, site, "R1004", "Undefined property '${name}'.")
+  return CValue(nilType(), "0", false)
+}
+
+fn emitInstanceSet(node: Any, receiver: CValue, value: CValue, state: EmitState) -> CValue {
+  val name = textField(field(node, "name"))
+  val site = nameSite(node)
+  if receiver.ty.kind != "instance" {
+    poisonAt(state, site, "R1014", "Only instances have fields.")
+    return value
+  }
+  val found = classLayout(state, receiver.ty.nominal)
+  if found == nil {
+    refuse(state.diagnostics, node)
+    return value
+  }
+  val layout = found as ClassInfo
+  val maybeField = classField(layout, name)
+  if maybeField == nil {
+    poisonAt(state, site, "R1004", "Undefined field '${name}'.")
+    return value
+  }
+  val info = maybeField as FieldInfo
+  val coerced = coerce(value, info.ty, node, state)
+  val instance = newTemp(state, instanceType(layout.name))
+  emitLine(state, "${instance} = ${receiver.text};")
+  if not info.mutable {
+    if not state.inInit {
+      poisonAt(state, site, "R1009", "Can't assign to immutable field '${name}'.")
+      return coerced
+    }
+    val fresh = newLabel(state)
+    val used = newLabel(state)
+    terminate(
+      state.current,
+      "if (${fieldBitSet(layout, instance, info)}) goto ${used}; goto ${fresh};",
+    )
+    newBlock(state, used)
+    emitLine(state, panicText(site, "R1009", "Can't assign to immutable field '${name}'."))
+    terminate(state.current, "goto ${fresh};")
+    newBlock(state, fresh)
+  }
+  emitLine(state, "${classFieldText(layout, instance, info)} = ${coerced.text};")
+  setFieldBit(state, layout, instance, info)
+  return coerced
+}
+
+fn emitThis(node: Any, state: EmitState) -> CValue {
+  val id = intField(field(field(node, "ref"), "decl"))
+  if not hasSlot(state, id) {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val slot = slotOf(state, id)
+  markUsed(state, slot)
+  val value = newTemp(state, slot.ty)
+  emitLine(state, "${value} = ${slotValue(slot)};")
+  return CValue(slot.ty, value, false)
+}
+
+# Bound method: `env` de 2 ponteiros `{method_closure, instance}` e um thunk com a
+# assinatura `(void *env, params...)` que chama o método com o `this` corrente.
+fn emitBoundMethod(
+  node: Any,
+  receiver: CValue,
+  layout: ClassInfo,
+  method: MethodInfo,
+  state: EmitState,
+) -> CValue {
+  val instance = newTemp(state, instanceType(layout.name))
+  emitLine(state, "${instance} = ${receiver.text};")
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = ((LoxClosure **)((LoxClassDescRuntime *)(((${layout.structName} *)(${instance}))->klass))->vtable)[${method.index}];",
+  )
+  val thunk = methodThunk(state, layout, method)
+  val env = newTemp(state, cellType())
+  emitLine(state, "${env} = lox_alloc_env(INT64_C(2));")
+  emitLine(state, "((void **)(${env}))[0] = (void *)(${closure});")
+  emitLine(state, "((void **)(${env}))[1] = (void *)(${instance});")
+  val bound = newTemp(state, fnType())
+  emitLine(state, "${bound} = (LoxClosure *)lox_alloc_closure();")
+  emitLine(state, "(${bound})->fn = (void *)(&${thunk.name});")
+  emitLine(state, "(${bound})->env = ${env};")
+  emitLine(state, "(${bound})->display = ${cLiteral("<fn ${method.name}>")};")
+  emitLine(state, "(${bound})->min_arity = INT64_C(${method.minimum});")
+  if method.variadic {
+    emitLine(state, "(${bound})->max_arity = INT64_MAX;")
+  } else {
+    emitLine(state, "(${bound})->max_arity = INT64_C(${len(method.params)});")
+  }
+  emitLine(state, "(${bound})->signature = lox_fn_sig_cached(${cLiteral(method.info.signature)});")
+  return CValue(fnTypeOf(len(method.params), false), bound, false)
+}
+
+fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunction {
+  val key = "${layout.name}.${method.name}"
+  if state.methodThunks.has(key) {
+    return state.methodThunks[key] as CFunction
+  }
+  var paramsText = "void *env"
+  val params: List[CType] = method.params
+  var index = 0
+  for param in params {
+    paramsText = paramsText + ", ${param.cName} p${index}"
+    index = index + 1
+  }
+  val thunk = CFunction("th${layout.id}_${sanitizeMangle(method.name)}", method.ret, paramsText)
+  state.module.functions.push(thunk)
+  state.methodThunks[key] = thunk
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+  state.function = thunk
+  state.current = thunk.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.returnLabel = ""
+  state.returnSlot = ""
+  state.returnType = method.ret
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = ((LoxClosure **)(env))[0];")
+  val instance = newTemp(state, instanceType(layout.name))
+  emitLine(state, "${instance} = ((void **)(env))[1];")
+  val target = methodCallTypeText(method.ret, method.params)
+  var args = ""
+  var argIndex = 0
+  while argIndex < len(method.params) {
+    args = args + ", p${argIndex}"
+    argIndex = argIndex + 1
+  }
+  if method.ret.isVoid {
+    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${instance}${args});")
+    terminate(state.current, "return;")
+  } else {
+    val result = newTemp(state, method.ret)
+    emitLine(
+      state,
+      "${result} = ((${target})((${closure})->fn))((${closure})->env, ${instance}${args});",
+    )
+    terminate(state.current, "return ${result};")
+  }
+  for localName in state.localNames {
+    if not state.used.has(localName) {
+      thunk.uses.push(localName)
+    }
+  }
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+  return thunk
+}
+
+# Construção `C(args)`: resolve a classe pelo tipo estático do callee (o checker impede
+# trocar a classe de um binding), checa o slot global e chama o ctor.
+fn emitClassConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
+  val ty = field(callee, "ty")
+  val name = textField(field(ty, "name"))
+  val found = classLayout(state, name)
+  if found == nil {
+    refuse(state.diagnostics, callee)
+    return CValue(nilType(), "0", false)
+  }
+  val layout = found as ClassInfo
+  val site = siteOf(callee)
+  val bad = newLabel(state)
+  val ok = newLabel(state)
+  terminate(state.current, "if (${slotValue(layout.global)} == NULL) goto ${bad}; goto ${ok};")
+  newBlock(state, bad)
+  emitLine(state, panicText(site, "R1003", "Undefined variable '${name}'."))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  val init = classInit(layout)
+  val values: List[CValue] = []
+  for argument in nodeList(node, "arguments") {
+    values.push(emitExpr(argument, state))
+  }
+  if init == nil and len(values) != 0 {
+    # Sem `init` a aridade é 0; o tree avalia os argumentos e dá R1005 no parêntese.
+    poisonAt(state, parenSite(node), "R1005", arityMessage(0, 0, len(values)))
+    return CValue(instanceType(name), "NULL", false)
+  }
+  var params: List[CType] = []
+  var minimum = 0
+  var variadic = false
+  var element: CType? = nil
+  var direct: Any = nil
+  if init != nil {
+    val method = init as MethodInfo
+    params = method.params
+    minimum = method.minimum
+    variadic = method.variadic
+    element = method.element
+    direct = method.node
+  }
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
+    return CValue(instanceType(name), "NULL", false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(instanceType(name), params)
+  var args = ""
+  for value in plan.values {
+    args = args + ", ${value.text}"
+  }
+  val result = newTemp(state, instanceType(name))
+  emitLine(state, "${result} = ((${target})(${layout.ctor.name}))(NULL${args});")
+  return CValue(instanceType(name), result, false)
 }
 
 # --- funções, closures e células (S4b) ---------------------------------------
@@ -1291,7 +2297,14 @@ fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
 
 # Corpo da função num `CFunction` próprio: entrada da pilha, células dos parâmetros,
 # capturas lidas do `env` e epílogo único (`return` de qualquer bloco vai para ele).
-fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List[CType]) -> Nil {
+fn emitFunctionBody(
+  state: EmitState,
+  fnNode: Any,
+  info: FnInfo,
+  cellTypes: List[CType],
+  thisDecl: Int = 0,
+  thisType: CType? = nil,
+) -> Nil {
   val savedFunction = state.function
   val savedCurrent = state.current
   val savedSlots = state.slots
@@ -1371,6 +2384,24 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
       state.localNames.push("p${index}")
     }
     index = index + 1
+  }
+  if thisDecl > 0 {
+    # O receptor vem em `pthis` (segundo parâmetro C). Se `this` é capturado por uma
+    # lambda/método aninhado, ele vive em célula como qualquer parâmetro capturado.
+    val thisC = thisType ?? instanceType("")
+    val thisDeclNode = declOf(state, thisDecl)
+    if boolField(field(thisDeclNode, "cell")) {
+      val thisCell = "c_this"
+      state.function.decls.push(CDecl(cellType(), thisCell))
+      state.localNames.push(thisCell)
+      emitLine(state, "${thisCell} = lox_alloc_cell();")
+      emitLine(state, "*(( ${thisC.cName} *)${thisCell}) = pthis;")
+      state.used["pthis"] = true
+      state.slots[thisDecl] = Slot(thisCell, thisC, false, true, true)
+    } else {
+      state.slots[thisDecl] = Slot("pthis", thisC, false, false, true)
+      state.localNames.push("pthis")
+    }
   }
   state.returnType = info.cf.ret
   state.returnLabel = newLabel(state)
@@ -2119,7 +3150,7 @@ fn emitGenericCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   val typeTexts: List[String] = []
   var textsOk = true
   for arg in typeArgs {
-    val text = typeText(arg)
+    val text = typeTextIds(arg, state.nominalIds)
     if text == nil {
       textsOk = false
     } else {
@@ -2439,6 +3470,10 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   }
   if kind == "TFnDecl" {
     emitFnDecl(stmt, state, isGlobal)
+    return
+  }
+  if kind == "TClassDecl" {
+    emitClassDecl(stmt, state, isGlobal)
     return
   }
   if kind == "TReturn" {
@@ -3183,6 +4218,18 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
   if kind == "TVar" {
     return emitVar(node, state)
   }
+  if kind == "TThis" {
+    return emitThis(node, state)
+  }
+  if kind == "TGet" {
+    val receiver = emitExpr(field(node, "receiver"), state)
+    return emitInstanceGet(node, receiver, state)
+  }
+  if kind == "TSet" {
+    val receiver = emitExpr(field(node, "receiver"), state)
+    val value = emitExpr(field(node, "value"), state)
+    return emitInstanceSet(node, receiver, value, state)
+  }
   if kind == "TAssign" {
     return emitAssign(node, state)
   }
@@ -3305,6 +4352,15 @@ fn pointerStrText(kind: String, text: String) -> String {
   if kind == "tuple" {
     return "lox_str_from_tuple(${text})"
   }
+  if kind == "class" {
+    return "((LoxClassDescRuntime *)(${text}))->name"
+  }
+  if kind == "instance" or kind == "interface" {
+    return "lox_str_from_instance(${text})"
+  }
+  if kind == "enum" {
+    return "lox_str_from_enum(${text})"
+  }
   return "lox_str_nil()"
 }
 
@@ -3417,6 +4473,19 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   val name = newTemp(state, slot.ty)
   emitLine(state, "${name} = ${slotValue(slot)};")
   val metadata = slotFunction(state, id)
+  if slot.ty.kind == "class" and not slot.ty.optional {
+    # Slot de classe antes da declaração executar: o tree falha na leitura (R1003).
+    val bad = newLabel(state)
+    val ok = newLabel(state)
+    terminate(state.current, "if (${name} == NULL) goto ${bad}; goto ${ok};")
+    newBlock(state, bad)
+    emitLine(
+      state,
+      panicText(siteOf(node), "R1003", "Undefined variable '${textField(field(ref, "name"))}'."),
+    )
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+  }
   if slot.ty.kind == "fn" and not slot.ty.optional {
     # Global pré-declarado que ainda não executou: o tree falha na leitura (R1003),
     # não na chamada. A sentinela (não-NULL) segue para o guard da chamada.
@@ -3727,6 +4796,12 @@ fn pointerEqualText(kind: String, left: String, right: String) -> String {
   if kind == "tuple" {
     return "(lox_tuple_equal(${left}, ${right}) != 0)"
   }
+  if kind == "instance" or kind == "class" or kind == "interface" {
+    return "(${left} == ${right})"
+  }
+  if kind == "enum" {
+    return "(lox_enum_equal(${left}, ${right}) != 0)"
+  }
   return "false"
 }
 
@@ -3739,7 +4814,11 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
       leftKind == "range" or
       leftKind == "list" or
       leftKind == "map" or
-      leftKind == "tuple" {
+      leftKind == "tuple" or
+      leftKind == "instance" or
+      leftKind == "class" or
+      leftKind == "interface" or
+      leftKind == "enum" {
       return pointerEqualText(leftKind, left.text, right.text)
     }
     if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
@@ -4495,6 +5574,10 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
   val name = textField(field(callee, "name"))
   val arguments = nodeList(node, "arguments")
   val site = nameSite(callee)
+  if receiver.ty.isNil and boolField(field(callee, "optional")) {
+    val targetNil = requireType(state, node)
+    return CValue(targetNil, targetNil.zero, false)
+  }
   if not receiver.ty.optional {
     return emitMethodDispatch(node, receiver, name, arguments, site, state)
   }
@@ -4507,7 +5590,12 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val plain = plainType(receiver.ty.kind)
+  var plain: CType? = nil
+  if receiver.ty.kind == "instance" {
+    plain = instanceType(receiver.ty.nominal)
+  } else {
+    plain = plainType(receiver.ty.kind)
+  }
   if plain == nil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -4547,6 +5635,27 @@ fn emitMethodDispatch(
   # O receptor já foi avaliado; se a aridade falhar antes do uso, o temporário
   # ainda precisa contar como usado sob as flags estritas.
   emitLine(state, "(void)(${receiver.text});")
+  if receiver.ty.kind == "instance" {
+    val found = classLayout(state, receiver.ty.nominal)
+    if found == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    val layout = found as ClassInfo
+    val method = classMethod(layout, name)
+    if method != nil {
+      return emitMethodCall(node, receiver, layout, method as MethodInfo, arguments, site, state)
+    }
+    val maybeField = classField(layout, name)
+    if maybeField != nil {
+      # Campo que guarda função como callee: lacuna declarada por enquanto; o valor
+      # continua disponível via `TGet` e a chamada direta por `emitFunctionCall`.
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    poisonAt(state, site, "R1004", "Undefined property '${name}'.")
+    return CValue(nilType(), "0", false)
+  }
   if receiver.ty.kind == "list" {
     if name == "push" {
       if len(arguments) != 1 {
@@ -4664,6 +5773,9 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
     val ref = field(callee, "ref")
     if textField(field(ref, "storage")) == "BUILTIN" {
       return emitBuiltinCall(node, textField(field(ref, "name")), state)
+    }
+    if kindOf(field(callee, "ty")) == "class_object" {
+      return emitClassConstruction(node, callee, state)
     }
   }
   # Função declarada, local, captura, lambda ou qualquer expressão com tipo `fn`.
@@ -4790,6 +5902,18 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
     newBlock(state, endLabel)
     return
   }
+  if value.ty.kind == "class" {
+    emitLine(state, "lox_print_str(((LoxClassDescRuntime *)(${value.text}))->name);")
+    return
+  }
+  if value.ty.kind == "instance" or value.ty.kind == "interface" {
+    emitLine(state, "lox_print_instance(${value.text});")
+    return
+  }
+  if value.ty.kind == "enum" {
+    emitLine(state, "lox_print_enum(${value.text});")
+    return
+  }
   if value.ty.cName == "int64_t" {
     emitLine(state, "lox_print_int(${value.text});")
     return
@@ -4892,7 +6016,11 @@ fn canStr(value: CValue) -> Bool {
     value.ty.kind == "list" or
     value.ty.kind == "map" or
     value.ty.kind == "tuple" or
-    value.ty.kind == "range"
+    value.ty.kind == "range" or
+    value.ty.kind == "class" or
+    value.ty.kind == "instance" or
+    value.ty.kind == "interface" or
+    value.ty.kind == "enum"
 }
 
 fn emitStr(node: Any, arguments: List[Any], state: EmitState) -> CValue {

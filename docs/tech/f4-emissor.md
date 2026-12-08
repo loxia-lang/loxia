@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S4c, #435)
+## What exists today (S5a, #443)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -31,12 +31,13 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Payload accessors (total, never raise) | [`payload.lx`](../../loxia_core/c_backend/payload.lx) | S1 |
 | ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
-| C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S3** |
-| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S4b** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S4c** |
+| C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5a** |
+| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5a** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5a** |
+| Class model (instance struct per class, descriptor/vtable/register, ctor/`init`, fields/bitmap, `this`, bound method) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5a** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
-| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S2** |
+| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S5a** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v1
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -81,7 +82,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S4c)
+## Declared subset (S5a)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -111,14 +112,39 @@ to compile.
   (`toHex`/`toText`/`toBase64`/`toList`/`slice`) and the native namespaces `Int.parse`,
   `Float.parse`, `math.*`. `math.min`/`max`/`clamp` keep `Int` exact when every argument
   is `Int` (no `double` round-trip, which loses precision above 2^53). `TGet` as a value
-  (method value) is `E4001`; host namespaces (`io`, `fs`, `term`) are S7.
+  is a bound method on a class instance (S5a) and `E4001` for container/Bytes method
+  values (`bytes_method_value` is `PENDING`, S7); host namespaces (`io`, `fs`, `term`)
+  are S7.
+- **Classes:** `TClassDecl` of top-level classes, `TClass`/`TField`/`TFunction` methods,
+  `TThis`, `TGet`/`TSet` on instances, `TCall` of a class object and `TCall(TGet(...))`
+  for a method. Each class gets a generated C struct `{ void *klass; int64_t bitmap;
+  <typed fields>; }` (fields in declaration order, `Any` inline as `LoxValue`, base→derived
+  prefix is S5b) and an instance is `void *` in the common representation; the cast to the
+  struct happens only at field access, so no offset is computed by hand. The 10-field
+  `LoxClassDescRuntime` descriptor, the vtable of `LoxClosure *` (declaration order,
+  `init` outside it) and the `init` closure are built **at the class statement** and
+  registered with `lox_register_class`, like the Python lowering (ADR-0048). `C(args)`
+  allocates `sizeof(struct)`, stores the descriptor, runs the constant field initializers
+  in order, calls `init` through its closure and checks the bitmap of every field without
+  an initializer (`R1013` at the field site); a class without `init` called with arguments
+  emits the tree's `R1005` at the paren, and defaults in `init` are filled at the direct
+  call. Defaults in non-`init` methods are `E4001` (the same declared gap as the Python
+  lowering, because a bound method called indirectly would lack the metadata). Field read/write uses the bitmap
+  (`R1004`/`R1009`/`R1014` at the name site), `val` may be written once inside `init`,
+  and `this` is the second C parameter of a method `ret name(void *env, void *this,
+  <params>)`. Class objects are first-class values (slot starts `NULL`, read is `R1003`);
+  class equality/display/stringify are identity/name/name, instance equality is identity.
+  Bound method is a `LoxClosure` with `env = {method_closure, instance}` and a thunk per
+  method (ADR-0048), so `class_bound_method`/`print_bound_method` are identical to the
+  tree. Inheritance/`super`/local classes are S5b; enums are S5c; interfaces S5d;
+  generic classes S5e; exceptions S6; `#388` S5f.
 - **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`, `TForIn` (Range/List/Map/Tuple/
   String/Bytes) with the version guard `R1012`, `TBreak`/`TContinue` via `goto`/labels.
   A `range()` loop stops before the increment would overflow `int64`, so a step that does
   not land on the end is safe at `INT64_MAX`/`MIN`.
 - **Casts and tests:** `TIs`/`TAs` serialize the THIR type to the runtime text grammar
-  (`lox_type_matches_str`) with `R1011` at the `as` site; `fn`/class/enum targets are
-  S4b/S5. `Int → Float` and `Float → Int` casts use the runtime conversion, including an
+  (`lox_type_matches_str`) with `R1011` at the `as` site; `fn` is S4b, class is `C<id>`
+  (S5a), interface `J<id>` (S5d) and enum `E<id>` (S5c). `Int → Float` and `Float → Int` casts use the runtime conversion, including an
   `Any`/union operand: the box tag is dispatched before the match, so `Any(3.9) as Int`
   truncates like the tree instead of hitting `R1011`.
 - **Functions, closures and cells:** `TFnDecl`, `TFunction`, `TParam`, `TCapture`,
@@ -196,10 +222,11 @@ to compile.
   the coerced right, never coercing the left to `Bool` (#438). An optional non-`Bool`
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
-- **Out:** classes/enums/interfaces and generic **classes**, `try`/`raise`, entry
-  `Result` (S5/S6); dynamic arithmetic on `Any` (`lox_any_*`), method values, host/std
-  (S7), `#388`; generic functions that capture, generic lambdas used as values, and
-  generic calls whose type argument is still a type variable. Everything outside is
+- **Out:** inheritance/`super`/local classes (S5b), enums/`Result`/`match` de variante
+  (S5c), interfaces (S5d), generic **classes** (S5e), `#388` (S5f); `try`/`raise`/entry
+  `Result` (S6); dynamic arithmetic on `Any` (`lox_any_*`), container/Bytes method values,
+  defaults in non-`init` methods, host/std (S7); generic functions that capture, generic
+  lambdas used as values, and generic calls whose type argument is still a type variable. Everything outside is
   `E4001`, never "roughly right" C.
 
 ## Coverage by THIR group
@@ -210,19 +237,19 @@ to compile.
 | Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2** (incl. `??` **S3**); `TConditional` **S3** | S3 |
 | Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; `T?`/`Any`/`Any?`, sem init opcional **S3** | S3 |
 | Containers | `TList`, `TMap`, `TTuple`, `TRange` | **S4a** |
-| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TFnDecl`/`TFunction`/`TParam`/`TCapture`/`TReturn` **S4b**; `TCall` genérico/`TInstance` e variádicos/spread **S4c**; `TThis`, `TSuper` | **S4c**/S5 |
+| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TFnDecl`/`TFunction`/`TParam`/`TCapture`/`TReturn` **S4b**; `TCall` genérico/`TInstance` e variádicos/spread **S4c**; `TThis`, `TGet`/`TSet` de instância, `TCall` de classe e bound method **S5a**; `TSuper` | **S5a**/S5b |
 | Index | `TIndex`, `TIndexSet` | **S4a** |
-| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) | **S4b** |
-| Pattern matching | `TMatch` (literal/wildcard) **S4b**; padrões de enum/classe | **S4b**/S5 |
+| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) **S4b**; classe `C<id>` **S5a**; interface/enum | **S5a**/S5c/S5d |
+| Pattern matching | `TMatch` (literal/wildcard) **S4b**; padrão de variante de enum | **S4b**/S5c |
 | Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b** | S4b |
-| Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` e `TFunction` genérica **S4b/S4c**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl`, `TInterfaceDecl`, `TEnumDecl` | S4c/S5 |
+| Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` e `TFunction` genérica **S4b/S4c**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl` **S5a**; `TInterfaceDecl` S5d; `TEnumDecl` S5c | **S5a**/S5c/S5d |
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S4c keeps 26 of them (25 from S2+S3+S4a + `functions`): generics,
-variadics and spread are exercised in the fixture but are not separate markers, to keep
-the 17 → 21 → 25 → 26 series comparable. The fixture
-[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 26 and
+the ADR ladder); S5a keeps 27 of them (25 from S2+S3+S4a + `functions` + `classes`):
+generics, variadics and spread are exercised in the fixture but are not separate markers,
+to keep the 17 → 21 → 25 → 26 → 27 series comparable. The fixture
+[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 27 and
 must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
 casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
 `int64` edge, loops whose body always breaks (no orphan label under `-Werror`), top-level
@@ -231,24 +258,27 @@ and nested functions, a lambda closure, defaults at a direct call, a function va
 monomorphized generic functions and a generic lambda, a generic instantiated with
 `Nil` and with `Range` (the parameter with no representation is still used under
 `-Werror`), variadics with a default fixed parameter and a spread whose list is copied
-under mutation, and the never-falsy `and`/`or` of #438.
+under mutation, the never-falsy `and`/`or` of #438, and a class with fields/`init`, a
+method using `this`, a class value, a bound method and `is` `C<id>`.
 
 ## Cases blocked by later slices
 
-These exercise S4c surface but also need S5/S6/S7/#388 constructs. They stay `E4001`
-with the node site and are **declared blocked** in #435, not left as accidental refusals:
+These exercise S5a surface but also need S5b/S5c/S5d/S5e/S5f/S6/S7 constructs. They stay
+`E4001` with the node site and are **declared blocked** in #443, not left as accidental
+refusals:
 
 | Case | Blocked by |
 | --- | --- |
-| `bytes_empty.lx` | `Result` enum patterns in `match` (S5/S6) |
-| `bytes_core.lx`, `bytes_shapes.lx`, `match_literals.lx`, `match_capture.lx` | class/enum patterns in `match` (S5) |
-| `fn_any.lx`, `result.lx`, `typed_functions.lx`, `this_in_lambda.lx`, `type_alias.lx` | classes (S5) |
-| `generic_class.lx`, `generic_constraints.lx`, `local_generic_class.lx` | generic classes/enums/interfaces and `match` of enum (S5) |
+| `bytes_empty.lx` | `Result` enum patterns in `match` (S5c/S6) |
+| `bytes_core.lx`, `bytes_shapes.lx`, `bytes_result.lx`, `match_literals.lx`, `match_capture.lx` | enum/variant patterns in `match` (S5c) |
+| `result.lx`, `result_call_arg_inference.lx`, `result_match_inference.lx`, `result_nil.lx` | `Result` enum and variant patterns (S5c) |
+| `fn_any.lx` | interfaces in `is`/`as` and bound interface method (S5d) |
+| `generic_class.lx`, `generic_constraints.lx`, `local_generic_class.lx` | generic classes (S5e) and interfaces in constraints (S5d) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
-| `variadic.lx` | the variadic **method** of the `Junta` class (S5); the class-free surface is `variadic_core.lx` and it emits |
-| `bytes_method_value.lx` | method value (declared `PENDING`) |
-| `var_uninitialized_int.lx`, `any_slot_match_literal.lx`, `any_slot_*` | `var x: Int` starting `nil` (declared gap, #388 family) |
-| `global_redeclare_no_init.lx`, `global_redeclare_annotation.lx`, `global_redeclare_typed_use.lx` | #388 (the redeclaration annotation does not reach the THIR) |
+| `class_identity.lx`, `class_identity_as.lx`, `class_object_value.lx`, `default_params.lx`, `inheritance*.lx`, `super*.lx`, `local_class_*.lx`, `fields_inheritance.lx` | inheritance/`super`/local classes (S5b) |
+| `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
+| `var_uninitialized_int.lx`, `local_var_uninitialized_int.lx`, `any_slot_*`, `global_redeclare_*` | `var x: Int` starting `nil` and the redeclaration annotation (`#388` family, S5f) |
+| `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise`/`Exception` (S6) |
 | `native_module_value.lx` | native module as a value (S6) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
 
@@ -258,33 +288,34 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-08 (`make c-measure SLICE=S4c`, ledger S4c):
+Measured on 2026-12-08 (`make c-measure SLICE=S5a`, ledger S5a):
 
 | Cases | Count |
 | --- | --- |
 | total | 436 |
-| identical (three channels) | 262 = **158 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 174 |
+| identical (three channels) | 292 = **188 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 144 |
 | divergences | 0 |
-| constructs | 26/31 |
+| constructs | 27/31 |
 
-The emitter coverage is the **158 emitted** cases: **154 of the 311 differential
-cases (49.5%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`158/436 = 36.2%` of the whole corpus). S4c added **12 emitted cases**: the seven
-generics/lambda/local cases (`generics`, `generic_functions`, `generic_lambda_*`,
-`generic_local_function_capture`, `generic_local_shadow`), two new golden cases
-(`variadic_core`, `logical_truthy_left`) and three cases that only needed a lambda with
-inferred parameter types (`nested_destructure`, `std_lists`, `std_maps`, now that the
-lambda's `FnTy` fills the `nil` `TParam.ty`); it also turned `1 and true` from `E4001`
-into emitted C (#438). `variadic.lx`
-still refuses because its variadic **method** needs S5; the class-free surface is
-`variadic_core.lx`. The cases that also need S5/S6/S7/#388 are declared as blocked in
-#435, not left as accidental refusals. `cases_identical` counts emitted + front-end; the
-ledger keeps `cases_emitted` as the emitter coverage and never conflates the two. The
-ADR's "17 constructs ⇒ ~30% of the corpus" was measured over the textual IR of 288 cases
-with a naive IR-to-C emitter; the THIR→C compiler reconstructs the lowering, so the subset
-is smaller and the 30%-emitted milestone landed in S4a; generics/variadics add emitted
-cases without a new marker (ADR-0171 amendments, 2026-12-07).
+The emitter coverage is the **188 emitted** cases: **184 of the 311 differential cases
+(59.2%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`188/436 = 43.1%` of the whole corpus). S5a added **30 emitted cases** over S4c: the
+class-only cases (`classes`, `class_fields`, `class_initializer`, `class_this`,
+`class_self_return`, `class_str_print`, `class_uninitialized_read`, `class_val_twice`,
+`fields_val_var`, `typed_functions`, `type_alias`, `this_in_lambda`, the `Any`/narrowing
+family, `variadic`, `nil_aware`, `optional_receiver`, `class_bound_method`,
+`print_bound_method`, `optional_class_cast_nil`); `class_identity`/`class_object_value`/
+`default_params`/inheritance/local wait for S5b. The class cases that also need S5b/S5c/S5d/S5e/S5f
+or S6/S7 are declared as blocked in #443, not left as accidental refusals.
+`cases_identical` counts emitted + front-end; the ledger keeps `cases_emitted` as the
+emitter coverage. The class subset reconstructs the frozen Python lowering
+(`lower_class_layout`/`lower_class_codegen`/`lower_instances`): descriptor/vtable built at
+the class statement, `sizeof` for the generated instance struct, fields by member name and
+`lox_alloc_bytes` for instances/closures (ADR-0048). The ADR's "17 constructs ⇒ ~30% of the
+corpus" was measured over the textual IR of 288 cases with a naive IR-to-C emitter; the
+THIR→C compiler reconstructs the lowering, so the 30%-emitted milestone landed in S4a;
+classes add emitted cases and one marker (ADR-0171 amendment, 2026-12-08).
 
 The verification harness is a deliverable, not a good intention:
 

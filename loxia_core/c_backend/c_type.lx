@@ -23,6 +23,11 @@ class CType {
   # entre aridades diferentes apagaria defaults e a chamada indireta leria argumento
   # faltando — o emissor recusa.
   val fnArity: Int
+  # Nome nominal de classe/interface/enum (`kind` instance/class/interface/enum). A
+  # representação é sempre `void *` (o cast para o struct gerado acontece no acesso ao
+  # campo), então o nome viaja no tipo para o emissor achar o layout e o `C<id>`/`J<id>`/
+  # `E<id>` do runtime.
+  val nominal: String
 
   fn init(
     cName: String,
@@ -33,6 +38,7 @@ class CType {
     isAny: Bool,
     kind: String,
     fnArity: Int = 0,
+    nominal: String = "",
   ) {
     this.cName = cName
     this.zero = zero
@@ -42,12 +48,14 @@ class CType {
     this.isAny = isAny
     this.kind = kind
     this.fnArity = fnArity
+    this.nominal = nominal
   }
 
   fn sameAs(other: CType) -> Bool {
     return this.cName == other.cName and
       this.optional == other.optional and
-      this.isAny == other.isAny
+      this.isAny == other.isAny and
+      this.nominal == other.nominal
   }
 }
 
@@ -85,6 +93,29 @@ fn tupleType() -> CType {
 
 fn rangeType() -> CType {
   return CType("LoxRange *", "NULL", false, false, false, false, "range")
+}
+
+# Instância/valor de classe/interface/enum: sempre um `void *` opaco no C gerado (o
+# cast para o struct gerado acontece no acesso ao campo). O nome nominal decide o
+# layout/`C<id>`. `T?` desses tipos é o mesmo ponteiro com NULL.
+fn instanceType(name: String) -> CType {
+  return CType("void *", "NULL", false, false, false, false, "instance", 0, name)
+}
+
+fn classObjectType(name: String) -> CType {
+  return CType("void *", "NULL", false, false, false, false, "class", 0, name)
+}
+
+fn interfaceType(name: String) -> CType {
+  return CType("void *", "NULL", false, false, false, false, "interface", 0, name)
+}
+
+fn enumType(name: String) -> CType {
+  return CType("void *", "NULL", false, false, false, false, "enum", 0, name)
+}
+
+fn enumObjectType(name: String) -> CType {
+  return CType("void *", "NULL", false, false, false, false, "enum_object", 0, name)
 }
 
 # Função é ponteiro para a closure do runtime (ADR-0046). A variável não inicializada
@@ -154,8 +185,20 @@ fn isContainerKind(kind: String) -> Bool {
   return kind == "list" or kind == "map" or kind == "tuple" or kind == "range"
 }
 
+fn isNominalKind(kind: String) -> Bool {
+  return kind == "instance" or
+    kind == "class" or
+    kind == "interface" or
+    kind == "enum" or
+    kind == "enum_object"
+}
+
 fn isPointerType(kind: String) -> Bool {
-  return kind == "string" or kind == "bytes" or kind == "fn" or isContainerKind(kind)
+  return kind == "string" or
+    kind == "bytes" or
+    kind == "fn" or
+    isContainerKind(kind) or
+    isNominalKind(kind)
 }
 
 fn plainType(kind: String) -> CType? {
@@ -208,7 +251,7 @@ fn optionalType(inner: CType) -> CType? {
     return fnTypeOf(inner.fnArity, true)
   }
   if isPointerType(inner.kind) {
-    return CType(inner.cName, "NULL", false, false, true, false, inner.kind)
+    return CType(inner.cName, "NULL", false, false, true, false, inner.kind, 0, inner.nominal)
   }
   if inner.kind == "int" {
     return CType("LoxOptInt", "(LoxOptInt){0, 0}", false, false, true, false, "int")
@@ -311,6 +354,21 @@ fn cTypeOf(ty: Any) -> CType? {
   if kind == "range" {
     return rangeType()
   }
+  if kind == "class" {
+    return instanceType(textField(field(tyMap, "name")))
+  }
+  if kind == "class_object" {
+    return classObjectType(textField(field(tyMap, "name")))
+  }
+  if kind == "interface" {
+    return interfaceType(textField(field(tyMap, "name")))
+  }
+  if kind == "enum" {
+    return enumType(textField(field(tyMap, "name")))
+  }
+  if kind == "enum_object" {
+    return enumObjectType(textField(field(tyMap, "name")))
+  }
   if kind == "fn" {
     return fnTypeOf(len(nodeList(tyMap, "params")), false)
   }
@@ -375,14 +433,34 @@ fn typeName(ty: Any) -> String {
       }
       return text
     }
+    if kind == "class" or
+      kind == "class_object" or
+      kind == "interface" or
+      kind == "enum" or
+      kind == "enum_object" {
+      return textField(field(map, "name"))
+    }
     return kind
   }
   return "?"
 }
 
 # Texto compacto que o runtime entende (`lox_type_matches_str`): A/X/N/B/I/F/S/Y/R,
-# L<>, M<,>, T<>, U<|>. `nil` = tipo fora do subset (S5/S6/S4b).
+# L<>, M<,>, T<>, U<|>, C<id>, J<id>, E<id>. `nil` = tipo fora do subset (S5/S6/S4b).
+# `ids` mapeia `C:Nome`/`J:Nome`/`E:Nome` para o id determinístico do emissor.
 fn typeText(ty: Any) -> String? {
+  return typeTextIds(ty, {})
+}
+
+fn nominalTypeText(prefix: String, name: String, ids: Map[String, Any]) -> String? {
+  val key = "${prefix}:${name}"
+  if not ids.has(key) {
+    return nil
+  }
+  return "${prefix}<${intField(ids[key])}>"
+}
+
+fn typeTextIds(ty: Any, ids: Map[String, Any]) -> String? {
   if not (ty is Map[String, Any]) {
     return nil
   }
@@ -420,15 +498,15 @@ fn typeText(ty: Any) -> String? {
     return nil
   }
   if kind == "list" {
-    val inner = typeText(field(map, "element"))
+    val inner = typeTextIds(field(map, "element"), ids)
     if inner == nil {
       return nil
     }
     return "L<${inner ?? ""}>"
   }
   if kind == "map" {
-    val key = typeText(field(map, "key"))
-    val value = typeText(field(map, "value"))
+    val key = typeTextIds(field(map, "key"), ids)
+    val value = typeTextIds(field(map, "value"), ids)
     if key == nil or value == nil {
       return nil
     }
@@ -438,7 +516,7 @@ fn typeText(ty: Any) -> String? {
     var text = "T<"
     var first = true
     for item in nodeList(map, "items") {
-      val part = typeText(item)
+      val part = typeTextIds(item, ids)
       if part == nil {
         return nil
       }
@@ -454,7 +532,7 @@ fn typeText(ty: Any) -> String? {
     var text = "U<"
     var first = true
     for member in nodeList(map, "members") {
-      val part = typeText(member)
+      val part = typeTextIds(member, ids)
       if part == nil {
         return nil
       }
@@ -470,7 +548,7 @@ fn typeText(ty: Any) -> String? {
     # `K<min,variadic,n,params...,ret>`: o parser do runtime (`objects.c`) lê os três
     # inteiros, os `n` parâmetros e o retorno. Defaults entram em `min`, então a
     # assinatura real (`fn(Int, Int = 1)`) não casa com `fn(Int)` no `is`/`as`.
-    val retText = typeText(field(map, "ret"))
+    val retText = typeTextIds(field(map, "ret"), ids)
     if retText == nil {
       return nil
     }
@@ -483,13 +561,22 @@ fn typeText(ty: Any) -> String? {
     val params = nodeList(map, "params")
     text = text + "${len(params)}"
     for param in params {
-      val part = typeText(param)
+      val part = typeTextIds(param, ids)
       if part == nil {
         return nil
       }
       text = text + ",${part ?? ""}"
     }
     return text + ",${retText ?? ""}>"
+  }
+  if kind == "class" {
+    return nominalTypeText("C", textField(field(map, "name")), ids)
+  }
+  if kind == "interface" {
+    return nominalTypeText("J", textField(field(map, "name")), ids)
+  }
+  if kind == "enum" {
+    return nominalTypeText("E", textField(field(map, "name")), ids)
   }
   return nil
 }

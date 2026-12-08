@@ -126,6 +126,54 @@
       "constructs_total": 31,
       "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
       "notes": "S4c medido: monomorfização de funções e lambdas genéricas a partir do `TCall.instance` do checker (símbolo C determinístico `g<FnId>_<tipos>`, registro antes do corpo para recursão/mútua, substituição de tipo por nome, orçamento do ADR-0063 e `E4001` acima do teto), variádicos (parâmetro `...xs` como `List` no ABI, `max_arity` `INT64_MAX`, a chamada monta a lista e `spread` final copia os elementos para uma lista nova, como o tree) e `and`/`or` heterogêneo com resultado `Bool` (#438: esquerdo sempre verdadeiro devolve o direito; esquerdo opcional escreve o `nil` da representação). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Classes/enums, genéricos que capturam, `try`/`Result` (S5/S6), host/std (S7) e `#388` continuam bloqueados."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5a",
+      "measured": true,
+      "commit": "ba73577",
+      "cases_total": 436,
+      "cases_identical": 292,
+      "cases_emitted": 188,
+      "front_end": 104,
+      "refusals": 144,
+      "divergences": 0,
+      "constructs": 27,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` (structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e `Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, containers, métodos de valor) ficam declarados como bloqueados, não como recusa acidental."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5a",
+      "measured": true,
+      "commit": "7df9dcf",
+      "cases_total": 436,
+      "cases_identical": 292,
+      "cases_emitted": 188,
+      "front_end": 104,
+      "refusals": 144,
+      "divergences": 0,
+      "constructs": 27,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5a medido: classes de topo (struct de instância por classe com campo `Any` inline, descritor/vtable/closure de `init` construídos no statement e registrados, ctor com inicializadores constantes e bitmap/R1013 no site do campo), `this`, campos `val`/`var` com bitmap (R1004/R1009/R1014 no site do nome), classe como valor (R1003 antes da declaração), `is`/`as` `C<id>` (R1011 no site), print/str/igualdade e bound method (closure com `{method_closure, instance}` e thunk por método). `bytes_method_value` segue `PENDING`; defaults em método não-init são `E4001` como no lowering Python. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Herança/super/locais (S5b), enums/Result (S5c), interfaces (S5d), classes genéricas (S5e), `#388` (S5f), `try`/entry (S6) e host/std (S7) continuam bloqueados."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5a",
+      "measured": true,
+      "commit": "24e7588",
+      "cases_total": 436,
+      "cases_identical": 292,
+      "cases_emitted": 188,
+      "front_end": 104,
+      "refusals": 144,
+      "divergences": 0,
+      "constructs": 27,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5a medido: classes de topo (struct de instância por classe com campo `Any` inline, descritor/vtable/closure de `init` construídos no statement e registrados, ctor com inicializadores constantes e bitmap/R1013 no site do campo), `this`, campos `val`/`var` com bitmap (R1004/R1009/R1014 no site do nome), classe como valor (R1003 antes da declaração), `is`/`as` `C<id>` (R1011 no site), print/str/igualdade e bound method (closure com `{method_closure, instance}` e thunk por método). `bytes_method_value` segue `PENDING`; defaults em método não-init são `E4001` como no lowering Python. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Herança/super/locais (S5b), enums/Result (S5c), interfaces (S5d), classes genéricas (S5e), `#388` (S5f), `try`/entry (S6) e host/std (S7) continuam bloqueados."
     }
   ]
 }

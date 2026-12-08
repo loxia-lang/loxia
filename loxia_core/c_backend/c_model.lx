@@ -65,8 +65,12 @@ class CFunction {
   # estritas pegam `-Wunused-but-set-variable`).
   val uses: List[String]
   val blocks: List[CBlock]
+  # Ctor de classe que pode nunca ser chamado (classe declarada e não construída):
+  # `__attribute__((unused))` evita `-Wunused-function` no clang. As demais funções só
+  # ganham a marca quando o emissor sabe que o símbolo pode ficar sem uso.
+  val unused: Bool
 
-  fn init(name: String, ret: CType, params: String) {
+  fn init(name: String, ret: CType, params: String, unused: Bool = false) {
     this.name = name
     this.ret = ret
     this.params = params
@@ -74,6 +78,7 @@ class CFunction {
     this.uses = []
     this.blocks = []
     this.blocks.push(CBlock("entry"))
+    this.unused = unused
   }
 
   fn entry() -> CBlock {
@@ -84,12 +89,16 @@ class CFunction {
 class CModule {
   val asserts: List[String]
   val strings: List[CString]
+  # Tipos gerados pelo emissor (struct de instância por classe). Ficam depois dos
+  # typedefs de `c_writer` (`LoxOptInt` etc.) e antes das globals.
+  val types: List[String]
   val globals: List[CGlobal]
   val functions: List[CFunction]
 
   fn init(asserts: List[String]) {
     this.asserts = asserts
     this.strings = []
+    this.types = []
     this.globals = []
     this.functions = []
   }

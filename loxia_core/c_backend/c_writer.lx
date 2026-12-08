@@ -77,6 +77,14 @@ fn render(module: CModule) -> String {
   for declaration in typeDeclarations() {
     lines.push(declaration)
   }
+  # Structs de instância gerados (um por classe, campos base→derivada). O layout é do
+  # emissor e não do runtime: o runtime só lê `klass`/`bitmap` do header.
+  for declaration in module.types {
+    lines.push(declaration)
+  }
+  if len(module.types) > 0 {
+    lines.push("")
+  }
   for string in module.strings {
     lines.push("static const char ${string.dataName}[] = ${string.data};")
     lines.push(
@@ -93,7 +101,9 @@ fn render(module: CModule) -> String {
   }
   for function in module.functions {
     if function.name != "main" {
-      lines.push("static ${function.ret.cName} ${function.name}(${function.params});")
+      lines.push(
+        "static ${unusedAttribute(function)}${function.ret.cName} ${function.name}(${function.params});",
+      )
     }
   }
   for function in module.functions {
@@ -102,8 +112,15 @@ fn render(module: CModule) -> String {
   return join(lines, "\n") + "\n"
 }
 
+fn unusedAttribute(function: CFunction) -> String {
+  if function.unused and function.name != "main" {
+    return "__attribute__((unused)) "
+  }
+  return ""
+}
+
 fn renderFunction(lines: List[String], function: CFunction) -> Nil {
-  var prefix = "static ${function.ret.cName}"
+  var prefix = "static ${unusedAttribute(function)}${function.ret.cName}"
   if function.name == "main" {
     prefix = "int"
   }

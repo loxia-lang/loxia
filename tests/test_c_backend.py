@@ -66,15 +66,18 @@ def _program(tmp_path: Path) -> Path:
     return program
 
 
-def _class_program(tmp_path: Path) -> Path:
+def _unsupported_program(tmp_path: Path) -> Path:
     program = tmp_path / "prog.lx"
-    program.write_text("class A {}\nprint(1)\n", encoding="utf-8")
+    program.write_text(
+        "try {\n  print(1)\n} except RuntimeError as e {\n  print(e)\n}\n",
+        encoding="utf-8",
+    )
     return program
 
 
 @pytest.mark.backend
 def test_emit_c_recusa_no_fora_do_subset_com_site(tmp_path: Path, toolchain: None) -> None:
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
 
     result = _cli("build", "--emit=c", str(program))
 
@@ -89,7 +92,7 @@ def test_emit_c_recusa_no_fora_do_subset_com_site(tmp_path: Path, toolchain: Non
 @pytest.mark.backend
 def test_emit_c_legado_tambem_recusa(tmp_path: Path, toolchain: None) -> None:
     """O modo compatível (`loxia --emit=c prog.lx`) roteia para o mesmo caminho."""
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
 
     result = _cli("--emit=c", str(program))
 
@@ -99,7 +102,7 @@ def test_emit_c_legado_tambem_recusa(tmp_path: Path, toolchain: None) -> None:
 
 @pytest.mark.backend
 def test_emit_c_json_tem_envelope_v2_e_span(tmp_path: Path, toolchain: None) -> None:
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--json", str(program))
 
@@ -118,7 +121,7 @@ def test_emit_c_json_tem_envelope_v2_e_span(tmp_path: Path, toolchain: None) -> 
 
 @pytest.mark.backend
 def test_emit_c_json_lines_tem_os_tres_eventos(tmp_path: Path, toolchain: None) -> None:
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--json-lines", str(program))
 
@@ -132,7 +135,7 @@ def test_emit_c_json_lines_tem_os_tres_eventos(tmp_path: Path, toolchain: None) 
 
 @pytest.mark.backend
 def test_emit_c_short_nao_imprime_help(tmp_path: Path, toolchain: None) -> None:
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
 
     result = _cli("build", "--emit=c", "--error-format=short", str(program))
 
@@ -192,7 +195,7 @@ def test_emit_c_e_deterministico(tmp_path: Path, toolchain: None) -> None:
 
 @pytest.mark.backend
 def test_emit_c_recusa_com_output_nao_cria_arquivo(tmp_path: Path, toolchain: None) -> None:
-    program = _class_program(tmp_path)
+    program = _unsupported_program(tmp_path)
     out = tmp_path / "out.c"
 
     result = _cli("build", "--emit=c", "-o", str(out), str(program))
@@ -532,6 +535,35 @@ def test_emit_c_method_value_continua_recusado(tmp_path: Path, toolchain: None) 
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
     assert "prog.lx:2:9:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_ctor_sem_init_confere_aridade_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """Classe sem `init` chamada com argumento: R1005 no parêntese, como o tree."""
+    program = tmp_path / "prog.lx"
+    program.write_text("class C {}\nC(1)\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    assert 'lox_panic(2, 4, "R1005", "Expected 0 arguments but got 1.");' in result.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_default_em_metodo_nao_init_e_recusado(tmp_path: Path, toolchain: None) -> None:
+    """Defaults em método não-init são a lacuna declarada do lowering Python."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "class C {\n  fn f(x: Int = 1) -> Int { return x }\n}\nprint(C().f())\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:2:3:" in result.stderr
 
 
 @pytest.mark.backend

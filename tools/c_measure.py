@@ -37,6 +37,23 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5a":
+        return (
+            "S5a medido: classes de topo (struct de instância por classe com campo `Any` "
+            "inline, descritor/vtable/closure de `init` construídos no statement e "
+            "registrados, ctor com inicializadores constantes e bitmap/R1013 no site do "
+            "campo), `this`, campos `val`/`var` com bitmap (R1004/R1009/R1014 no site do "
+            "nome), classe como valor (R1003 antes da declaração), `is`/`as` `C<id>` "
+            "(R1011 no site), print/str/igualdade e bound method (closure com "
+            "`{method_closure, instance}` e thunk por método). `bytes_method_value` segue "
+            "`PENDING`; defaults em método não-init são `E4001` como no lowering Python. "
+            "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o "
+            "manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+            f"cases_identical inclui os {measurement.front_end} casos de front-end que "
+            "falham antes do compilador. Herança/super/locais (S5b), enums/Result (S5c), "
+            "interfaces (S5d), classes genéricas (S5e), `#388` (S5f), `try`/entry (S6) e "
+            "host/std (S7) continuam bloqueados."
+        )
     if slice_name == "S4c":
         return (
             "S4c medido: monomorfização de funções e lambdas genéricas a partir do "
