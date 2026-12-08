@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest do compilador F4, S2-S4c (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2-S5a (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -206,30 +206,39 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 27
+    assert "S5a" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
 
 @pytest.mark.c_harness
 def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
-    case = ROOT / "tests" / "cases" / "strings.lx"
+    for name in ("strings.lx", "class_fields.lx"):
+        case = ROOT / "tests" / "cases" / name
 
-    first = emit(case)
-    second = emit(case)
+        first = emit(case)
+        second = emit(case)
 
-    assert first.returncode == second.returncode == 0
-    assert first.stdout == second.stdout
-    assert "lox-c-backend-" not in first.stdout
-    assert str(ROOT) not in first.stdout
+        assert first.returncode == second.returncode == 0
+        assert first.stdout == second.stdout
+        assert "lox-c-backend-" not in first.stdout
+        assert str(ROOT) not in first.stdout
 
 
 @pytest.mark.c_harness
-def test_recusa_nao_escreve_c() -> None:
-    result = emit(ROOT / "tests" / "cases" / "exceptions.lx")
+def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
+    # Programa S6 estável (try/except sem classe): a recusa continua no try, não em
+    # herança/local de classe (S5b), que também recusaria e mascararia o teste.
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "try {\n  print(1)\n} except RuntimeError as e {\n  print(e)\n}\n",
+        encoding="utf-8",
+    )
+    result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "E4001" in result.stderr
+    assert "prog.lx:1:1: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

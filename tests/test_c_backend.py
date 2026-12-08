@@ -538,6 +538,35 @@ def test_emit_c_method_value_continua_recusado(tmp_path: Path, toolchain: None) 
 
 
 @pytest.mark.backend
+def test_emit_c_ctor_sem_init_confere_aridade_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """Classe sem `init` chamada com argumento: R1005 no parêntese, como o tree."""
+    program = tmp_path / "prog.lx"
+    program.write_text("class C {}\nC(1)\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    assert 'lox_panic(2, 4, "R1005", "Expected 0 arguments but got 1.");' in result.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_default_em_metodo_nao_init_e_recusado(tmp_path: Path, toolchain: None) -> None:
+    """Defaults em método não-init são a lacuna declarada do lowering Python."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "class C {\n  fn f(x: Int = 1) -> Int { return x }\n}\nprint(C().f())\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:2:3:" in result.stderr
+
+
+@pytest.mark.backend
 def test_emit_c_math_clamp_low_maior_que_high_bate_com_tree(
     tmp_path: Path, toolchain: None
 ) -> None:

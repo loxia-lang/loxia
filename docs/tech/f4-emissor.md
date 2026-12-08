@@ -126,7 +126,10 @@ to compile.
   registered with `lox_register_class`, like the Python lowering (ADR-0048). `C(args)`
   allocates `sizeof(struct)`, stores the descriptor, runs the constant field initializers
   in order, calls `init` through its closure and checks the bitmap of every field without
-  an initializer (`R1013` at the field site). Field read/write uses the bitmap
+  an initializer (`R1013` at the field site); a class without `init` called with arguments
+  emits the tree's `R1005` at the paren, and defaults in `init` are filled at the direct
+  call. Defaults in non-`init` methods are `E4001` (the same declared gap as the Python
+  lowering, because a bound method called indirectly would lack the metadata). Field read/write uses the bitmap
   (`R1004`/`R1009`/`R1014` at the name site), `val` may be written once inside `init`,
   and `this` is the second C parameter of a method `ret name(void *env, void *this,
   <params>)`. Class objects are first-class values (slot starts `NULL`, read is `R1003`);
@@ -222,8 +225,8 @@ to compile.
 - **Out:** inheritance/`super`/local classes (S5b), enums/`Result`/`match` de variante
   (S5c), interfaces (S5d), generic **classes** (S5e), `#388` (S5f); `try`/`raise`/entry
   `Result` (S6); dynamic arithmetic on `Any` (`lox_any_*`), container/Bytes method values,
-  host/std (S7); generic functions that capture, generic lambdas used as values, and
-  generic calls whose type argument is still a type variable. Everything outside is
+  defaults in non-`init` methods, host/std (S7); generic functions that capture, generic
+  lambdas used as values, and generic calls whose type argument is still a type variable. Everything outside is
   `E4001`, never "roughly right" C.
 
 ## Coverage by THIR group

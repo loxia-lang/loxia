@@ -384,7 +384,10 @@ exatamente o que esta decisão preserva.
      `class_bound_method`/`print_bound_method` são idênticos ao tree.
   4. **Valor de classe e `is`/`as`.** Classe é valor de primeira classe (slot/descritor,
      `print`/`str` = nome, `==` = identidade); `is`/`as` de classe usam o texto `C<id>` do
-     runtime e `as` falho é `R1011` no site. `ClassObjectTy`, `ClassTy` e `Instance`
+     runtime e `as` falho é `R1011` no site. Uma classe sem `init` chamada com argumentos
+     emite o `R1005` do tree no parêntese; defaults em `init` são preenchidos no call site
+     direto e defaults em método não-`init` são `E4001`, a mesma lacuna declarada do
+     lowering Python. `ClassObjectTy`, `ClassTy` e `Instance`
      viajam no `c_type` como `void *` nominal; o `ty`/`storage_ty` do checker continua
      sendo a única fonte (I4).
   5. **Bloqueios declarados.** Herança/`super`/classes locais (S5b), enums/`Result`/

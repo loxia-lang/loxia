@@ -1355,9 +1355,9 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     for methodNode in nodeList(klass, "methods") {
       val isInit = boolField(field(methodNode, "is_init"))
       if isInit {
-        init = createMethodInfo(state, methodNode, statement, -1, id, true)
+        init = createMethodInfo(state, methodNode, methodNode, -1, id, true)
       } else {
-        methods.push(createMethodInfo(state, methodNode, statement, vtable, id, false))
+        methods.push(createMethodInfo(state, methodNode, methodNode, vtable, id, false))
         vtable = vtable + 1
       }
     }
@@ -1388,15 +1388,17 @@ fn createMethodInfo(
   classId: Int,
   isInit: Bool,
 ) -> MethodInfo {
+  # `TFunction` não tem `span`; o site do método é o `decl_span` (nome + assinatura).
+  val nodeSite: Map[String, Any] = { "span": field(fnNode, "decl_span") }
   if len(nodeList(fnNode, "type_params")) > 0 {
-    refuse(state.diagnostics, node)
+    refuse(state.diagnostics, nodeSite)
   }
   val name = textField(field(fnNode, "name"))
   var ret = voidType()
   if not isInit {
     val mapped = mapCType(state, field(fnNode, "ret_ty"))
     if mapped == nil {
-      refuse(state.diagnostics, node)
+      refuse(state.diagnostics, nodeSite)
     }
     ret = mapped as CType
     if ret.isNil {
@@ -1407,11 +1409,16 @@ fn createMethodInfo(
   val params: List[CType] = []
   var indexParam = 0
   for param in nodeList(fnNode, "params") {
+    if not isInit and field(param, "default") != nil {
+      # Defaults em método não-init são a mesma lacuna declarada do lowering Python:
+      # a chamada indireta (bound method/valor) não teria os metadados para preencher.
+      refuse(state.diagnostics, nodeSite)
+    }
     var paramType = listType()
     if not boolField(field(param, "variadic")) {
       val mapped = mapCType(state, field(param, "ty"))
       if mapped == nil {
-        refuse(state.diagnostics, node)
+        refuse(state.diagnostics, nodeSite)
       }
       paramType = mapped as CType
     }
@@ -1425,12 +1432,12 @@ fn createMethodInfo(
   if len(display) == 0 {
     display = name
   }
-  val signature = functionSignature(state, field(fnNode, "fn_ty"), fnNode, node)
+  val signature = functionSignature(state, field(fnNode, "fn_ty"), fnNode, nodeSite)
   if len(signature) == 0 {
-    refuse(state.diagnostics, node)
+    refuse(state.diagnostics, nodeSite)
   }
   val variadic = hasVariadicParam(fnNode)
-  val element = declVariadicElement(state, fnNode, node)
+  val element = declVariadicElement(state, fnNode, nodeSite)
   return MethodInfo(
     name,
     fnNode,
@@ -2050,6 +2057,11 @@ fn emitClassConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
   val values: List[CValue] = []
   for argument in nodeList(node, "arguments") {
     values.push(emitExpr(argument, state))
+  }
+  if init == nil and len(values) != 0 {
+    # Sem `init` a aridade é 0; o tree avalia os argumentos e dá R1005 no parêntese.
+    poisonAt(state, parenSite(node), "R1005", arityMessage(0, 0, len(values)))
+    return CValue(instanceType(name), "NULL", false)
   }
   var params: List[CType] = []
   var minimum = 0
