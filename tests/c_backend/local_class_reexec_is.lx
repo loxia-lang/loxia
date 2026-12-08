@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # S5b regression: duas execuções do mesmo `class` local são classes diferentes; o `is`
 # compara o descritor em escopo, não o id estático do codegen.
 var saved: Any = nil

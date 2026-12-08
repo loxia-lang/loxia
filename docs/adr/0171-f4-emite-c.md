@@ -438,7 +438,9 @@ exatamente o que esta decisão preserva.
      outro descritor — `class_identity`/`class_identity_as` distinguem descritores. `is`/`as`
      de uma classe local comparam o **objeto de classe em escopo** (o descritor), não o id
      estático do codegen: duas execuções do mesmo `class` local são classes diferentes, como
-     no tree, e um `as` da instância de outra execução é `R1011`. Vale a
+     no tree, e um `as` da instância de outra execução é `R1011`; uma união/opcional é
+     decomposta membro a membro (um teste com a classe local dentro de `List`/`Map`/
+     tupla/`fn` é `E4001`). Vale a
      mesma recusa do lowering Python: classe local homônima com campos/métodos é `E4001`;
      herança local, classe local genérica e interface em classe local seguem `E4001`
      (S5d/S5e).

@@ -1345,6 +1345,80 @@ fn localClassMatchText(state: EmitState, layout: ClassInfo, boxed: String) -> St
   return "((${boxed}).tag == LOX_TAG_INSTANCE && *((void **)(intptr_t)(${boxed}).payload) == (void *)(${descriptor}))"
 }
 
+# `is L?`/`is (L | A)`: a identidade local continua sendo o descritor, então a união é
+# decomposta membro a membro; membro sem classe local usa o texto de tipo do runtime.
+fn typeHasLocalClass(state: EmitState, ty: Any) -> Bool {
+  val kind = kindOf(ty)
+  if kind == "class" {
+    return localClassTarget(state, ty) != nil
+  }
+  if kind == "union" {
+    for member in nodeList(ty, "members") {
+      if typeHasLocalClass(state, member) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "list" {
+    return typeHasLocalClass(state, field(ty, "element"))
+  }
+  if kind == "map" {
+    return typeHasLocalClass(state, field(ty, "key")) or
+      typeHasLocalClass(state, field(ty, "value"))
+  }
+  if kind == "tuple" {
+    for item in nodeList(ty, "items") {
+      if typeHasLocalClass(state, item) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" {
+    for param in nodeList(ty, "params") {
+      if typeHasLocalClass(state, param) {
+        return true
+      }
+    }
+    return typeHasLocalClass(state, field(ty, "ret"))
+  }
+  return false
+}
+
+fn localClassMatchType(state: EmitState, ty: Any, boxed: String, node: Any) -> String {
+  val kind = kindOf(ty)
+  if kind == "class" {
+    val local = localClassTarget(state, ty)
+    if local != nil {
+      return localClassMatchText(state, local as ClassInfo, boxed)
+    }
+  } elif kind == "union" {
+    var text = "("
+    var first = true
+    for member in nodeList(ty, "members") {
+      if not first {
+        text = text + " || "
+      }
+      text = text + localClassMatchType(state, member, boxed, node)
+      first = false
+    }
+    return text + ")"
+  }
+  if typeHasLocalClass(state, ty) {
+    # `is List[L]` com L local não tem texto de tipo que carregue a identidade da
+    # execução; recusa declarada, nunca um `C<id>` estático que colide entre execuções.
+    refuse(state.diagnostics, node)
+    return "false"
+  }
+  val memberText = mapCTypeText(state, ty)
+  if memberText == nil {
+    refuse(state.diagnostics, node)
+    return "false"
+  }
+  return "lox_type_matches_str((${boxed}).tag, (${boxed}).payload, ${cLiteral(memberText ?? "")}) != 0"
+}
+
 fn classField(layout: ClassInfo, name: String) -> FieldInfo? {
   for field in layout.fields {
     if field.name == name {
@@ -5363,12 +5437,15 @@ fn emitIs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
   # `is` de uma classe local é identidade do descritor em escopo (o tree compara o
   # objeto de classe, não o nome/id de codegen); duas execuções do mesmo statement são
-  # classes diferentes. Para a classe de topo o texto `C<id>` continua valendo.
-  val local = localClassTarget(state, field(node, "test_type"))
-  if local != nil {
+  # classes diferentes. Uniões/opcionais com classe local são decompostos membro a
+  # membro; para a classe de topo o texto `C<id>` continua valendo.
+  if typeHasLocalClass(state, field(node, "test_type")) {
     val boxed = boxToTemp(operand, state)
     val result = newTemp(state, boolType())
-    emitLine(state, "${result} = ${localClassMatchText(state, local as ClassInfo, boxed)};")
+    emitLine(
+      state,
+      "${result} = ${localClassMatchType(state, field(node, "test_type"), boxed, node)};",
+    )
     return CValue(boolType(), result, false)
   }
   val text = mapCTypeText(state, field(node, "test_type"))

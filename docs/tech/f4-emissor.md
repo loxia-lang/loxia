@@ -244,8 +244,10 @@ to compile.
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable. Local class inheritance and generic local
-  classes are `E4001`, the same refusals as the Python lowering. Everything outside is
-  `E4001`, never "roughly right" C.
+  classes are `E4001`, the same refusals as the Python lowering. `is L?`/`is (L | A)` for a
+  local class L compare the descriptor member by member; a local class nested in a
+  `List`/`Map`/tuple/`fn` **inside a type test** is `E4001` (the static text matcher would
+  reuse the id across executions). Everything outside is `E4001`, never "roughly right" C.
 
 ## Coverage by THIR group
 

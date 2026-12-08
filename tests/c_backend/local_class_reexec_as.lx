@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # S5b regression: `as` de uma classe local reexecutada não pode aceitar a instância da
 # execução anterior (o tree dá R1011 no site do `as`).
 var saved: Any = nil

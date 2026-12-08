@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# S5b regression: `is L?` e `is (L | A)` também comparam o descritor da execução, não o
+# `C<id>` estático do codegen.
+class A {}
+
+fn f() -> Nil {
+  var prev: Any = nil
+  for i in 0..2 {
+    class L {}
+    if prev != nil {
+      print(prev is L)
+      print(prev is L?)
+      print(prev is (L | A))
+    }
+    prev = L()
+  }
+}
+
+f()

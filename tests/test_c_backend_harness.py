@@ -76,7 +76,11 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 @pytest.mark.c_harness
 def test_identidade_de_classe_local_reexecutada(toolchain: Toolchain) -> None:
     """Duas execuções do mesmo `class` local são descritores distintos (`is`/`as`)."""
-    for name in ("local_class_reexec_is.lx", "local_class_reexec_as.lx"):
+    for name in (
+        "local_class_reexec_is.lx",
+        "local_class_reexec_as.lx",
+        "local_class_reexec_composite.lx",
+    ):
         case = ROOT / "tests" / "c_backend" / name
         outcome = classify(case, toolchain)
         assert outcome.status == "identical", f"{name}: {outcome.detail}"
@@ -96,6 +100,16 @@ def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
         "local_inheritance": "class A {}\nfn f() -> Nil { class B(A) {} }\nf()\n",
         "local_shadow_members": (
             "class A {}\nfn f() -> Nil { class A { fn m() -> Nil {} } }\nf()\n"
+        ),
+        "local_composite_type_test": (
+            "class A {}\nfn f() -> Nil {\n"
+            "  var prev: Any = nil\n"
+            "  for i in 0..2 {\n"
+            "    class L {}\n"
+            "    if prev != nil { print(prev is List[L]) }\n"
+            "    prev = L()\n"
+            "  }\n"
+            "}\nf()\n"
         ),
     }
     for name, source in sources.items():
