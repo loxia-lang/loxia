@@ -250,7 +250,7 @@ with the node site and are **declared blocked** in #435, not left as accidental 
 | `var_uninitialized_int.lx`, `any_slot_match_literal.lx`, `any_slot_*` | `var x: Int` starting `nil` (declared gap, #388 family) |
 | `global_redeclare_no_init.lx`, `global_redeclare_annotation.lx`, `global_redeclare_typed_use.lx` | #388 (the redeclaration annotation does not reach the THIR) |
 | `native_module_value.lx` | native module as a value (S6) |
-| `list_typed_storage.lx`, `kernel_*`, `std_hash*.lx` | `join`/`digest.*`/host/std primitives (S7) |
+| `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
