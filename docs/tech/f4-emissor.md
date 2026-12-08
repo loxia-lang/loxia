@@ -220,6 +220,11 @@ A top-level function that reads a **global variable declared later** is `E4001` 
 the checker types that read as `<error>` (the tree only fails if the read executes before
 the declaration); the Python lowering refuses it too, so it stays a declared gap.
 
+Pre-existing gap, not S4b: a heterogeneous `and`/`or` whose static result is `Bool`
+(`1 and true`) is `E4001` (the left operand cannot be coerced to `Bool`); tracked in
+[#438](https://github.com/loxia-lang/loxia/issues/438). The corpus only exercises the
+`true and 1` shape.
+
 ## Progress and verification
 
 Measured on 2026-12-07 (`make c-measure`, ledger S4b):

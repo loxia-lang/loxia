@@ -2502,3 +2502,8 @@ cada achado. Corrigidos no mesmo PR, com regressão:
   `tests/test_c_backend.py`, `tests/test_c_backend_harness.py` — **updated**.
 - `tests/c_backend/coverage.json` e `manifest.json` — **generated**: re-medição no HEAD
   final (`make c-measure --slice S4b`).
+- **RESSALVA declarada:** o re-check apontou uma lacuna **pré-existente** de `and`/`or`
+  heterogêneo com resultado `Bool` (`print(1 and true)` é `E4001` no C e roda no tree); não
+  foi introduzida pela S4b e virou a issue
+  [#438](https://github.com/loxia-lang/loxia/issues/438), referenciada na tabela de
+  bloqueados de `docs/tech/f4-emissor.md`.
