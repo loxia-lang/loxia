@@ -296,7 +296,11 @@ to compile.
   built-in `Exception`/`RuntimeError` classes (S6); dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
-  whose type argument is still a type variable. Local class inheritance and generic local
+  whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
+  `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes); and an
+  expression whose static type is a union of class instances (`A() if p else B()` is typed
+  `A | B`; coercing it to an interface would need expected-type propagation, which the
+  emitter does not do). Local class inheritance and generic local
   classes are `E4001`, the same refusals as the Python lowering. `is L?`/`is (L | A)` for a
   local class L compare the descriptor member by member; a local class nested in a
   `List`/`Map`/tuple/`fn` **inside a type test** is `E4001` (the static text matcher would
@@ -352,7 +356,8 @@ are **declared blocked** in #446, not left as accidental refusals:
 | `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
 | `any_slot_match_enum.lx` | `var e: E` without initializer starts `nil` (`#388` family, S5f) |
 | `generic_class.lx`, `local_generic_class.lx` | generic classes (S5e) |
-| `interfaces.lx`, `user_iterator.lx` | a generic class that `implements` an interface (`class Generica[T] implements ...`, S5e); the rest of both programs is S5d |
+| `interfaces.lx` | `class Generica[T] implements ...` (S5e) and an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union; no expected-type propagation) |
+| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`) and the generic classes `BoxIter[T]`/`Box[T]` (S5e); none of its classes `implements` an interface |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
 | `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
 | `var_uninitialized_int.lx`, `local_var_uninitialized_int.lx`, `any_slot_*`, `global_redeclare_*` | `var x: Int` starting `nil` and the redeclaration annotation (`#388` family, S5f) |
@@ -383,9 +388,11 @@ The emitter coverage is the **226 emitted** cases: **222 of the 311 differential
 `fn_any`, `generic_constraints`, `selfhost_ast_interface` and
 `errors/any_interface_cast`. `bytes_result` stays
 declared blocked by the built-in exception classes (`is Exception`, S6) and
-`any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` and
-`user_iterator.lx` stay blocked by the generic class that `implements` (S5e), and generic
-classes (S5e) and host/std (S7) keep their declared cases. `cases_identical` counts
+`any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` stays
+blocked by the generic class that `implements` (S5e) plus the interface-typed conditional,
+and `user_iterator.lx` by the custom-iterable `for-in` and the generic `BoxIter[T]`/`Box[T]`
+classes (S5e); generic classes (S5e) and host/std (S7) keep their declared cases.
+`cases_identical` counts
 emitted + front-end; the ledger keeps `cases_emitted` as the emitter coverage. The enum
 subset reconstructs the frozen Python lowering (`lower_enums._prepare_enums`/
 `_enum_construct`/`_enum_get`/`_match`): ids 0/-1/1.., no-op declaration, variant

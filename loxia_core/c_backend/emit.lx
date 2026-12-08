@@ -3150,6 +3150,27 @@ fn emitSuper(node: Any, state: EmitState) -> CValue {
   }
   val found = classMethod(base, name)
   if found == nil {
+    # `super.m()` onde `m` só existe como **default de interface** da base: o tree
+    # (`LoxClass.find_method`) procura método de classe na cadeia e depois os defaults
+    # das interfaces da base; a instância continua sendo o `this` derivado. O default é
+    # a própria closure da interface (não há override de classe, senão `classMethod`
+    # acima teria achado), então não há dispatch pelo itab da derivada.
+    # O descritor da base não é lido neste caminho (a closure vem da global do default);
+    # o temporário ainda precisa de um uso para as flags estritas.
+    emitLine(state, "(void)(${descriptor});")
+    for interfaceName in effectiveInterfaces(base) {
+      val foundInterface = interfaceLayout(state, interfaceName)
+      if foundInterface != nil {
+        val info = foundInterface as InterfaceInfo
+        val interfaceMethodInfo = interfaceMethod(info, name)
+        if interfaceMethodInfo != nil and info.defaults.has(name) {
+          val method = interfaceMethodInfo as MethodInfo
+          val closure = newTemp(state, fnType())
+          emitLine(state, "${closure} = ${info.defaults[name]};")
+          return bindMethodClosure(state, base, method, instance.text, closure)
+        }
+      }
+    }
     poisonAt(state, site, "R1004", "Undefined property '${name}'.")
     return CValue(fnType(), "((LoxClosure *)&lox_uninitialized_function)", false)
   }

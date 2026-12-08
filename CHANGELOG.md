@@ -31,9 +31,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `obj.m` como valor é o bound method de interface. `is`/`as` usam `J<id>` com `R1011` no
   site do `as`; a anotação nominal publicada como `class` no THIR é reescrita para
   `interface`. Medição: **330/436 idênticos (226 emitidos + 104 de front-end), 106 recusas,
-  29/31 construtos, 0 divergências**. `interfaces.lx` e `user_iterator.lx` seguem
-  bloqueados só pela classe genérica que `implements` (S5e); classes genéricas (S5e),
-  `try`/entry (S6) e host/std (S7) continuam `E4001` com o site.
+  29/31 construtos, 0 divergências**. `interfaces.lx` segue bloqueado pela classe genérica
+  que `implements` (S5e) e por um condicional com tipo união de classes retornando
+  interface; `user_iterator.lx` por `for-in` sobre iterável de usuário e pelas classes
+  genéricas `BoxIter[T]`/`Box[T]` (S5e). Classes genéricas (S5e), `try`/entry (S6) e
+  host/std (S7) continuam `E4001` com o site. Também corrige `super.m()` quando `m` só
+  existe como default de interface da base: o emissor C e o lowering Python acham o
+  default e o ligam ao `this` derivado, como o tree; `tests/c_backend/super_interface_default.lx`
+  e um caso inline de `tests/test_backend.py` policiam os dois caminhos.
 - **F4/S5c — enums, `Result` e `match` de variante** ([#445](https://github.com/loxia-lang/loxia/issues/445),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir enums de
   usuário e os embutidos `Result` (id 0) e `BytesError` (id -1) como `LoxEnumValue`.

@@ -2698,10 +2698,12 @@ Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/i
 - `docs/tech/f4-emissor.md` — **updated**: estado da S5d, modelo de interfaces (ids 1..,
   `J<id>`, `TInterfaceDecl` no-op, defaults em globais antes das statements, itab por classe
   com interface efetiva, tipo apagado, dispatch e bound method), tabela de nós por fatia,
-  fixture (29 construtos), casos bloqueados (S5e) e medição (330/436 = 226 emitidos + 104 de
-  front-end, 29/31).
+  fixture (29 construtos), casos bloqueados (`interfaces.lx` por S5e + condicional de união
+  de classes; `user_iterator.lx` por `for-in` de iterável de usuário + classes genéricas) e
+  medição (330/436 = 226 emitidos + 104 de front-end, 29/31).
 - `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08, S5d): registro/ids,
-  declaração no-op, defaults, itab/interface efetiva, dispatch/valor e bloqueios declarados.
+  declaração no-op, defaults, itab/interface efetiva, dispatch/valor e bloqueios declarados
+  com os sites reais.
 - `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
   parágrafo/estado da S5d, medição e o PR da S5c como entregue.
 - `CHANGELOG.md` — **updated**: interfaces/`implements`/itab/defaults no `--emit=c`.
@@ -2716,7 +2718,16 @@ Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/i
   **updated**: o registro de construtos tem 29 entradas, o ledger espera S5d/29, as
   operações de interface aparecem no C do fixture e a corrida mede a fatia S5d.
 - `loxia_core/c_backend/emit.lx` — **updated**: registro/pré-declaração de interfaces,
-  defaults, itab, dispatch, coerção instância→interface e reescrita `class`→`interface`.
+  defaults, itab, dispatch, coerção instância→interface, reescrita `class`→`interface` e o
+  fallback de `super.m()` para o default de interface da base (paridade com o tree).
+- `loxia_core/backend/lower_class_codegen.py` — **updated**: a mesma paridade em
+  `_super_method`, lendo o slot global do default (não o SSA do prelúdio, que não vale em
+  outra função); `tests/test_backend.py` cobre o caso inline e
+  `tests/c_backend/super_interface_default.lx` cobre o caminho C.
+- `tests/c_backend/super_interface_default.lx`,
+  `tests/test_c_backend_harness.py`, `tests/test_backend.py` — **updated**: regressão de
+  `super` + default de interface e asserções de site exato para as lacunas declaradas
+  (classe genérica, condicional de união de classes, `for-in` de iterável de usuário).
 - `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/*`, `docs/tech/{control-ir,mcp,
   python-coverage,test-report,thir}.md` — **no-change**: os candidatos vêm de commits
   anteriores ao intervalo; a S5d muda só o compilador F4, o fixture/ledger e a documentação

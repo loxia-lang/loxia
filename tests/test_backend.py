@@ -493,6 +493,13 @@ b"""));''',
         "print(E.A(side(1), side(2)));",
         "enum: aridade errada avalia os argumentos antes do R1005",
     ),
+    (
+        'interface I { fn ola() -> String { return "d" } }\n'
+        "class A implements I { fn init() {} }\n"
+        'class B(A) { fn x() -> String { return super.ola() + "!" } }\n'
+        "print(B().x());",
+        "super resolve default de interface da base",
+    ),
 ]
 
 
