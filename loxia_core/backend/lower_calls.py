@@ -332,7 +332,7 @@ class CallLowering(LoweringBase):
                 coerce(index, value, sig.params[index])
                 for index, value in enumerate(values[:fixed])
             ]
-            return [*fixed_values, rest]
+            return [*fixed_values, self._copy_list(rest)]
 
         if not sig.variadic:
             if not sig.min_params <= count <= len(sig.params):
@@ -401,6 +401,49 @@ class CallLowering(LoweringBase):
                 ],
             )
         return [*fixed_values, Value(ValueType.LIST, raw)]
+
+    def _copy_list(self, value: Value) -> Value:
+        """Copia os elementos para uma lista nova.
+
+        O tree liga o parâmetro variádico a `LoxList(arguments[index:])`, então o spread
+        final não compartilha a lista do chamador: mutar o resto dentro da função não
+        pode vazar para fora (I1).
+        """
+        source = value.llvm
+        raw = self.builder.call(self._function("lox_list_new", _I8_PTR, []), [])
+        length = self.builder.call(self._function("lox_list_len", _INT, [_I8_PTR]), [source])
+        slot = self.builder.alloca(_INT, name="spread.index")
+        self.builder.store(llvm_ir.constant(_INT, 0), slot)
+        header = self._control.new_block(self._function_ir, "spread.cond")
+        body = self._control.new_block(self._function_ir, "spread.body")
+        end = self._control.new_block(self._function_ir, "spread.end")
+        self.builder.branch(header)
+
+        self.builder = llvm_ir.builder(header)
+        condition = self.builder.icmp_signed("<", self.builder.load(slot), length)
+        self.builder.cbranch(condition, body, end)
+
+        self.builder = llvm_ir.builder(body)
+        boxed = self.builder.call(
+            self._function("lox_list_value_at", self._any_type(), [_I8_PTR, _INT]),
+            [source, self.builder.load(slot)],
+        )
+        self.builder.call(
+            self._function("lox_list_push", _VOID, [_I8_PTR, _INT, _INT]),
+            [
+                raw,
+                self.builder.extract_value(boxed, 0),
+                self.builder.extract_value(boxed, 1),
+            ],
+        )
+        self.builder.store(
+            self.builder.add(self.builder.load(slot), llvm_ir.constant(_INT, 1)),
+            slot,
+        )
+        self.builder.branch(header)
+
+        self.builder = llvm_ir.builder(end)
+        return Value(ValueType.LIST, raw)
 
     def _guard_uninitialized_function(self, callee: Value, span: Span | None) -> Value:
         """Rejeita a sentinela de função não inicializada no site da chamada."""

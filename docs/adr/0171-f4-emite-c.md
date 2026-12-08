@@ -338,7 +338,9 @@ exatamente o que esta decisão preserva.
      e mutar o resto na função não pode vazar para a lista do chamador; os panics
      (`R1005`/`R1006`) e a aridade mínima mantêm as mensagens do tree. Um `spread` só
      preenche o variádico com todos os fixos explícitos (o checker já garante a forma, o
-     emissor mantém o panic).
+     emissor mantém o panic). O lowering Python de referência ganhou a mesma cópia
+     (regressão de I1 pré-existente, [#439](https://github.com/loxia-lang/loxia/issues/439)),
+     então `--engine=native`/`--emit=ll` e o caminho C concordam com o tree.
   4. **`and`/`or` heterogêneo (#438).** Quando o esquerdo é de um tipo que nunca é falso
      (`Int`/`Float`/`String`/`Bytes`/containers), o checker tipa o nó como o tipo do
      direito e o `and` devolve sempre o direito: coagir o esquerdo à representação do

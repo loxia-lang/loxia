@@ -443,7 +443,7 @@
     "tests/cases/var_uninitialized_int.lx": "c2ae1506c8f286825ab0a2b89191ab8f692b70acc7876e1215d3e0ef352dd284",
     "tests/cases/variables.lx": "9bc979284c83fd43aa8255863377db6ac9856ba51c05a3e694f143b94e217cab",
     "tests/cases/variadic.lx": "d47ada57686836a9becfab19e3024f2fb98ad4fedfccdf1907ef678491757b04",
-    "tests/cases/variadic_core.lx": "2bbffbf0c562c722acf9058f874f31ac01cdc45be3e25d7fe96a7aca21f3e020",
+    "tests/cases/variadic_core.lx": "4d6b0185d69bf8f6a3f44492382e52e8476571a4dd8eeb8bc0b848553b5ac2d2",
     "tests/cases/while.lx": "774369ad247285d1aebf14322514bc8ddec2ab0bae56e5a59673f45678b68c37"
   },
   "diagnostics": {
@@ -4398,7 +4398,7 @@
     "tests/cases/var_uninitialized_int.lx": "ebc95df92968285064c3b5b43668f0035f68aab8345ae815daac434654abfc85",
     "tests/cases/variables.lx": "840267c1b306cad1310964a19fbf30a3ded9ce1eba786e111838732d5f070282",
     "tests/cases/variadic.lx": "8afad6b5258c568b1c7dc5820fbb4645a29c42749fc73a5c7650fd9cce1d0eda",
-    "tests/cases/variadic_core.lx": "7f6612f214f43d839fc127b2799a0acabc7f1638dac45801eedfbacc86e8e2f0",
+    "tests/cases/variadic_core.lx": "a67cd132ed115d22bb84a7e19bc033d6988cdbc7587bfb5211537ebce05e0320",
     "tests/cases/while.lx": "18abebfe5470e1500c2ed80c9afc23a04a02084707f4a93c1467facd3ee6e7e0"
   },
   "parse_errors": [

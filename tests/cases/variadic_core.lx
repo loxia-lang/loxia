@@ -34,3 +34,18 @@ print(pares(1, 2, 3))              # expect: [1, 2, 3]
 print(pares(...["x", "y"]))        # expect: ["x", "y"]
 print(dobro(7, 8))                 # expect: 15
 print(somaRef(2, 3))               # expect: 5
+
+# Spread final: o tree liga `LoxList(arguments[index:])` ao parâmetro variádico, então
+# mutar o resto dentro da função não altera a lista do chamador (#439).
+fn primeiroResto(...xs: Int) -> Int {
+  if len(xs) == 0 {
+    return -1
+  }
+  val antes = xs[0]
+  xs[0] = 99
+  return antes
+}
+
+val listaDoSpread = [1, 2, 3]
+print(primeiroResto(...listaDoSpread))  # expect: 1
+print(listaDoSpread)                    # expect: [1, 2, 3]

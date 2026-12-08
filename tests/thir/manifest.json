@@ -309,7 +309,7 @@
     "tests/cases/var_uninitialized_int.lx": "73ddfa6d186196cddd3a8871d4ef67ca82b2d6c2be199a36e0a1a9cff237c0f2",
     "tests/cases/variables.lx": "5691e71e79403d30135abbac3ceca79e9c1d2acf890091058171f1f9f41e3669",
     "tests/cases/variadic.lx": "6bca54ff5c8c453d26641cef4836fe2e9e8f9b4c0a2619f341b863130c8f402d",
-    "tests/cases/variadic_core.lx": "9927e3249baf311a03e8024c590d95f3cdcf55f3a8b39d85410c34c299e7f242",
+    "tests/cases/variadic_core.lx": "d7f3fd0725da85235c36616ac8081f717a3bf322617bcd7b9578451331152bc2",
     "tests/cases/while.lx": "95676e11dd6ab2ab591698e48db0bd6b74b90f48890fe2859bc12c9dcab59721"
   },
   "description": "sha256 da forma canônica do THIR por caso do corpus (ADR-0154)",
