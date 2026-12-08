@@ -3633,6 +3633,12 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   if ret.isNil {
     ret = voidType()
   }
+  if direct != nil and boolField(field(direct, "is_init")) {
+    # `init` é chamado como `super.init(...)`: o thunk/classe devolve `void`, mas o
+    # `fn_ty` do checker carrega o tipo da classe no retorno. A chamada é void, como o
+    # tree; manter o retorno da classe chamaria um thunk `void` por ponteiro errado.
+    ret = voidType()
+  }
   val closure = newTemp(state, fnType())
   emitLine(state, "${closure} = ${callee.text};")
   val arguments = nodeList(node, "arguments")
