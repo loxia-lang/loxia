@@ -90,6 +90,37 @@ def test_print_de_optional_nominal_bate_com_o_tree(toolchain: Toolchain) -> None
 
 
 @pytest.mark.c_harness
+def test_enum_aridade_avalia_argumentos_antes_do_r1005(toolchain: Toolchain) -> None:
+    """A variante com aridade errada avalia os argumentos antes do R1005, como o tree."""
+    case = ROOT / "tests" / "c_backend" / "enum_arity_side_effect.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
+    """As lacunas do S5c declaradas no ADR continuam `E4001`, nunca um valor errado."""
+    sources = {
+        "enum_object_as_value": "enum E { A }\nprint(E)\n",
+        "variant_with_payload_as_value": ("enum E { A(Int) }\nval f = E.A\nprint(f(1))\n"),
+    }
+    for name, source in sources.items():
+        case = tmp_path / f"{name}.lx"
+        case.write_text(source, encoding="utf-8")
+        built = emit(case)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
+
+    for name in ("bytes/bytes_result.lx", "errors/any_slot_match_enum.lx"):
+        built = emit(ROOT / "tests" / "cases" / name)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
+
+
+@pytest.mark.c_harness
 def test_enum_generico_com_payload_inferido_bate_com_o_tree(toolchain: Toolchain) -> None:
     """Variante de enum genérico sem tipo concreto boxa `Any`, como o `match` espera.
 

@@ -472,7 +472,10 @@ exatamente o que esta decisão preserva.
      coagidos/boxeados pelo payload resolvido do **uso** (`Result[Int, String]` => `Int`);
      um `TyVar` ainda não resolvido — inclusive o payload serializado como `class` com o
      nome de um parâmetro do enum — vira caixa `Any` (sem representação inventada) e `Nil`
-     boxa a tag nil. A aridade é a da variante (`R1005` no parêntese) e o valor é
+     boxa a tag nil. A lista de argumentos é avaliada **antes** da checagem de aridade (o
+     tree avalia os argumentos antes de `LoxEnumVariant.call`); assim o R1005 não engole
+     efeitos colaterais dos argumentos, e o lowering Python de referência recebeu a mesma
+     correção de regressão. A aridade é a da variante (`R1005` no parêntese) e o valor é
      `lox_enum_new(enum_id, display_name, variant_name, count)` + `lox_enum_set` por
      payload. `Enum.Variante` sem payload constrói `count = 0` no ponto do uso; com payload
      como valor é `E4001` (a recusa da referência).

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Regressão: a aridade errada de uma variante avalia os argumentos antes do R1005.
+#
+# O tree avalia a lista de argumentos e só então `LoxEnumVariant.call` confere a aridade;
+# o F4 (e o lowering Python de referência) checavam a aridade antes e perdiam os efeitos
+# no stdout (I1). Não é caso golden.
+enum E { A(Int) }
+
+fn side(n: Int) -> Int {
+  print("side${n}")
+  return n
+}
+
+print(E.A(side(1), side(2)))

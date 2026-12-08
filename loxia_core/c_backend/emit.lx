@@ -1161,14 +1161,17 @@ fn truthy(value: CValue) -> String {
 # já é uma expressão parentética. Sem isso, `if ((a == b))` dispara
 # `-Wparentheses-equality` no clang (o gcc não avisa), e o C gerado não compila sob as
 # flags estritas.
-fn conditionText(value: CValue) -> String {
-  val text = truthy(value)
+fn conditionExpression(text: String) -> String {
   if len(text) >= 2 and
     substr(text, 0, 1) == "(" and
     substr(text, len(text) - 1, len(text)) == ")" {
     return substr(text, 1, len(text) - 1)
   }
   return text
+}
+
+fn conditionText(value: CValue) -> String {
+  return conditionExpression(truthy(value))
 }
 
 # Conversão de representação para um alvo publicado pelo checker. `optional` é o único
@@ -1614,7 +1617,18 @@ fn emitEnumConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
   }
   val variant = foundVariant as EnumVariantInfo
   val arguments = nodeList(node, "arguments")
+  # O tree avalia os argumentos antes do panic de aridade (`LoxEnumVariant.call` é
+  # chamado depois de `_evaluate` da lista); os efeitos fazem parte de I1.
+  val rawValues: List[CValue] = []
+  for argument in arguments {
+    rawValues.push(emitExpr(argument, state))
+  }
   if len(arguments) != len(variant.payload) {
+    for value in rawValues {
+      if not value.isVoid {
+        emitLine(state, "(void)(${value.text});")
+      }
+    }
     poisonAt(
       state,
       parenSite(node),
@@ -1638,12 +1652,8 @@ fn emitEnumConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
   val descs = enumVariantPayload(state, info, variant, enumTy)
   val values: List[CValue] = []
   var index = 0
-  for argument in arguments {
-    var value = emitExpr(argument, state)
-    if index < len(descs) {
-      value = coerce(value, descs[index], argument, state)
-    }
-    values.push(value)
+  for value in rawValues {
+    values.push(coerce(value, descs[index], arguments[index], state))
     index = index + 1
   }
   val pointer = emitEnumNew(state, info, variant, len(values))
@@ -4313,7 +4323,10 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
     if condition == "1" {
       terminate(state.current, "goto ${bodyLabel};")
     } else {
-      terminate(state.current, "if (${condition}) goto ${bodyLabel}; goto ${nextLabel};")
+      terminate(
+        state.current,
+        "if (${conditionExpression(condition)}) goto ${bodyLabel}; goto ${nextLabel};",
+      )
     }
     newBlock(state, bodyLabel)
     if patternKind == "TVariantPattern" {

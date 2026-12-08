@@ -28,8 +28,10 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   interpolação/igualdade usam o runtime e `is`/`as` usam `E<id>` com `R1011` no site; a
   anotação `Enum` publicada como `class` no THIR chega à representação de enum.
   `Bytes.fromHex`/`fromBase64`/`toText` devolvem o `Result` embutido e `Bytes.concat` passa
-  a emitir. Medição: **322/436 idênticos (218 emitidos + 104 de front-end), 114 recusas,
-  28/31 construtos, 0 divergências**. `bytes_result` (`is Exception`, S6) e
+  a emitir. A aridade errada de uma variante avalia os argumentos antes do `R1005`, como
+  o tree; o lowering Python de referência recebeu a mesma correção. Medição: **322/436
+  idênticos (218 emitidos + 104 de front-end), 114 recusas, 28/31 construtos, 0
+  divergências**. `bytes_result` (`is Exception`, S6) e
   `any_slot_match_enum` (#388, S5f) seguem declarados; interfaces (S5d), classes genéricas
   (S5e), `try`/entry (S6) e host/std (S7) continuam `E4001` com o site.
 - **F4/S5b — herança, `super` e classes locais** ([#444](https://github.com/loxia-lang/loxia/issues/444),

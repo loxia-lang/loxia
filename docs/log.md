@@ -2654,6 +2654,15 @@ Intervalo: `ed30ae1..HEAD` (F4/S5c, [#445](https://github.com/loxia-lang/loxia/i
   de enum aparecem no C do fixture.
 - `runtime/strings.c` — **updated**: guard de `memcpy` com fonte NULL e comprimento zero
   (string vazia vinda de `Bytes` vazio); sem mudança de ABI.
+- `loxia_core/backend/lower_enums.py` — **updated**: a variante com aridade errada avalia
+  os argumentos antes do `R1005`, como o tree (correção de regressão em I1); o F4 faz o
+  mesmo. `tests/c_backend/enum_arity_side_effect.lx` e o caso inline de
+  `tests/test_backend.py` policiam os dois motores.
+- `loxia_core/c_backend/emit.lx` — **updated**: a condição de `match` perde o par de
+  parênteses externo antes de virar `if (...)`, senão o clang recusa `match nil` com
+  `-Wparentheses-equality` (a matriz `c-surface` pegou o caso `match_literals`); e os
+  testes negativos de enum (objeto de enum, variante com payload como valor e as duas
+  recusas declaradas) entram no `c_harness`.
 - `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
   `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
   candidatos vêm de commits anteriores ao intervalo (o freshness lista o último commit da

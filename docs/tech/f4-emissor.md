@@ -32,7 +32,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
-| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
+| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c |
 | Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5c** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
@@ -83,7 +83,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S5b)
+## Declared subset (S5c)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -166,7 +166,10 @@ to compile.
   `lox_enum_new(enum_id, display_name, variant_name, count)` plus `lox_enum_set` per
   payload: the arguments are evaluated left to right, coerced/boxed by the payload type
   resolved from the use (`Result[Int, String]` gives `Int`; an unresolved type variable is
-  an `Any` box) and the arity is the variant's (`R1005` at the paren). `Enum.Variante`
+  an `Any` box) and the arity is the variant's (`R1005` at the paren). The argument list
+  is evaluated **before** the arity check, because the tree evaluates it before
+  `LoxEnumVariant.call`; an arity panic therefore does not swallow argument side effects
+  (the Python lowering has the same regression fix). `Enum.Variante`
   without payload builds `count = 0`; with payload as a value it is `E4001`. The value is
   the header's `LoxEnumValue`; `print`/`str`/interpolation use `lox_print_enum`/
   `lox_str_from_enum`, equality is `lox_enum_equal` (identity + variant + payload, never
@@ -395,7 +398,7 @@ uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-ledger     # medição + manifesto do .c (uma vez, independe do compilador)
-make c-measure SLICE=S5b  # mede e anexa a entrada da fatia ao ledger
+make c-measure SLICE=S5c  # mede e anexa a entrada da fatia ao ledger
 make c-coverage   # imprime o ledger
 ```
 
