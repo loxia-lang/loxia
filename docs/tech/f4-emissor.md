@@ -315,7 +315,7 @@ uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-ledger     # medição + manifesto do .c (uma vez, independe do compilador)
-make c-measure    # mede e anexa a entrada da fatia ao ledger
+make c-measure SLICE=S4c  # mede e anexa a entrada da fatia ao ledger
 make c-coverage   # imprime o ledger
 ```
 
