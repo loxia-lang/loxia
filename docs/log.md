@@ -2438,3 +2438,33 @@ mesmo PR, com regressão no fixture diferencial:
 - `loxia_core/c_backend/{emit,c_writer}.lx` — **updated**: correções e labels.
 - `tests/c_backend/constructs.lx`, `tests/test_c_backend.py`,
   `tests/test_c_backend_harness.py`, `tools/c_measure.py` — **updated**.
+
+## 2026-12-07 — F4/S4b: funções, closures, células, `return` e `match`
+
+Intervalo: implementação da S4b ([#434](https://github.com/loxia-lang/loxia/issues/434)) +
+o commit do ledger. A fatia sobe o emissor a **26/31** construtos: funções de topo e
+aninhadas, lambdas, closures com células de captura, `return` com epílogo único,
+`lox_stack_enter`/`lox_stack_leave` (`R1015`/`R1003`), chamada direta/indireta com a
+assinatura estática do `FnTy`, defaults no call site direto, valores de função e `match`
+literal/wildcard; aliases de tipo passam a ser expandidos no payload. Medição: 250/434
+(146 emitidos + 104 de front-end), 184 recusas, 0 divergências.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S4b, subset de funções/closures/
+  `match`/aliases, tabela de nós por fatia, casos bloqueados por S4c/S5/S6/S7/#388 e
+  medição 250/434.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): ABI tipada, células e
+  ambiente, sentinela/predeclaração, defaults no call site, epílogo único, `match`
+  literal, aliases e entry `Result`.
+- `docs/decisoes.md` — **updated**: parágrafo da S4b com a medição.
+- `docs/plano-de-motores.md` e `docs/roadmap.md` — **updated**: S4a em `dev`, S4b entregue
+  (PR a abrir) e S4c aberta.
+- `CHANGELOG.md` — **updated**: funções/closures/`return`/`match` no `--emit=c`.
+- `loxia_core/AGENTS.md` e `tests/AGENTS.md` — **updated**: subset S4b, aliases no entry do
+  compilador e fixture de 26 construtos.
+- `tests/c_backend/coverage.json` e `tests/c_backend/manifest.json` — **generated**:
+  `make c-measure --slice S4b`.
+- `docs/spec/erros.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: a S4b
+  toca só o compilador F4 (`loxia_core/c_backend/**`, fixture, harness e este conjunto de
+  páginas); as candidatas vêm dos mesmos commits anteriores ao intervalo da S4a, sem
+  mudança nova nas `sources:` delas — a triagem fica para a página dona do intervalo.

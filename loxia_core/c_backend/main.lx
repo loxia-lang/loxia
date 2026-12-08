@@ -17,7 +17,7 @@ from c_model import CFunction, CModule, terminate, verify
 from c_type import intType
 from emit import emitModule
 from errors import Diagnostics, abort
-from payload import field, intField, kindOf, textField
+from payload import expandTypeAliases, field, intField, kindOf, textField
 
 # The schema the compiler reads. A payload from another schema is `E4002` (contract),
 # never a best-effort decode: THIR v1 is frozen (ADR-0154, #389).
@@ -97,7 +97,7 @@ fn start() -> Nil {
     )
     return
   }
-  val cText = emitModule(root, debug, diagnostics)
+  val cText = emitModule(expandTypeAliases(root), debug, diagnostics)
   val written = match fs.writeText(outPath, cText) {
     Result.Ok(_value) => true
     Result.Err(_error) => false

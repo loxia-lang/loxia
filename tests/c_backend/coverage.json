@@ -62,6 +62,22 @@
       "constructs_total": 31,
       "corpus_hash": "cfb0a5b422b025f83715eb73d638bdf243b21d39ea05a93b579dfec7f1269291",
       "notes": "S4a medido: containers boxeados (`TList`/`TMap`/`TTuple`/`TRange`), indexação (`TIndex`/`TIndexSet` com R1007/R1008), métodos de valor (`TGet` + chamada imediata: List/Map/Bytes, `Int.parse`/`Float.parse`/`math.*`), `for-in`/`break`/`continue` (R1012), `is`/`as` sobre escalares/containers/uniões (R1011) e destructuring de tupla. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Funções/closures, `match`, genéricos/variádicos e `#388` continuam bloqueados nas fatias seguintes."
+    },
+    {
+      "date": "2026-12-07",
+      "slice": "S4b",
+      "measured": true,
+      "commit": "03fd487",
+      "cases_total": 434,
+      "cases_identical": 250,
+      "cases_emitted": 146,
+      "front_end": 104,
+      "refusals": 184,
+      "divergences": 0,
+      "constructs": 26,
+      "constructs_total": 31,
+      "corpus_hash": "cfb0a5b422b025f83715eb73d638bdf243b21d39ea05a93b579dfec7f1269291",
+      "notes": "S4b medido: funções de topo/aninhadas e lambdas (closure com `fn`/`env`/`display`/aridade/assinatura `K<...>`), células de captura (`Decl.cell`, célula nova por iteração no `for-in`), `TReturn` com epílogo único e `lox_stack_enter`/`lox_stack_leave` (R1015 com o site do tree), chamada direta/indireta pela assinatura estática do `FnTy`, defaults preenchidos no call site (e recusa declarada na chamada indireta sem metadados), valores de função (print/str/igualdade/truthiness/sentinela/`is`/`as`) e `TMatch` literal/wildcard; aliases de tipo são expandidos no payload. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Genéricos/variádicos/spread (S4c), classes/enums (`match` de enum, métodos, `main -> Result`, S5/S6), host/std (S7) e `#388` continuam bloqueados."
     }
   ]
 }

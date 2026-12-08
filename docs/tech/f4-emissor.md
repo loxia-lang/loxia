@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S4a, #433)
+## What exists today (S4b, #434)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -32,8 +32,8 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S3** |
-| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S4a** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S4a** |
+| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S4b** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S4b** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S2** |
@@ -81,7 +81,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S4a)
+## Declared subset (S4b)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -121,13 +121,48 @@ to compile.
   S4b/S5. `Int → Float` and `Float → Int` casts use the runtime conversion, including an
   `Any`/union operand: the box tag is dispatched before the match, so `Any(3.9) as Int`
   truncates like the tree instead of hitting `R1011`.
+- **Functions, closures and cells:** `TFnDecl`, `TFunction`, `TParam`, `TCapture`,
+  `TLambda`, `TReturn` and `TCall` for user functions. Each `TFunction` becomes one
+  `static` C function `ret name(void *env, <typed params>)`; `Nil` returns are `void` and
+  `TReturn` jumps to a single epilogue that runs `lox_stack_leave` once, so a `return`
+  inside `if`/`for`/`match` cannot leak a frame or duplicate the leave. The closure is the
+  header's `LoxClosure` (`fn`/`env`/`display`/`min_arity`/`max_arity`/`signature`), built
+  with `lox_alloc_closure`; `display` is `<fn name>`/`<lambda>` and the trace name is the
+  function's `display_name`. A captured binding lives in a `lox_alloc_cell()` cell (16
+  bytes) and the `lox_alloc_env(n)` env holds the cell pointers in the canonical
+  `TFunction.captures` order (transitive captures share the same cell); `for-in` allocates
+  a **fresh cell per iteration**, so a closure keeps that iteration's value. Top-level
+  functions are pre-declared with a `NULL` slot (reading before the declaration executes
+  is `R1003`, like the tree); a non-optional uninitialized `fn` variable holds
+  `lox_uninitialized_function` and calling it is `R1001`. Defaults are filled at the
+  **direct** call site (the default expression is constant by contract); an indirect call
+  that would need a default without `TFunction` metadata is `E4001`, as in the Python
+  lowering. Calls go through `((ret (*)(void *, ...))closure->fn)(closure->env, ...)` with
+  the static `FnTy` signature (decision 7 of the ADR), the call site's `paren_span` in
+  `lox_call_file`/`line`/`column`, and `lox_stack_enter` per frame (so `R1015` reports the
+  tree's declaration site). `root.entry != nil` (`main -> Result`) is `E4001` (S6).
+- **Function values:** `fn` is `LoxClosure *`; `fn?` is the same pointer with `NULL` and a
+  non-optional `fn` slot starts at the sentinel (prints/compares as `nil`). Boxing a
+  function normalizes the sentinel to the `nil` tag (`fn_uninitialized`), equality is
+  closure identity, truthiness is `!lox_function_is_nil`, `is`/`as` use the signature text
+  `K<min,variadic,n,params...,ret>` (`lox_fn_sig_cached` + `lox_type_matches_str`), so a
+  function with defaults does not satisfy `fn(Int) -> Int` (`R1011`).
+- **Type aliases:** the THIR keeps the raw alias reference plus the `type_aliases` table;
+  the compiler expands it in one deterministic pass before mapping types (`type F =
+  fn(Int) -> Int`), so `F?`, `List[F]` and `as F` reach the same representation.
+- **`match`:** `TMatch` with `TLiteralPattern` (Int/String/Bool/nil) and
+  `TWildcardPattern`; the scrutinee is evaluated once, boxed, and compared **strictly by
+  tag** (the tree's `literalMatches` does not promote `Int`/`Float`); the result goes to a
+  temp and each arm jumps to a join (no `phi`). `TVariantPattern` (enum) is S5, and a
+  non-exhaustive match is a checker error (`E3023`).
 - **Errors:** division/modulo/pow/shift panics with the operator site; indices and map
   keys with the bracket/key site; `R1009` on `val` assignment/redeclaration; `R1012` on
-  mutation during iteration; `R1011` on a failed `as`.
-- **Out:** user functions/closures/`return`/`match` (S4b); generic functions, variadics
-  and spread (S4c); classes/enums/interfaces, `try`/`raise`, entry `Result` (S5/S6);
-  dynamic arithmetic on `Any` (`lox_any_*`), method values, host/std (S7), `#388`.
-  Everything outside is `E4001`, never "roughly right" C.
+  mutation during iteration; `R1011` on a failed `as`; `R1003`/`R1001`/`R1005`/`R1015` on
+  the function paths (undefined forward reference, uninitialized call, arity, stack).
+- **Out:** generic functions, variadics and spread (S4c); classes/enums/interfaces,
+  `try`/`raise`, entry `Result` (S5/S6); dynamic arithmetic on `Any` (`lox_any_*`),
+  method values, host/std (S7), `#388`. Everything outside is `E4001`, never "roughly
+  right" C.
 
 ## Coverage by THIR group
 
@@ -137,62 +172,71 @@ to compile.
 | Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2** (incl. `??` **S3**); `TConditional` **S3** | S3 |
 | Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; `T?`/`Any`/`Any?`, sem init opcional **S3** | S3 |
 | Containers | `TList`, `TMap`, `TTuple`, `TRange` | **S4a** |
-| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TThis`, `TSuper` | S4b/S5 |
+| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TFnDecl`/`TFunction`/`TParam`/`TCapture`/`TReturn` **S4b**; `TThis`, `TSuper` | **S4b**/S5 |
 | Index | `TIndex`, `TIndexSet` | **S4a** |
-| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões; `fn` em S4b) | **S4a** |
-| Pattern matching | `TMatch` (+ patterns) | S4b |
-| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` | S4a/S4b |
-| Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` S4b; `TClassDecl`, `TInterfaceDecl`, `TEnumDecl`, `TTypeAlias` | S4a/S4b/S5 |
+| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) | **S4b** |
+| Pattern matching | `TMatch` (literal/wildcard) **S4b**; padrões de enum/classe | **S4b**/S5 |
+| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b** | S4b |
+| Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` **S4b**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl`, `TInterfaceDecl`, `TEnumDecl` | S4b/S5 |
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S4a supports 25 of them (21 from S2+S3 + `containers`, `index`,
-`method-call`, `for-in`). `is`/`as`, `match` and destructuring are exercised in the fixture
-but are not separate markers, to keep the 17 → 21 → 25 → 26 series comparable. The fixture
-[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 25 and
+the ADR ladder); S4b supports 26 of them (25 from S2+S3+S4a + `functions`). `is`/`as`,
+`match` and destructuring are exercised in the fixture but are not separate markers, to
+keep the 17 → 21 → 25 → 26 series comparable. The fixture
+[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 26 and
 must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
 casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
-`int64` edge and loops whose body always breaks (no orphan label under `-Werror`).
+`int64` edge, loops whose body always breaks (no orphan label under `-Werror`), top-level
+and nested functions, a lambda closure, defaults at a direct call, a function value and
+`match` literal/wildcard, plus the per-iteration cell of a captured `for-in` variable.
 
 ## Cases blocked by later slices
 
-These exercise S4a surface but also need S4b/S5/S6/S7/#388 constructs. They stay `E4001`
-with the node site and are **declared blocked** in #433, not left as accidental refusals:
+These exercise S4b surface but also need S5/S6/S7/#388 constructs. They stay `E4001`
+with the node site and are **declared blocked** in #434, not left as accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
-| `ternary.lx`, `optional_functions.lx`, `defaults_as_value.lx`, `map_literal.lx` | user function/`return` (S4b) |
-| `bytes_empty.lx` | `match` (S4b) + `.toText`/`.toBase64` (S4a) |
-| `bytes_core.lx`, `bytes_shapes.lx` | class/enum/`match` (S5) |
+| `bytes_empty.lx` | `Result` enum patterns in `match` (S5/S6) |
+| `bytes_core.lx`, `bytes_shapes.lx`, `match_literals.lx`, `match_capture.lx` | class/enum patterns in `match` (S5) |
+| `fn_any.lx`, `result.lx`, `typed_functions.lx` | classes (S5) |
 | `bytes_method_value.lx` | method value (declared `PENDING`) |
-| `var_uninitialized_int.lx`, `any_slot_*` | `var x: Int` starting `nil` (declared gap, #388 family) |
+| `var_uninitialized_int.lx`, `any_slot_match_literal.lx`, `any_slot_*` | `var x: Int` starting `nil` (declared gap, #388 family) |
 | `global_redeclare_no_init.lx`, `global_redeclare_annotation.lx`, `global_redeclare_typed_use.lx` | #388 (the redeclaration annotation does not reach the THIR) |
 | `native_module_value.lx` | native module as a value (S6) |
-| `list_typed_storage.lx`, `kernel_*`, `std_*` | `join`/host/std primitives (S7) |
+| `list_typed_storage.lx`, `kernel_*`, `std_hash*.lx` | `join`/`digest.*`/host/std primitives (S7) |
+
+A top-level function that reads a **global variable declared later** is `E4001` as well:
+the checker types that read as `<error>` (the tree only fails if the read executes before
+the declaration); the Python lowering refuses it too, so it stays a declared gap.
 
 ## Progress and verification
 
-Measured on 2026-12-07 (`make c-measure`, ledger S4a):
+Measured on 2026-12-07 (`make c-measure`, ledger S4b):
 
 | Cases | Count |
 | --- | --- |
 | total | 434 |
-| identical (three channels) | 209 = **105 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 225 |
+| identical (three channels) | 250 = **146 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 184 |
 | divergences | 0 |
-| constructs | 25/31 |
+| constructs | 26/31 |
 
-The emitter coverage is the **105 emitted** cases: **103 of the 309 differential cases
-(33.3%)** plus 2 `PENDING` cases the C emitter accepts (`105/434 = 24.2%` of the whole
-corpus). S4a added **53 differential emitted cases** (containers, index, value methods,
-`for-in`, `is`/`as`, tuple destructuring and the `Bytes` surface that was blocked in S3);
-it added no new golden case, because the corpus already covered each construct. The S4a
-cases that also need S4b/S5/S6/S7/#388 are declared as blocked in #433, not left as
-accidental refusals. `cases_identical` counts emitted + front-end; the ledger keeps
-`cases_emitted` as the emitter coverage and never conflates the two. The ADR's "17
-constructs ⇒ ~30% of the corpus" was measured over the textual IR of 288 cases with a naive
-IR-to-C emitter; the THIR→C compiler reconstructs the lowering, so the subset is smaller
-and the 30%-emitted milestone lands in S4a (ADR-0171 amendments, 2026-12-07).
+The emitter coverage is the **146 emitted** cases: **142 of the 309 differential cases
+(46.0%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error cases)
+(`146/434 = 33.6%` of the whole corpus). S4b added **41 emitted cases**: top-level and
+nested functions, closures with cells, lambdas, defaults at a direct call, function values
+(`print`/`str`/`==`/`is`/`as`/optional/sentinel), literal/wildcard `match` and the `R1015`
+stack path (`stack_overflow`, `stack_depth_ok`); it added no new golden case, because the
+corpus already covered each construct. The cases that also need S4c/S5/S6/S7/#388 are
+declared as blocked in #434, not left as accidental refusals. `cases_identical` counts
+emitted + front-end; the ledger keeps `cases_emitted` as the emitter coverage and never
+conflates the two. The ADR's "17 constructs ⇒ ~30% of the corpus" was measured over the
+textual IR of 288 cases with a naive IR-to-C emitter; the THIR→C compiler reconstructs the
+lowering, so the subset is smaller and the 30%-emitted milestone landed in S4a; the 26th
+construct (`functions`) and the largest jump of emitted cases land in S4b (ADR-0171
+amendments, 2026-12-07).
 
 The verification harness is a deliverable, not a good intention:
 

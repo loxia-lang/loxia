@@ -37,6 +37,22 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S4b":
+        return (
+            "S4b medido: funções de topo/aninhadas e lambdas (closure com `fn`/`env`/"
+            "`display`/aridade/assinatura `K<...>`), células de captura (`Decl.cell`, "
+            "célula nova por iteração no `for-in`), `TReturn` com epílogo único e "
+            "`lox_stack_enter`/`lox_stack_leave` (R1015 com o site do tree), chamada "
+            "direta/indireta pela assinatura estática do `FnTy`, defaults preenchidos no "
+            "call site (e recusa declarada na chamada indireta sem metadados), valores de "
+            "função (print/str/igualdade/truthiness/sentinela/`is`/`as`) e `TMatch` "
+            "literal/wildcard; aliases de tipo são expandidos no payload. cases_emitted é "
+            "o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest "
+            f"cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui "
+            f"os {measurement.front_end} casos de front-end que falham antes do compilador. "
+            "Genéricos/variádicos/spread (S4c), classes/enums (`match` de enum, métodos, "
+            "`main -> Result`, S5/S6), host/std (S7) e `#388` continuam bloqueados."
+        )
     if slice_name == "S4a":
         return (
             "S4a medido: containers boxeados (`TList`/`TMap`/`TTuple`/`TRange`), indexação "
@@ -100,7 +116,7 @@ def append_entry(measurement: Measurement, *, slice_name: str, text: str) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
-    parser.add_argument("--slice", default="S4a", help="nome da fatia (default: S4a)")
+    parser.add_argument("--slice", default="S4b", help="nome da fatia (default: S4b)")
     args = parser.parse_args(argv)
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")

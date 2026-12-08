@@ -6,7 +6,7 @@
 # scalars, `T?` is a generated struct (or a NULL pointer for String/Bytes) and a union of
 # scalars / `Any` is the runtime `LoxValue` box. A type outside the subset maps to `nil`
 # and becomes an explicit `E4001`.
-from payload import field, kindOf, nodeList, textField
+from payload import boolField, field, intField, kindOf, nodeList, textField
 
 class CType {
   val cName: String
@@ -81,6 +81,33 @@ fn rangeType() -> CType {
   return CType("LoxRange *", "NULL", false, false, false, false, "range")
 }
 
+# Função é ponteiro para a closure do runtime (ADR-0046). A variável não inicializada
+# carrega a sentinela, que imprime/compara como `nil` e é recusada pela chamada; `fn?`
+# usa NULL (a representação normal de nil para ponteiro).
+fn fnType() -> CType {
+  return CType(
+    "LoxClosure *",
+    "((LoxClosure *)&lox_uninitialized_function)",
+    false,
+    false,
+    false,
+    false,
+    "fn",
+  )
+}
+
+# Slot de uma `fn` de topo *antes* de a declaração executar: o tree responde R1003
+# ("Undefined variable 'f'.") na leitura, então o zero é NULL — a sentinela fica para a
+# variável `fn` não inicializada (R1001 na chamada).
+fn functionSlotType() -> CType {
+  return CType("LoxClosure *", "NULL", false, false, false, false, "fn")
+}
+
+# Célula de captura: o slot guarda o ponteiro de 16 bytes, não o valor (`void *`).
+fn cellType() -> CType {
+  return CType("void *", "NULL", false, false, false, false, "cell")
+}
+
 fn nilType() -> CType {
   return CType("int32_t", "0", false, true, false, false, "nil")
 }
@@ -104,7 +131,7 @@ fn isContainerKind(kind: String) -> Bool {
 }
 
 fn isPointerType(kind: String) -> Bool {
-  return kind == "string" or kind == "bytes" or isContainerKind(kind)
+  return kind == "string" or kind == "bytes" or kind == "fn" or isContainerKind(kind)
 }
 
 fn plainType(kind: String) -> CType? {
@@ -122,6 +149,9 @@ fn plainType(kind: String) -> CType? {
   }
   if kind == "bytes" {
     return bytesType()
+  }
+  if kind == "fn" {
+    return fnType()
   }
   if kind == "list" {
     return listType()
@@ -209,9 +239,10 @@ fn cTypeOf(ty: Any) -> CType? {
   if not (ty is Map[String, Any]) {
     return nil
   }
-  val kind = kindOf(ty)
+  val tyMap = ty as Map[String, Any]
+  val kind = kindOf(tyMap)
   if kind == "prim" {
-    val name = textField(field(ty, "name"))
+    val name = textField(field(tyMap, "name"))
     if name == "Int" {
       return intType()
     }
@@ -236,7 +267,7 @@ fn cTypeOf(ty: Any) -> CType? {
     return nil
   }
   if kind == "union" {
-    return unionType(nodeList(ty, "members"))
+    return unionType(nodeList(tyMap, "members"))
   }
   if kind == "list" {
     return listType()
@@ -249,6 +280,9 @@ fn cTypeOf(ty: Any) -> CType? {
   }
   if kind == "range" {
     return rangeType()
+  }
+  if kind == "fn" {
+    return fnType()
   }
   return nil
 }
@@ -281,6 +315,25 @@ fn typeName(ty: Any) -> String {
     }
     if kind == "range" {
       return "Range"
+    }
+    if kind == "fn" {
+      # Mesmo `display` do checker (`fn(A, B) -> C`), com `...T` no variádico: é a
+      # mensagem do `as` que falha (`Can't cast value to fn(Int) -> Int.`).
+      var text = "fn("
+      val params = nodeList(map, "params")
+      var index = 0
+      while index < len(params) {
+        if index > 0 {
+          text = text + ", "
+        }
+        var rendered = typeName(params[index])
+        if boolField(field(map, "variadic")) and index == len(params) - 1 {
+          rendered = "..." + rendered
+        }
+        text = text + rendered
+        index = index + 1
+      }
+      return text + ") -> " + typeName(field(map, "ret"))
     }
     if kind == "union" {
       var text = ""
@@ -382,6 +435,31 @@ fn typeText(ty: Any) -> String? {
       first = false
     }
     return text + ">"
+  }
+  if kind == "fn" {
+    # `K<min,variadic,n,params...,ret>`: o parser do runtime (`objects.c`) lê os três
+    # inteiros, os `n` parâmetros e o retorno. Defaults entram em `min`, então a
+    # assinatura real (`fn(Int, Int = 1)`) não casa com `fn(Int)` no `is`/`as`.
+    val retText = typeText(field(map, "ret"))
+    if retText == nil {
+      return nil
+    }
+    var text = "K<${intField(field(map, "min_params"))},"
+    if boolField(field(map, "variadic")) {
+      text = text + "1,"
+    } else {
+      text = text + "0,"
+    }
+    val params = nodeList(map, "params")
+    text = text + "${len(params)}"
+    for param in params {
+      val part = typeText(param)
+      if part == nil {
+        return nil
+      }
+      text = text + ",${part ?? ""}"
+    }
+    return text + ",${retText ?? ""}>"
   }
   return nil
 }

@@ -14,6 +14,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S4b — funções, closures, células, `return` e `match`**
+  ([#434](https://github.com/loxia-lang/loxia/issues/434), emenda do
+  [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir funções de topo e
+  aninhadas, lambdas, closures com células de captura (célula nova por iteração no
+  `for-in`), `return` com epílogo único e `lox_stack_enter`/`lox_stack_leave`
+  (`R1015`/`R1003` no site do tree), chamadas diretas/indiretas com a assinatura estática
+  do `FnTy`, defaults preenchidos no call site direto, valores de função
+  (print/`str`/igualdade/truthiness/sentinela/`is`/`as`), `match` literal/wildcard e
+  expansão de aliases de tipo. A medição vai a **250/434 idênticos (146 emitidos + 104 de
+  front-end), 184 recusas, 26/31 construtos, 0 divergências**. Genéricos/variádicos
+  (S4c), classes/enums, `try`/`Result` e host/std continuam `E4001` com o site e
+  bloqueados nas fatias seguintes.
 - **F4/S4a — containers, indexação, métodos, `for-in` e `is`/`as`**
   ([#433](https://github.com/loxia-lang/loxia/issues/433), emenda do
   [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir `List`/`Map`/
