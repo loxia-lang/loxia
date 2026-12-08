@@ -2592,3 +2592,34 @@ idênticos = 188 emitidos (184 dos 311 diferenciais + 2 `PENDING` + 2 de erro de
   compilador F4, o fixture/ledger e a documentação da fatia, sem mudar a especificação da
   linguagem, a stdlib ou o THIR. `docs/decisoes.md` e `docs/tech/f4-emissor.md` aparecem
   como pendentes porque foram editados sem commit ainda; o commit da S5a os fecha.
+
+## 2026-12-08 — S5b: herança, `super` e classes locais
+
+Fatia [#444](https://github.com/loxia-lang/loxia/issues/444): `--emit=c` passa a emitir
+herança (prefixo base→derivada, vtable copiada/override, `init` efetivo, `super`) e classes
+locais (descritor no statement, id determinístico, capturas via `env`, sombreamento local).
+Medição: **309/436 idênticos = 205 emitidos (201 dos 311 diferenciais + 2 `PENDING` + 2 de
+erro de compilação) + 104 de front-end**, 127 recusas, **27/31**, 0 divergências; +17
+emitidos sobre a S5a.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S5b, subset de classes (prefixo,
+  vtable, `super`, `init` efetivo, classe local), tabela de nós por fatia, fixture (27
+  construtos com sub-casos de herança/local), casos bloqueados e medição.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08): layout base→derivada,
+  descritor/vtable/`super`, ctor com descritor como `env`, `super` direto e classes
+  locais (id, binding/célula, capturas, sombreamento).
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S5b e a medição da fatia.
+- `CHANGELOG.md` — **updated**: herança/`super`/classes locais no `--emit=c`.
+- `tests/AGENTS.md`, `loxia_core/AGENTS.md` — **updated**: subset S5b e fixture.
+- `tests/c_backend/constructs.lx` — **updated**: sub-casos de herança/local sem novo
+  `# construct`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S5b` (205 digests).
+- `tests/test_c_backend_harness.py` — **updated**: o ledger espera S5b/27.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/{fs,index,proc,results,term}.md`,
+  `docs/tech/{control-ir,mcp,python-coverage,test-report,thir}.md` — **no-change**: os
+  candidatos vêm de commits anteriores ao intervalo; a S5b muda só o compilador F4, o
+  fixture/ledger e a documentação da fatia, sem mudar a especificação da linguagem, a
+  stdlib, o runtime ou o THIR. `docs/decisoes.md` e `docs/tech/f4-emissor.md` aparecem
+  como pendentes porque foram editados sem commit ainda; o commit da S5b os fecha.
