@@ -420,3 +420,52 @@ print(outro is Ponto)
 val metodo = outro.soma
 print(metodo(4))
 print(Ponto)
+
+# S5b: herança (prefixo de campos, override no mesmo slot, `super`, `init` herdado) e
+# classe local (descritor no statement, capturas do `init`/método e binding do escopo).
+class Ponto3(Ponto) {
+  var z: Int = 3
+
+  fn init(nome: String) {
+    super.init(nome)
+  }
+
+  fn soma(d: Int) -> Int {
+    return super.soma(d) + this.z
+  }
+
+  fn extra() -> Int {
+    return this.z
+  }
+}
+
+val p3 = Ponto3("c")
+print(p3.soma(1))
+print(p3.extra())
+print(p3 is Ponto)
+print(Ponto3("d").nome)
+
+class Ponto4(Ponto3) {}
+
+print(Ponto4("e").soma(2))
+
+fn localClass(n: Int) -> Int {
+  var total = n
+  class Local {
+    var v: Int
+
+    fn init(v: Int) {
+      this.v = v + total
+    }
+
+    fn bump() -> Int {
+      total = total + 1
+      return this.v + total
+    }
+  }
+  val factory = Local
+  val made = factory(2)
+  return made.bump()
+}
+
+print(localClass(10))

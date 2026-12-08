@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest do compilador F4, S2-S5a (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2-S5b (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -71,6 +71,53 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 
     assert outcome.status == "identical", outcome.detail
     assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_identidade_de_classe_local_reexecutada(toolchain: Toolchain) -> None:
+    """Duas execuções do mesmo `class` local são descritores distintos (`is`/`as`)."""
+    for name in (
+        "local_class_reexec_is.lx",
+        "local_class_reexec_as.lx",
+        "local_class_reexec_composite.lx",
+    ):
+        case = ROOT / "tests" / "c_backend" / name
+        outcome = classify(case, toolchain)
+        assert outcome.status == "identical", f"{name}: {outcome.detail}"
+
+
+@pytest.mark.c_harness
+def test_descritor_herdado_soma_campos_da_base() -> None:
+    built = emit(ROOT / "tests" / "cases" / "fields_inheritance.lx")
+
+    assert built.returncode == 0, built.stderr
+    assert "->field_count = INT64_C(2);" in built.stdout
+
+
+@pytest.mark.c_harness
+def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
+    sources = {
+        "local_inheritance": "class A {}\nfn f() -> Nil { class B(A) {} }\nf()\n",
+        "local_shadow_members": (
+            "class A {}\nfn f() -> Nil { class A { fn m() -> Nil {} } }\nf()\n"
+        ),
+        "local_composite_type_test": (
+            "class A {}\nfn f() -> Nil {\n"
+            "  var prev: Any = nil\n"
+            "  for i in 0..2 {\n"
+            "    class L {}\n"
+            "    if prev != nil { print(prev is List[L]) }\n"
+            "    prev = L()\n"
+            "  }\n"
+            "}\nf()\n"
+        ),
+    }
+    for name, source in sources.items():
+        case = tmp_path / f"{name}.lx"
+        case.write_text(source, encoding="utf-8")
+        built = emit(case)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
 
 
 @pytest.mark.c_harness
@@ -202,11 +249,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S5a"
+    assert latest["slice"] == "S5b"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 27
-    assert "S5a" in latest["notes"]
+    assert "S5b" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

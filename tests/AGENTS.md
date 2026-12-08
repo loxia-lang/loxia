@@ -101,7 +101,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S5a)
+## F4 compiler harness (S2-S5b)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -115,7 +115,8 @@ c-ledger` / the `c-ledger` CI job. `classify()` captures the digest in the same 
 the measurement already does, so the ledger does not re-emit the corpus. The digest
 manifest is `tests/c_backend/manifest.json` and the measured ledger entry is written by
 `make c-measure`, never by hand. `tests/c_backend/constructs.lx` is the fixture of the
-27 S2+S3+S4a+S4b+S5a constructs (S4c adds no marker; S5a adds `classes`), not a golden case.
+27 S2+S3+S4a+S4b+S5a constructs (S4c adds no marker; S5a adds `classes`; S5b adds
+inheritance/`super`/local-class sub-cases without a new marker), not a golden case.
 
 ## Backend tests
 

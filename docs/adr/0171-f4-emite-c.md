@@ -401,6 +401,59 @@ exatamente o que esta decisão preserva.
      `optional_receiver` e bound methods); `class_identity`/`class_object_value`/
      `default_params`/inheritance/local ficam para a S5b.
 
+- **2026-12-08 — S5b: herança, `super` e classes locais.** A S5b
+  ([#444](https://github.com/loxia-lang/loxia/issues/444)) é a segunda das seis partes da
+  S5 ([#441](https://github.com/loxia-lang/loxia/issues/441)); não acrescenta construto
+  (`classes` segue 27/31) e parte da medição da S5a. Decisões:
+  1. **Prefixo base→derivada.** O struct C da derivada repete os campos da base com os
+     mesmos membros/índices (`f0`, `f1`, ...) antes dos campos próprios, então o offset de
+     um campo da base é idêntico na derivada e o acesso nunca calcula offset à mão.
+     `FieldInfo.index` passa a ser o ordinal **global** do bitmap (base primeiro) e
+     `field_count` soma base+derivada; `Any` da base continua duas palavras na derivada.
+  2. **Descritor e vtable.** O ponteiro `super` do descritor aponta para o descritor da
+     base; a vtable aloca `base.vtable_size + novos`, copia os slots da base pelo descritor
+     dela e sobrescreve um override no **mesmo índice**, anexando métodos novos na ordem de
+     declaração. `init` continua fora da vtable; `initMethod` é o **efetivo** (próprio ou
+     herdado) e `init_min`/`init_max` vêm dele. Um `init` herdado reusa a closure do
+     descritor da base.
+  3. **Ctor.** O ctor recebe o **descritor do callee** como `env` (nunca relê um slot
+     global fixo; uma classe local/capturada passa o descritor certo), grava-o no header da
+     instância, roda os inicializadores de **todos** os campos base→derivada, chama a
+     `init` efetiva pela closure do descritor (com o `env` dela, então a `init` de uma
+     classe local pode capturar) e confere o bitmap de todos os campos (`R1013` no site).
+  4. **`super`.** `super.m()` carrega a implementação da base **direto** da vtable/descritor
+     da base, sem dispatch, e a chama com o `this` corrente; `super.init(...)` carrega a
+     closure de `init` efetiva do descritor da base. O `this`/`super` de lambda ou função
+     local continua o receptor léxico (o `currentLayout` atravessa o corpo aninhado). A
+     chamada reusa os metadados da `TFunction` do método, então defaults/aridade são os do
+     `init` efetivo. `super` sem superclasse (ou fora de método) é `E4001`; método/`init`
+     inexistente é recusado antes pelo checker (`E3003`, exit 65), então o poison `R1004`
+     do emissor é só defensivo para payloads sintéticos.
+  5. **Classes locais.** O layout é construído no **statement** da classe (não na
+     pré-declaração): descritor/vtable/`init` em runtime, id determinístico
+     `len(classes)+1`, binding no slot lexical (célula quando capturado) e registro com
+     `lox_register_class`. O `init` e os métodos podem capturar variáveis externas pelo
+     `env` da closure; o ctor passa o descritor como `env`. A resolução de tipo/layout é
+     lexical (escopos de bloco/função; o mais interno vence) e a classe homônima local vira
+     outro descritor — `class_identity`/`class_identity_as` distinguem descritores. `is`/`as`
+     de uma classe local comparam o **objeto de classe em escopo** (o descritor), não o id
+     estático do codegen: duas execuções do mesmo `class` local são classes diferentes, como
+     no tree, e um `as` da instância de outra execução é `R1011`; uma união/opcional é
+     decomposta membro a membro (um teste com a classe local dentro de `List`/`Map`/
+     tupla/`fn` é `E4001`). Vale a
+     mesma recusa do lowering Python: classe local homônima com campos/métodos é `E4001`;
+     herança local, classe local genérica e interface em classe local seguem `E4001`
+     (S5d/S5e).
+  6. **Bloqueios declarados.** Enums/`Result`/`match` de variante (S5c), interfaces (S5d),
+     classes genéricas (S5e), `#388` (S5f), `try`/entry `Result` (S6), host/std (S7) e
+     `bytes_method_value` (`PENDING`, S7) continuam `E4001` com o site; sem sintaxe nova,
+     sem THIR v2, sem ABI nova.
+  7. **Medição.** **309/436 idênticos = 205 emitidos (201 dos 311 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 127 recusas, **27/31**, 0
+     divergências. A S5b adicionou **17 emitidos** sobre a S5a: `inheritance*` (4),
+     `super`/`super_with_this`/`super_in_closure`, `fields_inheritance`, `class_identity*`,
+     `class_object_value`, `default_params` e `local_class_*` (5).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

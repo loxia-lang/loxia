@@ -14,6 +14,21 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5b — herança, `super` e classes locais** ([#444](https://github.com/loxia-lang/loxia/issues/444),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir herança
+  com prefixo base→derivada no struct (o offset de um campo da base é o mesmo na
+  derivada), descritor com ponteiro `super`, vtable copiada da base com override no mesmo
+  índice (métodos novos anexados), `init` efetivo (próprio ou herdado) e ctor com
+  inicializadores base→derivada. `super.m()`/`super.init()` chamam a base direto, com o
+  `this` corrente e os defaults do `init` efetivo; classes locais constroem descritor/
+  vtable no statement, têm id determinístico, binding local/célula e `init`/métodos que
+  capturam variáveis externas; `is`/`as` de classe local comparam o descritor da execução
+  (duas execuções do mesmo `class` são classes diferentes, como no tree). `class_identity*`, `class_object_value`,
+  `default_params`, `inheritance*`, `super*`, `fields_inheritance` e `local_class_*`
+  passam a emitir. Medição: **309/436 idênticos (205 emitidos + 104 de front-end), 127
+  recusas, 27/31 construtos, 0 divergências**. Enums/`Result` (S5c), interfaces (S5d),
+  classes genéricas (S5e), `#388` (S5f), `try`/entry (S6) e host/std (S7) continuam
+  `E4001` com o site.
 - **F4/S5a — classes núcleo** ([#443](https://github.com/loxia-lang/loxia/issues/443),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir classes
   de topo — struct de instância por classe (campo `Any` inline), descritor/vtable/closure

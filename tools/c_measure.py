@@ -37,6 +37,29 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5b":
+        return (
+            "S5b medido: herança com prefixo base→derivada no struct C (o offset de um "
+            "campo da base é o mesmo na derivada), descritor com ponteiro `super`, vtable "
+            "copiada da base e override no mesmo índice (métodos novos anexados), "
+            "`field_count`/bitmap somando base+derivada e `init` efetivo (próprio ou "
+            "herdado) no ctor. `super.m()`/`super.init()` chamam a implementação da base "
+            "direto, com o `this` corrente, sem dispatch e com os defaults do `init` "
+            "efetivo; `this`/`super` em lambda/função local continuam o receptor léxico. "
+            "Classes locais ganham descritor/vtable no statement, id determinístico "
+            "(`len(classes)+1`), binding local (célula quando capturado), `init`/métodos "
+            "capturando variáveis externas via `env` e sombreamento local com a mesma "
+            "recusa do lowering Python (classe homônima com campos/métodos é `E4001`). "
+            "`class_identity`, `class_identity_as`, `class_object_value`, "
+            "`default_params`, `inheritance*`, `super*`, `fields_inheritance` e "
+            "`local_class_*` passam a emitir; `classes` continua o 27º construto. "
+            "Herança de classe local/genérica/interface (S5d/S5e), enums/`Result` (S5c), "
+            "`#388` (S5f), `try`/entry `Result` (S6) e host/std (S7) continuam `E4001`. "
+            "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o "
+            "manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+            f"cases_identical inclui os {measurement.front_end} casos de front-end que "
+            "falham antes do compilador."
+        )
     if slice_name == "S5a":
         return (
             "S5a medido: classes de topo (struct de instância por classe com campo `Any` "

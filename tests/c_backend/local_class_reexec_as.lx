@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# S5b regression: `as` de uma classe local reexecutada não pode aceitar a instância da
+# execução anterior (o tree dá R1011 no site do `as`).
+var saved: Any = nil
+
+fn f(n: Int) -> Nil {
+  class L {
+    fn hi() -> String {
+      return "hi"
+    }
+  }
+  if n == 0 {
+    saved = L()
+    f(1)
+  } else {
+    val s = saved
+    print((s as L).hi())
+  }
+}
+
+f(0)
