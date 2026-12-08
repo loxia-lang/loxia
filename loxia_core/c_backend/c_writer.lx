@@ -101,7 +101,9 @@ fn render(module: CModule) -> String {
   }
   for function in module.functions {
     if function.name != "main" {
-      lines.push("static ${unusedAttribute(function)}${function.ret.cName} ${function.name}(${function.params});")
+      lines.push(
+        "static ${unusedAttribute(function)}${function.ret.cName} ${function.name}(${function.params});",
+      )
     }
   }
   for function in module.functions {
