@@ -159,8 +159,6 @@ convergente e as partes editam o mesmo `emit.lx`. A ordem é a da tabela; cada P
 para `dev` por squash, **sem automerge**. A S5d fecha **29/31**; S5e/S5f adicionam casos
 emitidos sem marcador novo.
 
-
-
 ### Triagem de issues vs freeze (2026-12-02)
 
 O [ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela a superfície
