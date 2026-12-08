@@ -14,6 +14,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S4c — genéricos, variádicos e spread** ([#435](https://github.com/loxia-lang/loxia/issues/435),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a monomorfizar
+  funções e lambdas genéricas a partir do `TCall.instance` do checker (símbolo C
+  determinístico por `(FnId, tipos)`, worklist que cobre recursão/mútua, orçamento do
+  ADR-0063 com `E4001` acima do teto), a aceitar variádicos (`...xs` vira `List` no ABI,
+  `max_arity` `INT64_MAX`) e spread final (lista nova por cópia, como o tree; mesmos
+  `R1005`/`R1006`), e a emitir `and`/`or` heterogêneo cujo resultado é `Bool`
+  (`1 and true`, `"x" or false`, `x: Int? and true`), fechando a
+  [#438](https://github.com/loxia-lang/loxia/issues/438). O lowering Python de referência
+  ganhou o mesmo atalho de operando esquerdo sempre verdadeiro (regressão de I4/I1: o
+  programa check-limpo já executava no tree). Medição: **262/436 idênticos (158 emitidos + 104 de front-end), 174 recusas, 26/31 construtos, 0 divergências**. Classes/enums,
+  genéricos que capturam, `try`/`Result` e host/std continuam `E4001` com o site.
 - **F4/S4b — funções, closures, células, `return` e `match`**
   ([#434](https://github.com/loxia-lang/loxia/issues/434), emenda do
   [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir funções de topo e

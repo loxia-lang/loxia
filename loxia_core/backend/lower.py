@@ -1769,6 +1769,12 @@ class Lowerer(
                 return Value(ValueType.NIL)
             return self._expr(expr.right)
 
+        # O esquerdo nunca é falso (Int/Float/String/Bytes/containers não são `nil` nem
+        # `false`): `and` devolve sempre o direito e o checker já tipou o nó como o tipo
+        # dele. Sem este atalho, `1 and true` cairia numa união Int|Bool inexistente.
+        if operator is TokenType.AND and self._never_falsy(left):
+            return self._expr(expr.right)
+
         if isinstance(expr.left, Literal) and isinstance(expr.left.value, bool):
             # `false and x` e `true or x` não avaliam x; `true and x` e `false or x`
             # são exatamente x. Evita a união `Bool | T` no caminho comum.
@@ -1842,6 +1848,21 @@ class Lowerer(
             function=function,
             generic=generic,
             generic_node=generic_node,
+        )
+
+    def _never_falsy(self, value: Value) -> bool:
+        """Valor cuja representação não tem `nil` nem `false` (só esses são falsos)."""
+        if value.optional:
+            return False
+        return value.ty in (
+            ValueType.INT,
+            ValueType.FLOAT,
+            ValueType.STRING,
+            ValueType.BYTES,
+            ValueType.LIST,
+            ValueType.MAP,
+            ValueType.TUPLE,
+            ValueType.RANGE,
         )
 
     def _truthy(self, value: Value) -> Any:

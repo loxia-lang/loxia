@@ -17,6 +17,19 @@ from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
 from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
 
+# Orçamento de monomorfização (ADR-0063): teto determinístico por compilação.
+fn maxGenericInstances() -> Int {
+  return 256
+}
+
+fn maxGenericTypeDepth() -> Int {
+  return 8
+}
+
+fn maxMangledBytes() -> Int {
+  return 1024
+}
+
 class CValue {
   val ty: CType
   val text: String
@@ -69,6 +82,8 @@ class FnInfo {
   val cf: CFunction
   val minArity: Int
   val maxArity: Int
+  # Variádico: `max_arity` da closure é `INT64_MAX`, nunca o número de parâmetros.
+  val variadic: Bool
   val signature: String
   # Nome determinístico da trace (`lox_stack_enter`).
   val display: String
@@ -79,6 +94,7 @@ class FnInfo {
     cf: CFunction,
     minArity: Int,
     maxArity: Int,
+    variadic: Bool,
     signature: String,
     display: String,
     closureDisplay: String,
@@ -86,9 +102,57 @@ class FnInfo {
     this.cf = cf
     this.minArity = minArity
     this.maxArity = maxArity
+    this.variadic = variadic
     this.signature = signature
     this.display = display
     this.closureDisplay = closureDisplay
+  }
+}
+
+# Uma instanciação monomórfica já emitida (S4c). Fica no módulo para a recursão e a
+# chamada mútua reusarem o mesmo símbolo C em vez de reemitir o corpo.
+class GenericCase {
+  val fnNode: Any
+  val info: FnInfo
+  val params: List[CType]
+  val ret: CType
+  val minimum: Int
+  val variadic: Bool
+  val element: CType?
+  # Lambda genérica com capturas: a closure é montada no call site (o valor genérico
+  # não existe em runtime), então a chamada usa `closure->fn`/`closure->env`.
+  val closure: Bool
+
+  fn init(
+    fnNode: Any,
+    info: FnInfo,
+    params: List[CType],
+    ret: CType,
+    minimum: Int,
+    variadic: Bool,
+    element: CType?,
+    closure: Bool,
+  ) {
+    this.fnNode = fnNode
+    this.info = info
+    this.params = params
+    this.ret = ret
+    this.minimum = minimum
+    this.variadic = variadic
+    this.element = element
+    this.closure = closure
+  }
+}
+
+# Plano de argumentos de uma chamada. `ok = false` significa que um panic já foi
+# emitido no site (aridade/spread) e o chamador devolve o zero do tipo de retorno.
+class CallPlan {
+  val ok: Bool
+  val values: List[CValue]
+
+  fn init(ok: Bool, values: List[CValue]) {
+    this.ok = ok
+    this.values = values
   }
 }
 
@@ -100,6 +164,17 @@ class EmitState {
   val globals: Map[Int, Slot]
   # `DeclId` da função -> `TFunction` já emitido (chamada direta conhece defaults).
   val functions: Map[Int, Any]
+  # Funções genéricas de topo por `DeclId` (pré-declaradas, sem slot em runtime).
+  val topGenerics: Map[Int, Any]
+  # Genéricos locais visíveis no escopo corrente: `TFunction` (decl `fn`) ou `TLambda`
+  # (lambda genérica ligada a uma variável). Copiado/restaurado por corpo de função.
+  var nestedCallables: Map[Int, Any]
+  # Instanciações monomórficas já emitidas (`fn.id|tipos`) — worklist implícita.
+  val genericCases: Map[String, Any]
+  # Substituição de tipos do corpo genérico corrente (nome do parâmetro -> tipo THIR).
+  var typeSubst: Map[String, Any]
+  var genericCount: Int
+  var usedNames: Map[String, Bool]
   var used: Map[String, Bool]
   var localNames: List[String]
   # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
@@ -134,6 +209,12 @@ class EmitState {
     this.decls = decls
     this.globals = {}
     this.functions = {}
+    this.topGenerics = {}
+    this.nestedCallables = {}
+    this.genericCases = {}
+    this.typeSubst = {}
+    this.genericCount = 0
+    this.usedNames = {}
     this.used = {}
     this.localNames = []
     this.slotFunctions = {}
@@ -171,13 +252,264 @@ fn internal(diagnostics: Diagnostics, message: String) -> Nil {
   abortAt(diagnostics, "E4002", "internal error: ${message}.", "", 0, 0)
 }
 
+# Recusa com mensagem própria (orçamento de monomorfização); o código continua `E4001`
+# porque o programa é check-limpo e o emissor apenas não o representa.
+fn refuseWith(state: EmitState, node: Any, message: String) -> Nil {
+  val site = siteOf(node)
+  abortAt(state.diagnostics, "E4001", message, site.file, site.line, site.column)
+}
+
 fn requireType(state: EmitState, node: Any) -> CType {
-  val ty = cTypeOf(field(node, "ty"))
+  val ty = mapCType(state, field(node, "ty"))
   if ty == nil {
     refuse(state.diagnostics, node)
     return nilType()
   }
   return ty as CType
+}
+
+# --- substituição de tipos (S4c) ---------------------------------------------
+
+fn isTypeKind(kind: String) -> Bool {
+  return kind == "prim" or
+    kind == "var" or
+    kind == "list" or
+    kind == "map" or
+    kind == "tuple" or
+    kind == "class" or
+    kind == "enum" or
+    kind == "enum_object" or
+    kind == "class_object" or
+    kind == "interface" or
+    kind == "native_module" or
+    kind == "union" or
+    kind == "fn" or
+    kind == "generic_fn" or
+    kind == "native_fn"
+}
+
+fn copyAnyMap(map: Map[String, Any]) -> Map[String, Any] {
+  val result: Map[String, Any] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copyIntMap(map: Map[Int, Any]) -> Map[Int, Any] {
+  val result: Map[Int, Any] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+# Tipo THIR com os parâmetros de tipo do corpo genérico corrente substituídos. Só os
+# nós de tipo são tocados; o resto do payload nunca passa por aqui.
+fn resolveType(ty: Any, subst: Map[String, Any]) -> Any {
+  if len(subst) == 0 {
+    return ty
+  }
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if not isTypeKind(kind) {
+    return map
+  }
+  if kind == "var" {
+    val name = textField(field(map, "name"))
+    if subst.has(name) {
+      return subst[name]
+    }
+    return map
+  }
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      if subst.has(name) {
+        return subst[name]
+      }
+      return map
+    }
+    val copy = copyAnyMap(map)
+    val resolved: List[Any] = []
+    for arg in args {
+      resolved.push(resolveType(arg, subst))
+    }
+    copy["args"] = resolved
+    return copy
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = resolveType(field(map, "element"), subst)
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = resolveType(field(map, "key"), subst)
+    copy["value"] = resolveType(field(map, "value"), subst)
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(resolveType(item, subst))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(resolveType(member, subst))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(resolveType(param, subst))
+    }
+    copy["params"] = params
+    copy["ret"] = resolveType(field(map, "ret"), subst)
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = resolveType(field(map, "fn"), subst)
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(resolveType(arg, subst))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
+fn hasTypeVar(ty: Any) -> Bool {
+  if not (ty is Map[String, Any]) {
+    return false
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "var" {
+    return true
+  }
+  if kind == "list" {
+    return hasTypeVar(field(map, "element"))
+  }
+  if kind == "map" {
+    return hasTypeVar(field(map, "key")) or hasTypeVar(field(map, "value"))
+  }
+  if kind == "tuple" {
+    for item in nodeList(map, "items") {
+      if hasTypeVar(item) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "union" {
+    for member in nodeList(map, "members") {
+      if hasTypeVar(member) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" {
+    for param in nodeList(map, "params") {
+      if hasTypeVar(param) {
+        return true
+      }
+    }
+    return hasTypeVar(field(map, "ret"))
+  }
+  if kind == "generic_fn" {
+    return hasTypeVar(field(map, "fn"))
+  }
+  if kind == "class" or kind == "enum" {
+    for arg in nodeList(map, "args") {
+      if hasTypeVar(arg) {
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+# Mapeamento de tipo do emissor: aplica a substituição corrente e então a representação
+# publicada pelo checker (I4). `nil` continua sendo "fora do subset".
+fn mapCType(state: EmitState, ty: Any) -> CType? {
+  return cTypeOf(resolveType(ty, state.typeSubst))
+}
+
+fn mapCTypeText(state: EmitState, ty: Any) -> String? {
+  return typeText(resolveType(ty, state.typeSubst))
+}
+
+fn mapCTypeName(state: EmitState, ty: Any) -> String {
+  return typeName(resolveType(ty, state.typeSubst))
+}
+
+fn isGenericCallable(state: EmitState, id: Int) -> Bool {
+  return state.topGenerics.has(id) or state.nestedCallables.has(id)
+}
+
+fn isGenericLambda(node: Any) -> Bool {
+  return kindOf(field(node, "storage_ty")) == "generic_fn"
+}
+
+# Tipos de um `FnTy` já resolvido: o último parâmetro de um variádico é o *elemento*;
+# a representação de chamada é `LoxList *`.
+fn fnParamCTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  val variadic = boolField(field(tyNode, "variadic"))
+  val params = nodeList(tyNode, "params")
+  var index = 0
+  for paramTy in params {
+    if variadic and index == len(params) - 1 {
+      result.push(listType())
+    } else {
+      val mapped = mapCType(state, paramTy)
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+      }
+      result.push(mapped as CType)
+    }
+    index = index + 1
+  }
+  return result
+}
+
+# Elemento do variádico (tipo declarado do parâmetro) ou `nil`.
+fn fnVariadicElement(state: EmitState, tyNode: Any, node: Any) -> CType? {
+  if not boolField(field(tyNode, "variadic")) {
+    return nil
+  }
+  val params = nodeList(tyNode, "params")
+  if len(params) == 0 {
+    return nil
+  }
+  val mapped = mapCType(state, params[len(params) - 1])
+  if mapped == nil {
+    refuse(state.diagnostics, node)
+    return nil
+  }
+  return mapped as CType
 }
 
 fn declOf(state: EmitState, id: Int) -> Any {
@@ -721,8 +1053,13 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
     if kindOf(statement) == "TFnDecl" {
       val fnNode = field(statement, "fn")
       val id = intField(field(fnNode, "id"))
-      state.functions[id] = fnNode
-      declareSlot(state, functionSlotType(len(nodeList(fnNode, "params"))), id, true, true, false)
+      if len(nodeList(fnNode, "type_params")) > 0 {
+        # Genérica não existe em runtime: só a instanciação vira símbolo C.
+        state.topGenerics[id] = fnNode
+      } else {
+        state.functions[id] = fnNode
+        declareSlot(state, functionSlotType(len(nodeList(fnNode, "params"))), id, true, true, false)
+      }
     }
   }
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
@@ -785,13 +1122,42 @@ fn minArity(fnNode: Any) -> Int {
 }
 
 fn maxArity(fnNode: Any) -> Int {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      return int64MaxValue()
+    }
+  }
   return len(nodeList(fnNode, "params"))
+}
+
+fn hasVariadicParam(fnNode: Any) -> Bool {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      return true
+    }
+  }
+  return false
+}
+
+# Elemento do variádico de uma `TFunction` (`TParam.ty` é o tipo declarado do resto).
+fn declVariadicElement(state: EmitState, fnNode: Any, node: Any) -> CType? {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+        return nil
+      }
+      return mapped as CType
+    }
+  }
+  return nil
 }
 
 # Texto `K<min,variadic,n,params...,ret>` que o runtime entende: o `fn_ty` do checker já
 # traz os defaults em `min`; sem ele, monta dos parâmetros declarados.
-fn functionSignature(tyNode: Any, fnNode: Any, node: Any) -> String {
-  val fromType = typeText(tyNode)
+fn functionSignature(state: EmitState, tyNode: Any, fnNode: Any, node: Any) -> String {
+  val fromType = mapCTypeText(state, tyNode)
   if fromType != nil {
     return fromType ?? ""
   }
@@ -810,29 +1176,34 @@ fn functionSignature(tyNode: Any, fnNode: Any, node: Any) -> String {
   }
   text = text + "${len(params)}"
   for param in params {
-    val part = typeText(field(param, "ty"))
+    val part = mapCTypeText(state, field(param, "ty"))
     if part == nil {
       return ""
     }
     text = text + ",${part ?? ""}"
   }
-  val retPart = typeText(field(fnNode, "ret_ty"))
+  val retPart = mapCTypeText(state, field(fnNode, "ret_ty"))
   if retPart == nil {
     return ""
   }
   return text + ",${retPart ?? ""}>"
 }
 
-fn createFunction(state: EmitState, fnNode: Any, node: Any, tyNode: Any) -> FnInfo {
-  if len(nodeList(fnNode, "type_params")) > 0 {
-    refuse(state.diagnostics, node)
-  }
+# `name` vazio usa o contador determinístico; a instanciação genérica passa o nome
+# mangleado (mesmo tipo ⇒ mesmo símbolo C, `genericCases` garante uma emissão só).
+fn createFunction(
+  state: EmitState,
+  fnNode: Any,
+  node: Any,
+  tyNode: Any,
+  name: String = "",
+) -> FnInfo {
   if boolField(field(fnNode, "is_method")) or
     boolField(field(fnNode, "abstract")) or
     field(fnNode, "this_decl") != nil {
     refuse(state.diagnostics, node)
   }
-  val retMapped = cTypeOf(field(fnNode, "ret_ty"))
+  val retMapped = mapCType(state, field(fnNode, "ret_ty"))
   if retMapped == nil {
     refuse(state.diagnostics, node)
   }
@@ -843,27 +1214,29 @@ fn createFunction(state: EmitState, fnNode: Any, node: Any, tyNode: Any) -> FnIn
   var paramsText = "void *env"
   var index = 0
   for param in nodeList(fnNode, "params") {
-    if boolField(field(param, "variadic")) {
-      # Variádicos/spread são S4c.
-      refuse(state.diagnostics, param)
+    var paramType = listType()
+    if not boolField(field(param, "variadic")) {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, param)
+      }
+      paramType = mapped as CType
     }
-    val mapped = cTypeOf(field(param, "ty"))
-    if mapped == nil {
-      refuse(state.diagnostics, param)
-    }
-    val paramType = mapped as CType
     paramsText = paramsText + ", ${paramType.cName} p${index}"
     index = index + 1
   }
-  val cname = "fn${state.functionCount}"
-  state.functionCount = state.functionCount + 1
+  var cname = name
+  if len(cname) == 0 {
+    cname = "fn${state.functionCount}"
+    state.functionCount = state.functionCount + 1
+  }
   val cf = CFunction(cname, ret, paramsText)
   state.module.functions.push(cf)
   var display = textField(field(fnNode, "display_name"))
   if len(display) == 0 {
     display = "<fn>"
   }
-  val signature = functionSignature(tyNode, fnNode, node)
+  val signature = functionSignature(state, tyNode, fnNode, node)
   if len(signature) == 0 {
     refuse(state.diagnostics, node)
   }
@@ -871,7 +1244,15 @@ fn createFunction(state: EmitState, fnNode: Any, node: Any, tyNode: Any) -> FnIn
   if field(fnNode, "name") != nil {
     closureDisplay = "<fn ${display}>"
   }
-  return FnInfo(cf, minArity(fnNode), maxArity(fnNode), signature, display, closureDisplay)
+  return FnInfo(
+    cf,
+    minArity(fnNode),
+    maxArity(fnNode),
+    hasVariadicParam(fnNode),
+    signature,
+    display,
+    closureDisplay,
+  )
 }
 
 # `lox_alloc_closure` + env de células; os campos são os do header (nunca offset na mão).
@@ -899,9 +1280,13 @@ fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
   emitLine(state, "${closure}->env = ${envText};")
   emitLine(state, "${closure}->display = ${cLiteral(info.closureDisplay)};")
   emitLine(state, "${closure}->min_arity = INT64_C(${info.minArity});")
-  emitLine(state, "${closure}->max_arity = INT64_C(${info.maxArity});")
+  if info.variadic {
+    emitLine(state, "${closure}->max_arity = INT64_MAX;")
+  } else {
+    emitLine(state, "${closure}->max_arity = INT64_C(${info.maxArity});")
+  }
   emitLine(state, "${closure}->signature = lox_fn_sig_cached(${cLiteral(info.signature)});")
-  return CValue(fnTypeOf(info.maxArity, false), closure, false)
+  return CValue(fnTypeOf(len(nodeList(fnNode, "params")), false), closure, false)
 }
 
 # Corpo da função num `CFunction` próprio: entrada da pilha, células dos parâmetros,
@@ -919,6 +1304,7 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
   val savedReturnLabel = state.returnLabel
   val savedReturnSlot = state.returnSlot
   val savedReturnType = state.returnType
+  val savedNested = state.nestedCallables
 
   state.function = info.cf
   state.current = info.cf.entry()
@@ -929,6 +1315,9 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
   state.labels = 0
   state.temps = 0
   state.locals = 0
+  # Genéricos locais declarados aqui são visíveis no corpo e nos aninhados; a cópia
+  # evita vazar o registro para o escopo que contém a declaração.
+  state.nestedCallables = copyIntMap(state.nestedCallables)
 
   val decl = declOf(state, intField(field(fnNode, "id")))
   val site = siteOf(decl)
@@ -964,7 +1353,10 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
   for param in nodeList(fnNode, "params") {
     val id = intField(field(param, "decl"))
     val paramDecl = declOf(state, id)
-    val paramType = cTypeOf(field(param, "ty")) as CType
+    var paramType = listType()
+    if not boolField(field(param, "variadic")) {
+      paramType = mapCType(state, field(param, "ty")) as CType
+    }
     if boolField(field(paramDecl, "cell")) {
       # Parâmetro capturado vive em célula: o valor chega no argumento e é copiado.
       val cellName = "c${index}"
@@ -1018,6 +1410,7 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
   state.returnLabel = savedReturnLabel
   state.returnSlot = savedReturnSlot
   state.returnType = savedReturnType
+  state.nestedCallables = savedNested
 }
 
 # Slot de uma função: um slot de topo pré-declarado é só preenchido; um local nasce
@@ -1049,6 +1442,15 @@ fn functionSlot(
 fn emitFnDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val fnNode = field(stmt, "fn")
   val id = intField(field(fnNode, "id"))
+  if len(nodeList(fnNode, "type_params")) > 0 {
+    # Declaração genérica não produz closure/slot; a chamada instancia o corpo.
+    if isGlobal {
+      state.topGenerics[id] = fnNode
+    } else {
+      state.nestedCallables[id] = fnNode
+    }
+    return
+  }
   state.functions[id] = fnNode
   val decl = declOf(state, id)
   val info = createFunction(state, fnNode, stmt, field(fnNode, "fn_ty"))
@@ -1069,7 +1471,16 @@ fn emitFnDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
 }
 
 fn emitLambda(node: Any, state: EmitState) -> CValue {
-  val fnNode = field(node, "fn")
+  if isGenericLambda(node) {
+    # Lambda genérica como valor não existe em runtime; só a chamada direta a
+    # monomorfiza (a variável `val f = fn(x) => x` é registrada no `TVarStmt`).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val original = field(node, "fn")
+  # Lambda sem anotação (`fn(x) => x`): o `Ty` dos parâmetros/retorno vem do `FnTy`
+  # publicado em `storage_ty`, não de uma heurística do emissor (I4).
+  val fnNode = instantiateMetadata(original, field(node, "storage_ty"), state.typeSubst)
   state.functions[intField(field(fnNode, "id"))] = fnNode
   val info = createFunction(state, fnNode, node, field(node, "storage_ty"))
   val cellTypes = captureTypes(state, fnNode)
@@ -1119,26 +1530,23 @@ fn callTypeText(ret: CType, params: List[CType]) -> String {
 }
 
 fn functionParamTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
-  val result: List[CType] = []
-  for paramTy in nodeList(tyNode, "params") {
-    val mapped = cTypeOf(paramTy)
-    if mapped == nil {
-      refuse(state.diagnostics, node)
-    }
-    result.push(mapped as CType)
-  }
-  return result
+  return fnParamCTypes(state, tyNode, node)
 }
 
-# Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada).
+# Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada). No
+# variádico o último parâmetro C é a `LoxList *` do resto, não o tipo do elemento.
 fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CType] {
   val result: List[CType] = []
   for param in nodeList(fnNode, "params") {
-    val mapped = cTypeOf(field(param, "ty"))
-    if mapped == nil {
-      refuse(state.diagnostics, node)
+    if boolField(field(param, "variadic")) {
+      result.push(listType())
+    } else {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+      }
+      result.push(mapped as CType)
     }
-    result.push(mapped as CType)
   }
   return result
 }
@@ -1180,28 +1588,621 @@ fn callArgumentsText(values: List[CValue]) -> String {
   return text
 }
 
-# Chamada por closure: guarda a sentinela, completa defaults no call site (só quando o
-# callee é uma `fn` declarada conhecida) e chama com a assinatura estática.
-fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
-  if boolField(field(node, "spread")) or
-    field(node, "instance") != nil or
-    field(node, "class_instance") != nil {
+# Preenche defaults no call site quando os metadados da `TFunction` estão disponíveis
+# (o default é expressão constante por contrato do checker).
+fn fillDefaults(
+  state: EmitState,
+  direct: Any,
+  values: List[CValue],
+  target: Int,
+  node: Any,
+) -> List[CValue] {
+  val result: List[CValue] = []
+  for value in values {
+    result.push(value)
+  }
+  val fnParams = nodeList(direct, "params")
+  var index = len(values)
+  while index < target {
+    val defaultExpr = field(fnParams[index], "default")
+    if defaultExpr == nil {
+      internal(state.diagnostics, "missing default for a function parameter")
+    }
+    result.push(emitExpr(defaultExpr, state))
+    index = index + 1
+  }
+  return result
+}
+
+# Monta a `LoxList` do parâmetro variádico a partir dos argumentos extras, coagindo cada
+# um ao tipo do elemento (o tree guarda os argumentos como estão e a unificação já é
+# estática; a coerção aqui é só de representação, como na chamada fixa).
+fn buildRestList(
+  state: EmitState,
+  values: List[CValue],
+  first: Int,
+  element: CType?,
+  node: Any,
+) -> CValue {
+  if element == nil {
+    internal(state.diagnostics, "variadic parameter without an element type")
+    return CValue(listType(), "NULL", false)
+  }
+  val list = newTemp(state, listType())
+  emitLine(state, "${list} = (LoxList *)lox_list_new();")
+  var index = first
+  while index < len(values) {
+    val coerced = coerce(values[index], element as CType, node, state)
+    val boxed = boxToTemp(coerced, state)
+    emitLine(state, "lox_list_push(${list}, (${boxed}).tag, (${boxed}).payload);")
+    index = index + 1
+  }
+  return CValue(listType(), list, false)
+}
+
+# O tree estende `arguments` com os elementos do spread e o parâmetro variádico recebe
+# uma `LoxList` **nova** (`LoxList(arguments[index:])`): mutar o resto dentro da função
+# não pode vazar para a lista do chamador. Copiar aqui preserva essa identidade.
+fn copySpreadList(state: EmitState, rest: CValue, node: Any) -> CValue {
+  val target = newTemp(state, listType())
+  emitLine(state, "${target} = (LoxList *)lox_list_new();")
+  val length = newTemp(state, intType())
+  emitLine(state, "${length} = lox_list_len(${rest.text});")
+  val index = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  val loop = newLabel(state)
+  val body = newLabel(state)
+  val done = newLabel(state)
+  terminate(state.current, "goto ${loop};")
+  newBlock(state, loop)
+  terminate(state.current, "if (${index} < ${length}) goto ${body}; goto ${done};")
+  newBlock(state, body)
+  val item = newTemp(state, anyType())
+  emitLine(state, "${item} = lox_list_value_at((LoxList *)${rest.text}, ${index});")
+  emitLine(state, "lox_list_push(${target}, (${item}).tag, (${item}).payload);")
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${loop};")
+  newBlock(state, done)
+  return CValue(listType(), target, false)
+}
+
+# Argumentos finais de uma chamada: aridade, defaults, coerção e o `rest` variádico.
+# `ok = false` significa panic já emitido (R1005/R1006) no site do parêntese.
+fn prepareCallArguments(
+  state: EmitState,
+  node: Any,
+  values: List[CValue],
+  params: List[CType],
+  minimum: Int,
+  variadic: Bool,
+  element: CType?,
+  direct: Any,
+) -> CallPlan {
+  val count = len(values)
+  val spread = boolField(field(node, "spread"))
+  var fixed = len(params)
+  if variadic {
+    fixed = len(params) - 1
+  }
+  if spread {
+    if not variadic {
+      poisonAt(
+        state,
+        parenSite(node),
+        "R1005",
+        "Spread arguments are only supported for variadic functions.",
+      )
+      return CallPlan(false, [])
+    }
+    if count != fixed + 1 {
+      poisonAt(
+        state,
+        parenSite(node),
+        "R1005",
+        "Spread arguments only fill the variadic parameter; pass the fixed parameters explicitly.",
+      )
+      return CallPlan(false, [])
+    }
+    var rest = values[count - 1]
+    if rest.ty.optional {
+      rest = unwrapValue(
+        rest,
+        listType(),
+        parenSite(node),
+        "R1000",
+        "Spread argument can't be nil.",
+        state,
+      )
+    }
+    if rest.ty.kind != "list" {
+      poisonAt(state, parenSite(node), "R1006", "Spread argument must be a list.")
+      return CallPlan(false, [])
+    }
+    val result: List[CValue] = []
+    var index = 0
+    while index < fixed {
+      result.push(coerce(values[index], params[index], node, state))
+      index = index + 1
+    }
+    result.push(copySpreadList(state, rest, node))
+    return CallPlan(true, result)
+  }
+  if not variadic {
+    if direct == nil and count != len(params) {
+      # Sem os metadados da `TFunction` não há como rebaixar o default: a assinatura
+      # estática (`fn(Int, Int) -> Int`) pode esconder um default real e o tree o
+      # preenche pelo callee de runtime. Recusa declarada antes do panic de aridade,
+      # nunca uma chamada C com argumento faltando (UB) nem um panic que o tree não dá.
+      refuse(state.diagnostics, node)
+      return CallPlan(false, [])
+    }
+    if count < minimum or count > len(params) {
+      poisonAt(state, parenSite(node), "R1005", arityMessage(minimum, len(params), count))
+      return CallPlan(false, [])
+    }
+    var all: List[CValue] = []
+    for value in values {
+      all.push(value)
+    }
+    if count < len(params) {
+      if direct == nil {
+        refuse(state.diagnostics, node)
+        return CallPlan(false, [])
+      }
+      all = fillDefaults(state, direct, all, len(params), node)
+    }
+    val result: List[CValue] = []
+    var index = 0
+    while index < len(params) {
+      result.push(coerce(all[index], params[index], node, state))
+      index = index + 1
+    }
+    return CallPlan(true, result)
+  }
+  if direct == nil and count < fixed {
+    # Idem: sem metadados, um argumento fixo faltando pode ser um default real.
+    refuse(state.diagnostics, node)
+    return CallPlan(false, [])
+  }
+  if count < minimum {
+    poisonAt(
+      state,
+      parenSite(node),
+      "R1005",
+      "Expected at least ${minimum} arguments but got ${count}.",
+    )
+    return CallPlan(false, [])
+  }
+  var fixedValues: List[CValue] = []
+  var index = 0
+  while index < fixed and index < count {
+    fixedValues.push(values[index])
+    index = index + 1
+  }
+  if len(fixedValues) < fixed {
+    if direct == nil {
+      refuse(state.diagnostics, node)
+      return CallPlan(false, [])
+    }
+    fixedValues = fillDefaults(state, direct, fixedValues, fixed, node)
+  }
+  val result: List[CValue] = []
+  index = 0
+  while index < fixed {
+    result.push(coerce(fixedValues[index], params[index], node, state))
+    index = index + 1
+  }
+  result.push(buildRestList(state, values, fixed, element, node))
+  return CallPlan(true, result)
+}
+
+# --- genéricos (S4c): monomorfização a partir da instanciação do checker ------
+
+fn int64MaxValue() -> Int {
+  return 9223372036854775807
+}
+
+# Nome C determinístico da instanciação: `g<FnId>_<tipos>`; o contador só desempata
+# colisões da sanitização, nunca a ordem de descoberta.
+fn sanitizeMangle(text: String) -> String {
+  var out = ""
+  var index = 0
+  while index < len(text) {
+    val ch = substr(text, index, index + 1)
+    if strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", ch) {
+      out = out + ch
+    } else {
+      out = out + "_"
+    }
+    index = index + 1
+  }
+  return out
+}
+
+fn typeDepth(ty: Any) -> Int {
+  if not (ty is Map[String, Any]) {
+    return 0
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  var deepest = 0
+  if kind == "list" {
+    deepest = typeDepth(field(map, "element"))
+  } elif kind == "map" {
+    deepest = typeDepth(field(map, "key"))
+    val valueDepth = typeDepth(field(map, "value"))
+    if valueDepth > deepest {
+      deepest = valueDepth
+    }
+  } elif kind == "tuple" {
+    for item in nodeList(map, "items") {
+      val depth = typeDepth(item)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  } elif kind == "union" {
+    for member in nodeList(map, "members") {
+      val depth = typeDepth(member)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  } elif kind == "fn" {
+    for param in nodeList(map, "params") {
+      val depth = typeDepth(param)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+    val retDepth = typeDepth(field(map, "ret"))
+    if retDepth > deepest {
+      deepest = retDepth
+    }
+  } elif kind == "class" or kind == "enum" {
+    for arg in nodeList(map, "args") {
+      val depth = typeDepth(arg)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  }
+  if kind == "prim" or kind == "var" or kind == "class_object" or kind == "enum_object" {
+    return deepest
+  }
+  if kind == "interface" or kind == "native_module" or kind == "native_fn" {
+    return deepest
+  }
+  return deepest + 1
+}
+
+fn genericKey(fnNode: Any, typeTexts: List[String]) -> String {
+  var key = "${intField(field(fnNode, "id"))}"
+  for text in typeTexts {
+    key = key + "|" + text
+  }
+  return key
+}
+
+fn mergeTypeSubst(outer: Map[String, Any], inner: Map[String, Any]) -> Map[String, Any] {
+  val result = copyAnyMap(outer)
+  for key in inner.keys() {
+    result[key] = inner[key]
+  }
+  return result
+}
+
+fn shallowCopyNode(value: Any) -> Any {
+  if value is Map[String, Any] {
+    return copyAnyMap(value as Map[String, Any])
+  }
+  return value
+}
+
+# Cópia de metadados da `TFunction` com os tipos já instanciados. O corpo continua o
+# original (os tipos são resolvidos em `mapType` com a substituição corrente), mas
+# params/ret precisam ser concretos para a assinatura C e o `is`/`as`.
+# FnTy de um `GenericFnTy` (lambda genérica) ou o próprio FnTy (lambda comum).
+fn fnTemplateOf(tyNode: Any) -> Any {
+  if kindOf(tyNode) == "generic_fn" {
+    return field(tyNode, "fn")
+  }
+  return tyNode
+}
+
+fn instantiateMetadata(fnNode: Any, templateTy: Any, subst: Map[String, Any]) -> Any {
+  val copy = copyAnyMap(fnNode as Map[String, Any])
+  val template = fnTemplateOf(templateTy)
+  var templateParams: List[Any] = []
+  if template != nil {
+    templateParams = nodeList(template, "params")
+  }
+  val params: List[Any] = []
+  var index = 0
+  for param in nodeList(fnNode, "params") {
+    var paramTy = field(param, "ty")
+    if paramTy == nil and index < len(templateParams) {
+      paramTy = templateParams[index]
+    }
+    val pcopy = shallowCopyNode(param)
+    if pcopy is Map[String, Any] {
+      val paramMap = pcopy as Map[String, Any]
+      paramMap["ty"] = resolveType(paramTy, subst)
+    }
+    params.push(pcopy)
+    index = index + 1
+  }
+  copy["params"] = params
+  var retTy = field(fnNode, "ret_ty")
+  if retTy == nil and template != nil {
+    retTy = field(template, "ret")
+  }
+  copy["ret_ty"] = resolveType(retTy, subst)
+  val noTypeParams: List[Any] = []
+  copy["type_params"] = noTypeParams
+  copy["fn_ty"] = nil
+  return copy
+}
+
+fn typeParamNames(fnNode: Any, templateTy: Any) -> List[String] {
+  val names: List[String] = []
+  val declared = nodeList(fnNode, "type_params")
+  if len(declared) > 0 {
+    for name in declared {
+      names.push(textField(name))
+    }
+    return names
+  }
+  if templateTy != nil {
+    for param in nodeList(templateTy, "type_params") {
+      names.push(textField(field(param, "name")))
+    }
+  }
+  return names
+}
+
+fn genericSubst(names: List[String], typeArgs: List[Any]) -> Map[String, Any] {
+  val subst: Map[String, Any] = {}
+  var index = 0
+  while index < len(names) {
+    subst[names[index]] = typeArgs[index]
+    index = index + 1
+  }
+  return subst
+}
+
+fn mangleInstance(state: EmitState, fnNode: Any, typeTexts: List[String], node: Any) -> String {
+  var name = "g${intField(field(fnNode, "id"))}"
+  for text in typeTexts {
+    name = name + "_" + sanitizeMangle(text)
+  }
+  if len(name) > maxMangledBytes() {
+    refuseWith(
+      state,
+      node,
+      "Mangled generic name is too long (limit ${maxMangledBytes()} bytes); simplify type arguments.",
+    )
+    return "g0"
+  }
+  if state.usedNames.has(name) {
+    name = name + "_${state.genericCount}"
+  }
+  state.usedNames[name] = true
+  return name
+}
+
+fn checkGenericBudget(state: EmitState, typeArgs: List[Any], node: Any) -> Bool {
+  if state.genericCount >= maxGenericInstances() {
+    refuseWith(
+      state,
+      node,
+      "Too many generic instantiations (limit ${maxGenericInstances()}); simplify type arguments.",
+    )
+    return false
+  }
+  for arg in typeArgs {
+    val depth = typeDepth(arg)
+    if depth > maxGenericTypeDepth() {
+      refuseWith(
+        state,
+        node,
+        "Generic type nesting is too deep (limit ${maxGenericTypeDepth()}); simplify type arguments.",
+      )
+      return false
+    }
+  }
+  return true
+}
+
+# Emite uma instância (função ou lambda genérica) e a registra **antes** do corpo, para
+# recursão direta e mútua reusarem o mesmo símbolo C. `nil` = recusa já emitida.
+fn emitGenericCase(
+  node: Any,
+  fnNode: Any,
+  templateTy: Any,
+  subst: Map[String, Any],
+  key: String,
+  typeTexts: List[String],
+  typeArgs: List[Any],
+  state: EmitState,
+) -> GenericCase? {
+  if not checkGenericBudget(state, typeArgs, node) {
+    return nil
+  }
+  val hasCaptures = len(nodeList(fnNode, "captures")) > 0
+  if hasCaptures and templateTy == nil {
+    # Função genérica nomeada que captura variável externa: lacuna declarada do backend
+    # (o backend Python recusa a mesma forma); a lambda genérica lê as células no call
+    # site, como o `_call_generic_lambda` do lowering de referência.
+    refuseWith(
+      state,
+      node,
+      "A generic function that captures outer variables is not supported by the backend yet.",
+    )
+    return nil
+  }
+  val name = mangleInstance(state, fnNode, typeTexts, node)
+  state.genericCount = state.genericCount + 1
+  val saved = state.typeSubst
+  state.typeSubst = mergeTypeSubst(saved, subst)
+  val meta = instantiateMetadata(fnNode, templateTy, subst)
+  val info = createFunction(state, meta, node, nil, name)
+  val params = functionDeclParamTypes(state, meta, node)
+  val retMapped = mapCType(state, field(meta, "ret_ty"))
+  if retMapped == nil {
+    state.typeSubst = saved
+    refuse(state.diagnostics, node)
+    return nil
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
+  val minimum = minArity(meta)
+  val variadic = hasVariadicParam(meta)
+  val element = declVariadicElement(state, meta, node)
+  val case = GenericCase(meta, info, params, ret, minimum, variadic, element, hasCaptures)
+  state.genericCases[key] = case
+  var cellTypes: List[CType] = []
+  if hasCaptures {
+    cellTypes = captureTypes(state, fnNode)
+  }
+  emitFunctionBody(state, meta, info, cellTypes)
+  state.typeSubst = saved
+  return case
+}
+
+# Chamada a uma função/lambda genérica: não há valor em runtime; a instanciação vem do
+# checker (`TCall.instance`) e o corpo é emitido uma vez por combinação de tipos.
+fn emitGenericCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
+  val instance = field(node, "instance")
+  val typeArgs: List[Any] = []
+  for arg in nodeList(instance, "type_args") {
+    val resolved = resolveType(arg, state.typeSubst)
+    if hasTypeVar(resolved) {
+      refuseWith(
+        state,
+        node,
+        "A generic call inside another generic body is not supported by the backend yet.",
+      )
+      return CValue(nilType(), "0", false)
+    }
+    typeArgs.push(resolved)
+  }
+  var target: Any = nil
+  if kindOf(calleeNode) == "TVar" {
+    val id = intField(field(field(calleeNode, "ref"), "decl"))
+    if state.topGenerics.has(id) {
+      target = state.topGenerics[id]
+    } elif state.nestedCallables.has(id) {
+      target = state.nestedCallables[id]
+    }
+  } elif kindOf(calleeNode) == "TLambda" {
+    target = calleeNode
+  }
+  if target == nil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
+  var fnNode = target
+  var templateTy: Any = nil
+  if kindOf(target) == "TLambda" {
+    fnNode = field(target, "fn")
+    templateTy = field(target, "storage_ty")
+  }
+  val names = typeParamNames(fnNode, templateTy)
+  if len(names) != len(typeArgs) {
+    refuseWith(state, node, "Generic call has the wrong number of type arguments.")
+    return CValue(nilType(), "0", false)
+  }
+  val subst = genericSubst(names, typeArgs)
+  val typeTexts: List[String] = []
+  var textsOk = true
+  for arg in typeArgs {
+    val text = typeText(arg)
+    if text == nil {
+      textsOk = false
+    } else {
+      typeTexts.push(text ?? "")
+    }
+  }
+  if not textsOk {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val key = genericKey(fnNode, typeTexts)
+  var emitted: GenericCase? = nil
+  if state.genericCases.has(key) {
+    emitted = state.genericCases[key] as GenericCase
+  } else {
+    emitted = emitGenericCase(node, fnNode, templateTy, subst, key, typeTexts, typeArgs, state)
+  }
+  if emitted == nil {
+    return CValue(nilType(), "0", false)
+  }
+  val case = emitted as GenericCase
+  return emitGenericInvocation(node, case, state)
+}
+
+fn emitGenericInvocation(node: Any, case: GenericCase, state: EmitState) -> CValue {
+  val arguments = nodeList(node, "arguments")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    case.params,
+    case.minimum,
+    case.variadic,
+    case.element,
+    case.fnNode,
+  )
+  if not plan.ok {
+    if case.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(case.ret, case.ret.zero, false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(case.ret, case.params)
+  val argumentsText = callArgumentsText(plan.values)
+  var env = "NULL"
+  var fnText = "(&${case.info.cf.name})"
+  if case.closure {
+    val closure = emitClosure(state, case.fnNode, case.info)
+    env = "${closure.text}->env"
+    fnText = "${closure.text}->fn"
+  }
+  if case.ret.isVoid {
+    emitLine(state, "((${target})${fnText})(${env}${argumentsText});")
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, case.ret)
+  emitLine(state, "${result} = ((${target})${fnText})(${env}${argumentsText});")
+  return CValue(case.ret, result, false)
+}
+
+# Chamada por closure: guarda a sentinela, completa defaults no call site (só quando o
+# callee é uma `fn` declarada conhecida) e chama com a assinatura estática.
+fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
+  if field(node, "class_instance") != nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if field(node, "instance") != nil {
+    return emitGenericCall(node, calleeNode, state)
+  }
   val tyNode = field(calleeNode, "ty")
-  val calleeType = cTypeOf(tyNode)
+  val calleeType = mapCType(state, tyNode)
   if calleeType == nil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
   val calleeRepr = calleeType as CType
   if calleeRepr.kind != "fn" {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  if boolField(field(tyNode, "variadic")) {
-    # Variádicos/spread são S4c.
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
@@ -1217,13 +2218,17 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   # pode ter apagado defaults, ex.: `val f: fn(Int) -> Int = soma`).
   var params: List[CType] = []
   var retNode = field(tyNode, "ret")
+  var variadic = boolField(field(tyNode, "variadic"))
+  var element = fnVariadicElement(state, tyNode, node)
   if direct != nil {
     params = functionDeclParamTypes(state, direct, node)
     retNode = field(direct, "ret_ty")
+    variadic = hasVariadicParam(direct)
+    element = declVariadicElement(state, direct, node)
   } else {
     params = functionParamTypes(state, tyNode, node)
   }
-  val retMapped = cTypeOf(retNode)
+  val retMapped = mapCType(state, retNode)
   if retMapped == nil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -1236,12 +2241,17 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   emitLine(state, "${closure} = ${callee.text};")
   val arguments = nodeList(node, "arguments")
   var minimum = intField(field(tyNode, "min_params"))
-  val maximum = len(params)
   if direct != nil {
     minimum = minArity(direct)
   }
   if calleeRepr.optional {
-    return emitOptionalCall(node, closure, params, ret, minimum, maximum, state)
+    return emitOptionalCall(node, closure, params, ret, minimum, variadic, element, direct, state)
+  }
+  # O tree avalia os argumentos antes de checar se o callee é chamável; a ordem dos
+  # efeitos é parte de I1.
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
   }
   # A sentinela não é chamável: R1001 no parêntese da chamada (o tree falha ali).
   val bad = newLabel(state)
@@ -1251,46 +2261,16 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   emitLine(state, panicText(parenSite(node), "R1001", "Can only call functions and classes."))
   terminate(state.current, "goto ${ok};")
   newBlock(state, ok)
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  if direct == nil and len(values) != maximum {
-    # Chamada indireta sem `TFunction`: sem os metadados não há como rebaixar o default
-    # no call site — e a aridade estática (`min_params`) pode esconder um default real
-    # (`fn defs(a, b = 10)` usado como `fn(Int, Int) -> Int`). Recusa declarada, antes do
-    # panic de aridade; nunca uma chamada com argumento faltando (I1).
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  if len(values) < minimum or len(values) > maximum {
-    poisonAt(state, parenSite(node), "R1005", arityMessage(minimum, maximum, len(values)))
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
     if ret.isVoid {
       return CValue(nilType(), "0", false)
     }
     return CValue(ret, ret.zero, false)
   }
-  if len(values) < maximum {
-    val fnParams = nodeList(direct, "params")
-    var index = len(values)
-    while index < maximum {
-      val defaultExpr = field(fnParams[index], "default")
-      if defaultExpr == nil {
-        internal(state.diagnostics, "missing default for a function parameter")
-      }
-      values.push(emitExpr(defaultExpr, state))
-      index = index + 1
-    }
-  }
-  val coerced: List[CValue] = []
-  var index = 0
-  while index < len(values) {
-    coerced.push(coerce(values[index], params[index], node, state))
-    index = index + 1
-  }
   setCallSite(state, node)
   val target = callTypeText(ret, params)
-  val argumentsText = callArgumentsText(coerced)
+  val argumentsText = callArgumentsText(plan.values)
   if ret.isVoid {
     emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
     return CValue(nilType(), "0", false)
@@ -1301,23 +2281,30 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
 }
 
 # `f?()`: nil não avalia os argumentos e devolve nil; a aridade é a estática (sem
-# defaults, como no backend Python).
+# defaults, como no backend Python, salvo os metadados de uma função conhecida).
 fn emitOptionalCall(
   node: Any,
   closure: String,
   params: List[CType],
   ret: CType,
   minimum: Int,
-  maximum: Int,
+  variadic: Bool,
+  element: CType?,
+  direct: Any,
   state: EmitState,
 ) -> CValue {
-  if minimum != maximum {
+  val arguments = nodeList(node, "arguments")
+  if not variadic and minimum != len(params) {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val arguments = nodeList(node, "arguments")
-  if len(arguments) != maximum {
-    poisonAt(state, parenSite(node), "R1005", arityMessage(maximum, maximum, len(arguments)))
+  if not variadic and len(arguments) != len(params) {
+    poisonAt(
+      state,
+      parenSite(node),
+      "R1005",
+      arityMessage(len(params), len(params), len(arguments)),
+    )
     return CValue(nilType(), "0", false)
   }
   val resultType = requireType(state, node)
@@ -1334,15 +2321,19 @@ fn emitOptionalCall(
   for argument in arguments {
     values.push(emitExpr(argument, state))
   }
-  val coerced: List[CValue] = []
-  var index = 0
-  while index < len(values) {
-    coerced.push(coerce(values[index], params[index], node, state))
-    index = index + 1
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
+    emitLine(state, "${result} = ${resultType.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, nilLabel)
+    emitLine(state, "${result} = ${resultType.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return CValue(resultType, result, false)
   }
   setCallSite(state, node)
   val target = callTypeText(ret, params)
-  val argumentsText = callArgumentsText(coerced)
+  val argumentsText = callArgumentsText(plan.values)
   if ret.isVoid {
     emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
     emitLine(state, "${result} = ${resultType.zero};")
@@ -1528,7 +2519,7 @@ fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: Em
   if kind == "TNamePattern" {
     val id = intField(field(pattern, "decl"))
     val decl = declOf(state, id)
-    var declared = cTypeOf(field(decl, "ty"))
+    var declared = mapCType(state, field(decl, "ty"))
     if declared == nil {
       if value.ty.isAny {
         declared = anyType()
@@ -1580,11 +2571,17 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val id = intField(field(stmt, "decl"))
   val decl = declOf(state, id)
   val initializer = field(stmt, "initializer")
+  if initializer != nil and kindOf(initializer) == "TLambda" and isGenericLambda(initializer) {
+    # `val id = fn(x) => x`: o valor genérico não existe em runtime; o binding é só um
+    # registro estático que a chamada `id(1)` usa para instanciar o corpo.
+    state.nestedCallables[id] = initializer
+    return
+  }
   # `Decl.ty` é `null` quando o checker infere o tipo (`var x = 1`): a representação
   # do slot vem do `storage_ty` do inicializador, nunca de uma heurística do emissor.
-  var declared = cTypeOf(field(decl, "ty"))
+  var declared = mapCType(state, field(decl, "ty"))
   if declared == nil and initializer != nil {
-    declared = cTypeOf(field(initializer, "storage_ty"))
+    declared = mapCType(state, field(initializer, "storage_ty"))
   }
   if declared == nil {
     # O site mais útil é o inicializador (o tipo que o emissor não representa), não
@@ -1921,10 +2918,10 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
   if ty != nil {
     val kind = kindOf(ty)
     if kind == "list" {
-      return cTypeOf(field(ty, "element"))
+      return mapCType(state, field(ty, "element"))
     }
     if kind == "map" {
-      return cTypeOf(field(ty, "key"))
+      return mapCType(state, field(ty, "key"))
     }
     if kind == "tuple" {
       return anyType()
@@ -1953,7 +2950,7 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
     for item in nodeList(node, "items") {
       val itemTy = field(item, "ty")
       if itemTy != nil {
-        val mapped = cTypeOf(itemTy)
+        val mapped = mapCType(state, itemTy)
         if mapped != nil {
           return mapped as CType
         }
@@ -1967,7 +2964,7 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
       if len(pair) == 2 {
         val keyTy = field(pair[0], "ty")
         if keyTy != nil {
-          return cTypeOf(keyTy)
+          return mapCType(state, keyTy)
         }
       }
     }
@@ -1984,7 +2981,7 @@ fn emitForIn(stmt: Any, state: EmitState) -> Nil {
   val iterableNode = field(stmt, "iterable")
   var declared = forElementType(iterableNode, state)
   if declared == nil {
-    declared = cTypeOf(field(decl, "ty"))
+    declared = mapCType(state, field(decl, "ty"))
   }
   if declared == nil {
     refuse(state.diagnostics, stmt)
@@ -2384,6 +3381,12 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val id = intField(field(ref, "decl"))
+  if isGenericCallable(state, id) {
+    # Função/lambda genérica como valor não existe em runtime: só a chamada direta a
+    # instancia. Lacuna declarada, nunca um slot que não foi criado (E4002).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if not hasSlot(state, id) {
     # Referência a uma função de topo ainda não declarada na ordem de emissão: o tree
     # falha na leitura do nome (R1003), nunca com uma chamada. Um `decl` fora de
@@ -2425,7 +3428,7 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   # O `ty` do uso carrega o narrowing; o slot guarda o tipo de armazenamento. Quando
   # o slot é `Any` e o uso foi estreitado (`x is (Int, String)`), o payload é
   # reinterpretado no tipo de fluxo (o checker já garantiu o narrowing).
-  val flow = cTypeOf(field(node, "ty"))
+  val flow = mapCType(state, field(node, "ty"))
   if flow != nil and slot.ty.isAny and not slot.ty.sameAs(flow as CType) {
     val narrowed = unboxValue(CValue(slot.ty, name, false), flow as CType, node, state)
     return CValue(narrowed.ty, narrowed.text, false, metadata)
@@ -2457,6 +3460,11 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val id = intField(field(ref, "decl"))
+  if isGenericCallable(state, id) {
+    # Atribuir a um binding genérico não tem representação em runtime.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   val slot = slotOf(state, id)
   if not slot.mutable {
     # Atribuição a `val` é R1009 no site do nome, igual ao tree.
@@ -2949,7 +3957,7 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
 }
 
 fn requireRepresentation(state: EmitState, node: Any) -> CType {
-  val stored = cTypeOf(field(node, "storage_ty"))
+  val stored = mapCType(state, field(node, "storage_ty"))
   if stored != nil {
     return stored as CType
   }
@@ -2972,7 +3980,7 @@ fn presentPayloadText(value: CValue, repr: CType) -> String {
 
 fn emitIs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
-  val text = typeText(field(node, "test_type"))
+  val text = mapCTypeText(state, field(node, "test_type"))
   if text == nil {
     refuse(state.diagnostics, node)
     return CValue(boolType(), "false", false)
@@ -2989,12 +3997,12 @@ fn emitIs(node: Any, state: EmitState) -> CValue {
 fn emitAs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
   val target = requireType(state, node)
-  val text = typeText(field(node, "target_type"))
+  val text = mapCTypeText(state, field(node, "target_type"))
   if text == nil or target.isVoid {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val display = typeName(field(node, "target_type"))
+  val display = mapCTypeName(state, field(node, "target_type"))
   if operand.ty.isAny and not target.optional and (target.kind == "int" or target.kind == "float") {
     val site = opSite(node)
     val boxed = boxToTemp(operand, state)
@@ -3078,6 +4086,22 @@ fn emitConditional(node: Any, state: EmitState) -> CValue {
   return CValue(repr, result, false, mergeFunction(thenRaw, elseRaw))
 }
 
+# Tipo cujo valor, quando não opcional, nunca é falso. Só `nil` e `false` são falsos, e
+# `Int`/`Float`/`String`/`Bytes`/containers não têm representação de `nil`/`false`.
+fn alwaysTruthy(ty: CType) -> Bool {
+  if ty.optional or ty.isAny or ty.isNil or ty.kind == "bool" or ty.kind == "fn" {
+    return false
+  }
+  return ty.kind == "int" or
+    ty.kind == "float" or
+    ty.kind == "string" or
+    ty.kind == "bytes" or
+    ty.kind == "list" or
+    ty.kind == "map" or
+    ty.kind == "tuple" or
+    ty.kind == "range"
+}
+
 fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
   val left = emitExpr(field(node, "left"), state)
@@ -3097,9 +4121,31 @@ fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
     }
     return coerce(emitExpr(field(node, "right"), state), repr, node, state)
   }
+  if operator == "AND" and alwaysTruthy(left.ty) {
+    # O operando esquerdo nunca é falso, então o `and` devolve sempre o direito e o
+    # checker já tipou o nó como o tipo do direito. Coagir o esquerdo para a
+    # representação do resultado (ex.: Int -> Bool) seria uma conversão que o tree não
+    # faz (#438); o esquerdo só precisa ser avaliado pelos efeitos.
+    emitLine(state, "(void)(${left.text});")
+    val rightRaw = emitExpr(field(node, "right"), state)
+    val coerced = coerce(rightRaw, repr, node, state)
+    return CValue(coerced.ty, coerced.text, false, rightRaw.function)
+  }
   val result = newTemp(state, repr)
-  val leftValue = coerce(left, repr, node, state)
-  emitLine(state, "${result} = ${leftValue.text};")
+  if operator == "AND" and left.ty.optional and left.ty.kind != "bool" {
+    # `x: Int?` falso é `nil`, não o payload: `x and true` devolve `nil` (o tipo
+    # estático já é `Bool?`). Não há coerção de Int? para Bool? — o ramo falso escreve
+    # o próprio nil.
+    if repr.optional or repr.isAny or repr.isNil {
+      emitLine(state, "${result} = ${repr.zero};")
+    } else {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+  } else {
+    val leftValue = coerce(left, repr, node, state)
+    emitLine(state, "${result} = ${leftValue.text};")
+  }
   val rightLabel = newLabel(state)
   val endLabel = newLabel(state)
   if operator == "AND" {

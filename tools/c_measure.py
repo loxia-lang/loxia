@@ -37,6 +37,22 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S4c":
+        return (
+            "S4c medido: monomorfização de funções e lambdas genéricas a partir do "
+            "`TCall.instance` do checker (símbolo C determinístico `g<FnId>_<tipos>`, "
+            "registro antes do corpo para recursão/mútua, substituição de tipo por nome, "
+            "orçamento do ADR-0063 e `E4001` acima do teto), variádicos (parâmetro "
+            "`...xs` como `List` no ABI, `max_arity` `INT64_MAX`, a chamada monta a lista "
+            "e `spread` final copia os elementos para uma lista nova, como o tree) e "
+            "`and`/`or` heterogêneo com resultado `Bool` (#438: esquerdo sempre verdadeiro "
+            "devolve o direito; esquerdo opcional escreve o `nil` da representação). "
+            "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o "
+            "manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+            f"cases_identical inclui os {measurement.front_end} casos de front-end que "
+            "falham antes do compilador. Classes/enums, genéricos que capturam, "
+            "`try`/`Result` (S5/S6), host/std (S7) e `#388` continuam bloqueados."
+        )
     if slice_name == "S4b":
         return (
             "S4b medido: funções de topo/aninhadas e lambdas (closure com `fn`/`env`/"

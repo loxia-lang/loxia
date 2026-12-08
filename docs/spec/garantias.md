@@ -77,12 +77,12 @@ missing, not a secret.
 | --- | --- |
 | `l0` | 4 |
 | `l1` | 8 |
-| `l2` | 24 |
+| `l2` | 25 |
 | `l2.5` | 6 |
 | `l3` | 15 |
 | `l4` | 13 |
 | `l5` | 33 |
-| `l6` | 159 |
+| `l6` | 160 |
 | `k0` | 2 |
 | `t1` | 6 |
 | `t2` | 24 |
@@ -90,7 +90,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 5 |
 
-**309 cases** across 14 levels compile and agree; **10 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `global_redeclare_any` (l2), `global_redeclare_retype` (l2), `global_redeclare_typed_use` (l2), `local_any_slot_assigned_typed_use` (l2), `local_any_slot_captured` (l2), `local_any_slot_typed_use` (l2), `local_generic_class` (l6), `native_module_value` (l6)); **7 negative** on purpose.
+**311 cases** across 14 levels compile and agree; **10 in `PENDING`** (`bytes_method_value` (l6), `generic_local_function_capture_outer` (l6), `global_redeclare_any` (l2), `global_redeclare_retype` (l2), `global_redeclare_typed_use` (l2), `local_any_slot_assigned_typed_use` (l2), `local_any_slot_captured` (l2), `local_any_slot_typed_use` (l2), `local_generic_class` (l6), `native_module_value` (l6)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**
