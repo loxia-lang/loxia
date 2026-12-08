@@ -645,6 +645,49 @@
       "ref": "soak",
       "run_id": "2026-12-07-dd3396cdcbe2-parity-001",
       "soak": true
+    },
+    {
+      "commit": "99fc86b22276dfd4bc9dfb0bfadc48a792e2fcda",
+      "corpus_hash": "b09e6fb6ec2c745e514e70af070787dd8d2360fc5778efbc6b8ca89fdcd945f3",
+      "counts": {
+        "by_block": {
+          "avaliador": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 284,
+            "skip": 0
+          },
+          "recusas": {
+            "divergence": 0,
+            "gap": 0,
+            "internal": 0,
+            "pass": 112,
+            "skip": 0
+          }
+        },
+        "by_category": {
+          "deferred": 11,
+          "normal": 281,
+          "pending": 3,
+          "refusal": 101
+        },
+        "by_outcome": {
+          "divergence": 0,
+          "gap": 0,
+          "internal": 0,
+          "pass": 396,
+          "skip": 0
+        },
+        "total": 396
+      },
+      "date": "2026-12-08",
+      "divergences": [],
+      "engine_hash": "222e39f4e643eeb8b32542229d68220511f7878516856857cfe05be4b39cb188",
+      "kind": "parity",
+      "ref": "soak",
+      "run_id": "2026-12-08-99fc86b22276-parity-001",
+      "soak": true
     }
   ],
   "schema_version": 1
