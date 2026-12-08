@@ -722,14 +722,7 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
       val fnNode = field(statement, "fn")
       val id = intField(field(fnNode, "id"))
       state.functions[id] = fnNode
-      declareSlot(
-        state,
-        functionSlotType(len(nodeList(fnNode, "params"))),
-        id,
-        true,
-        true,
-        false,
-      )
+      declareSlot(state, functionSlotType(len(nodeList(fnNode, "params"))), id, true, true, false)
     }
   }
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
