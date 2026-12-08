@@ -65,7 +65,7 @@
     "tests/cases/for.lx": "c02849c70a8663f45d76b2e9abfe726cdac85d1fccc23cdc932752d9f71bcfba",
     "tests/cases/for_in.lx": "4e7056bc73783cd94e29f7c7cff2edacf539e023cb0b9a13b75fcfce74119dee",
     "tests/cases/for_in_capture.lx": "fefa9448978d9475576d910dcede85179a8b4801cb761e506b55c114f853818e",
-    "tests/cases/function_values.lx": "07544aa8c91469d1e036c30fcbffe7d515c89672f1901c204f85eb2c0350f8ff",
+    "tests/cases/function_values.lx": "d30dccc7b8e6915410b48635a871829ba68318b2c5f0e1f017a9de2d2df0939f",
     "tests/cases/functions.lx": "0a567212fa0332d947bc5102342c8a2fbf2f4d381da7c1838cfe2c837a074576",
     "tests/cases/global_redeclare_any.lx": "fea4ea952939640a27492dee8aed7e5970cc8449643d082f2f1591da72400dcc",
     "tests/cases/global_redeclare_any_chain.lx": "21f179e51767fcb4a5ca3d09879fefd3ead159acd5c3a3cc6823c7b9914152ed",
