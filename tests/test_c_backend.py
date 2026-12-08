@@ -652,3 +652,21 @@ def test_emit_c_argumento_com_fn_de_aridade_maior_recusa(tmp_path: Path, toolcha
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
     assert "prog.lx:3:7:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_orcamento_de_genericos_recusa_com_site(tmp_path: Path, toolchain: None) -> None:
+    """A instanciação além do orçamento do ADR-0063 é `E4001` com o site, nunca C."""
+    nested = "List[" * 9 + "Int" + "]" * 9
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        f"fn identidade[T](x: T) -> T {{ return x }}\nval v: {nested} = []\nprint(identidade(v))\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: Generic type nesting is too deep (limit 8)" in result.stderr
+    assert "prog.lx:3:7:" in result.stderr

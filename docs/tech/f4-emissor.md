@@ -228,8 +228,10 @@ casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `ran
 `int64` edge, loops whose body always breaks (no orphan label under `-Werror`), top-level
 and nested functions, a lambda closure, defaults at a direct call, a function value,
 `match` literal/wildcard, the per-iteration cell of a captured `for-in` variable,
-monomorphized generic functions and a generic lambda, variadics with a default fixed
-parameter and a spread, and the never-falsy `and`/union `or` of #438.
+monomorphized generic functions and a generic lambda, a generic instantiated with
+`Nil` and with `Range` (the parameter with no representation is still used under
+`-Werror`), variadics with a default fixed parameter and a spread whose list is copied
+under mutation, and the never-falsy `and`/`or` of #438.
 
 ## Cases blocked by later slices
 

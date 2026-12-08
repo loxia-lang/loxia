@@ -285,6 +285,9 @@ fn cTypeOf(ty: Any) -> CType? {
     if name == "Bytes" {
       return bytesType()
     }
+    if name == "Range" {
+      return rangeType()
+    }
     if name == "Nil" {
       return nilType()
     }

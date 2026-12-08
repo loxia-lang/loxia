@@ -336,6 +336,10 @@ fn identidade[T](x: T) -> T {
 print(identidade(4))
 print(identidade("a"))
 print(identidade(1.5))
+# T = Nil: o parâmetro não tem representação, mas o C gerado precisa usá-lo
+# (senão `-Werror=unused-parameter`); `T = Range` é um tipo de valor do subset.
+print(identidade(nil))
+print(identidade(0..3))
 
 fn somaTodos(...xs: Int) -> Int {
   var total = 0
@@ -374,3 +378,18 @@ print(1 and true)
 print("x" or false)
 val opcional: Int? = 3
 print(opcional and true)
+
+# Spread final: o tree liga `LoxList(arguments[index:])`, então mutar o resto dentro da
+# função não pode alterar a lista do chamador.
+fn primeiroResto(...xs: Int) -> Int {
+  if len(xs) == 0 {
+    return -1
+  }
+  val antes = xs[0]
+  xs[0] = 99
+  return antes
+}
+
+val listaDoSpread = [1, 2, 3]
+print(primeiroResto(...listaDoSpread))
+print(listaDoSpread)

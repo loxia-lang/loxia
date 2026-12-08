@@ -345,7 +345,8 @@ exatamente o que esta decisão preserva.
      resultado seria uma conversão que o tree não faz. Um esquerdo opcional cujo ramo
      falso é `nil` escreve o `nil` da representação (`Bool?`), em vez de coagir o
      payload. O lowering Python de referência ganhou o mesmo atalho de
-     `_never_falsy` (correção de regressão: programa check-limpo que o tree executa).
+     `_never_falsy` nos dois operadores (`and` devolve o direito, `or` devolve o
+     esquerdo; correção de regressão: programa check-limpo que o tree executa).
   5. **Bloqueios declarados.** Classes/enums/interfaces (`generic_class`,
      `generic_constraints`, `local_generic_class`, construção `Box[Int](...)`, `match`
      de enum), `try`/`Result`, host/std e `#388` continuam `E4001` com o site; a função

@@ -1,10 +1,13 @@
 # `and` com operando esquerdo que nunca é falso (ADR-0013): o resultado é sempre o
 # direito, e o checker tipa o nó como o tipo do direito. #438.
-print(1 and true)      # expect: true
-print(1 and false)     # expect: false
-print("x" and true)    # expect: true
-print(1.5 and true)    # expect: true
-print(1 and 2)         # expect: 2
-print(nil and true)    # expect: nil
-print(false and 1)     # expect: false
-print(true and 1)      # expect: 1
+print(1 and true)    # expect: true
+print(1 and false)   # expect: false
+print("x" and true)  # expect: true
+print(1.5 and true)  # expect: true
+print(1 and 2)       # expect: 2
+print(nil and true)  # expect: nil
+print(false and 1)   # expect: false
+print(true and 1)    # expect: 1
+print("x" or false)  # expect: x
+print(1 or false)    # expect: 1
+print(1.5 or false)  # expect: 1.5

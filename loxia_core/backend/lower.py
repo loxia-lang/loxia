@@ -1770,10 +1770,13 @@ class Lowerer(
             return self._expr(expr.right)
 
         # O esquerdo nunca é falso (Int/Float/String/Bytes/containers não são `nil` nem
-        # `false`): `and` devolve sempre o direito e o checker já tipou o nó como o tipo
-        # dele. Sem este atalho, `1 and true` cairia numa união Int|Bool inexistente.
-        if operator is TokenType.AND and self._never_falsy(left):
-            return self._expr(expr.right)
+        # `false`): `and` devolve sempre o direito e `or` devolve sempre o esquerdo; o
+        # checker já tipou o nó como o tipo do ramo escolhido. Sem este atalho, `1 and
+        # true`/`"x" or false` cairiam numa união inexistente no backend (E4002, #438).
+        if self._never_falsy(left):
+            if operator is TokenType.AND:
+                return self._expr(expr.right)
+            return left
 
         if isinstance(expr.left, Literal) and isinstance(expr.left.value, bool):
             # `false and x` e `true or x` não avaliam x; `true and x` e `false or x`

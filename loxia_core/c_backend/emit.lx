@@ -3405,7 +3405,13 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   val slot = slotOf(state, id)
   markUsed(state, slot)
   if slot.ty.isNil {
-    # `nil` não tem representação: nenhum temporário para ficar "set but unused".
+    # `nil` não tem representação: nenhum temporário para ficar "set but unused". Um
+    # slot direto (parâmetro/local/global) ainda precisa de um uso real no C — `nil` num
+    # parâmetro sem `(void)p` é `-Werror=unused-parameter` (uma instância genérica com
+    # `T = Nil`).
+    if slot.direct {
+      emitLine(state, "(void)(${slot.name});")
+    }
     return CValue(slot.ty, "0", false)
   }
   val name = newTemp(state, slot.ty)
