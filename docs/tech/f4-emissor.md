@@ -299,8 +299,9 @@ to compile.
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
   `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes); and an
   expression whose static type is a union of class instances (`A() if p else B()` is typed
-  `A | B`; coercing it to an interface would need expected-type propagation, which the
-  emitter does not do). Local class inheritance and generic local
+  `A | B`, and the emitter has no representation for that union — the Python lowering
+  merges the two branches into a dynamic instance pointer and coerces the return). Local
+  class inheritance and generic local
   classes are `E4001`, the same refusals as the Python lowering. `is L?`/`is (L | A)` for a
   local class L compare the descriptor member by member; a local class nested in a
   `List`/`Map`/tuple/`fn` **inside a type test** is `E4001` (the static text matcher would
@@ -356,8 +357,8 @@ are **declared blocked** in #446, not left as accidental refusals:
 | `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
 | `any_slot_match_enum.lx` | `var e: E` without initializer starts `nil` (`#388` family, S5f) |
 | `generic_class.lx`, `local_generic_class.lx` | generic classes (S5e) |
-| `interfaces.lx` | `class Generica[T] implements ...` (S5e) and an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union; no expected-type propagation) |
-| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`) and the generic classes `BoxIter[T]`/`Box[T]` (S5e); none of its classes `implements` an interface |
+| `interfaces.lx` | `class Generica[T] implements ...` (S5e) and an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation) |
+| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1) and the generic classes `BoxIter[T]`/`Box[T]` (S5e); `RangeIter implements IntIter` already emits as S5d, but the first refusal is the `for-in` |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
 | `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
 | `var_uninitialized_int.lx`, `local_var_uninitialized_int.lx`, `any_slot_*`, `global_redeclare_*` | `var x: Int` starting `nil` and the redeclaration annotation (`#388` family, S5f) |

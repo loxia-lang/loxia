@@ -548,14 +548,15 @@ exatamente o que esta decisão preserva.
      tree. Nenhuma ABI nova: o descritor/itab e o matcher `J<id>` já existiam.
   6. **Bloqueios declarados.** Classe genérica que `implements` interface continua
      `E4001` (S5e). `interfaces.lx` (63:1) fica bloqueado por essa classe **e** por um
-     condicional com tipo união de classes retornando interface (`A() if p else B()`;
-     `A | B` não tem representação e o emissor não propaga tipo esperado — o lowering
-     Python faz isso via `_expr_with_expected`). `user_iterator.lx` (34:1) fica bloqueado
-     por `for-in` sobre iterável de usuário (`iter()`/`next()`, fora do subset declarado
-     de `for-in`) e pelas classes genéricas `BoxIter[T]`/`Box[T]` (S5e); nenhuma das
-     classes dele `implements` interface. Interface genérica (v1 não existe), interface
-     como valor, `init`/campos em interface (checker) e exceções/host/std (S6/S7) seguem
-     `E4001` com o site. Sem sintaxe nova, sem THIR v2, sem ABI nova.
+     condicional cujo tipo é a união de duas classes (`A() if p else B()`, `A | B`): o
+     emissor não tem representação para união de instâncias (o lowering Python funde os
+     dois ramos num ponteiro de instância dinâmico e coage o retorno). `user_iterator.lx`
+     (34:1) fica bloqueado por `for-in` sobre iterável de usuário (`iter()`/`next()`, fora
+     do subset declarado de `for-in`) e pelas classes genéricas `BoxIter[T]`/`Box[T]`
+     (S5e); `RangeIter implements IntIter` já é S5d, mas o primeiro refusal é o `for-in`.
+     Interface genérica (v1 não existe), interface como valor, `init`/campos em interface
+     (checker) e exceções/host/std (S6/S7) seguem `E4001` com o site. Sem sintaxe nova,
+     sem THIR v2, sem ABI nova.
   7. **Medição.** **330/436 idênticos = 226 emitidos (222 dos 311 diferenciais + 2
      `PENDING` + 2 de erro de compilação) + 104 de front-end**, 106 recusas, **29/31**, 0
      divergências. A S5d adicionou **8 emitidos** sobre a S5c: `interface_decl`,

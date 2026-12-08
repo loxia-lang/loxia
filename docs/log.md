@@ -2713,7 +2713,10 @@ Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/i
   abstrato via `this`, classe implementando duas interfaces, default herdado, `is`/`as`
   `J<id>`, dispatch, bound method de interface e `# construct: interfaces`.
 - `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
-  SLICE=S5d` (226 digests).
+  SLICE=S5d` (226 digests). A entrada de `e4ccc31` é append-only e mantém a frase antiga
+  "sem classe que `implements`" como registro da corrida; a redação correta
+  (`RangeIter implements IntIter` já é S5d; o bloqueio é o `for-in` + as classes genéricas)
+  está em `tools/c_measure.py` e nas páginas, e vale para a próxima medição.
 - `tests/test_c_backend_harness.py`, `tests/c_backend_harness.py`, `tools/c_measure.py` —
   **updated**: o registro de construtos tem 29 entradas, o ledger espera S5d/29, as
   operações de interface aparecem no C do fixture e a corrida mede a fatia S5d.
