@@ -112,10 +112,10 @@
       "notes": "S4b medido: funções de topo/aninhadas e lambdas (closure com `fn`/`env`/`display`/aridade/assinatura `K<...>`), células de captura (`Decl.cell`, célula nova por iteração no `for-in`), `TReturn` com epílogo único e `lox_stack_enter`/`lox_stack_leave` (R1015 com o site do tree), chamada direta/indireta pela assinatura estática do `FnTy`, defaults preenchidos no call site (e recusa declarada na chamada indireta sem metadados), valores de função (print/str/igualdade/truthiness/sentinela/`is`/`as`) e `TMatch` literal/wildcard; aliases de tipo são expandidos no payload. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Genéricos/variádicos/spread (S4c), classes/enums (`match` de enum, métodos, `main -> Result`, S5/S6), host/std (S7) e `#388` continuam bloqueados."
     },
     {
-      "date": "2026-12-07",
+      "date": "2026-12-08",
       "slice": "S4c",
       "measured": true,
-      "commit": "cfab9bb",
+      "commit": "918c2da",
       "cases_total": 436,
       "cases_identical": 262,
       "cases_emitted": 158,
@@ -124,23 +124,7 @@
       "divergences": 0,
       "constructs": 26,
       "constructs_total": 31,
-      "corpus_hash": "d9d278cb4470371721833ea64e541b6888a820b8a4c91d53cc725375db16a5b4",
-      "notes": "S4c medido: monomorfização de funções e lambdas genéricas a partir do `TCall.instance` do checker (símbolo C determinístico `g<FnId>_<tipos>`, registro antes do corpo para recursão/mútua, substituição de tipo por nome, orçamento do ADR-0063 e `E4001` acima do teto), variádicos (parâmetro `...xs` como `List` no ABI, `max_arity` `INT64_MAX`, a chamada monta a lista e `spread` final copia os elementos para uma lista nova, como o tree) e `and`/`or` heterogêneo com resultado `Bool` (#438: esquerdo sempre verdadeiro devolve o direito; esquerdo opcional escreve o `nil` da representação). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Classes/enums, genéricos que capturam, `try`/`Result` (S5/S6), host/std (S7) e `#388` continuam bloqueados."
-    },
-    {
-      "date": "2026-12-07",
-      "slice": "S4c",
-      "measured": true,
-      "commit": "0d507f6",
-      "cases_total": 436,
-      "cases_identical": 262,
-      "cases_emitted": 158,
-      "front_end": 104,
-      "refusals": 174,
-      "divergences": 0,
-      "constructs": 26,
-      "constructs_total": 31,
-      "corpus_hash": "c662421f52d594f30ee6d4e0d2ead9708ebdc2acd0b550184015c479cfb1d580",
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
       "notes": "S4c medido: monomorfização de funções e lambdas genéricas a partir do `TCall.instance` do checker (símbolo C determinístico `g<FnId>_<tipos>`, registro antes do corpo para recursão/mútua, substituição de tipo por nome, orçamento do ADR-0063 e `E4001` acima do teto), variádicos (parâmetro `...xs` como `List` no ABI, `max_arity` `INT64_MAX`, a chamada monta a lista e `spread` final copia os elementos para uma lista nova, como o tree) e `and`/`or` heterogêneo com resultado `Bool` (#438: esquerdo sempre verdadeiro devolve o direito; esquerdo opcional escreve o `nil` da representação). cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. Classes/enums, genéricos que capturam, `try`/`Result` (S5/S6), host/std (S7) e `#388` continuam bloqueados."
     }
   ]

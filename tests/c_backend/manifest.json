@@ -156,7 +156,7 @@
     "tests/cases/val_var.lx": "335b1eebd9e30e4f4d119b2c536e558f283c47eea238c7d4a90a427c9670bbcb",
     "tests/cases/var_redeclare.lx": "1037d3f66a7269eb311a26ba0ebf9c1801de585a77a6a8136f44495daf697756",
     "tests/cases/variables.lx": "c8a0ae031f276566fef406275824141bdb139eda829f2e9b81779408bbd58a19",
-    "tests/cases/variadic_core.lx": "953894bee51ee6a3a89c7752c828b1a1d5fb66f3101157792444baef9fa3e196",
+    "tests/cases/variadic_core.lx": "e29b5286d638293b5e85936a2e717ff8b11a19c14fdeeaaae2cdb0000cb0cd88",
     "tests/cases/while.lx": "7236f7503ed093dfa28ab618afcbc3fb2fd26bed9453ce91792909d7b1146c50"
   },
   "description": "sha256 do .c emitido pelo compilador F4 por caso (determinismo)",
