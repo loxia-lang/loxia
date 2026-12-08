@@ -206,6 +206,22 @@
       "constructs_total": 31,
       "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
       "notes": "S5b medido: herança com prefixo base→derivada no struct C (o offset de um campo da base é o mesmo na derivada), descritor com ponteiro `super`, vtable copiada da base e override no mesmo índice (métodos novos anexados), `field_count`/bitmap somando base+derivada e `init` efetivo (próprio ou herdado) no ctor. `super.m()`/`super.init()` chamam a implementação da base direto, com o `this` corrente, sem dispatch e com os defaults do `init` efetivo; `this`/`super` em lambda/função local continuam o receptor léxico. Classes locais ganham descritor/vtable no statement, id determinístico (`len(classes)+1`), binding local (célula quando capturado), `init`/métodos capturando variáveis externas via `env` e sombreamento local com a mesma recusa do lowering Python (classe homônima com campos/métodos é `E4001`). `class_identity`, `class_identity_as`, `class_object_value`, `default_params`, `inheritance*`, `super*`, `fields_inheritance` e `local_class_*` passam a emitir; `classes` continua o 27º construto. Herança de classe local/genérica/interface (S5d/S5e), enums/`Result` (S5c), `#388` (S5f), `try`/entry `Result` (S6) e host/std (S7) continuam `E4001`. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5b",
+      "measured": true,
+      "commit": "428ed58",
+      "cases_total": 436,
+      "cases_identical": 309,
+      "cases_emitted": 205,
+      "front_end": 104,
+      "refusals": 127,
+      "divergences": 0,
+      "constructs": 27,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5b medido: herança com prefixo base→derivada no struct C (o offset de um campo da base é o mesmo na derivada), descritor com ponteiro `super`, vtable copiada da base e override no mesmo índice (métodos novos anexados), `field_count`/bitmap somando base+derivada e `init` efetivo (próprio ou herdado) no ctor. `super.m()`/`super.init()` chamam a implementação da base direto, com o `this` corrente, sem dispatch e com os defaults do `init` efetivo; `this`/`super` em lambda/função local continuam o receptor léxico. Classes locais ganham descritor/vtable no statement, id determinístico (`len(classes)+1`), binding local (célula quando capturado), `init`/métodos capturando variáveis externas via `env` e sombreamento local com a mesma recusa do lowering Python (classe homônima com campos/métodos é `E4001`). `class_identity`, `class_identity_as`, `class_object_value`, `default_params`, `inheritance*`, `super*`, `fields_inheritance` e `local_class_*` passam a emitir; `classes` continua o 27º construto. Herança de classe local/genérica/interface (S5d/S5e), enums/`Result` (S5c), `#388` (S5f), `try`/entry `Result` (S6) e host/std (S7) continuam `E4001`. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
     }
   ]
 }
