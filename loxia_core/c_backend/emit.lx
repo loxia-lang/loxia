@@ -1196,18 +1196,20 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   for argument in arguments {
     values.push(emitExpr(argument, state))
   }
+  if direct == nil and len(values) != maximum {
+    # Chamada indireta sem `TFunction`: sem os metadados não há como rebaixar o default
+    # no call site — e a aridade estática (`min_params`) pode esconder um default real
+    # (`fn defs(a, b = 10)` usado como `fn(Int, Int) -> Int`). Recusa declarada, antes do
+    # panic de aridade; nunca uma chamada com argumento faltando (I1).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if len(values) < minimum or len(values) > maximum {
     poisonAt(state, parenSite(node), "R1005", arityMessage(minimum, maximum, len(values)))
     if ret.isVoid {
       return CValue(nilType(), "0", false)
     }
     return CValue(ret, ret.zero, false)
-  }
-  if len(values) < maximum and direct == nil {
-    # Sem `TFunction` não há como rebaixar o default no call site: recusa declarada
-    # (o backend Python também recusa), nunca um `zip` silencioso.
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
   }
   if len(values) < maximum {
     val fnParams = nodeList(direct, "params")

@@ -133,7 +133,7 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | S1 | payload THIR v1 + driver + `--emit=c` (recusa) | payload canônico byte a byte; recusa `E4001`; cache e determinismo | entregue (PR #420) |
 | S2 | ABI + núcleo do emissor + harness de verificação | 1º caso byte-idêntico; 17 construtos; cobertura medida (30% emitido → S4) | entregue (PR #424) |
 | S3 | interpolação, ternário, optionais/união/`Any`, `Bytes` (namespace estreito), `R1009`, bordas numéricas | 21 construtos; casos S3-only emitidos; UBSan e `-O0`/`-O2` | entregue (PR #426) |
-| S4a | containers, indexação, métodos de valor, `for-in`, `is`/`as`, destructuring de tupla | 25 construtos; 209/434 idênticos = 105 emitidos + 104 front-end; 0 divergências | entregue (PR a abrir) |
+| S4a | containers, indexação, métodos de valor, `for-in`, `is`/`as`, destructuring de tupla | 25 construtos; 209/434 idênticos = 105 emitidos + 104 front-end; 0 divergências | entregue (PR #436) |
 | S4b | funções, closures, cells, retorno, `match`, ABI de chamada | 26 construtos; 250/434 idênticos = 146 emitidos + 104 front-end; 0 divergências | entregue (PR a abrir) |
 | S4c | genéricos, variádicos e spread | casos S4-only polimórficos emitidos | a abrir |
 | S5 | classes/vtables, interfaces/enums | 26 construtos (~90%) | a abrir |

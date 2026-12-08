@@ -575,3 +575,28 @@ def test_emit_c_var_tipado_sem_inicializador_e_lacuna_declarada(
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
     assert "prog.lx:1:1:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_chamada_indireta_com_default_nao_emite_chamada_curta(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """Indirect call without `TFunction` metadata cannot fill a default: E4001.
+
+    The static type `fn(Int, Int) -> Int` hides the callee's real default, so the static
+    `min_params` is 2; emitting the call with one argument would read garbage at runtime.
+    """
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "fn defs(a: Int, b: Int = 10) -> Int { return a + b }\n"
+        "fn apply(f: fn(Int, Int) -> Int) -> Int { return f(1) }\n"
+        "print(apply(defs))\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:2:50:" in result.stderr
