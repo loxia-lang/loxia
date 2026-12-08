@@ -83,7 +83,8 @@ issue.
    26/31 construtos, 0 divergências**; o alvo de 30% **emitido** foi atingido na S4a. A
    **S5** foi dividida em seis PRs ([#441](https://github.com/loxia-lang/loxia/issues/441)):
    [S5a](https://github.com/loxia-lang/loxia/issues/443) classes núcleo (medida:
-   292/436 idênticos = 188 emitidos + 104 front-end, 27/31, 0 divergências) →
+   292/436 idênticos = 188 emitidos + 104 front-end, 27/31, 0 divergências; PR
+   [#449](https://github.com/loxia-lang/loxia/pull/449) aberto, sem automerge) →
    [S5b](https://github.com/loxia-lang/loxia/issues/444) herança/local →
    [S5c](https://github.com/loxia-lang/loxia/issues/445) enums →
    [S5d](https://github.com/loxia-lang/loxia/issues/446) interfaces (29/31) →

@@ -2573,7 +2573,8 @@ idênticos = 188 emitidos (184 dos 311 diferenciais + 2 `PENDING` + 2 de erro de
   descritor/vtable/ctor em runtime, bitmap/`val`/`this`, valor de classe, bound method e
   `C<id>`.
 - `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
-  parágrafo/estado da S5a (medição feita, PR a abrir) e o fatiamento S5a–S5f.
+  parágrafo/estado da S5a (medição feita, PR [#449](https://github.com/loxia-lang/loxia/pull/449)
+  aberto sem automerge) e o fatiamento S5a–S5f.
 - `CHANGELOG.md` — **updated**: classes núcleo no `--emit=c`.
 - `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
   SLICE=S5a` (188 digests).
