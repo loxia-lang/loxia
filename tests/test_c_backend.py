@@ -600,3 +600,55 @@ def test_emit_c_chamada_indireta_com_default_nao_emite_chamada_curta(
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
     assert "prog.lx:2:50:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_defaults_atravessam_anotacao_estreita(tmp_path: Path, toolchain: None) -> None:
+    """`val f: fn(Int) -> Int = soma` keeps the real signature (L2: the annotation does
+    not convert), so the call site fills the default instead of emitting a short call."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "fn soma(a: Int, b: Int = 10) -> Int { return a + b }\n"
+        "val f: fn(Int) -> Int = soma\n"
+        "print(f(1))\n",
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert got.stdout == "11\n"
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_argumento_com_fn_de_aridade_maior_recusa(tmp_path: Path, toolchain: None) -> None:
+    """Passing a defaulted function where `fn(Int) -> Int` is expected erases the default:
+    the variance refusal (E4001) mirrors the Python backend, never a short call."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "fn soma(a: Int, b: Int = 10) -> Int { return a + b }\n"
+        "fn chama(f: fn(Int) -> Int) -> Int { return f(1) }\n"
+        "print(chama(soma))\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:3:7:" in result.stderr

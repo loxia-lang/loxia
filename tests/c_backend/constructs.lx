@@ -316,3 +316,13 @@ fn externo(a: Int) -> fn() -> Int {
 }
 
 print(externo(3)())
+
+# Igualdade de função é identidade; `fn?` normaliza a sentinela (que é nil) e o NULL.
+var naoInicial: fn() -> Int
+val optNil: (fn() -> Int)? = nil
+val optSent: (fn() -> Int)? = naoInicial
+print(naoInicial == nil)
+print(optSent == optNil)
+print(optSent == naoInicial)
+print(naoInicial == optSent)
+print(optSent == optSent)

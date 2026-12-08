@@ -135,16 +135,24 @@ to compile.
   functions are pre-declared with a `NULL` slot (reading before the declaration executes
   is `R1003`, like the tree); a non-optional uninitialized `fn` variable holds
   `lox_uninitialized_function` and calling it is `R1001`. Defaults are filled at the
-  **direct** call site (the default expression is constant by contract); an indirect call
-  that would need a default without `TFunction` metadata is `E4001`, as in the Python
-  lowering. Calls go through `((ret (*)(void *, ...))closure->fn)(closure->env, ...)` with
+  **direct** call site (the default expression is constant by contract) using the
+  *`TFunction` signature*, which wins over a narrower static `FnTy` (`val f: fn(Int) ->
+  Int = soma` still passes `b = 10`, because an annotation does not convert at runtime,
+  L2); an indirect call whose argument count differs from the static parameter count
+  cannot fill a default without `TFunction` metadata and is `E4001`, checked before the
+  arity panic. A coercion that would erase defaults (a `fn` with more parameters converted
+  to a narrower `fn` in an argument/return) is the same `E4001` variance refusal as in the
+  Python lowering, never a short call. Calls go through
+  `((ret (*)(void *, ...))closure->fn)(closure->env, ...)` with
   the static `FnTy` signature (decision 7 of the ADR), the call site's `paren_span` in
   `lox_call_file`/`line`/`column`, and `lox_stack_enter` per frame (so `R1015` reports the
   tree's declaration site). `root.entry != nil` (`main -> Result`) is `E4001` (S6).
 - **Function values:** `fn` is `LoxClosure *`; `fn?` is the same pointer with `NULL` and a
   non-optional `fn` slot starts at the sentinel (prints/compares as `nil`). Boxing a
   function normalizes the sentinel to the `nil` tag (`fn_uninitialized`), equality is
-  closure identity, truthiness is `!lox_function_is_nil`, `is`/`as` use the signature text
+  closure identity with the sentinel normalized on both sides (so `fn?` holding `NULL`
+  and `fn?` holding the sentinel compare equal, like two `nil`s in the tree); truthiness is
+  `!lox_function_is_nil`; `is`/`as` use the signature text
   `K<min,variadic,n,params...,ret>` (`lox_fn_sig_cached` + `lox_type_matches_str`), so a
   function with defaults does not satisfy `fn(Int) -> Int` (`R1011`).
 - **Type aliases:** the THIR keeps the raw alias reference plus the `type_aliases` table;
@@ -200,7 +208,8 @@ with the node site and are **declared blocked** in #434, not left as accidental 
 | --- | --- |
 | `bytes_empty.lx` | `Result` enum patterns in `match` (S5/S6) |
 | `bytes_core.lx`, `bytes_shapes.lx`, `match_literals.lx`, `match_capture.lx` | class/enum patterns in `match` (S5) |
-| `fn_any.lx`, `result.lx`, `typed_functions.lx` | classes (S5) |
+| `fn_any.lx`, `result.lx`, `typed_functions.lx`, `this_in_lambda.lx`, `type_alias.lx` | classes (S5) |
+| `generic_local_function_capture.lx`, `generic_lambda_*` | generic functions (S4c) |
 | `bytes_method_value.lx` | method value (declared `PENDING`) |
 | `var_uninitialized_int.lx`, `any_slot_match_literal.lx`, `any_slot_*` | `var x: Int` starting `nil` (declared gap, #388 family) |
 | `global_redeclare_no_init.lx`, `global_redeclare_annotation.lx`, `global_redeclare_typed_use.lx` | #388 (the redeclaration annotation does not reach the THIR) |

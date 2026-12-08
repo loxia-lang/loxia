@@ -2468,3 +2468,37 @@ literal/wildcard; aliases de tipo passam a ser expandidos no payload. Medição:
   toca só o compilador F4 (`loxia_core/c_backend/**`, fixture, harness e este conjunto de
   páginas); as candidatas vêm dos mesmos commits anteriores ao intervalo da S4a, sem
   mudança nova nas `sources:` delas — a triagem fica para a página dona do intervalo.
+
+## 2026-12-07 — converge da F4/S4b (PR #437)
+
+Converge completo (dois revisores independentes) sobre `4c60b66`, com repro mínimo para
+cada achado. Corrigidos no mesmo PR, com regressão:
+
+- **ABI de defaults sob `FnTy` estreitado.** `fn soma(a, b = 10)` usado como
+  `fn(Int) -> Int` fazia o emissor chamar a função C com um argumento a menos (UB,
+  stdout errado com `--check` limpo). A chamada direta agora usa a assinatura real da
+  `TFunction` (vence o `FnTy` estático) e preenche o default; a coerção de `fn` para uma
+  aridade menor em argumento/retorno é a mesma recusa de variância `E4001` do backend
+  Python. A anotação de `var`/`val` continua sem converter (L2).
+- **Chamada indireta com default real escondido.** A checagem de aridade estática disparava
+  `R1005` antes da recusa por falta de metadados; agora a chamada indireta cuja contagem
+  difere da assinatura estática é `E4001` (declarada), verificada antes do panic.
+- **Igualdade de `fn?`.** `pointerEqualText` não tinha o caso `fn`: `a == f` e
+  `a == b` (sentinela × `NULL`) davam `false` contra `true` do tree. A igualdade de função é
+  identidade com a sentinela normalizada (`lox_function_is_nil` dos dois lados).
+- **Docs.** Tabela de bloqueados ganhou `generic_local_function_capture.lx` (S4c) e
+  `this_in_lambda.lx`/`type_alias.lx` (S5); o subset descreve a assinatura real nos
+  defaults e a igualdade normalizada.
+- **Teste.** `test_diferencial_do_corpus` agora exige `emitted` para todo caso que o
+  manifesto registra como emitido (cobertura monotônica no `make c-harness`, não só no
+  `make c-ledger`); o fixture ganhou igualdade de `fn?` e uma função local recursiva com
+  captura transitiva; três testes de CLI cobrem os shapes de defaults/variância.
+
+- `docs/tech/f4-emissor.md` — **updated**: os quatro pontos acima no subset/na tabela.
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-07): assinatura real nos
+  defaults, recusa de variância e igualdade de `fn?` normalizada.
+- `CHANGELOG.md` — **updated**: defaults atravessando anotação e igualdade de `fn?`.
+- `loxia_core/c_backend/{c_type,emit}.lx`, `tests/c_backend/constructs.lx`,
+  `tests/test_c_backend.py`, `tests/test_c_backend_harness.py` — **updated**.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: re-medição no HEAD
+  final (`make c-measure --slice S4b`).

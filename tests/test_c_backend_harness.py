@@ -119,6 +119,10 @@ def test_diferencial_do_corpus(case: Path, toolchain: Toolchain) -> None:
     outcome = classify(case, toolchain)
 
     assert outcome.status != "divergence", outcome.detail
+    # Monotonicidade sem esperar o `make c-ledger`: um caso que o manifesto registra como
+    # emitido não pode regredir para recusa.
+    if _id(case) in _manifest_cases():
+        assert outcome.emitted, "case regressed from emitted to refusal"
 
 
 @pytest.mark.c_harness
@@ -134,6 +138,16 @@ def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -
 
 
 _DIGESTS: dict[str, str] | None = None
+_MANIFEST_CASES: set[str] | None = None
+
+
+def _manifest_cases() -> set[str]:
+    """Casos que o manifesto registra como emitidos: a cobertura não pode encolher."""
+    global _MANIFEST_CASES
+    if _MANIFEST_CASES is None:
+        payload = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        _MANIFEST_CASES = set(payload["cases"])
+    return _MANIFEST_CASES
 
 
 @pytest.mark.c_harness

@@ -22,8 +22,12 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   (`R1015`/`R1003` no site do tree), chamadas diretas/indiretas com a assinatura estática
   do `FnTy`, defaults preenchidos no call site direto, valores de função
   (print/`str`/igualdade/truthiness/sentinela/`is`/`as`), `match` literal/wildcard e
-  expansão de aliases de tipo. A medição vai a **250/434 idênticos (146 emitidos + 104 de
-  front-end), 184 recusas, 26/31 construtos, 0 divergências**. Genéricos/variádicos
+  expansão de aliases de tipo. Os defaults atravessam uma anotação mais estreita
+  (`val f: fn(Int) -> Int = soma` preenche o default no call site, porque a anotação não
+  converte em runtime) e a coerção que apagaria defaults num argumento/retorno é `E4001`,
+  como no lowering Python; a igualdade de `fn?` normaliza a sentinela a `nil`. A medição
+  vai a **250/434 idênticos (146 emitidos + 104 de front-end), 184 recusas, 26/31
+  construtos, 0 divergências**. Genéricos/variádicos
   (S4c), classes/enums, `try`/`Result` e host/std continuam `E4001` com o site e
   bloqueados nas fatias seguintes.
 - **F4/S4a — containers, indexação, métodos, `for-in` e `is`/`as`**

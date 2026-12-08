@@ -282,11 +282,17 @@ exatamente o que esta decisão preserva.
      `lox_uninitialized_function` (imprime/compara como `nil`; chamar é `R1001`); `fn?` usa
      `NULL`. Funções de topo são pré-declaradas com slot `NULL` (ler antes da declaração
      executar é `R1003`, como no tree) e o `env` de captura normaliza a sentinela ao box
-     `nil` (ADR-0147).
+     `nil` (ADR-0147). Igualdade de função é identidade **com a sentinela normalizada dos
+     dois lados** (`fn?` com `NULL` e `fn?` com a sentinela são ambos `nil`), como no tree.
   4. **Defaults no call site.** Só a chamada **direta** preenche defaults (o default é
-     expressão constante por contrato do checker); a chamada indireta sem metadados de
-     `TFunction` é `E4001`, como no lowering Python. Metadados de função atravessam
+     expressão constante por contrato do checker), e a assinatura real da `TFunction`
+     vence um `FnTy` estreitado (`val f: fn(Int) -> Int = soma` continua passando o
+     default, porque a anotação não converte em runtime, L2); a chamada indireta sem
+     metadados é `E4001`, como no lowering Python. Metadados de função atravessam
      atribuição, condicional, `??`, `and`/`or` e slot (o mesmo `merge_callable_metadata`).
+     Uma coerção que apagaria defaults (um `fn` com mais parâmetros convertido para um
+     `fn` mais estreito em argumento/retorno) é a mesma recusa de variância `E4001` do
+     backend Python — nunca uma chamada C com argumento faltando (UB).
   5. **Um epílogo por função.** Todo `TReturn` (inclusive dentro de `if`/`for`/`match`) dá
      `goto` a um epílogo único com `lox_stack_leave` e o `ret`; `lox_stack_enter` no entry
      usa o `decl_span` (o `R1015` aponta o site do tree) e o call site

@@ -17,8 +17,12 @@ class CType {
   val optional: Bool
   # `Any` and unions of scalars: the runtime `LoxValue` box.
   val isAny: Bool
-  # Scalar family: int, float, bool, string, bytes, nil, any, void.
+  # Scalar family: int, float, bool, string, bytes, nil, any, void, fn, cell.
   val kind: String
+  # `fn`: número de parâmetros declarados (0 quando o tipo não é `fn`). Uma coerção
+  # entre aridades diferentes apagaria defaults e a chamada indireta leria argumento
+  # faltando — o emissor recusa.
+  val fnArity: Int
 
   fn init(
     cName: String,
@@ -28,6 +32,7 @@ class CType {
     optional: Bool,
     isAny: Bool,
     kind: String,
+    fnArity: Int = 0,
   ) {
     this.cName = cName
     this.zero = zero
@@ -36,6 +41,7 @@ class CType {
     this.optional = optional
     this.isAny = isAny
     this.kind = kind
+    this.fnArity = fnArity
   }
 
   fn sameAs(other: CType) -> Bool {
@@ -96,11 +102,29 @@ fn fnType() -> CType {
   )
 }
 
+# `fn` com a aridade declarada; `fn?` mantém a aridade (só troca o zero para NULL).
+fn fnTypeOf(arity: Int, optional: Bool) -> CType {
+  if optional {
+    return CType("LoxClosure *", "NULL", false, false, true, false, "fn", arity)
+  }
+  return CType(
+    "LoxClosure *",
+    "((LoxClosure *)&lox_uninitialized_function)",
+    false,
+    false,
+    false,
+    false,
+    "fn",
+    arity,
+  )
+}
+
 # Slot de uma `fn` de topo *antes* de a declaração executar: o tree responde R1003
 # ("Undefined variable 'f'.") na leitura, então o zero é NULL — a sentinela fica para a
-# variável `fn` não inicializada (R1001 na chamada).
-fn functionSlotType() -> CType {
-  return CType("LoxClosure *", "NULL", false, false, false, false, "fn")
+# variável `fn` não inicializada (R1001 na chamada). A aridade declarada viaja no tipo
+# para a coerção detectar um default que seria apagado.
+fn functionSlotType(arity: Int) -> CType {
+  return CType("LoxClosure *", "NULL", false, false, false, false, "fn", arity)
 }
 
 # Célula de captura: o slot guarda o ponteiro de 16 bytes, não o valor (`void *`).
@@ -180,6 +204,9 @@ fn payloadCName(kind: String) -> String {
 }
 
 fn optionalType(inner: CType) -> CType? {
+  if inner.kind == "fn" {
+    return fnTypeOf(inner.fnArity, true)
+  }
   if isPointerType(inner.kind) {
     return CType(inner.cName, "NULL", false, false, true, false, inner.kind)
   }
@@ -282,7 +309,7 @@ fn cTypeOf(ty: Any) -> CType? {
     return rangeType()
   }
   if kind == "fn" {
-    return fnType()
+    return fnTypeOf(len(nodeList(tyMap, "params")), false)
   }
   return nil
 }

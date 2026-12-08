@@ -12,7 +12,7 @@ import std.utf8 as utf8
 
 from abi import abiAsserts
 from c_model import CBlock, CDecl, CFunction, CGlobal, CModule, CString, appendLine, terminate, verify
-from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, floatType, fnType, functionSlotType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
+from c_type import CType, anyType, boolType, bytesType, cTypeOf, cellType, floatType, fnType, fnTypeOf, functionSlotType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeText, voidType
 from c_writer import cLiteral, escapeC, escapeCString, render
 from errors import Diagnostics, abortAt
 from payload import Site, boolField, bracketSite, field, floatField, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
@@ -544,7 +544,27 @@ fn conditionText(value: CValue) -> String {
 
 # Conversão de representação para um alvo publicado pelo checker. `optional` é o único
 # caso que abre bloco (unwrap checado); o resto é expressão.
-fn coerce(value: CValue, target: CType, node: Any, state: EmitState) -> CValue {
+fn coerce(
+  value: CValue,
+  target: CType,
+  node: Any,
+  state: EmitState,
+  variance: Bool = true,
+) -> CValue {
+  if variance and
+    value.ty.kind == "fn" and
+    target.kind == "fn" and
+    value.ty.fnArity > 0 and
+    target.fnArity > 0 and
+    value.ty.fnArity != target.fnArity {
+    # `fn(Int, Int = 1)` convertido para `fn(Int)` num argumento/retorno apagaria o
+    # default: a chamada indireta chamaria a função C com um argumento a menos (UB). A
+    # conversão é legal para o checker, então é recusa declarada (E4001) — nunca ABI
+    # errada. A anotação de `var`/`val` não converte em runtime (L2), então ali o flag é
+    # falso e o valor guarda a assinatura real (os metadados preenchem o default).
+    refuse(state.diagnostics, node)
+    return value
+  }
   if value.ty.sameAs(target) {
     return value
   }
@@ -702,7 +722,14 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
       val fnNode = field(statement, "fn")
       val id = intField(field(fnNode, "id"))
       state.functions[id] = fnNode
-      declareSlot(state, functionSlotType(), id, true, true, false)
+      declareSlot(
+        state,
+        functionSlotType(len(nodeList(fnNode, "params"))),
+        id,
+        true,
+        true,
+        false,
+      )
     }
   }
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
@@ -881,7 +908,7 @@ fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
   emitLine(state, "${closure}->min_arity = INT64_C(${info.minArity});")
   emitLine(state, "${closure}->max_arity = INT64_C(${info.maxArity});")
   emitLine(state, "${closure}->signature = lox_fn_sig_cached(${cLiteral(info.signature)});")
-  return CValue(fnType(), closure, false)
+  return CValue(fnTypeOf(info.maxArity, false), closure, false)
 }
 
 # Corpo da função num `CFunction` próprio: entrada da pilha, células dos parâmetros,
@@ -1002,7 +1029,14 @@ fn emitFunctionBody(state: EmitState, fnNode: Any, info: FnInfo, cellTypes: List
 
 # Slot de uma função: um slot de topo pré-declarado é só preenchido; um local nasce
 # na declaração (célula quando algum aninhado captura o binding).
-fn functionSlot(state: EmitState, id: Int, isGlobal: Bool, cell: Bool, node: Any) -> Slot {
+fn functionSlot(
+  state: EmitState,
+  id: Int,
+  isGlobal: Bool,
+  cell: Bool,
+  arity: Int,
+  node: Any,
+) -> Slot {
   if hasSlot(state, id) {
     val existing = slotOf(state, id)
     if existing.ty.kind != "fn" {
@@ -1012,7 +1046,7 @@ fn functionSlot(state: EmitState, id: Int, isGlobal: Bool, cell: Bool, node: Any
     }
     return existing
   }
-  val slot = declareSlot(state, fnType(), id, true, isGlobal, cell)
+  val slot = declareSlot(state, fnTypeOf(arity, false), id, true, isGlobal, cell)
   if slot.cell {
     emitLine(state, "${slot.name} = lox_alloc_cell();")
   }
@@ -1026,7 +1060,14 @@ fn emitFnDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val decl = declOf(state, id)
   val info = createFunction(state, fnNode, stmt, field(fnNode, "fn_ty"))
   # O slot existe antes das capturas: uma função recursiva se captura (célula própria).
-  val slot = functionSlot(state, id, isGlobal, boolField(field(decl, "cell")), stmt)
+  val slot = functionSlot(
+    state,
+    id,
+    isGlobal,
+    boolField(field(decl, "cell")),
+    len(nodeList(fnNode, "params")),
+    stmt,
+  )
   val cellTypes = captureTypes(state, fnNode)
   val closure = emitClosure(state, fnNode, info)
   emitLine(state, slotStore(slot, closure.text))
@@ -1088,6 +1129,19 @@ fn functionParamTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
   val result: List[CType] = []
   for paramTy in nodeList(tyNode, "params") {
     val mapped = cTypeOf(paramTy)
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+    }
+    result.push(mapped as CType)
+  }
+  return result
+}
+
+# Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada).
+fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  for param in nodeList(fnNode, "params") {
+    val mapped = cTypeOf(field(param, "ty"))
     if mapped == nil {
       refuse(state.diagnostics, node)
     }
@@ -1158,16 +1212,6 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val params = functionParamTypes(state, tyNode, node)
-  val retMapped = cTypeOf(field(tyNode, "ret"))
-  if retMapped == nil {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  var ret = retMapped as CType
-  if ret.isNil {
-    ret = voidType()
-  }
   val callee = emitExpr(calleeNode, state)
   var direct: Any = callee.function
   if direct == nil and kindOf(calleeNode) == "TVar" {
@@ -1176,11 +1220,33 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
       direct = state.functions[id]
     }
   }
+  # Com os metadados da função declarada a assinatura real vence o `FnTy` estático (que
+  # pode ter apagado defaults, ex.: `val f: fn(Int) -> Int = soma`).
+  var params: List[CType] = []
+  var retNode = field(tyNode, "ret")
+  if direct != nil {
+    params = functionDeclParamTypes(state, direct, node)
+    retNode = field(direct, "ret_ty")
+  } else {
+    params = functionParamTypes(state, tyNode, node)
+  }
+  val retMapped = cTypeOf(retNode)
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
   val closure = newTemp(state, fnType())
   emitLine(state, "${closure} = ${callee.text};")
   val arguments = nodeList(node, "arguments")
-  val minimum = intField(field(tyNode, "min_params"))
+  var minimum = intField(field(tyNode, "min_params"))
   val maximum = len(params)
+  if direct != nil {
+    minimum = minArity(direct)
+  }
   if calleeRepr.optional {
     return emitOptionalCall(node, closure, params, ret, minimum, maximum, state)
   }
@@ -1576,7 +1642,9 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     # O slot já nasce no zero do tipo (`nil` para `T?`/`Any`).
     return
   }
-  val value = coerce(emitExpr(initializer, state), target, stmt, state)
+  # A anotação de `var`/`val` não converte em runtime (L2): o slot guarda a assinatura
+  # real do valor, e é o metadado da função que preenche defaults no call site.
+  val value = coerce(emitExpr(initializer, state), target, stmt, state, false)
   emitLine(state, slotStore(slot, value.text))
   setSlotFunction(state, id, value.function)
 }
@@ -2624,9 +2692,18 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
   return CValue(boolType(), "false", false)
 }
 
+# Igualdade de função é identidade da closure, normalizando a sentinela (que é nil) dos
+# dois lados: `fn?` pode guardar NULL ou a sentinela e o tree compara os dois como nil.
+fn fnIdentityText(left: String, right: String) -> String {
+  return "((${left}) == (${right}) || (lox_function_is_nil(${left}) && lox_function_is_nil(${right})))"
+}
+
 fn pointerEqualText(kind: String, left: String, right: String) -> String {
   if kind == "string" {
     return "(lox_str_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "fn" {
+    return fnIdentityText(left, right)
   }
   if kind == "bytes" {
     return "(lox_bytes_equal(${left}, ${right}) != 0)"
@@ -2663,7 +2740,7 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
     }
     if leftKind == "fn" {
       # Igualdade de função é identidade da closure (ADR-0046).
-      return "(${left.text} == ${right.text})"
+      return fnIdentityText(left.text, right.text)
     }
     internal(state.diagnostics, "equality of an unsupported type")
     return "false"
@@ -2705,6 +2782,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
     if left.ty.kind != right.ty.kind and not (isNumeric(left.ty) and isNumeric(right.ty)) {
       return "( (void)(${left.text}), (void)(${right.text}), false )"
     }
+    if left.ty.kind == "fn" {
+      return fnIdentityText(left.text, right.text)
+    }
     if isPointerKind(left.ty.kind) {
       val equal = pointerEqualText(left.ty.kind, left.text, right.text)
       return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && ${equal}))"
@@ -2725,6 +2805,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   }
   if optional.ty.kind != plain.ty.kind and not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
     return "( (void)(${optional.text}), (void)(${plain.text}), false )"
+  }
+  if optional.ty.kind == "fn" {
+    return fnIdentityText(optional.text, plain.text)
   }
   if isPointerKind(optional.ty.kind) {
     val equal = pointerEqualText(optional.ty.kind, optional.text, plain.text)
