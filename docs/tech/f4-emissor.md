@@ -148,9 +148,11 @@ to compile.
   closure. `super` inside a lambda/local function keeps the lexical receiver. A local
   class builds its descriptor/vtable at the class statement, gets a deterministic id
   (`len(classes)+1`), stores the binding in the lexical slot (a cell when captured), and
-  its `init`/methods capture outer variables through the closure `env`; a local class
-  shadowing another class with fields/methods, local inheritance and generic local classes
-  are `E4001` (the Python lowering rules). Enums are S5c; interfaces S5d; generic classes
+  its `init`/methods capture outer variables through the closure `env`; `is`/`as` of a
+  local class compare the **class object in scope** (the descriptor), so two executions of
+  the same `class` statement are different classes and an `as` from another execution is
+  `R1011`. A local class shadowing another class with fields/methods, local inheritance and
+  generic local classes are `E4001` (the Python lowering rules). Enums are S5c; interfaces S5d; generic classes
   S5e; exceptions S6; `#388` S5f.
 - **Control:** `TExprStmt`, `TBlock`, `TIf`, `TWhile`, `TForIn` (Range/List/Map/Tuple/
   String/Bytes) with the version guard `R1012`, `TBreak`/`TContinue` via `goto`/labels.

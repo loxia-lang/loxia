@@ -1,0 +1,20 @@
+# S5b regression: duas execuções do mesmo `class` local são classes diferentes; o `is`
+# compara o descritor em escopo, não o id estático do codegen.
+var saved: Any = nil
+
+fn f(n: Int) -> Nil {
+  class L {
+    fn hi() -> String {
+      return "hi"
+    }
+  }
+  if n == 0 {
+    saved = L()
+    f(1)
+  } else {
+    val s = saved
+    print(s is L)
+  }
+}
+
+f(0)

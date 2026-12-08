@@ -250,6 +250,7 @@ class ClassInfo {
   val ctor: CFunction
   val vtableSize: Int
   val declSpan: Any
+  val local: Bool
 
   fn init(
     name: String,
@@ -266,6 +267,7 @@ class ClassInfo {
     ctor: CFunction,
     vtableSize: Int,
     declSpan: Any,
+    local: Bool,
   ) {
     this.name = name
     this.display = display
@@ -281,6 +283,7 @@ class ClassInfo {
     this.ctor = ctor
     this.vtableSize = vtableSize
     this.declSpan = declSpan
+    this.local = local
   }
 }
 
@@ -1310,6 +1313,38 @@ fn nominalTextMap(state: EmitState) -> Map[String, Any] {
   return merged
 }
 
+# Layout de um valor estático: a classe global de mesmo nome vence (o slot do lowering
+# Python é `_classes[name]`); a classe local só resolve quando não há global. `is`/`as`
+# usam o layout visível, porque o alvo é o objeto de classe em escopo.
+fn valueLayout(state: EmitState, name: String) -> ClassInfo? {
+  val global = classLayout(state, name)
+  if global != nil {
+    return global
+  }
+  return visibleClassLayout(state, name)
+}
+
+fn localClassTarget(state: EmitState, tyNode: Any) -> ClassInfo? {
+  if kindOf(tyNode) != "class" {
+    return nil
+  }
+  val found = visibleClassLayout(state, textField(field(tyNode, "name")))
+  if found == nil {
+    return nil
+  }
+  val layout = found as ClassInfo
+  if not layout.local {
+    return nil
+  }
+  return layout
+}
+
+fn localClassMatchText(state: EmitState, layout: ClassInfo, boxed: String) -> String {
+  val descriptor = newTemp(state, classObjectType(layout.name))
+  emitLine(state, "${descriptor} = ${slotValue(layout.binding)};")
+  return "((${boxed}).tag == LOX_TAG_INSTANCE && *((void **)(intptr_t)(${boxed}).payload) == (void *)(${descriptor}))"
+}
+
 fn classField(layout: ClassInfo, name: String) -> FieldInfo? {
   for field in layout.fields {
     if field.name == name {
@@ -1357,6 +1392,7 @@ fn buildClassLayout(
   id: Int,
   binding: Slot,
   superLayout: Any,
+  local: Bool,
 ) -> ClassInfo {
   val name = textField(field(klass, "name"))
   val baseFields: List[FieldInfo] = []
@@ -1447,6 +1483,7 @@ fn buildClassLayout(
     ctor,
     baseMethods + newMethods,
     field(klass, "span"),
+    local,
   )
 }
 
@@ -1498,7 +1535,7 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     }
     val id = intField(state.nominalIds["C:${name}"])
     val binding = state.globals[intField(field(klass, "decl"))]
-    val layout = buildClassLayout(state, klass, id, binding, superLayout)
+    val layout = buildClassLayout(state, klass, id, binding, superLayout, false)
     state.classes[name] = layout
     state.classByDecl[layout.decl] = layout
   }
@@ -1652,7 +1689,7 @@ fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     emitLine(state, "${binding.name} = lox_alloc_cell();")
   }
   state.pendingNominal["C:${name}"] = id
-  val layout = buildClassLayout(state, klass, id, binding, nil)
+  val layout = buildClassLayout(state, klass, id, binding, nil, true)
   state.pendingNominal.remove("C:${name}")
   state.classByDecl[declId] = layout
   state.localClassNames[name] = true
@@ -2010,7 +2047,7 @@ fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue
     poisonAt(state, site, "R1014", "Only instances have properties.")
     return CValue(nilType(), "0", false)
   }
-  val found = visibleClassLayout(state, receiver.ty.nominal)
+  val found = valueLayout(state, receiver.ty.nominal)
   if found == nil {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -2062,7 +2099,7 @@ fn emitInstanceSet(node: Any, receiver: CValue, value: CValue, state: EmitState)
     poisonAt(state, site, "R1014", "Only instances have fields.")
     return value
   }
-  val found = visibleClassLayout(state, receiver.ty.nominal)
+  val found = valueLayout(state, receiver.ty.nominal)
   if found == nil {
     refuse(state.diagnostics, node)
     return value
@@ -5324,6 +5361,16 @@ fn presentPayloadText(value: CValue, repr: CType) -> String {
 
 fn emitIs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
+  # `is` de uma classe local é identidade do descritor em escopo (o tree compara o
+  # objeto de classe, não o nome/id de codegen); duas execuções do mesmo statement são
+  # classes diferentes. Para a classe de topo o texto `C<id>` continua valendo.
+  val local = localClassTarget(state, field(node, "test_type"))
+  if local != nil {
+    val boxed = boxToTemp(operand, state)
+    val result = newTemp(state, boolType())
+    emitLine(state, "${result} = ${localClassMatchText(state, local as ClassInfo, boxed)};")
+    return CValue(boolType(), result, false)
+  }
   val text = mapCTypeText(state, field(node, "test_type"))
   if text == nil {
     refuse(state.diagnostics, node)
@@ -5347,6 +5394,20 @@ fn emitAs(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val display = mapCTypeName(state, field(node, "target_type"))
+  val local = localClassTarget(state, field(node, "target_type"))
+  if local != nil {
+    val boxed = boxToTemp(operand, state)
+    val matched = newTemp(state, boolType())
+    emitLine(state, "${matched} = ${localClassMatchText(state, local as ClassInfo, boxed)};")
+    val ok = newLabel(state)
+    val bad = newLabel(state)
+    terminate(state.current, "if (${matched}) goto ${ok}; goto ${bad};")
+    newBlock(state, bad)
+    emitLine(state, panicText(opSite(node), "R1011", "Can't cast value to ${display}."))
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+    return unboxValue(CValue(anyType(), boxed, false), target, node, state)
+  }
   if operand.ty.isAny and not target.optional and (target.kind == "int" or target.kind == "float") {
     val site = opSite(node)
     val boxed = boxToTemp(operand, state)
@@ -5895,7 +5956,7 @@ fn emitMethodDispatch(
   # ainda precisa contar como usado sob as flags estritas.
   emitLine(state, "(void)(${receiver.text});")
   if receiver.ty.kind == "instance" {
-    val found = visibleClassLayout(state, receiver.ty.nominal)
+    val found = valueLayout(state, receiver.ty.nominal)
     if found == nil {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)

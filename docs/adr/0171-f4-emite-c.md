@@ -427,14 +427,18 @@ exatamente o que esta decisão preserva.
      local continua o receptor léxico (o `currentLayout` atravessa o corpo aninhado). A
      chamada reusa os metadados da `TFunction` do método, então defaults/aridade são os do
      `init` efetivo. `super` sem superclasse (ou fora de método) é `E4001`; método/`init`
-     inexistente é `R1004` no site do método, como o tree.
+     inexistente é recusado antes pelo checker (`E3003`, exit 65), então o poison `R1004`
+     do emissor é só defensivo para payloads sintéticos.
   5. **Classes locais.** O layout é construído no **statement** da classe (não na
      pré-declaração): descritor/vtable/`init` em runtime, id determinístico
      `len(classes)+1`, binding no slot lexical (célula quando capturado) e registro com
      `lox_register_class`. O `init` e os métodos podem capturar variáveis externas pelo
      `env` da closure; o ctor passa o descritor como `env`. A resolução de tipo/layout é
      lexical (escopos de bloco/função; o mais interno vence) e a classe homônima local vira
-     outro `C<id>` — `class_identity`/`class_identity_as` distinguem descritores. Vale a
+     outro descritor — `class_identity`/`class_identity_as` distinguem descritores. `is`/`as`
+     de uma classe local comparam o **objeto de classe em escopo** (o descritor), não o id
+     estático do codegen: duas execuções do mesmo `class` local são classes diferentes, como
+     no tree, e um `as` da instância de outra execução é `R1011`. Vale a
      mesma recusa do lowering Python: classe local homônima com campos/métodos é `E4001`;
      herança local, classe local genérica e interface em classe local seguem `E4001`
      (S5d/S5e).

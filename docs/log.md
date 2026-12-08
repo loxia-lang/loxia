@@ -2614,6 +2614,9 @@ emitidos sobre a S5a.
 - `tests/AGENTS.md`, `loxia_core/AGENTS.md` — **updated**: subset S5b e fixture.
 - `tests/c_backend/constructs.lx` — **updated**: sub-casos de herança/local sem novo
   `# construct`.
+- `tests/c_backend/local_class_reexec_{is,as}.lx` + teste `c_harness` — **updated**:
+  regressão do converge; a identidade de classe local é o descritor da execução, então
+  `is`/`as` não aceitam a instância de outra execução do mesmo `class`.
 - `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
   SLICE=S5b` (205 digests).
 - `tests/test_c_backend_harness.py` — **updated**: o ledger espera S5b/27.

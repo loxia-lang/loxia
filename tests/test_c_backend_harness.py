@@ -74,6 +74,39 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 
 
 @pytest.mark.c_harness
+def test_identidade_de_classe_local_reexecutada(toolchain: Toolchain) -> None:
+    """Duas execuções do mesmo `class` local são descritores distintos (`is`/`as`)."""
+    for name in ("local_class_reexec_is.lx", "local_class_reexec_as.lx"):
+        case = ROOT / "tests" / "c_backend" / name
+        outcome = classify(case, toolchain)
+        assert outcome.status == "identical", f"{name}: {outcome.detail}"
+
+
+@pytest.mark.c_harness
+def test_descritor_herdado_soma_campos_da_base() -> None:
+    built = emit(ROOT / "tests" / "cases" / "fields_inheritance.lx")
+
+    assert built.returncode == 0, built.stderr
+    assert "->field_count = INT64_C(2);" in built.stdout
+
+
+@pytest.mark.c_harness
+def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
+    sources = {
+        "local_inheritance": "class A {}\nfn f() -> Nil { class B(A) {} }\nf()\n",
+        "local_shadow_members": (
+            "class A {}\nfn f() -> Nil { class A { fn m() -> Nil {} } }\nf()\n"
+        ),
+    }
+    for name, source in sources.items():
+        case = tmp_path / f"{name}.lx"
+        case.write_text(source, encoding="utf-8")
+        built = emit(case)
+        assert built.returncode == 65, (name, built.stderr)
+        assert "E4001" in built.stderr, (name, built.stderr)
+
+
+@pytest.mark.c_harness
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 

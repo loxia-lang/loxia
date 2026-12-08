@@ -22,7 +22,8 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   inicializadores base→derivada. `super.m()`/`super.init()` chamam a base direto, com o
   `this` corrente e os defaults do `init` efetivo; classes locais constroem descritor/
   vtable no statement, têm id determinístico, binding local/célula e `init`/métodos que
-  capturam variáveis externas. `class_identity*`, `class_object_value`,
+  capturam variáveis externas; `is`/`as` de classe local comparam o descritor da execução
+  (duas execuções do mesmo `class` são classes diferentes, como no tree). `class_identity*`, `class_object_value`,
   `default_params`, `inheritance*`, `super*`, `fields_inheritance` e `local_class_*`
   passam a emitir. Medição: **309/436 idênticos (205 emitidos + 104 de front-end), 127
   recusas, 27/31 construtos, 0 divergências**. Enums/`Result` (S5c), interfaces (S5d),
