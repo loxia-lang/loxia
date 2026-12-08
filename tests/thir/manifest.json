@@ -164,6 +164,7 @@
     "tests/cases/local_function.lx": "99327ad5efe6c969758443b9b6684eab9c59ba5c86ebf0094428dbaa2b088bb3",
     "tests/cases/local_var_uninitialized_int.lx": "e98ec01c5f293c28023779f443d33480cbdf5f0e2ad68f289c08226d290dc776",
     "tests/cases/logical.lx": "33d6c86cd8b922b001b418f760d4cfa386f05a89f2096985f19a2dc97ec7be71",
+    "tests/cases/logical_truthy_left.lx": "57de0a8c4f1d3579142ac8f5ec559018831ad28903c7429e05c70448faf146fc",
     "tests/cases/map_cycle.lx": "320e9f6cefb2827277cb9a84c41fef76e52ca4c2ac04a1831c8154dac13f5825",
     "tests/cases/map_equality.lx": "c095a47824cc90d2847e4cddd10c5d58ee4080d98f87ffda0d8740f59c577291",
     "tests/cases/map_equality_depth.lx": "613f53b0ac922569329ec27b56e804d5d41d509513228292330fc7373060968c",
@@ -308,6 +309,7 @@
     "tests/cases/var_uninitialized_int.lx": "73ddfa6d186196cddd3a8871d4ef67ca82b2d6c2be199a36e0a1a9cff237c0f2",
     "tests/cases/variables.lx": "5691e71e79403d30135abbac3ceca79e9c1d2acf890091058171f1f9f41e3669",
     "tests/cases/variadic.lx": "6bca54ff5c8c453d26641cef4836fe2e9e8f9b4c0a2619f341b863130c8f402d",
+    "tests/cases/variadic_core.lx": "d7f3fd0725da85235c36616ac8081f717a3bf322617bcd7b9578451331152bc2",
     "tests/cases/while.lx": "95676e11dd6ab2ab591698e48db0bd6b74b90f48890fe2859bc12c9dcab59721"
   },
   "description": "sha256 da forma canônica do THIR por caso do corpus (ADR-0154)",

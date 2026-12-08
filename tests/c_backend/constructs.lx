@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4/S4b construct fixture (not part of the golden corpus).
+# F4/S4c construct fixture (not part of the golden corpus).
 #
 # Exercises the 26 emitter constructs of S2+S3+S4a+S4b. `tests/test_c_backend_harness.py` runs it
 # against the tree oracle and validates the `# construct:` markers against
@@ -326,3 +326,70 @@ print(optSent == optNil)
 print(optSent == naoInicial)
 print(naoInicial == optSent)
 print(optSent == optSent)
+
+# --- S4c: genéricos, variádicos e spread (sem marcador novo) -------------------
+
+fn identidade[T](x: T) -> T {
+  return x
+}
+
+print(identidade(4))
+print(identidade("a"))
+print(identidade(1.5))
+# T = Nil: o parâmetro não tem representação, mas o C gerado precisa usá-lo
+# (senão `-Werror=unused-parameter`); `T = Range` é um tipo de valor do subset.
+print(identidade(nil))
+print(identidade(0..3))
+
+fn somaTodos(...xs: Int) -> Int {
+  var total = 0
+  for x in xs {
+    total = total + x
+  }
+  return total
+}
+
+print(somaTodos(1, 2, 3))
+print(somaTodos())
+print(somaTodos(...[4, 5]))
+
+fn empacota[T](...xs: T) -> List[T] {
+  return xs
+}
+
+print(empacota(1, 2))
+print(empacota(...["x", "y"]))
+
+val lambdaGenerica = fn(x) => x
+print(lambdaGenerica(7))
+print(lambdaGenerica("b"))
+
+fn localGenerica() -> Int {
+  fn escolhe[T](x: T, y: T) -> T {
+    return y
+  }
+  return escolhe(1, 2)
+}
+
+print(localGenerica())
+
+# #438: `and` heterogêneo cujo tipo estático do resultado é Bool.
+print(1 and true)
+print("x" or false)
+val opcional: Int? = 3
+print(opcional and true)
+
+# Spread final: o tree liga `LoxList(arguments[index:])`, então mutar o resto dentro da
+# função não pode alterar a lista do chamador.
+fn primeiroResto(...xs: Int) -> Int {
+  if len(xs) == 0 {
+    return -1
+  }
+  val antes = xs[0]
+  xs[0] = 99
+  return antes
+}
+
+val listaDoSpread = [1, 2, 3]
+print(primeiroResto(...listaDoSpread))
+print(listaDoSpread)

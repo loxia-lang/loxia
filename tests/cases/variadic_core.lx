@@ -1,0 +1,51 @@
+# Superfície variádica sem classes (o `variadic.lx` completo depende de S5): parâmetro
+# `...xs` como `List`, spread final e as mesmas checagens de aridade do tree.
+fn soma(...xs: Int) -> Int {
+  var total = 0
+  for x in xs {
+    total = total + x
+  }
+  return total
+}
+
+fn rotulo(prefixo: String = ">", ...xs: String) -> String {
+  var out = prefixo
+  for x in xs {
+    out = out + x
+  }
+  return out
+}
+
+fn pares[T](...xs: T) -> List[T] {
+  return xs
+}
+
+val dobro = fn(...xs: Int) => soma(...xs)
+val somaRef: fn(...Int) -> Int = soma
+
+print(soma(1, 2, 3))  # expect: 6
+print(soma())         # expect: 0
+val xs = [4, 5]
+print(soma(...xs))                 # expect: 9
+print(rotulo("a", "b", "c"))       # expect: abc
+print(rotulo())                    # expect: >
+print(rotulo(">", ...["x", "y"]))  # expect: >xy
+print(pares(1, 2, 3))              # expect: [1, 2, 3]
+print(pares(...["x", "y"]))        # expect: ["x", "y"]
+print(dobro(7, 8))                 # expect: 15
+print(somaRef(2, 3))               # expect: 5
+
+# Spread final: o tree liga `LoxList(arguments[index:])` ao parâmetro variádico, então
+# mutar o resto dentro da função não altera a lista do chamador (#439).
+fn primeiroResto(...xs: Int) -> Int {
+  if len(xs) == 0 {
+    return -1
+  }
+  val antes = xs[0]
+  xs[0] = 99
+  return antes
+}
+
+val listaDoSpread = [1, 2, 3]
+print(primeiroResto(...listaDoSpread))  # expect: 1
+print(listaDoSpread)                    # expect: [1, 2, 3]

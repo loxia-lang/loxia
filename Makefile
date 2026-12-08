@@ -132,6 +132,9 @@ thir-eval-smoke:
 thir-eval-status:
 	uv run python tests/thir_eval_parity.py --status
 
+# Fatia do ledger que `c-measure` anexa; uma fatia nova passa SLICE=<nome>.
+SLICE ?= S4c
+
 c-coverage:
 	uv run python tools/c_coverage.py
 
@@ -145,7 +148,7 @@ c-ledger:
 	uv run pytest -o addopts="" -m c_ledger -q
 
 c-measure:
-	uv run python tools/c_measure.py --measure
+	uv run python tools/c_measure.py --measure --slice $(SLICE)
 
 fuzz:
 	uv run python tools/fuzz.py $(FUZZ_ARGS)

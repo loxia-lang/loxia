@@ -311,6 +311,53 @@ exatamente o que esta decisão preserva.
      em #434 (genéricos/variádicos, classes/enums, method values, `try`/`Result`,
      host/std, `#388`).
 
+- **2026-12-07 — S4c: genéricos, variádicos e spread; `and`/`or` heterogêneo.**
+  A S4c ([#435](https://github.com/loxia-lang/loxia/issues/435)) fecha os casos S4 que
+  dependem de chamada polimórfica **sem marcador novo** (26/31 continua). Decisões:
+  1. **Monomorfização como worklist implícita.** A instanciação concreta vem só do
+     `TCall.instance` publicado pelo checker (nome + `type_args`); o emissor não
+     re-infere tipo (I4). Cada chave `(FnId, tipos)` vira um símbolo C
+     `g<FnId>_<tipos sanitizados>` determinístico e é registrada **antes** do corpo, o
+     que cobre recursão direta e mútua. `TFunction.type_params` dá os nomes; a
+     substituição é por nome no `Ty` (o `var` do corpo e o `class` da anotação), e o
+     tipo pode vir de outro corpo genérico já substituído. O orçamento é o do
+     [ADR-0063](0063-orcamento-monomorfizacao.md) espelhado: 256 instâncias, profundidade
+     8 e nome mangleado ≤ 1024 bytes; além disso é `E4001` com o site, nunca C
+     aproximado.
+  2. **Lambdas genéricas.** O `TLambda` genérico não tem valor em runtime: o `val f =
+     fn(x) => x` registra o nó no escopo (sem slot) e cada `f(...)` instancia o corpo.
+     Os tipos dos parâmetros/retorno saem do `FnTy` de `TLambda.storage_ty` (o
+     `TParam.ty` é `nil`); a lambda com capturas monta a closure **no call site**, como o
+     `_call_generic_lambda` do lowering de referência. Função genérica **nomeada** que
+     captura variável externa continua `E4001` (a mesma recusa do backend Python).
+  3. **Variádicos no ABI.** O último parâmetro C é `LoxList *` (o tipo declarado do
+     `TParam` é o elemento) e `max_arity` da closure é `INT64_MAX`; a assinatura
+     `K<min,variadic,n,...>` mantém o elemento. A chamada monta a lista: fixos coagidos,
+     extras boxeados e `lox_list_push`. O `spread` final (`f(...lista)`) copia os
+     elementos para uma lista **nova**, porque o tree passa `LoxList(arguments[index:])`
+     e mutar o resto na função não pode vazar para a lista do chamador; os panics
+     (`R1005`/`R1006`) e a aridade mínima mantêm as mensagens do tree. Um `spread` só
+     preenche o variádico com todos os fixos explícitos (o checker já garante a forma, o
+     emissor mantém o panic). O lowering Python de referência ganhou a mesma cópia
+     (regressão de I1 pré-existente, [#439](https://github.com/loxia-lang/loxia/issues/439)),
+     então `--engine=native`/`--emit=ll` e o caminho C concordam com o tree.
+  4. **`and`/`or` heterogêneo (#438).** Quando o esquerdo é de um tipo que nunca é falso
+     (`Int`/`Float`/`String`/`Bytes`/containers), o checker tipa o nó como o tipo do
+     direito e o `and` devolve sempre o direito: coagir o esquerdo à representação do
+     resultado seria uma conversão que o tree não faz. Um esquerdo opcional cujo ramo
+     falso é `nil` escreve o `nil` da representação (`Bool?`), em vez de coagir o
+     payload. O lowering Python de referência ganhou o mesmo atalho de
+     `_never_falsy` nos dois operadores (`and` devolve o direito, `or` devolve o
+     esquerdo; correção de regressão: programa check-limpo que o tree executa).
+  5. **Bloqueios declarados.** Classes/enums/interfaces (`generic_class`,
+     `generic_constraints`, `local_generic_class`, construção `Box[Int](...)`, `match`
+     de enum), `try`/`Result`, host/std e `#388` continuam `E4001` com o site; a função
+     genérica que captura e a lambda genérica usada como valor também. O `variadic.lx`
+     completo depende do método variádico da classe `Junta` (S5); a superfície sem classe
+     vira o caso `variadic_core.lx`, e a medição cobre os dois (o primeiro como recusa
+     declarada).
+  6. **Medição.** **262/436 idênticos = 158 emitidos (154 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 174 recusas, **26/31**, 0 divergências. A S4c adicionou 12 emitidos: sete casos de genéricos/lambda/local, `variadic_core` e `logical_truthy_left` (novos) e três casos que só precisavam de lambda com parâmetro inferido (`nested_destructure`, `std_lists`, `std_maps`).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

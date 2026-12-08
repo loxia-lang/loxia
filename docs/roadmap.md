@@ -72,13 +72,15 @@ issue.
    optionais/união/`Any`, `Bytes` pelo namespace estreito e panics `R1009` no C. A S4 foi
    dividida em três PRs ([#427](https://github.com/loxia-lang/loxia/issues/427)): a **S4a**
    ([#433](https://github.com/loxia-lang/loxia/issues/433)) entrou em `dev` com containers,
-   indexação, métodos de valor, `for-in` e `is`/`as`, e a **S4b**
-   ([#434](https://github.com/loxia-lang/loxia/issues/434)) está em PR com funções,
-   closures/células, `return`, valores de função e `match` literal/wildcard. A medição
-   está no ledger (`make c-coverage`): **250/434 idênticos = 146 emitidos (142 dos 309
-   diferenciais, 46,0%, + 2 PENDING + 2 de erro de compilação) + 104 de front-end, 26/31
-   construtos, 0 divergências**; o alvo de 30% **emitido** foi atingido na S4a. Os casos
-   que dependem de S4c/S5/S6/S7/#388 estão declarados como bloqueados nas issues das
+   indexação, métodos de valor, `for-in` e `is`/`as`; a **S4b**
+   ([#434](https://github.com/loxia-lang/loxia/issues/434)) entrou com funções,
+   closures/células, `return`, valores de função e `match` literal/wildcard; a **S4c**
+   ([#435](https://github.com/loxia-lang/loxia/issues/435)) está em PR com
+   monomorfização de genéricos, variádicos/spread e `and`/`or` heterogêneo (#438). A
+   medição está no ledger (`make c-coverage`): **262/436 idênticos = 158 emitidos (154 dos
+   311 diferenciais, 49,5%, + 2 PENDING + 2 de erro de compilação) + 104 de front-end,
+   26/31 construtos, 0 divergências**; o alvo de 30% **emitido** foi atingido na S4a. Os
+   casos que dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das
    fatias. O compilador vira o default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):

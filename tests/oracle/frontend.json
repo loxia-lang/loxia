@@ -297,6 +297,7 @@
     "tests/cases/local_generic_class.lx": "f8adb677cbba9dd0e21e347568daffe92c8424ee4df58f96049117cd7e1b0f40",
     "tests/cases/local_var_uninitialized_int.lx": "e76f465de9bca81fdd4166edb3a0008178fc791083c6f01f0845a0b1795f22c1",
     "tests/cases/logical.lx": "4a851d7f01484b50a2baa85528fcf6d89c67dc44a325acb9b9676c7658de5a7a",
+    "tests/cases/logical_truthy_left.lx": "9331860fabf54bbb6050f9f85c30cc9618dd7884cbe82ab5c24ec4cf24706659",
     "tests/cases/map_cycle.lx": "40a8f42d64d7f5ac5f8e7680b76ecff8e3382d8defb6a312ae9d5e554cb22351",
     "tests/cases/map_equality.lx": "1d86b2a3282c4a908e9be22e9c9bbb72f349b244c36bade36a93c32ad526bcf5",
     "tests/cases/map_equality_depth.lx": "27b7b62db269e054d41161017dfe507de7f4141f9729f43e4f4bb71fadd74e2a",
@@ -442,6 +443,7 @@
     "tests/cases/var_uninitialized_int.lx": "c2ae1506c8f286825ab0a2b89191ab8f692b70acc7876e1215d3e0ef352dd284",
     "tests/cases/variables.lx": "9bc979284c83fd43aa8255863377db6ac9856ba51c05a3e694f143b94e217cab",
     "tests/cases/variadic.lx": "d47ada57686836a9becfab19e3024f2fb98ad4fedfccdf1907ef678491757b04",
+    "tests/cases/variadic_core.lx": "4d6b0185d69bf8f6a3f44492382e52e8476571a4dd8eeb8bc0b848553b5ac2d2",
     "tests/cases/while.lx": "774369ad247285d1aebf14322514bc8ddec2ab0bae56e5a59673f45678b68c37"
   },
   "diagnostics": {
@@ -4250,6 +4252,7 @@
     "tests/cases/local_generic_class.lx": "e2a1ab3611cf4bf0eff4e73e80e862bff085601a472b5e0b6a2e529cb31ff924",
     "tests/cases/local_var_uninitialized_int.lx": "62848e9e280427f6a76e6720b314de50c146a78b2cc8c10ce2dfcc78288d9df8",
     "tests/cases/logical.lx": "c41d50cfb162abffdb74e4aa2e1a73a1316f56e53a5ed851ddf4acb2b8a9eb2a",
+    "tests/cases/logical_truthy_left.lx": "48ea8e1a301ac13cb273814409dd8267ac5b8c29a1b452eb68c457bc3c97fae5",
     "tests/cases/map_cycle.lx": "d5f30450272f4f3a2cc7cd401475a202235015e75c1b1d6133e1882250552b7d",
     "tests/cases/map_equality.lx": "b05e7a51cace0abfcdb5ee6f43cb01549946d06aa31ab592348871b9f9384bb9",
     "tests/cases/map_equality_depth.lx": "6dd2108ecce9f87a3a31c9e9e095d0dbd7c62cbdef170d51caac9e2ef0b45ed3",
@@ -4395,6 +4398,7 @@
     "tests/cases/var_uninitialized_int.lx": "ebc95df92968285064c3b5b43668f0035f68aab8345ae815daac434654abfc85",
     "tests/cases/variables.lx": "840267c1b306cad1310964a19fbf30a3ded9ce1eba786e111838732d5f070282",
     "tests/cases/variadic.lx": "8afad6b5258c568b1c7dc5820fbb4645a29c42749fc73a5c7650fd9cce1d0eda",
+    "tests/cases/variadic_core.lx": "a67cd132ed115d22bb84a7e19bc033d6988cdbc7587bfb5211537ebce05e0320",
     "tests/cases/while.lx": "18abebfe5470e1500c2ed80c9afc23a04a02084707f4a93c1467facd3ee6e7e0"
   },
   "parse_errors": [
