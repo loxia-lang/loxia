@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-ledger soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -48,11 +48,12 @@ help:
 	@echo "make thir-eval-pytest          wrapper pytest do harness (xdist)"
 	@echo "make thir-eval-smoke           smoke de PR: 1 caso/nível + refusal + deferred"
 	@echo "make thir-eval-status          soak_days/fuzz_hours do ledger (G2 contínuo)"
-	@echo "make c-coverage                cobertura do compilador F4 (tests/c_backend/coverage.json)"
+	@echo "make c-coverage                imprime o ledger do compilador F4"
+	@echo "make c-check                   ledger + manifesto do F4 sem compilar (~1 s; todo PR)"
 	@echo "make c-abi                     regrava a tabela de ABI gerada (precisa de cc+libgc)"
-	@echo "make c-harness                 harness do F4 por compilador (flags estritas, UBSan, O0/O2)"
-	@echo "make c-ledger                  medição + manifesto do F4 (uma vez; independe do compilador)"
-	@echo "make c-measure                 mede o corpus e anexa a entrada da fatia ao ledger"
+	@echo "make c-harness                 diferencial do F4 por compilador (flags estritas, UBSan, O0/O2)"
+	@echo "make c-measure SLICE=S5d       UMA passada do corpus por fatia; anexa ledger+manifesto"
+	@echo "make c-ledger                  SÓ CI: remede o corpus inteiro (~8 min; ALLOW_C_LEDGER=1 local)"
 	@echo "make fuzz                      fuzz com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
@@ -133,10 +134,17 @@ thir-eval-status:
 	uv run python tests/thir_eval_parity.py --status
 
 # Fatia do ledger que `c-measure` anexa; uma fatia nova passa SLICE=<nome>.
-SLICE ?= S4c
+# Fatia do ledger que `c-measure` anexa; sempre explícita (sem default silencioso).
+SLICE ?=
 
 c-coverage:
 	uv run python tools/c_coverage.py
+
+# Barato e obrigatório em todo PR que toca o F4: valida schema/monotonicidade do ledger e
+# a consistência com o manifesto, sem recompilar o corpus. É o substituto local do
+# `c-ledger` (que roda só no CI).
+c-check:
+	uv run pytest tests/test_c_coverage.py -q
 
 c-abi:
 	uv run python tools/c_abi.py --update
@@ -144,10 +152,27 @@ c-abi:
 c-harness:
 	uv run pytest -o addopts="" -m "c_harness and not c_ledger" -n $(TEST_JOBS) -q
 
+# CI-only: recompila e executa o corpus inteiro para validar o ledger/manifesto. Rodar
+# isso localmente em todo PR duplica o `c-measure` e custa ~8 min; use `make c-check`
+# (1 s) + `make c-harness` (diferencial) no loop local. `ALLOW_C_LEDGER=1` libera uma
+# rodada de release/milestone.
 c-ledger:
+	@if [ "$${CI:-}" != "true" ] && [ -z "$${ALLOW_C_LEDGER:-}" ]; then \
+		echo "c-ledger é CI-only (~8 min recompilando o corpus inteiro)."; \
+		echo "local: make c-check (schema/manifesto, ~1 s) e make c-harness (diferencial)"; \
+		echo "release/milestone: ALLOW_C_LEDGER=1 make c-ledger"; \
+		exit 2; \
+	fi
 	uv run pytest -o addopts="" -m c_ledger -q
 
+# UMA passada por fatia, no commit final de código; anexa ledger e manifesto. Não rode
+# como baseline nem de novo depois de um commit só de docs/testes.
 c-measure:
+	@if [ -z "$(SLICE)" ]; then \
+		echo "uso: make c-measure SLICE=S5d"; \
+		exit 2; \
+	fi
+	@echo "c-measure: uma passada do corpus (~12-15 min), fatia $(SLICE); anexa ledger+manifesto"
 	uv run python tools/c_measure.py --measure --slice $(SLICE)
 
 fuzz:

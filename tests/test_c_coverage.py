@@ -19,6 +19,7 @@ from tools import c_coverage
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "tests" / "c_backend" / "coverage.json"
+MANIFEST = ROOT / "tests" / "c_backend" / "manifest.json"
 
 
 def _ledger() -> dict[str, Any]:
@@ -141,3 +142,25 @@ def test_divergencia_em_entrada_limpa_e_erro(tmp_path: Path) -> None:
     path.write_text(json.dumps({"version": 1, "entries": [entry]}), encoding="utf-8")
 
     assert any("divergences" in item for item in c_coverage.problems(c_coverage.load(path)))
+
+
+def test_manifesto_bate_com_a_ultima_entrada() -> None:
+    """O `make c-check` barato: schema, cobertura e manifesto sem recompilar o corpus.
+
+    Não reemite os casos: o `c-ledger` (CI) é quem refaz a medição. Aqui só se prova que o
+    manifesto é o da última entrada medida (contagem e paths existentes), então um commit
+    só de docs/testes não exige outra passada de 15 min.
+    """
+    latest = c_coverage.entries(_ledger())[-1]
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    cases = manifest["cases"]
+
+    assert manifest["schema_version"] == 1
+    assert isinstance(cases, dict)
+    assert len(cases) == latest["cases_emitted"]
+    assert latest["cases_identical"] == latest["cases_emitted"] + latest.get("front_end", 0)
+    for case, digest in cases.items():
+        assert case.startswith("tests/cases/"), case
+        assert (ROOT / case).is_file(), case
+        assert len(digest) == 64, case
+        assert all(character in "0123456789abcdef" for character in digest), case
