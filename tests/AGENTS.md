@@ -110,11 +110,20 @@ tree-walk. `cases_identical` counts emitted + front-end; `cases_emitted` is the 
 coverage, and the digest manifest covers every emitted case (including accepted `PENDING`). `tests/test_c_backend_harness.py` is the pytest wrapper, marked `c_harness` and
 excluded from `make check`/`make test` by addopts. `make c-harness` (xdist) runs only the
 compiler-dependent part on the gcc/clang matrix; the two `c_ledger` tests (whole-corpus
-measurement + digest manifest) do not depend on the compiler and run once in `make
-c-ledger` / the `c-ledger` CI job. `classify()` captures the digest in the same emission
-the measurement already does, so the ledger does not re-emit the corpus. The digest
-manifest is `tests/c_backend/manifest.json` and the measured ledger entry is written by
-`make c-measure`, never by hand. `tests/c_backend/constructs.lx` is the fixture of the
+measurement + digest manifest) do not depend on the compiler and run once in the `c-ledger`
+CI job. `classify()` captures the digest in the same emission the measurement already does,
+so the ledger does not re-emit the corpus. The digest manifest is
+`tests/c_backend/manifest.json` and the measured ledger entry is written by
+`make c-measure`, never by hand.
+
+**Local F4 loop (do not duplicate the corpus pass):** run `make c-check` (ledger schema +
+monotonicity + manifest, ~1 s, no compiler) on every PR, and `make c-harness` (gcc and
+clang) when the emitter/ABI changed. `make c-measure SLICE=<slice>` is a **once-per-slice**
+deliverable at the final code commit; `make c-ledger` is CI-only (`ALLOW_C_LEDGER=1` for a
+release/milestone). Docs/test-only commits after the measurement do not justify another run:
+the ledger records the code commit and the prose lives in `docs/tech/f4-emissor.md`/ADR.
+
+`tests/c_backend/constructs.lx` is the fixture of the
 29 S2+S3+S4a+S4b+S5a+S5c+S5d constructs (S4c adds no marker; S5a adds `classes`; S5b adds
 inheritance/`super`/local-class sub-cases without a new marker; S5c adds `enums`; S5d adds
 `interfaces`), not a golden case.

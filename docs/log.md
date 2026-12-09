@@ -2742,3 +2742,20 @@ Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/i
   corrigidos no commit do converge; a página é a fonte, não uma candidata pendente.
 
 <!-- triaged: 68ff3a2 -->
+
+## 2026-12-08 — fluxo local do F4: `c-check`, `c-harness` e `c-ledger` só no CI
+
+Intervalo: `80fe086..HEAD` (processo, não semântica).
+
+- `AGENTS.md` — **updated**: tabela situacional do F4 (todo PR → `c-check`; emitter/ABI →
+  `c-harness` gcc+clang; fatia → `c-measure` uma vez no commit de código; `c-ledger` só
+  CI) e regra explícita de não re-medir por commit de docs/testes.
+- `tests/AGENTS.md` — **updated**: o loop local do F4 e o papel do `c-ledger` (CI-only).
+- `docs/tech/f4-emissor.md` — **updated**: comandos e parágrafo do loop local; `c-ledger`
+  deixou de ser comando de PR.
+- `Makefile` — **updated**: `c-check` (ledger+manifesto, sem compilador); `c-ledger`
+  recusa rodar fora do CI sem `ALLOW_C_LEDGER=1`; `c-measure` exige `SLICE` explícito.
+- `tests/test_c_coverage.py` — **updated**: o gate barato agora também confere schema,
+  contagem e paths do manifesto contra a última entrada medida.
+- `docs/spec/`, `loxia_core/`, `runtime/`, `std/` — **no-change**: mudança de processo e
+  documentação operacional, sem comportamento observável.

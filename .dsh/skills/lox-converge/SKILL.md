@@ -111,8 +111,15 @@ make check-fast                    # lint + fmt-check + mypy + fast tests + back
 CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
 uv run pytest -m backend -q        # se tocou backend/runtime (ou make test)
 make coverage-ratchet              # o job Unit 3.13 roda isto
+make c-check                       # F4: ledger+manifesto, sem compilador (~1 s)
+make c-harness                     # F4: emitter/ABI mudou; também `CC=clang make c-harness`
 make bench                         # se tocou CLI/engine/diagnóstico/roteamento
 ```
+
+- **F4 não paga duas passadas do corpus**: `make c-ledger` é CI-only (recompila o corpus
+  inteiro, ~8 min) e `make c-measure SLICE=<fatia>` é uma vez por fatia, no commit final de
+  código. Commit só de docs/teste depois da medição não re-mede; ver a tabela em
+  [`AGENTS.md`](../../../AGENTS.md).
 
 - **Teste fora de `-m backend` que compila o binário é bug de teste**: force
   `--engine=tree`/`--engine=thir` para semântica do interpretador ou marque

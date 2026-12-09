@@ -429,8 +429,17 @@ The verification harness is a deliverable, not a good intention:
 The harness is marked `c_harness` and excluded from `make check`/`make test`; the
 compiler-dependent part runs in `make c-harness` (xdist) and in the `c-surface` CI matrix
 (gcc 11, clang 14, latest). The whole-corpus measurement and the digest manifest are
-`c_ledger`, compiler-independent, and run once in `make c-ledger` / the `c-ledger` CI job;
+`c_ledger`, compiler-independent, and run once in the `c-ledger` CI job;
 `classify()` reuses its own emission to fill the manifest, so the ledger has a single pass.
+
+**Local loop (do not buy a corpus pass twice).** `make c-check` validates the ledger schema,
+monotonicity and the manifest against the last measured entry in ~1 s, with no compiler;
+`make c-harness` is the differential gate (~2–3 min per compiler). `make c-measure
+SLICE=<slice>` is a once-per-slice deliverable at the final **code** commit (it appends the
+ledger and rewrites the manifest in the same pass). `make c-ledger` is CI-only; locally it
+requires `ALLOW_C_LEDGER=1` and is reserved for a release/milestone. A docs/test-only commit
+after the measurement does not justify another pass: the ledger records the code commit and
+the prose lives here/ADR.
 
 ## Commands
 
@@ -438,15 +447,17 @@ compiler-dependent part runs in `make c-harness` (xdist) and in the `c-surface` 
 uv run main.py build --emit=c prog.lx             # C11 no stdout
 uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
+make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
-make c-ledger     # medição + manifesto do .c (uma vez, independe do compilador)
-make c-measure SLICE=S5c  # mede e anexa a entrada da fatia ao ledger
+make c-measure SLICE=S5d  # UMA passada por fatia; anexa ledger + manifesto
+make c-ledger     # SÓ CI: remede o corpus inteiro (~8 min; ALLOW_C_LEDGER=1 local)
 make c-coverage   # imprime o ledger
 ```
 
 ## Keeping this page honest
 
-A slice that lands updates the state table and appends a ledger entry in the same PR. The
-next session starts from this page plus the slice's subissue; if the page and the emitter
+A slice that lands updates the state table and appends a ledger entry in the same PR
+(`make c-measure SLICE=<slice>` once, never a baseline run). The next session starts from
+this page plus the slice's subissue; if the page and the emitter
 disagree, the emitter is wrong until proven otherwise (the page is the contract the harness
 checks).
