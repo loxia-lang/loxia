@@ -98,15 +98,15 @@ enum MaybeF4[T] { JustF4(T), NothingF4 }
 
 val maybeF4: MaybeF4[Box[Int]] = MaybeF4.JustF4(Box(5))
 val maybeValueF4 = match maybeF4 {
-  MaybeF4.JustF4(caixaF4) => caixaF4.get(),
-  MaybeF4.NothingF4 => 0,
+  MaybeF4.JustF4(caixaF4) => caixaF4.get()
+  MaybeF4.NothingF4 => 0
 }
 print(maybeValueF4)
 
 val resultF4: Result[Box[Int], String] = Result.Ok(Box(6))
 val resultValueF4 = match resultF4 {
-  Result.Ok(caixaF4) => caixaF4.get(),
-  Result.Err(_erroF4) => 0,
+  Result.Ok(caixaF4) => caixaF4.get()
+  Result.Err(_erroF4) => 0
 }
 print(resultValueF4)
 

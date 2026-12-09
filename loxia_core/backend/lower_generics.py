@@ -202,16 +202,24 @@ class GenericLowering(LoweringBase):
                 f"Generic class '{class_ty.name}' has the wrong arity.",
                 class_line,
             )
+        # Uma classe genérica pode herdar de uma classe **não-genérica** (`class
+        # Box[T](Base)`); herdar de uma genérica é recusado pelo checker (E1005). A base
+        # entra como em qualquer derivada: prefixo de campos, vtable copiada/override,
+        # `init` efetivo e `super` (issue #457).
+        super_name, super_layout = self._class_super(stmt)
+        base_index = 0 if super_layout is None else super_layout.field_count()
+        base_words = 0 if super_layout is None else super_layout.word_count()
+        base_methods = 0 if super_layout is None else super_layout.vtable_size
         subst = dict(zip(names, class_ty.args, strict=True))
         saved = self._type_subst
         self._type_subst = subst
         try:
-            fields = self._class_fields(stmt, 0, 0)
+            fields = self._class_fields(stmt, base_index, base_words)
             methods, init, init_method, new_methods = self._class_methods(
                 stmt,
                 key,
-                None,
-                0,
+                super_layout,
+                base_methods,
                 ir_name=key,
                 allow_generic=True,
                 type_subst=subst,
@@ -219,7 +227,7 @@ class GenericLowering(LoweringBase):
         finally:
             self._type_subst = saved
 
-        instance_type = instance_struct(field_words(fields))
+        instance_type = instance_struct(base_words + field_words(fields))
         layout = ClassLayout(
             key,
             len(self._classes) + 1,
@@ -230,11 +238,13 @@ class GenericLowering(LoweringBase):
                 (method for method in stmt.methods if method.name == "init"),
                 None,
             ),
+            super_name=super_name,
+            super_layout=super_layout,
             ir_name=key,
             display_name=stmt.display_name or class_ty.name,
             generic=True,
             init_method=init_method,
-            vtable_size=new_methods,
+            vtable_size=base_methods + new_methods,
             instance_type=instance_type,
             decl_token=self._decl_span(stmt.decl),
             decl=stmt.decl,

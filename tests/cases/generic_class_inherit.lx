@@ -1,0 +1,57 @@
+# A generic class inheriting a **non-generic** class keeps the base prefix, the vtable,
+# `super.init`/`super.m` and `is Base` (regression for the native lowering and the C
+# emitter, #457).
+interface NomeavelConta {
+  fn nomeConta() -> String
+}
+
+class BaseConta implements NomeavelConta {
+  var saldo: Int
+
+  fn init(saldo: Int) {
+    this.saldo = saldo
+  }
+
+  fn descricao() -> String {
+    return "base:" + str(this.saldo)
+  }
+
+  fn nomeConta() -> String {
+    return "conta"
+  }
+}
+
+class Caixa[T](BaseConta) {
+  var valor: T
+
+  fn init(valor: T, saldo: Int) {
+    super.init(saldo)
+    this.valor = valor
+  }
+
+  fn pegar() -> T {
+    return this.valor
+  }
+
+  fn descricao() -> String {
+    return "caixa:" + super.descricao()
+  }
+}
+
+val caixa = Caixa("x", 5)
+print(caixa.pegar())
+print(caixa.saldo)
+print(caixa.descricao())
+print(caixa is BaseConta)
+print(caixa is NomeavelConta)
+
+val caixaInt = Caixa(2, 1)
+print(caixaInt.pegar())
+print(caixaInt.saldo)
+# expect: x
+# expect: 5
+# expect: caixa:base:5
+# expect: true
+# expect: true
+# expect: 2
+# expect: 1

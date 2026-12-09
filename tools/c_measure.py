@@ -38,7 +38,6 @@ def git_commit() -> str:
 
 def notes(measurement: Measurement, slice_name: str) -> str:
     if slice_name == "S5e":
-        added = measurement.emitted - 226
         return (
             "S5e medido: classes genéricas monomorfizadas por instância. "
             "`TModule.instances` é a fonte (mais o `TCall.class_instance`/`storage_ty` já "
@@ -62,17 +61,22 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "`local_generic_class.lx` segue `PENDING` (4:3); `interfaces.lx` passa da "
             "classe genérica (63:1) e para no condicional de união de classes retornando "
             "interface (144:10), que não é S5e; `user_iterator.lx` continua no `for-in` "
-            "de usuário (34:1). A auditoria do converge corrigiu duas formas check-limpas: "
-            "uma classe genérica herdando de uma base **não-genérica** (`class Box[T](Base)`) "
-            "passou a incluir o prefixo/vtable/`super`/itab da base (antes a base era "
-            "descartada e o programa divergia em runtime), e o payload de enum com classe "
-            "genérica (`enumPayloadType` agora aplica `aliasGenericClassType`) deixou de "
-            "recusar `match` em `Maybe[Box[Int]]`/`Result[Box[Int], _]`. Sem marcador "
-            "novo: 29/31. "
+            "de usuário (34:1). A auditoria do converge corrigiu formas check-limpas: uma "
+            "classe genérica herdando de uma base **não-genérica** (`class Box[T](Base)`) "
+            "passou a incluir o prefixo/vtable/`super`/itab da base no emissor C e no "
+            "lowering Python (#457; antes a base era descartada e o programa divergia em "
+            "runtime); o payload de enum com classe genérica (`enumPayloadType` agora "
+            "aplica `aliasGenericClassType`) deixou de recusar `match` em "
+            "`Maybe[Box[Int]]`/`Result[Box[Int], _]`; e `coerce` aceita `void -> Nil` no "
+            "resultado descartado de um `match` com braço `print(...)` (#456). Os dois "
+            "casos novos (`match_statement_void`, `generic_class_inherit`) entram no "
+            "corpus (438). Sem marcador novo: 29/31. "
             "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o "
             "manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
             f"cases_identical inclui os {measurement.front_end} casos de front-end que "
-            f"falham antes do compilador. S5e adicionou {added} emitidos sobre a S5d."
+            f"falham antes do compilador. S5e adicionou generic_class, any_field_layout, "
+            "match_statement_void e generic_class_inherit à cobertura (dois casos novos no "
+            "corpus)."
         )
     if slice_name == "S5d":
         return (

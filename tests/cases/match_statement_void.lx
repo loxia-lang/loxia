@@ -1,0 +1,29 @@
+# `match` used as a statement discards the result; an arm whose body is a void call is
+# `Nil`. Regression for the C emitter refusing `coerce(void, Nil)` (#456).
+enum Forma { Quadrado, Circulo }
+
+fn descrever(forma: Forma) -> Nil {
+  match forma {
+    Forma.Quadrado => print("quadrado"),
+    Forma.Circulo => print("circulo"),
+  }
+}
+
+descrever(Forma.Quadrado)
+descrever(Forma.Circulo)
+
+val nome = match Forma.Quadrado {
+  Forma.Quadrado => print("q"),
+  Forma.Circulo => print("c"),
+}
+print(nome)
+
+match Forma.Circulo {
+  Forma.Quadrado => print("errado"),
+  Forma.Circulo => print("c2"),
+}
+# expect: quadrado
+# expect: circulo
+# expect: q
+# expect: nil
+# expect: c2

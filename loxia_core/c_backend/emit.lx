@@ -1576,6 +1576,13 @@ fn coerce(
     if value.ty.isNil {
       return value
     }
+    if value.isVoid {
+      # Uma chamada que não devolve valor (`print`) é `Nil` na linguagem. O resultado
+      # descartado de um `match` cujo braço é `print(...)` coagia void→Nil e recusava um
+      # programa check-limpo (#456); a chamada já foi emitida como statement e não há
+      # valor para carregar.
+      return CValue(target, "0", false)
+    }
     refuse(state.diagnostics, node)
     return value
   }
