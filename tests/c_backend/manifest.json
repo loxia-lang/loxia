@@ -121,6 +121,7 @@
     "tests/cases/interface_decl.lx": "adc14f6a29152027452d36cc651da91f1ad8b6a80498f57e192dd5ae851ff31f",
     "tests/cases/interface_instance_print.lx": "e072e2e17de0d9d6a642d18d0ecb21c408fc4743012141dfe088baf6fe11496f",
     "tests/cases/interface_union_optional.lx": "3a4355275393459e28e0f116dc634985cff8fc9cac4196997d6ba8d09156486f",
+    "tests/cases/interfaces.lx": "7d439dc9a3ea417f0b5567039dd4c9bc5910a1aada7b18611503f36b473ca7d3",
     "tests/cases/interpolation.lx": "098736b7b2fa022b09cc13c55db6ba07f5309a9f9a9978da4213bb534186e985",
     "tests/cases/interpolation_scalars.lx": "ea034359ee7291ed30f99c9a2508095f5a759a19fa5441f22dea3960c89ee0c2",
     "tests/cases/is_union_parens.lx": "ddcb55a31b12a75373f9d0ddff82ced144b90d2e6d847fb9e5bdfa88505a81e2",
