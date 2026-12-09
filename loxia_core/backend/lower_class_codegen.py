@@ -1421,6 +1421,36 @@ class ClassCodegenLowering(LoweringBase):
         else:
             method = base.method(name)
             if method is None:
+                # `super.m()` onde `m` só existe como default de interface da base:
+                # o tree (`LoxClass.find_method`) procura método de classe na cadeia e
+                # depois os defaults das interfaces da base; a instância continua sendo
+                # o `this` derivado. Não há override de classe (senão `base.method` acima
+                # teria achado), então a closure é a do próprio default.
+                for interface in base.effective_interfaces():
+                    info = self._interface_method_infos.get(interface, {}).get(name)
+                    if info is None:
+                        continue
+                    # A closure default é construída no prelúdio de `main`; o SSA dela
+                    # não vale em outra função. Lê o slot global, como
+                    # `_class_interface_closure` já faz para o itab.
+                    interface_decl = self._interface_decls.get(interface)
+                    slot = (
+                        None
+                        if interface_decl is None
+                        else self._interface_default_globals.get(interface_decl, {}).get(name)
+                    )
+                    if slot is None:
+                        continue
+                    closure = self.builder.load(slot)
+                    thunk = self._interface_thunk(interface, name, info.fn_sig)
+                    return self._bind_closure(
+                        instance,
+                        name,
+                        info.fn_sig,
+                        thunk,
+                        closure,
+                        info,
+                    )
                 self._poison(
                     expr.method_span,
                     f"Undefined property '{name}'.",

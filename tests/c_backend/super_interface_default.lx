@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `super.m()` where `m` is only a default of an interface implemented by the base:
+# the tree resolves the default through the base and binds it to the derived `this`.
+# Regression: the C emitter poisoned R1004 while the tree returned the default value.
+interface SuperI {
+  fn baseMethod() -> Int {
+    return 7
+  }
+
+  fn abstractMethod() -> Int
+
+  fn both() -> Int {
+    return this.abstractMethod()
+  }
+}
+
+class SuperBase implements SuperI {
+  fn abstractMethod() -> Int {
+    return 3
+  }
+}
+
+class SuperChild(SuperBase) implements SuperI {
+  fn baseMethod() -> Int {
+    return 9
+  }
+
+  fn abstractMethod() -> Int {
+    return 4
+  }
+
+  fn sum() -> Int {
+    return super.baseMethod() + super.abstractMethod() + super.both()
+  }
+}
+
+print(SuperChild().baseMethod())
+print(SuperChild().sum())

@@ -517,3 +517,92 @@ fn ler(resultado: Result[Int, String]) -> String {
 print(ler(dividir(8, 2)))
 print(ler(dividir(1, 0)))
 print(dividir(1, 0))
+
+# S5d: interface abstrata + default que chama abstrato via `this`, classe implementando
+# duas interfaces, default herdado, `is`/`as` `J<id>`, dispatch por itab (inclusive com
+# tipo estático de classe), bound method de interface e `?.` de interface.
+# construct: interfaces
+interface FormaF4 {
+  fn areaF4() -> Int
+
+  fn nomeF4() -> String {
+    return "forma"
+  }
+
+  fn descricaoF4() -> String {
+    return "${this.nomeF4()}:${this.areaF4()}"
+  }
+}
+
+interface MarcadorF4 {
+  fn marcaF4() -> Int
+}
+
+class QuadradoF4 implements FormaF4, MarcadorF4 {
+  val ladoF4: Int
+
+  fn init(ladoF4: Int) {
+    this.ladoF4 = ladoF4
+  }
+
+  fn areaF4() -> Int {
+    return this.ladoF4 * this.ladoF4
+  }
+
+  fn marcaF4() -> Int {
+    return 2
+  }
+}
+
+class SolitarioF4 implements FormaF4 {
+  fn areaF4() -> Int {
+    return 5
+  }
+}
+
+class BaseNomeF4 {
+  fn nomeF4() -> String {
+    return "base"
+  }
+}
+
+class FilhoF4(BaseNomeF4) implements FormaF4 {
+  fn areaF4() -> Int {
+    return 7
+  }
+}
+
+val formaF4: FormaF4 = QuadradoF4(3)
+print(formaF4.descricaoF4())
+print(formaF4.nomeF4())
+print(formaF4.areaF4())
+print(SolitarioF4().nomeF4())
+val filhoF4: FormaF4 = FilhoF4()
+print(filhoF4.descricaoF4())
+val qualquerF4: Any = QuadradoF4(2)
+print(qualquerF4 is MarcadorF4)
+print((qualquerF4 as MarcadorF4).marcaF4())
+print((qualquerF4 as FormaF4).areaF4())
+val metodoF4 = formaF4.areaF4
+print(metodoF4())
+val vaziaF4: FormaF4? = nil
+print(vaziaF4?.areaF4())
+
+# Classe local que `implements` (itab montado no statement, defaults já pré-emitidos).
+fn localInterfaceF4(n: Int) -> Int {
+  class LocalF4 implements FormaF4 {
+    var valorLocalF4: Int
+
+    fn init(n: Int) {
+      this.valorLocalF4 = n
+    }
+
+    fn areaF4() -> Int {
+      return this.valorLocalF4
+    }
+  }
+  val local: FormaF4 = LocalF4(n)
+  return local.areaF4()
+}
+
+print(localInterfaceF4(8))

@@ -121,6 +121,21 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
 
 
 @pytest.mark.c_harness
+def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
+    """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
+
+    Regressão: o emissor só procurava método de classe na base e emitia R1004, enquanto
+    o tree (`LoxClass.find_method`) cai no default da interface da base.
+    """
+    case = ROOT / "tests" / "c_backend" / "super_interface_default.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_enum_generico_com_payload_inferido_bate_com_o_tree(toolchain: Toolchain) -> None:
     """Variante de enum genérico sem tipo concreto boxa `Any`, como o `match` espera.
 
@@ -184,10 +199,70 @@ def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
 
 
 @pytest.mark.c_harness
+def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None:
+    """As lacunas da S5d declaradas no ADR continuam `E4001` no site documentado.
+
+    Cobre a classe genérica que `implements`, o condicional de união de classes
+    retornando interface e o `for-in` sobre iterável de usuário; os casos do corpus
+    (`interfaces.lx`, `user_iterator.lx`) precisam falhar no primeiro site declarado,
+    não em qualquer `E4001` posterior.
+    """
+    source = (
+        "interface I { fn m() -> Int }\n"
+        "class G[T] implements I {\n"
+        "  fn m() -> Int { return 1 }\n"
+        "}\n"
+        "print(1)\n"
+    )
+    case = tmp_path / "generic_class_implements.lx"
+    case.write_text(source, encoding="utf-8")
+    built = emit(case)
+    assert built.returncode == 65, built.stderr
+    assert ":2:1: error[E4001]" in built.stderr, built.stderr
+
+    # `interfaces.lx` começa na classe genérica que `implements` (S5e); depois dela há
+    # também o condicional de tipo união de classes retornando interface. `user_iterator`
+    # começa no `for-in` sobre iterável de usuário e só depois chega nas classes genéricas
+    # (nenhuma delas `implements` interface). O site exato é o contrato declarado.
+    expected = {
+        "interfaces.lx": ":63:1: error[E4001]",
+        "user_iterator.lx": ":34:1: error[E4001]",
+    }
+    for name, site in expected.items():
+        blocked = emit(ROOT / "tests" / "cases" / name)
+        assert blocked.returncode == 65, (name, blocked.stderr)
+        assert site in blocked.stderr, (name, blocked.stderr)
+
+    # Lacunas declaradas, com site: condicional de união de classes retornando interface
+    # (sem propagação de tipo esperado) e `for-in` sobre iterável de usuário.
+    gaps = {
+        "interface_conditional": (
+            "interface Forma { fn m() -> Int }\n"
+            "class A implements Forma { fn m() -> Int { return 1 } }\n"
+            "class B implements Forma { fn m() -> Int { return 2 } }\n"
+            "fn f(p: Bool) -> Forma { return A() if p else B() }\n"
+            "print(f(true).m())\n",
+            ":4:33: error[E4001]",
+        ),
+        "user_iterable_for": (
+            "class It { fn iter() -> It { return this } fn next() -> Int? { return nil } }\n"
+            "for x in It() { print(x) }\n",
+            ":2:1: error[E4001]",
+        ),
+    }
+    for name, (source, site) in gaps.items():
+        gap = tmp_path / f"{name}.lx"
+        gap.write_text(source, encoding="utf-8")
+        built = emit(gap)
+        assert built.returncode == 65, (name, built.stderr)
+        assert site in built.stderr, (name, built.stderr)
+
+
+@pytest.mark.c_harness
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 28
+    assert len(markers) == len(set(markers)) == 29
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -225,6 +300,9 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "lox_enum_payload",
         "lox_print_enum",
         "lox_enum_equal",
+        "lox_interface_method",
+        "interface_count",
+        "J<",
     ):
         assert fragment in result.stdout, fragment
 
@@ -291,7 +369,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 28
+    assert measurement.constructs == 29
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -318,11 +396,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S5c"
+    assert latest["slice"] == "S5d"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
-    assert latest["constructs"] == 28
-    assert "S5c" in latest["notes"]
+    assert latest["constructs"] == 29
+    assert "S5d" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

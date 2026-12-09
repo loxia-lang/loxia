@@ -37,6 +37,36 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5d":
+        return (
+            "S5d medido: interfaces no emissor C. Ids 1-based na ordem de fonte, nomes de "
+            'método na ordem da interface e `nominalIds["J:Nome"]` alimentando o texto '
+            "`J<id>` de `is`/`as`/`fn`; a anotação nominal que chega como `class` no THIR "
+            "é reescrita para `interface` (mesmo `aliasEnumType` da S5c). `TInterfaceDecl` "
+            "é no-op em runtime (interface não é valor) e os defaults (métodos com corpo, "
+            "inclusive o `fn m() {}` vazio) viram uma closure por método numa global C, "
+            "emitida antes das statements de topo com `this: InterfaceTy(I)`: um default "
+            "que chama um método abstrato despacha por `lox_interface_method` na "
+            "implementação concreta, nunca por chamada estática. Cada classe que "
+            "`implements` (inclusive local e derivada) monta um itab por interface efetiva "
+            "(próprias primeiro + herdadas sem duplicata) na ordem dos métodos: método da "
+            "classe vence pelo slot da vtable, senão a closure default; o descritor grava "
+            "`interface_count`/`interfaces` no lugar do 0/NULL da S5c. A interface é tipo "
+            "apagado (o mesmo ponteiro da instância, sem wrapper) e o dispatch por tipo "
+            "estático de interface (e o fallback de um default visível pelo tipo da "
+            "classe) chama a closure com o `this` da instância; `obj.m` como valor é o "
+            "bound method de interface (`lox_interface_method` + thunk). `interfaces` "
+            "passa a ser o 29º construto. `interfaces.lx` segue E4001 por "
+            "`class Generica[T] implements ...` (S5e) e por um condicional de tipo união "
+            "de classes retornando interface (`A() if p else B()`, união sem representação "
+            "no emissor); `user_iterator.lx` por `for-in` sobre iterável de usuário e pelas "
+            "classes genéricas `BoxIter[T]`/`Box[T]` (S5e); `RangeIter implements IntIter` "
+            "já é S5d, mas o primeiro refusal é o `for-in`. "
+            "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; "
+            "o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+            f"cases_identical inclui os {measurement.front_end} casos de front-end que "
+            "falham antes do compilador."
+        )
     if slice_name == "S5c":
         return (
             "S5c medido: enums de usuário e os embutidos `Result` (id 0) e `BytesError` "

@@ -2690,3 +2690,55 @@ Intervalo: `c27751a..18747ea` (correções do converge e medição final da S5c)
   mudança de fonte é o manifesto/ledger regenerado, que não altera o texto.
 
 <!-- triaged: 18747ea -->
+
+## 2026-12-08 — S5d: interfaces, itab e defaults
+
+Intervalo: `68ff3a2..HEAD` (F4/S5d, [#446](https://github.com/loxia-lang/loxia/issues/446)).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado da S5d, modelo de interfaces (ids 1..,
+  `J<id>`, `TInterfaceDecl` no-op, defaults em globais antes das statements, itab por classe
+  com interface efetiva, tipo apagado, dispatch e bound method), tabela de nós por fatia,
+  fixture (29 construtos), casos bloqueados (`interfaces.lx` por S5e + condicional de união
+  de classes; `user_iterator.lx` por `for-in` de iterável de usuário + classes genéricas) e
+  medição (330/436 = 226 emitidos + 104 de front-end, 29/31).
+- `docs/adr/0171-f4-emite-c.md` — **updated** (emenda 2026-12-08, S5d): registro/ids,
+  declaração no-op, defaults, itab/interface efetiva, dispatch/valor e bloqueios declarados
+  com os sites reais.
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` — **updated**:
+  parágrafo/estado da S5d, medição e o PR da S5c como entregue.
+- `CHANGELOG.md` — **updated**: interfaces/`implements`/itab/defaults no `--emit=c`.
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S5d e fixture de 29
+  construtos.
+- `tests/c_backend/constructs.lx` — **updated**: interface abstrata, default que chama
+  abstrato via `this`, classe implementando duas interfaces, default herdado, `is`/`as`
+  `J<id>`, dispatch, bound method de interface e `# construct: interfaces`.
+- `tests/c_backend/coverage.json` e `manifest.json` — **generated**: `make c-measure
+  SLICE=S5d` (226 digests). A entrada de `e4ccc31` é append-only e mantém a frase antiga
+  "sem classe que `implements`" como registro da corrida; a redação correta
+  (`RangeIter implements IntIter` já é S5d; o bloqueio é o `for-in` + as classes genéricas)
+  está em `tools/c_measure.py` e nas páginas, e vale para a próxima medição.
+- `tests/test_c_backend_harness.py`, `tests/c_backend_harness.py`, `tools/c_measure.py` —
+  **updated**: o registro de construtos tem 29 entradas, o ledger espera S5d/29, as
+  operações de interface aparecem no C do fixture e a corrida mede a fatia S5d.
+- `loxia_core/c_backend/emit.lx` — **updated**: registro/pré-declaração de interfaces,
+  defaults, itab, dispatch, coerção instância→interface, reescrita `class`→`interface` e o
+  fallback de `super.m()` para o default de interface da base (paridade com o tree).
+- `loxia_core/backend/lower_class_codegen.py` — **updated**: a mesma paridade em
+  `_super_method`, lendo o slot global do default (não o SSA do prelúdio, que não vale em
+  outra função); `tests/test_backend.py` cobre o caso inline e
+  `tests/c_backend/super_interface_default.lx` cobre o caminho C.
+- `tests/c_backend/super_interface_default.lx`,
+  `tests/test_c_backend_harness.py`, `tests/test_backend.py` — **updated**: regressão de
+  `super` + default de interface e asserções de site exato para as lacunas declaradas
+  (classe genérica, condicional de união de classes, `for-in` de iterável de usuário).
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/stdlib/*`, `docs/tech/{control-ir,mcp,
+  python-coverage,test-report,thir}.md` — **no-change**: os candidatos vêm de commits
+  anteriores ao intervalo; a S5d muda só o compilador F4, o fixture/ledger e a documentação
+  da fatia, sem mudar a especificação da linguagem (interfaces já eram o oráculo do tree), a
+  stdlib, o runtime ou o THIR. O corpus (436 casos) e o hash não mudam.
+- `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; a correção de
+  `super` no lowering Python usa os construtores existentes.
+- `docs/tech/f4-emissor.md` — **updated**: já recebeu o estado/medição da S5d e os bloqueios
+  corrigidos no commit do converge; a página é a fonte, não uma candidata pendente.
+
+<!-- triaged: 68ff3a2 -->

@@ -254,6 +254,38 @@
       "constructs_total": 31,
       "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
       "notes": "S5c medido: enums de usuário e os embutidos `Result` (id 0) e `BytesError` (id -1) em `LoxEnumValue`. `TEnumDecl` é no-op em runtime (o enum object não tem valor; `Enum.Variante` é resolvido pelo nome) e `TEnumDecl` de usuário ganha id 1.. na ordem de fonte (genérico também: o runtime apaga os argumentos de tipo). Construção `Enum.Variante(args)` avalia os argumentos da esquerda para a direita, coage/boxa pelo payload resolvido do uso (`Result[Int, String]` => `Int`), aridade exata com R1005 no parêntese, `lox_enum_new`/`lox_enum_set`; variante sem payload constrói `count = 0` e variante com payload como valor é E4001 (a mesma recusa do lowering Python). `TMatch` de variante avalia o scrutinee uma vez, boxa, compara id do enum + nome da variante (estrito por tag, sem promoção) e liga os bindings do payload (célula quando capturados, `Nil` sem representação, `Any` para payload sem tipo concreto); arms não escolhidos não avaliam e o resultado vai a um temp com `goto` join. `print`/`str`/interpolação/igualdade usam o runtime; `is`/`as` `E<id>` no texto de tipo, com `R1011` no site do `as`; a anotação `Enum` publicada como `class` no THIR é reescrita para `enum` na representação. `enums` passa a ser o 28º construto. `bytes_result` continua E4001 por `is Exception` (exceções embutidas são S6) e `any_slot_match_enum` por `var e: E` sem inicializador (#388, S5f); interfaces (S5d), classes genéricas (S5e), `try`/entry `Result` (S6) e host/std (S7) seguem declarados. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5d",
+      "measured": true,
+      "commit": "a05ce32",
+      "cases_total": 436,
+      "cases_identical": 330,
+      "cases_emitted": 226,
+      "front_end": 104,
+      "refusals": 106,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5d medido: interfaces no emissor C. Ids 1-based na ordem de fonte, nomes de método na ordem da interface e `nominalIds[\"J:Nome\"]` alimentando o texto `J<id>` de `is`/`as`/`fn`; a anotação nominal que chega como `class` no THIR é reescrita para `interface` (mesmo `aliasEnumType` da S5c). `TInterfaceDecl` é no-op em runtime (interface não é valor) e os defaults (métodos com corpo, inclusive o `fn m() {}` vazio) viram uma closure por método numa global C, emitida antes das statements de topo com `this: InterfaceTy(I)`: um default que chama um método abstrato despacha por `lox_interface_method` na implementação concreta, nunca por chamada estática. Cada classe que `implements` (inclusive local e derivada) monta um itab por interface efetiva (próprias primeiro + herdadas sem duplicata) na ordem dos métodos: método da classe vence pelo slot da vtable, senão a closure default; o descritor grava `interface_count`/`interfaces` no lugar do 0/NULL da S5c. A interface é tipo apagado (o mesmo ponteiro da instância, sem wrapper) e o dispatch por tipo estático de interface (e o fallback de um default visível pelo tipo da classe) chama a closure com o `this` da instância; `obj.m` como valor é o bound method de interface (`lox_interface_method` + thunk). `interfaces` passa a ser o 29º construto. `interfaces.lx` e `user_iterator.lx` seguem E4001 por `class Generica[T] implements ...` (S5e); o resto dos dois já é S5d. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-08",
+      "slice": "S5d",
+      "measured": true,
+      "commit": "e4ccc31",
+      "cases_total": 436,
+      "cases_identical": 330,
+      "cases_emitted": 226,
+      "front_end": 104,
+      "refusals": 106,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5d medido: interfaces no emissor C. Ids 1-based na ordem de fonte, nomes de método na ordem da interface e `nominalIds[\"J:Nome\"]` alimentando o texto `J<id>` de `is`/`as`/`fn`; a anotação nominal que chega como `class` no THIR é reescrita para `interface` (mesmo `aliasEnumType` da S5c). `TInterfaceDecl` é no-op em runtime (interface não é valor) e os defaults (métodos com corpo, inclusive o `fn m() {}` vazio) viram uma closure por método numa global C, emitida antes das statements de topo com `this: InterfaceTy(I)`: um default que chama um método abstrato despacha por `lox_interface_method` na implementação concreta, nunca por chamada estática. Cada classe que `implements` (inclusive local e derivada) monta um itab por interface efetiva (próprias primeiro + herdadas sem duplicata) na ordem dos métodos: método da classe vence pelo slot da vtable, senão a closure default; o descritor grava `interface_count`/`interfaces` no lugar do 0/NULL da S5c. A interface é tipo apagado (o mesmo ponteiro da instância, sem wrapper) e o dispatch por tipo estático de interface (e o fallback de um default visível pelo tipo da classe) chama a closure com o `this` da instância; `obj.m` como valor é o bound method de interface (`lox_interface_method` + thunk). `interfaces` passa a ser o 29º construto. `interfaces.lx` segue E4001 por `class Generica[T] implements ...` (S5e) e por um condicional de tipo união de classes retornando interface (`A() if p else B()`, sem propagação de tipo esperado); `user_iterator.lx` por `for-in` sobre iterável de usuário e pelas classes genéricas `BoxIter[T]`/`Box[T]` (S5e), sem classe que `implements`. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
     }
   ]
 }
