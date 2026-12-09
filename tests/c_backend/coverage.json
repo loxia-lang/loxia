@@ -430,6 +430,22 @@
       "constructs_total": 31,
       "corpus_hash": "a52c6c468375fc1e18d44f5ce67ba347b451f3189e7ecfed8ae0c82783022522",
       "notes": "S5g medido: união de instâncias no emissor C (primeira metade da #462). `UnionTy` cujos membros não-nil são todos nominais (`instance`/`interface`/`class`) vira o ponteiro de instância dinâmico `instanceType(\"\")` (`void *`); com `nil` na união o zero é `NULL` (`optionalType`), e a coerção instância/interface→ponteiro dinâmico é o mesmo ponteiro, sem box. O dispatch de método só volta a existir depois da coerção para uma interface (tipo apagado), então `A() if p else B()` retornando interface emite; uniões mistas (nominal+escalar/container), `is`/`as` para o tipo dinâmico e dispatch direto na união continuam `E4001` declarados. `interfaces.lx` (144:10) passa a emitir idêntico ao tree nos três canais e sai da tabela de bloqueados; `user_iterator.lx` (34:1) segue `E4001` (segunda metade da #462, `for-in` de iterável de usuário). Medição: 341/439 idênticos = 237 emitidos + 104 de front-end, 98 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S5g",
+      "measured": true,
+      "commit": "45d245f",
+      "cases_total": 439,
+      "cases_identical": 341,
+      "cases_emitted": 237,
+      "front_end": 104,
+      "refusals": 98,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "a52c6c468375fc1e18d44f5ce67ba347b451f3189e7ecfed8ae0c82783022522",
+      "notes": "S5g medido: união de instâncias no emissor C (primeira metade da #462). `UnionTy` cujos membros não-nil são todos `instance`/`interface` vira o ponteiro de instância dinâmico `instanceType(\"\")` (`void *`); com `nil` na união o zero é `NULL` (`optionalType`), e a coerção instância/interface→ponteiro dinâmico é o mesmo ponteiro, sem box. O dispatch de método só volta a existir depois da coerção para uma interface (tipo apagado), então `A() if p else B()` retornando interface emite; uniões mistas (nominal+escalar/container), uniões de objetos de classe e dispatch direto no ponteiro continuam `E4001`; `is`/`as` para classe/interface concreta usam o matcher do runtime (`as (A | B)` é E3013 do checker). `interfaces.lx` (144:10) passa a emitir idêntico ao tree nos três canais e sai da tabela de bloqueados; `user_iterator.lx` (34:1) segue `E4001` (segunda metade da #462, `for-in` de iterável de usuário). Medição: 341/439 idênticos = 237 emitidos + 104 de front-end, 98 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
     }
   ]
 }
