@@ -336,6 +336,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/global_redeclare_annotation.lx",
         "tests/cases/global_redeclare_any_chain.lx",
         "tests/cases/global_redeclare_no_init.lx",
+        "tests/cases/global_redeclare_visible.lx",
         "tests/cases/break_continue.lx",
         "tests/cases/break_narrowing.lx",
         "tests/cases/break_finally.lx",

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Redeclaração global reusa o binding único: função, lambda e método já emitidos
+# leem o valor novo, como o tree (#388).
+var x = 1
+val show = fn() -> Nil {
+  print(x)
+}
+
+fn showFn() -> Nil {
+  print(x)
+}
+
+class C {
+  fn show() -> Nil {
+    print(x)
+  }
+}
+
+var x = 2
+show()      # expect: 2
+showFn()    # expect: 2
+C().show()  # expect: 2
+print(x)    # expect: 2

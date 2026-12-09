@@ -14,6 +14,27 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5f — slot tipado que começa nil e redeclaração global** ([#448](https://github.com/loxia-lang/loxia/issues/448),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a representar
+  `var x: Int` sem inicializador como slot `Any` com a flag `uninitializedAny`, a mesma
+  `uninitialized_any` do lowering Python congelado (#388, #403/#413). O slot começa no
+  nil do `LoxValue`; `print`/`==`/truthiness/interpolação/`match` literal/atribuição são
+  dinâmicos e `a = 1` boxa o valor no mesmo slot, enquanto a leitura em posição tipada
+  (argumento/retorno) continua o `E4001` declarado. O store do zero fica no site da
+  declaração, então um local reexecutado em `for`/`while`/bloco começa nil de novo; a
+  flag viaja pela captura e `var b = a` a copia (o alvo vira `Any`). A redeclaração global reusa o **mesmo** `CGlobal`, porque o
+  interpretador tem binding único: função, lambda e método já emitidos leem o valor novo
+  (antes o C criava um slot novo e divergia, I1); `var g: Int; var g: Int` reseta o slot
+  para nil, `var x = 1; var x = 2` reusa o slot `Int` e um slot `Any` recebe o valor
+  boxeado. Trocar a representação de um global já tocado por código emitido continua
+  `E4001`; sem toque, o slot novo é seguro e `global_redeclare_retype` segue emitindo.
+  `match` de variante sobre o nil de um slot `Any` (`any_slot_match_enum`) continua
+  `E4001` declarado. `var` de topo são pré-declarados antes dos defaults de interface,
+  então um default que lê um global compila e bate com o tree (#459). Caso novo
+  `global_redeclare_visible` policia a visibilidade da redeclaração. Medição: **340/439 idênticos = 236 emitidos (232 dos 314 diferenciais +
+  2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 99 recusas, **29/31**, 0
+  divergências. Sem THIR v2, sem ABI nova, sem sintaxe nova.
+
 - **F4/S5e — classes genéricas monomorfizadas** ([#447](https://github.com/loxia-lang/loxia/issues/447),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir classes
   genéricas, uma instância por `(Classe, tipos)` descoberta em `TModule.instances` e no

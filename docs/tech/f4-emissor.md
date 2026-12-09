@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S5e, #447)
+## What exists today (S5f, #448)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5e** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil` and global redeclaration) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5f** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
@@ -84,7 +84,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S5e)
+## Declared subset (S5f)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -106,8 +106,23 @@ to compile.
   use the runtime. Container equality/`str` use `lox_*_equal`/`lox_str_from_*`.
 - **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested);
   `TDestructureStmt` for tuple patterns (`TNamePattern`/`TTuplePattern`, nested). `T?`/
-  `Any` slots without initializer start at `nil`; `var x: Int` (a typed slot that starts
-  `nil` in the tree) is refused as the declared #388 gap.
+  `Any` slots without initializer start at `nil`. A typed slot without initializer
+  (`var x: Int`) also starts `nil`, so it is represented as `Any` with the
+  `uninitializedAny` flag (the `uninitialized_any` of the Python lowering): `print`,
+  `==`, truthiness, interpolation, literal `match` and assignment are dynamic, and a
+  typed read of that slot is the declared `E4001` (#388/#403/#413). The declaration
+  site stores the type zero, so a local `var x: T` re-executed in a loop/block starts
+  `nil` again; `var b = a` copies the transient `Any` (and its flag) of an
+  uninitialized source. Top-level `var` slots are pre-declared before the interface
+  defaults, so a default body that reads a global finds the slot instead of the old
+  internal `E4002` (#459); the value is still stored in source order. A global
+  redeclaration reuses the same `CGlobal` because the tree has a single binding: code
+  already emitted (function, lambda, method) reads the new value; `var g: Int; var g: Int`
+  resets the slot to `nil`, and a typed slot built from an initializer (`var x = 1`)
+  reuses the `Int` storage on `var x = 2`. Changing the representation of a global
+  already touched by emitted code stays `E4001`; if nothing read/wrote/captured it, the
+  new slot is invisible to the old code and matches the tree (`var x = 1; var x = 2.5`,
+  `global_redeclare_retype`).
 - **Index and methods:** `TIndex`/`TIndexSet` on List/Map/Tuple/Bytes with the bracket
   site (`R1007`/`R1008`; map index is checked, `map.get` is not); `TCall(TGet(...))` for
   List (`push`/`pop`), Map (`get`/`has`/`remove`/`keys`/`values`), Bytes
@@ -155,7 +170,8 @@ to compile.
   the same `class` statement are different classes and an `as` from another execution is
   `R1011`. A local class shadowing another class with fields/methods, local inheritance and
   generic local classes are `E4001` (the Python lowering rules). Interfaces and generic
-  classes have their own bullets below; exceptions S6; `#388` S5f.
+  classes have their own bullets below; exceptions S6; the typed read of a slot that
+  started `nil` is the declared #388 gap (#403/#413).
 - **Generic classes:** the checker publishes every concrete instantiation in
   `TModule.instances` and the generic construction site in `TCall.class_instance`; the
   emitter monomorphizes from those and never re-infers a type (I4). A top-level
@@ -319,7 +335,7 @@ to compile.
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
-  classes and a generic class as a value (S5e), `#388` (S5f); `try`/`raise`/entry `Result`
+  classes and a generic class as a value (S5e); `try`/`raise`/entry `Result`
   and the
   built-in `Exception`/`RuntimeError` classes (S6); dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
@@ -352,7 +368,7 @@ to compile.
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S5e keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
+the ADR ladder); S5f keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
 `enums` + `interfaces`): generics, variadics, spread and generic classes are exercised in
 the fixture but are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29
 series comparable. The fixture
@@ -378,19 +394,21 @@ dispatch through the itab, an interface bound method and `?.` on an interface.
 
 ## Cases blocked by later slices
 
-These still need S5e/S5f/S6/S7 constructs. They stay `E4001` with the node site and
+These still need S6/S7 constructs or are the declared #388 typed-use gap. They stay
+`E4001` with the node site and
 are **declared blocked** in #446, not left as accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
 | `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
-| `any_slot_match_enum.lx` | `var e: E` without initializer starts `nil` (`#388` family, S5f) |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
 | `interfaces.lx` | an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation); the generic class that `implements` now emits |
 | `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in` |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
 | `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
-| `var_uninitialized_int.lx`, `local_var_uninitialized_int.lx`, `any_slot_*`, `global_redeclare_*` | `var x: Int` starting `nil` and the redeclaration annotation (`#388` family, S5f) |
+| `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
+| `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
+| `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise`/`Exception` (S6) |
 | `native_module_value.lx` | native module as a value (S6) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
@@ -401,27 +419,32 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-09 (`make c-measure SLICE=S5e`, ledger S5e):
+Measured on 2026-12-09 (`make c-measure SLICE=S5f`, ledger S5f):
 
 | Cases | Count |
 | --- | --- |
-| total | 438 |
-| identical (three channels) | 334 = **230 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 104 |
+| total | 439 |
+| identical (three channels) | 340 = **236 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 99 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **230 emitted** cases: **226 of the 313 differential cases
-(72.2%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`230/438 = 52.5%` of the whole corpus). S5e added `generic_class` and
-`any_field_layout`, plus the two new cases `match_statement_void` (a discarded `match`
-with a void arm, #456) and `generic_class_inherit` (a generic class inheriting a plain
-base, #457). `bytes_result` stays
-declared blocked by the built-in exception classes (`is Exception`, S6) and
-`any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` now stops
-at the interface-typed conditional (144:10), and `user_iterator.lx` at the custom-iterable
-`for-in` (34:1); `local_generic_class.lx` stays `PENDING` (local generic class); host/std
-(S7) keeps its declared cases. `cases_identical` counts
+The emitter coverage is the **236 emitted** cases: **232 of the 314 differential cases
+(73.9%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`236/439 = 53.8%` of the whole corpus). S5f added `var_uninitialized_int`,
+`local_var_uninitialized_int`, `global_redeclare_annotation`,
+`global_redeclare_no_init`, `any_slot_match_literal` and the new case
+`global_redeclare_visible` (the redeclaration is visible to function/lambda/method code
+emitted before it, the latent I1 divergence from #388). `bytes_result` stays declared
+blocked by the built-in exception classes (`is Exception`, S6); `any_slot_match_enum`
+stays declared because a variant `match` over the nil of an `Any` slot needs the tree's
+`R1014` check; `global_redeclare_typed_use`/`local_any_slot_*`/
+`errors/any_slot_{len,index,index_set,method,for}` keep the #403/#413 typed-operation
+refusals. `global_redeclare_retype` keeps emitting because nothing touched the old
+binding before the representation change. `interfaces.lx` stops at the interface-typed conditional
+(144:10), `user_iterator.lx` at the custom-iterable `for-in` (34:1) and
+`local_generic_class.lx` stays `PENDING` (local generic class); host/std (S7) keeps its
+declared cases. `cases_identical` counts
 emitted + front-end; the ledger keeps `cases_emitted` as the emitter coverage. The enum
 subset reconstructs the frozen Python lowering (`lower_enums._prepare_enums`/
 `_enum_construct`/`_enum_get`/`_match`): ids 0/-1/1.., no-op declaration, variant
