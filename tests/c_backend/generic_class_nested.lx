@@ -91,3 +91,67 @@ print(Nomeada("s").nome())
 val anyBox: Box[Any] = Box("x")
 anyBox.value = 2
 print(anyBox.value)
+
+# Instância genérica como payload de enum genérico (o tipo do binding resolve para a
+# chave da instância, não para o nome nominal sem argumentos).
+enum MaybeF4[T] { JustF4(T), NothingF4 }
+
+val maybeF4: MaybeF4[Box[Int]] = MaybeF4.JustF4(Box(5))
+val maybeValueF4 = match maybeF4 {
+  MaybeF4.JustF4(caixaF4) => caixaF4.get(),
+  MaybeF4.NothingF4 => 0,
+}
+print(maybeValueF4)
+
+val resultF4: Result[Box[Int], String] = Result.Ok(Box(6))
+val resultValueF4 = match resultF4 {
+  Result.Ok(caixaF4) => caixaF4.get(),
+  Result.Err(_erroF4) => 0,
+}
+print(resultValueF4)
+
+# Classe genérica herdando de uma classe **não-genérica**: prefixo de campos, vtable
+# copiada, `super.init`/`super.m` e `is Base` continuam valendo por instância.
+class BaseF4 {
+  var x: Int
+
+  fn init(x: Int) {
+    this.x = x
+  }
+
+  fn hello() -> String {
+    return "base"
+  }
+
+  fn describe() -> String {
+    return "base:" + str(this.x)
+  }
+}
+
+class DerivedF4[T](BaseF4) {
+  var value: T
+
+  fn init(value: T, x: Int) {
+    super.init(x)
+    this.value = value
+  }
+
+  fn get() -> T {
+    return this.value
+  }
+
+  fn describe() -> String {
+    return "derived:" + super.describe()
+  }
+}
+
+val derived = DerivedF4(7, 3)
+print(derived.get())
+print(derived.x)
+print(derived.hello())
+print(derived.describe())
+print(derived is BaseF4)
+
+# Argumento `Nil`: o parâmetro não tem representação e o layout não pode compará-lo.
+val nilBox = Box(nil)
+print(nilBox.get())

@@ -158,7 +158,9 @@ def test_classes_genericas_aninhadas_batem_com_o_tree(toolchain: Toolchain) -> N
     Cobre o layout por instância (struct/descritor/ctor/vtable/`init` próprios), a
     descoberta aninhada (`Box[Box[Int]]`, `Pair[Box[Int], String]`), a autorreferência
     (`No[T]` com `No[T]?`), a interface implementada por uma classe genérica (itab por
-    instância) e o default do `init` preenchido no call site da instância.
+    instância), o default do `init` preenchido no call site da instância, a herança de uma
+    base não-genérica (prefixo de campos/vtable/`super.init`/`super.m`/`is Base`), `Box[Nil]`
+    e uma instância genérica como payload de enum (`MaybeF4[Box[Int]]`).
     """
     case = ROOT / "tests" / "c_backend" / "generic_class_nested.lx"
 

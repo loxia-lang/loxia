@@ -1944,7 +1944,11 @@ fn enumPayloadType(state: EmitState, info: EnumInfo, enumTy: Any, payloadTy: Any
   if enumPayloadUnresolved(info, payloadTy, subst) {
     return anyType()
   }
-  val resolved = aliasEnumType(state, resolveType(payloadTy, subst))
+  # O payload também pode ser uma instância de classe genérica (`Result[Box[Int], _]`,
+  # `enum E[T]` instanciado com `Box[Int]`): a chave/registro precisa passar pelo mesmo
+  # `aliasGenericClassType` do `mapCType`, senão o `cTypeOf` apagava os argumentos e o
+  # acesso ao campo do binding virava `E4001` num programa check-limpo.
+  val resolved = aliasGenericClassType(state, aliasEnumType(state, resolveType(payloadTy, subst)))
   val mapped = cTypeOf(resolved)
   if mapped == nil {
     return anyType()
@@ -2311,11 +2315,25 @@ fn buildGenericClassLayout(state: EmitState, key: String) -> ClassInfo? {
     internal(state.diagnostics, "generic class '${info.name}' has the wrong arity")
     return nil
   }
+  # Uma classe genérica pode herdar de uma classe **não-genérica** (`class Box[T](Base)`);
+  # herdar de uma genérica (`class B[T](A[T])`/`class B[T](A[Int])`) é recusado pelo
+  # checker (`E1005`). A base entra no layout como em qualquer derivada: prefixo de
+  # campos, vtable copiada, interface efetiva e `super`.
+  var superLayout: Any = nil
+  if field(klass, "superclass") != nil {
+    val superName = textField(field(klass, "superclass"))
+    val foundSuper = classLayout(state, superName)
+    if foundSuper == nil {
+      val site: Map[String, Any] = { "span": field(klass, "superclass_span") }
+      refuse(state.diagnostics, site)
+    }
+    superLayout = foundSuper
+  }
   val subst = genericSubst(names, info.typeArgs)
   val binding = Slot(info.global, classObjectType(key), false, false, true)
   val saved = state.typeSubst
   state.typeSubst = mergeTypeSubst(saved, subst)
-  val layout = buildClassLayout(state, klass, info.id, binding, nil, false, key)
+  val layout = buildClassLayout(state, klass, info.id, binding, superLayout, false, key)
   state.typeSubst = saved
   state.genericClassLayouts[key] = layout
   state.classes[key] = layout
