@@ -109,6 +109,7 @@
     "tests/cases/global_redeclare_any.lx": "48a97adf360db1be00877ec33e74ab8294a344d7d246fd1053355211a477635f",
     "tests/cases/global_redeclare_any_chain.lx": "468e59a6cddb39a8e1c7603fb1abcebb4226e0c4c080b0519022daf678b08a8c",
     "tests/cases/global_redeclare_no_init.lx": "03b78aa10df63eeefaa16afb87afcffb4bf75326e02c469afa45cefae84bf734",
+    "tests/cases/global_redeclare_retype.lx": "538c43ec4bf9e3436912d7d6a8b66bca7a02878e670bca6ec5b23ccfd6ee25c6",
     "tests/cases/global_redeclare_visible.lx": "2044c691bc44d764be580470e4028e9885a49cf5b4796545d01c10be549db4ad",
     "tests/cases/if_else.lx": "f36d4109f4e6c2bdce5d859c5fc5bb521d8279fec76a42137d70e1b4b309133d",
     "tests/cases/if_while_parens.lx": "0ec5ce972e07d34fde83cd288379d76fa01ca537b51fc475d9d5ccecfff38242",
