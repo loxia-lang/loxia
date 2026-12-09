@@ -99,7 +99,8 @@ issue.
    [#458](https://github.com/loxia-lang/loxia/pull/458) merged) →
    [S5f](https://github.com/loxia-lang/loxia/issues/448) slot tipado que começa nil e
    redeclaração global (medida: 340/439 idênticos = 236 emitidos + 104 front-end,
-   29/31, 0 divergências; PR aberto, sem automerge); cada PR termina com
+   29/31, 0 divergências; PR [#461](https://github.com/loxia-lang/loxia/pull/461) merged);
+   cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que
    dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das fatias. O
    compilador vira o default no G3 e o lowering Python congela lá

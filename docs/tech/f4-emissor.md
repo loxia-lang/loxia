@@ -402,15 +402,15 @@ are **declared blocked** in #446, not left as accidental refusals:
 | --- | --- |
 | `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
-| `interfaces.lx` | an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation); the generic class that `implements` now emits |
-| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in` |
+| `interfaces.lx` | an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation); the generic class that `implements` now emits; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
+| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in`; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
 | `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise`/`Exception` (S6) |
-| `native_module_value.lx` | native module as a value (S6) |
+| `native_module_value.lx` | native module as a value (S6, [#463](https://github.com/loxia-lang/loxia/issues/463)) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:

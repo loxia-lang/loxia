@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # F4/S4c construct fixture (not part of the golden corpus).
 #
-# Exercises the 26 emitter constructs of S2+S3+S4a+S4b. `tests/test_c_backend_harness.py` runs it
+# Exercises the 29 emitter constructs of S2–S5f. `tests/test_c_backend_harness.py` runs it
 # against the tree oracle and validates the `# construct:` markers against
 # `CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
 # Keep it deterministic and inside the declared subset.
