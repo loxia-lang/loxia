@@ -2762,13 +2762,14 @@ Intervalo: `80fe086..HEAD` (processo, não semântica).
 
 ## 2026-12-09 — S5e: classes genéricas monomorfizadas
 
-Intervalo: `68ff3a2..1d92b7e` (F4, sem mudança de semântica da linguagem).
+Intervalo: `68ff3a2..HEAD` (F4, sem mudança de semântica da linguagem).
 
 - `docs/tech/f4-emissor.md` — **updated**: estado S5e, subset de classes genéricas (chave
   lógica/id determinísticos, símbolos C por id, layout por instância, getter idempotente do
-  descritor, itab por instância, orçamento 256/8/1024 e recusas declaradas), casos
-  bloqueados corrigidos (`local_generic_class` 4:3, `interfaces.lx` 144:10,
-  `user_iterator.lx` 34:1) e medição 332/436 = 228 emitidos + 104 front-end, 29/31.
+  descritor, itab por instância, herança de base não-genérica, payload de enum com classe
+  genérica, orçamento 256/8/1024 e recusas declaradas), casos bloqueados corrigidos
+  (`local_generic_class` 4:3, `interfaces.lx` 144:10, `user_iterator.lx` 34:1) e medição
+  332/436 = 228 emitidos + 104 front-end, 29/31.
 - `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md` —
   **updated**: emenda/entrada da S5e, medição e status do PR (S5d corrigido para merged).
 - `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset F4 e o fixture de 29

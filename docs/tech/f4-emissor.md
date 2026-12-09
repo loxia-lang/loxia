@@ -177,8 +177,12 @@ to compile.
   instances, depth 8 and key ≤ 1024 bytes (ADR-0063); over the ceiling is `E4001` at the
   template site. Declared refusals with the site: local generic class (the Python lowering
   refuses it too), generic method/`init`, a construction whose type argument is still a
-  type variable and a generic class used as a value. Generic inheritance does not exist
-  (checker `E1005`), so a generic layout never has a `super`.
+  type variable and a generic class used as a value. A generic class may inherit a
+  **non-generic** base (`class Box[T](Base)`): the base prefix, vtable copy/override,
+  effective interfaces and `super` are included per instance. Inheriting *from* a generic
+  class (`class B[T](A[T])`) stays a checker `E1005`. An enum payload of a generic class
+  (`Maybe[Box[Int]]`, `Result[Box[Int], _]`) resolves to the instance key, so a `match`
+  binding exposes the right layout.
 - **Interfaces:** `TInterfaceDecl` is pre-declared before any body: ids **1..** in source
   order (the same order as the frozen lowering), method names in interface order and
   `nominalIds["J:Nome"]` feeding the `J<id>` text of `is`/`as`/`fn`. The declaration is a
@@ -314,7 +318,7 @@ to compile.
   the coerced right, never coercing the left to `Bool` (#438). An optional non-`Bool`
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
-- **Out:** inheritance from a local/generic class or an interface (S5e), local generic
+- **Out:** inheritance from a local class or from a generic class (S5e), local generic
   classes and a generic class as a value (S5e), `#388` (S5f); `try`/`raise`/entry `Result`
   and the
   built-in `Exception`/`RuntimeError` classes (S6); dynamic arithmetic on `Any`

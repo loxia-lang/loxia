@@ -24,13 +24,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `Box[Int]` e `Box[String]` não compartilham struct. O descritor é construído por um
   getter idempotente na primeira construção, então uma instância descoberta dentro de um
   corpo já em emissão (método ou função genérica que instancia outra classe) continua
-  correta. `class G[T] implements I` monta o itab por instância; `Box[Box[Int]]`,
+  correta. `class G[T] implements I` monta o itab por instância e uma classe genérica
+  pode herdar de uma base **não-genérica** (`class Box[T](Base)`: campos/vtable/`super` e
+  `is Base`), enquanto herdar de uma classe genérica segue `E1005`; payload de enum com
+  classe genérica (`Maybe[Box[Int]]`) resolve para a chave da instância. `Box[Box[Int]]`,
   `Pair[Box[Int], String]`, `No[T]` autorreferente, `Range`/`Any`/`Nil` como argumento e
   `init` com default emitem igual ao tree. Orçamento do ADR-0063 (256/8/1024) com `E4001`
   no site do template; classe genérica local, método/`init` genérico, tipo ainda variável
-  e classe genérica como valor seguem `E4001` declarados. Medição: **332/436 idênticos = 228 emitidos (224 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 104 recusas, **29/31**, 0 divergências. A S5e adicionou **2 emitidos** sobre a S5d: `generic_class` e `any_field_layout`; `local_generic_class` segue `PENDING`, `interfaces.lx` para no condicional de união de classes (144:10) e `user_iterator.lx` no `for-in` de usuário (34:1)..
-  `local_generic_class.lx` continua `PENDING`; `interfaces.lx` para no condicional de
-  união de classes (144:10) e `user_iterator.lx` no `for-in` de usuário (34:1).
+  e classe genérica como valor seguem `E4001` declarados. Medição: **332/436 idênticos = 228 emitidos (224 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 104 recusas, **29/31**, 0 divergências. A S5e adicionou **2 emitidos** sobre a S5d (`generic_class` e `any_field_layout`).
 
 - **F4/S5d — interfaces, itab e defaults** ([#446](https://github.com/loxia-lang/loxia/issues/446),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir interfaces.
