@@ -2788,5 +2788,8 @@ Intervalo: `68ff3a2..HEAD` (F4 e lowering nativo, sem mudança de semântica).
   usam os construtores existentes no lowering Python congelado.
 - `docs/tech/python-coverage.md` — **no-change**: o #455 mudou alvos do F4 (`c-check`,
   `c-harness`, `c-ledger`), não a política/pisos de cobertura descritos na página.
+- `docs/tech/thir.md` — **no-change**: o THIR não mudou; `tests/thir/manifest.json` só
+  ganhou as duas entradas dos casos novos (`match_statement_void`, `generic_class_inherit`),
+  e a página descreve a forma/serialização, não a contagem.
 
 <!-- triaged: 1d92b7e -->
