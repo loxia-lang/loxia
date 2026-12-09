@@ -355,6 +355,25 @@ class InterfaceInfo {
   }
 }
 
+# Instância de classe genérica (S5e): a chave lógica `(Classe, tipos)` é determinística e
+# só serve para deduplicar/nominal; os símbolos C usam o `id` (struct `LoxInst<id>`,
+# `ctor<id>`, `m<id>_<método>`, getter `gdesc<id>`), então não existe colisão de
+# sanitização. `global` é o slot global do descritor, preenchido pelo getter na primeira
+# construção (o descritor é um valor de runtime, não uma linha do `main`).
+class GenericClassInfo {
+  val name: String
+  val typeArgs: List[Any]
+  val id: Int
+  val global: String
+
+  fn init(name: String, typeArgs: List[Any], id: Int, global: String) {
+    this.name = name
+    this.typeArgs = typeArgs
+    this.id = id
+    this.global = global
+  }
+}
+
 class EmitState {
   val diagnostics: Diagnostics
   val module: CModule
@@ -383,6 +402,20 @@ class EmitState {
   # o mapa `C:Nome`/`E:Nome`/`J:Nome` -> id determinístico usado no texto de `is`/`as`.
   val classes: Map[String, Any]
   val classByDecl: Map[Int, Any]
+  # Classes genéricas (S5e), a única fonte é `TModule.instances` mais os sites
+  # `TCall.class_instance`/`storage_ty` já substituídos — o emissor não re-infere tipo
+  # (I4). `genericClassNodes` é a declaração por nome; `genericClassDecls` marca o
+  # `DeclId` (classe genérica como valor é `E4001`, nunca um slot inexistente);
+  # `genericClassInfos`/`genericClassLayouts`/`genericClassEmitted` são a chave lógica ->
+  # instância/layout/emitido e `genericClassPending` a worklist na ordem de descoberta.
+  val genericClassNodes: Map[String, Any]
+  val genericClassDecls: Map[Int, Any]
+  val genericClassInfos: Map[String, Any]
+  val genericClassLayouts: Map[String, Any]
+  val genericClassEmitted: Map[String, Bool]
+  val genericClassPending: List[String]
+  var genericClassCount: Int
+  var genericClassCursor: Int
   # Enums (S5c) por nome canônico: `Result` (id 0) e `BytesError` (id -1) sempre, os de
   # usuário pré-declarados em ordem de fonte com id 1... `nominalIds["E:Nome"]` dá o
   # `E<id>` do texto de `is`/`as`.
@@ -451,6 +484,14 @@ class EmitState {
     this.slotFunctions = {}
     this.classes = {}
     this.classByDecl = {}
+    this.genericClassNodes = {}
+    this.genericClassDecls = {}
+    this.genericClassInfos = {}
+    this.genericClassLayouts = {}
+    this.genericClassEmitted = {}
+    this.genericClassPending = []
+    this.genericClassCount = 0
+    this.genericClassCursor = 0
     this.enums = {}
     this.interfaces = {}
     this.interfaceOrder = []
@@ -776,15 +817,303 @@ fn aliasEnumType(state: EmitState, ty: Any) -> Any {
   return map
 }
 
+# --- classes genéricas (S5e) -------------------------------------------------
+
+# Texto determinístico de um argumento de tipo na chave lógica da instância. O nome da
+# classe entra (não o `C<id>`) para o orçamento do ADR-0063 medir o mesmo mangle da
+# referência; `nil` = tipo ainda variável (sem instância concreta) ou fora do subset.
+# `FnTy` como argumento é recusa declarada (o `_concrete_class_type` congelado também
+# recusa): uma função como argumento não tem layout de instância.
+fn genericClassArgText(state: EmitState, ty: Any) -> String? {
+  val resolved = aliasEnumType(state, resolveType(ty, state.typeSubst))
+  if hasTypeVar(resolved) or not (resolved is Map[String, Any]) {
+    return nil
+  }
+  val map = resolved as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "prim" or kind == "range" {
+    return typeName(map)
+  }
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return name
+    }
+    if not state.genericClassNodes.has(name) {
+      return nil
+    }
+    return genericCompositeText(state, name, args)
+  }
+  if kind == "interface" {
+    return textField(field(map, "name"))
+  }
+  if kind == "enum" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return name
+    }
+    return genericCompositeText(state, name, args)
+  }
+  if kind == "list" {
+    val part = genericClassArgText(state, field(map, "element"))
+    if part == nil {
+      return nil
+    }
+    return "List<${part ?? ""}>"
+  }
+  if kind == "map" {
+    val key = genericClassArgText(state, field(map, "key"))
+    val value = genericClassArgText(state, field(map, "value"))
+    if key == nil or value == nil {
+      return nil
+    }
+    return "Map<${key ?? ""},${value ?? ""}>"
+  }
+  if kind == "tuple" {
+    var text = "("
+    var index = 0
+    for item in nodeList(map, "items") {
+      val part = genericClassArgText(state, item)
+      if part == nil {
+        return nil
+      }
+      if index > 0 {
+        text = text + ","
+      }
+      text = text + (part ?? "")
+      index = index + 1
+    }
+    return text + ")"
+  }
+  if kind == "union" {
+    var text = ""
+    var index = 0
+    for member in nodeList(map, "members") {
+      val part = genericClassArgText(state, member)
+      if part == nil {
+        return nil
+      }
+      if index > 0 {
+        text = text + "|"
+      }
+      text = text + (part ?? "")
+      index = index + 1
+    }
+    return text
+  }
+  return nil
+}
+
+fn genericCompositeText(state: EmitState, name: String, args: List[Any]) -> String? {
+  var text = "${name}<"
+  var index = 0
+  for arg in args {
+    val part = genericClassArgText(state, arg)
+    if part == nil {
+      return nil
+    }
+    if index > 0 {
+      text = text + ","
+    }
+    text = text + (part ?? "")
+    index = index + 1
+  }
+  return text + ">"
+}
+
+# Chave lógica `Classe$tipo$tipo`: determinística, sem `$` nos textos de tipo (o `$`
+# não é identificador Loxia), então duas instanciações distintas nunca colidem.
+fn genericClassKeyText(state: EmitState, name: String, typeArgs: List[Any]) -> String? {
+  var text = name
+  for arg in typeArgs {
+    val part = genericClassArgText(state, arg)
+    if part == nil {
+      return nil
+    }
+    text = text + "$" + (part ?? "")
+  }
+  return text
+}
+
+# Orçamento do ADR-0063 (256 instâncias, profundidade 8, chave <= 1024 bytes), com o
+# site da declaração quando a descoberta veio de `TModule.instances` e o site do nó
+# quando veio de uma construção. Acima do teto é `E4001`, nunca C aproximado.
+fn genericClassBudgetOk(
+  state: EmitState,
+  name: String,
+  typeArgs: List[Any],
+  key: String,
+  node: Any,
+) -> Bool {
+  var site = node
+  if site == nil {
+    val klass = state.genericClassNodes[name]
+    site = { "span": field(klass, "span") }
+  }
+  if state.genericClassCount >= maxGenericInstances() {
+    refuseWith(
+      state,
+      site,
+      "Too many generic class instantiations (limit ${maxGenericInstances()}); simplify type arguments.",
+    )
+    return false
+  }
+  for arg in typeArgs {
+    if typeDepth(arg) > maxGenericTypeDepth() {
+      refuseWith(
+        state,
+        site,
+        "Generic type nesting is too deep (limit ${maxGenericTypeDepth()}); simplify type arguments.",
+      )
+      return false
+    }
+  }
+  if utf8.byteLen(key) > maxMangledBytes() {
+    refuseWith(
+      state,
+      site,
+      "Mangled generic name is too long (limit ${maxMangledBytes()} bytes); simplify type arguments.",
+    )
+    return false
+  }
+  return true
+}
+
+# Registra `(Classe, tipos)` e devolve a chave lógica. O id é determinístico (o próximo
+# `classCount`, como a classe local) e é ele que dá os símbolos C; o orçamento é gasto
+# uma vez por instância. `nil` = tipo ainda variável/não representável (o chamador
+# recusa com o site, nunca inventa uma instância).
+fn ensureGenericClassKey(
+  state: EmitState,
+  name: String,
+  typeArgs: List[Any],
+  node: Any,
+) -> String? {
+  if not state.genericClassNodes.has(name) or len(typeArgs) == 0 {
+    return nil
+  }
+  val key = genericClassKeyText(state, name, typeArgs)
+  if key == nil {
+    return nil
+  }
+  val logical = key ?? ""
+  if state.genericClassInfos.has(logical) {
+    return logical
+  }
+  if not genericClassBudgetOk(state, name, typeArgs, logical, node) {
+    return nil
+  }
+  state.genericClassCount = state.genericClassCount + 1
+  val id = state.classCount + 1
+  state.classCount = id
+  state.nominalIds["C:${logical}"] = id
+  val globalName = "gcls${id}"
+  state.genericClassInfos[logical] = GenericClassInfo(name, typeArgs, id, globalName)
+  state.module.globals.push(CGlobal(classObjectType(logical), globalName))
+  state.genericClassPending.push(logical)
+  return logical
+}
+
+# Reescreve `class Box[Int]` (e aninhados) para o nome lógico da instância, registrando
+# a instância. É o único ponto que transforma o tipo publicado pelo checker na chave; o
+# `mapCType`/`mapCTypeText` passam por aqui (I4: nada é re-inferido).
+fn aliasGenericClassType(state: EmitState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if not state.genericClassNodes.has(name) {
+      return map
+    }
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return map
+    }
+    val key = ensureGenericClassKey(state, name, args, nil)
+    if key == nil {
+      return nil
+    }
+    val copy = copyAnyMap(map)
+    copy["name"] = key ?? ""
+    val noArgs: List[Any] = []
+    copy["args"] = noArgs
+    return copy
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = aliasGenericClassType(state, field(map, "element"))
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = aliasGenericClassType(state, field(map, "key"))
+    copy["value"] = aliasGenericClassType(state, field(map, "value"))
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(aliasGenericClassType(state, item))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(aliasGenericClassType(state, member))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(aliasGenericClassType(state, param))
+    }
+    copy["params"] = params
+    copy["ret"] = aliasGenericClassType(state, field(map, "ret"))
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = aliasGenericClassType(state, field(map, "fn"))
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(aliasGenericClassType(state, arg))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
 # Mapeamento de tipo do emissor: aplica a substituição corrente, resolve a anotação de
-# enum e então a representação publicada pelo checker (I4). `nil` continua sendo "fora
-# do subset".
+# enum, resolve a instância de classe genérica e então a representação publicada pelo
+# checker (I4). `nil` continua sendo "fora do subset".
 fn mapCType(state: EmitState, ty: Any) -> CType? {
-  return cTypeOf(aliasEnumType(state, resolveType(ty, state.typeSubst)))
+  return cTypeOf(
+    aliasGenericClassType(state, aliasEnumType(state, resolveType(ty, state.typeSubst))),
+  )
 }
 
 fn mapCTypeText(state: EmitState, ty: Any) -> String? {
-  return typeTextIds(aliasEnumType(state, resolveType(ty, state.typeSubst)), nominalTextMap(state))
+  return typeTextIds(
+    aliasGenericClassType(state, aliasEnumType(state, resolveType(ty, state.typeSubst))),
+    nominalTextMap(state),
+  )
 }
 
 fn mapCTypeName(state: EmitState, ty: Any) -> String {
@@ -1432,6 +1761,10 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   # Defaults de interface antes das statements: uma classe declarada antes da interface
   # já monta o itab com a closure default (a mesma ordem do lowering Python).
   emitInterfaceDefaults(state)
+  # Instâncias de classe genérica descobertas em `TModule.instances`: layout + getter
+  # + métodos/ctor antes das statements (o getter é idempotente, então um site
+  # on-demand posterior reusa o mesmo descritor).
+  drainGenericClasses(state)
   for statement in nodeList(root, "statements") {
     if not state.current.terminated {
       emitStmt(statement, state, true)
@@ -1440,6 +1773,9 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   if not state.current.terminated {
     terminate(state.current, "return 0;")
   }
+  # Uma instância registrada por um tipo mapeado (campo/assinatura) e nunca construída
+  # ainda precisa das definições; o dreno final não emite statement nenhum no `main`.
+  drainGenericClasses(state)
   # Locais nunca lidos: o preâmbulo usa o slot para o C compilar sob as flags estritas.
   # Só slots locais (`localNames`), nunca os temporários: eles são sempre usados e um
   # `(void)vN` só mudaria o digest.
@@ -1457,6 +1793,11 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
 # --- classes (S5a/S5b) -------------------------------------------------------
 
 fn classLayout(state: EmitState, name: String) -> ClassInfo? {
+  if state.genericClassInfos.has(name) {
+    # Instância de classe genérica: o layout é construído na primeira referência (o
+    # registro veio de `instances`/`class_instance`, nunca de uma varredura de tipos).
+    return buildGenericClassLayout(state, name)
+  }
   if not state.classes.has(name) {
     return nil
   }
@@ -1942,8 +2283,49 @@ fn interfaceMethodCName(interfaceId: Int, name: String) -> String {
   return "i${interfaceId}_${sanitizeMangle(name)}"
 }
 
+# Layout de uma instância de classe genérica (S5e): ativa a substituição dos parâmetros
+# de tipo e monta campos/métodos/`init`/vtable/ctor **por instância**. Registra o layout
+# antes de terminar para a recursão (`class No[T] { val prox: No[T]? }`) reusar a mesma
+# chave, sem re-inferir tipo (I4). Herança genérica não existe (checker `E1005`), então
+# `superLayout` é sempre `nil`.
+fn buildGenericClassLayout(state: EmitState, key: String) -> ClassInfo? {
+  if state.genericClassLayouts.has(key) {
+    return state.genericClassLayouts[key] as ClassInfo
+  }
+  if not state.genericClassInfos.has(key) {
+    internal(state.diagnostics, "generic class '${key}' was not registered")
+    return nil
+  }
+  val info = state.genericClassInfos[key] as GenericClassInfo
+  val found = state.genericClassNodes[info.name]
+  if found == nil {
+    internal(state.diagnostics, "generic class '${info.name}' was not predeclared")
+    return nil
+  }
+  val klass = found as Map[String, Any]
+  val names: List[String] = []
+  for param in nodeList(klass, "type_params") {
+    names.push(textField(param))
+  }
+  if len(names) != len(info.typeArgs) {
+    internal(state.diagnostics, "generic class '${info.name}' has the wrong arity")
+    return nil
+  }
+  val subst = genericSubst(names, info.typeArgs)
+  val binding = Slot(info.global, classObjectType(key), false, false, true)
+  val saved = state.typeSubst
+  state.typeSubst = mergeTypeSubst(saved, subst)
+  val layout = buildClassLayout(state, klass, info.id, binding, nil, false, key)
+  state.typeSubst = saved
+  state.genericClassLayouts[key] = layout
+  state.classes[key] = layout
+  return layout
+}
+
 # Layout de uma classe (topo ou local): prefixo base→derivada, vtable copiada com
-# override no mesmo índice, `init` efetivo e ctor com os parâmetros dele.
+# override no mesmo índice, `init` efetivo e ctor com os parâmetros dele. `genericKey`
+# não vazio é a instância monomorfizada: o nome do layout/símbolos passa a ser a chave e
+# o `display` continua o nome da classe (`Box instance` no print).
 fn buildClassLayout(
   state: EmitState,
   klass: Any,
@@ -1951,8 +2333,17 @@ fn buildClassLayout(
   binding: Slot,
   superLayout: Any,
   local: Bool,
+  genericKey: String = "",
 ) -> ClassInfo {
-  val name = textField(field(klass, "name"))
+  val sourceName = textField(field(klass, "name"))
+  var name = sourceName
+  if len(genericKey) > 0 {
+    name = genericKey
+  }
+  var display = textField(field(klass, "display_name"))
+  if len(display) == 0 {
+    display = sourceName
+  }
   val interfaces: List[String] = []
   for interfaceNode in nodeList(klass, "interfaces") {
     val interfaceName = textField(interfaceNode)
@@ -2038,7 +2429,7 @@ fn buildClassLayout(
   val ctor = createCtorFunction(state, name, id, effectiveInit)
   return ClassInfo(
     name,
-    textField(field(klass, "display_name")),
+    display,
     id,
     structName,
     intField(field(klass, "decl")),
@@ -2155,11 +2546,16 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     val klass = field(statement, "klass")
     val name = textField(field(klass, "name"))
     val decl = intField(field(klass, "decl"))
+    if len(nodeList(klass, "type_params")) > 0 {
+      # Classe genérica não existe como valor em runtime: só as instâncias concretas
+      # ganham layout/descritor. O `DeclId` marca a recusa de "classe genérica como
+      # valor" (E4001) e nenhum slot global é criado para ela.
+      state.genericClassNodes[name] = klass
+      state.genericClassDecls[decl] = true
+      continue
+    }
     if not state.globals.has(decl) {
       declareSlot(state, classObjectType(name), decl, false, true, false)
-    }
-    if len(nodeList(klass, "type_params")) > 0 {
-      continue
     }
     val id = state.classCount + 1
     state.classCount = id
@@ -2192,6 +2588,25 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     val layout = buildClassLayout(state, klass, id, binding, superLayout, false)
     state.classes[name] = layout
     state.classByDecl[layout.decl] = layout
+  }
+  discoverGenericClasses(state, root)
+}
+
+# Descoberta das instâncias de classe genérica publicadas pelo checker (`TModule.instances`):
+# só as que nomeiam uma classe genérica e cujos argumentos são concretos entram; uma
+# instanciação com `T` (dentro de um corpo genérico) não é uma instância. A ordem do
+# `instances` é canônica (nome, display dos argumentos) — nunca hash.
+fn discoverGenericClasses(state: EmitState, root: Map[String, Any]) -> Nil {
+  for instance in nodeList(root, "instances") {
+    val name = textField(field(instance, "name"))
+    if not state.genericClassNodes.has(name) {
+      continue
+    }
+    val args = nodeList(instance, "type_args")
+    if len(args) == 0 {
+      continue
+    }
+    ensureGenericClassKey(state, name, args, nil)
   }
 }
 
@@ -2388,7 +2803,12 @@ fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val klass = field(stmt, "klass")
   val name = textField(field(klass, "name"))
   if len(nodeList(klass, "type_params")) > 0 {
-    # Classe genérica (inclusive a que `implements` uma interface) é a lacuna da S5e.
+    if isGlobal {
+      # No-op como `TEnumDecl`/`TInterfaceDecl`: cada instância concreta constrói o seu
+      # descritor pelo getter; a declaração em si não aloca nada e a classe genérica não
+      # é um valor. Classe genérica local continua `E4001` (a referência também recusa).
+      return
+    }
     refuse(state.diagnostics, stmt)
     return
   }
@@ -2438,7 +2858,10 @@ fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   emitClassLayout(state, layout)
 }
 
-fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
+# Descritor + vtable + itab + closure de `init` no bloco corrente. Devolve o temporário
+# do descritor; o chamador guarda no slot/global e registra. Classe normal e instância
+# genérica compartilham exatamente esta construção (o layout já está instanciado).
+fn emitClassDescriptor(state: EmitState, layout: ClassInfo) -> String {
   val name = layout.name
   val descriptor = newTemp(state, classObjectType(name))
   emitLine(state, "${descriptor} = lox_alloc_bytes(sizeof(LoxClassDescRuntime));")
@@ -2514,7 +2937,7 @@ fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
           site.line,
           site.column,
         )
-        return
+        return descriptor
       }
       val info = found as InterfaceInfo
       var itabText = "NULL"
@@ -2572,6 +2995,11 @@ fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
     state,
     "((LoxClassDescRuntime *)(${descriptor}))->interfaces = (void *)(${interfaceText});",
   )
+  return descriptor
+}
+
+fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
+  val descriptor = emitClassDescriptor(state, layout)
   emitLine(state, "lox_register_class((void *)(${descriptor}));")
   emitLine(state, slotStore(layout.binding, descriptor))
   for method in layout.methods {
@@ -2581,6 +3009,110 @@ fn emitClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
     emitMethodBody(state, layout, layout.ownInit as MethodInfo)
   }
   emitCtorBody(state, layout)
+}
+
+# Instância genérica (S5e): o descritor é construído por um getter `gcls<id>()` na
+# primeira construção e guardado na global; a ordem de execução do `main` não importa
+# (um site descoberto dentro de um corpo já em emissão chama o getter antes do uso).
+fn emitGenericClassDescriptor(state: EmitState, layout: ClassInfo) -> Nil {
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedLoops = state.loops
+  val savedLabels = state.labels
+  val savedTemps = state.temps
+  val savedLocals = state.locals
+
+  val info = state.genericClassInfos[layout.name] as GenericClassInfo
+  val cf = CFunction("gdesc${layout.id}", classObjectType(layout.name), "void", true)
+  state.module.functions.push(cf)
+  state.function = cf
+  state.current = cf.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.loops = []
+  state.labels = 0
+  state.temps = 0
+  state.locals = 0
+
+  val done = newLabel(state)
+  val build = newLabel(state)
+  terminate(state.current, "if (${info.global} != NULL) goto ${done}; goto ${build};")
+  newBlock(state, build)
+  val descriptor = emitClassDescriptor(state, layout)
+  emitLine(state, "${info.global} = ${descriptor};")
+  emitLine(state, "lox_register_class((void *)(${info.global}));")
+  terminate(state.current, "goto ${done};")
+  newBlock(state, done)
+  terminate(state.current, "return ${info.global};")
+
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.loops = savedLoops
+  state.labels = savedLabels
+  state.temps = savedTemps
+  state.locals = savedLocals
+}
+
+# Substituição `parâmetro de tipo -> argumento` de uma instância, a mesma usada no
+# layout; os corpos dos métodos/ctor precisam dela ativa para `this.value`/`T` resolver.
+fn genericClassSubst(state: EmitState, layout: ClassInfo) -> Map[String, Any] {
+  val info = state.genericClassInfos[layout.name] as GenericClassInfo
+  val found = state.genericClassNodes[info.name]
+  if found == nil {
+    return {}
+  }
+  val names: List[String] = []
+  for param in nodeList(found, "type_params") {
+    names.push(textField(param))
+  }
+  return genericSubst(names, info.typeArgs)
+}
+
+fn emitGenericClassLayout(state: EmitState, layout: ClassInfo) -> Nil {
+  if state.genericClassEmitted.has(layout.name) {
+    return
+  }
+  state.genericClassEmitted[layout.name] = true
+  val saved = state.typeSubst
+  state.typeSubst = mergeTypeSubst(saved, genericClassSubst(state, layout))
+  emitGenericClassDescriptor(state, layout)
+  for method in layout.methods {
+    emitMethodBody(state, layout, method)
+  }
+  if layout.ownInit != nil {
+    emitMethodBody(state, layout, layout.ownInit as MethodInfo)
+  }
+  emitCtorBody(state, layout)
+  state.typeSubst = saved
+}
+
+# Emite toda instância registrada mas ainda não emitida, na ordem de descoberta. Um
+# corpo de método pode registrar outra instância (ex.: `Pair.swap` devolve
+# `Pair[B, A]`), então a worklist é drenada até estabilizar.
+fn drainGenericClasses(state: EmitState) -> Nil {
+  while state.genericClassCursor < len(state.genericClassPending) {
+    val key = state.genericClassPending[state.genericClassCursor]
+    state.genericClassCursor = state.genericClassCursor + 1
+    val layout = buildGenericClassLayout(state, key)
+    if layout != nil {
+      emitGenericClassLayout(state, layout as ClassInfo)
+    }
+  }
+}
+
+# Valor de runtime do descritor de uma instância: chama o getter (idempotente) e devolve
+# o temporário. A construção usa esse descritor como `env` do ctor, como a referência.
+fn emitGenericClassValue(state: EmitState, layout: ClassInfo) -> String {
+  val descriptor = newTemp(state, classObjectType(layout.name))
+  emitLine(state, "${descriptor} = gdesc${layout.id}();")
+  return descriptor
 }
 
 fn emitMethodBody(state: EmitState, layout: ClassInfo, method: MethodInfo) -> Nil {
@@ -3275,9 +3807,80 @@ fn thunkFunction(
   return thunk
 }
 
+# Construção de uma instância genérica: a instanciação concreta vem do
+# `TCall.class_instance` com a substituição corrente já aplicada (dentro de
+# `make[T]`/`Pair.swap` o argumento chega como tipo do template e é resolvido aqui —
+# nunca re-inferido, I4). `Box(1)` e `Box[Any]` geram layouts distintos e structs
+# distintos; chama o ctor da instância com o descritor do getter.
+fn emitGenericClassConstruction(node: Any, instanceNode: Any, state: EmitState) -> CValue {
+  val name = textField(field(instanceNode, "name"))
+  val args: List[Any] = []
+  for arg in nodeList(instanceNode, "type_args") {
+    args.push(resolveType(arg, state.typeSubst))
+  }
+  val key = ensureGenericClassKey(state, name, args, node)
+  if key == nil {
+    refuseWith(
+      state,
+      node,
+      "A generic class construction with a type variable is not supported by the backend yet.",
+    )
+    return CValue(nilType(), "0", false)
+  }
+  val logical = key ?? ""
+  val built = buildGenericClassLayout(state, logical)
+  if built == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val layout = built as ClassInfo
+  drainGenericClasses(state)
+  val classValue = emitGenericClassValue(state, layout)
+  val init = classInit(layout)
+  val values: List[CValue] = []
+  for argument in nodeList(node, "arguments") {
+    values.push(emitExpr(argument, state))
+  }
+  if init == nil and len(values) != 0 {
+    # Sem `init` a aridade é 0; o tree avalia os argumentos e dá R1005 no parêntese.
+    poisonAt(state, parenSite(node), "R1005", arityMessage(0, 0, len(values)))
+    return CValue(instanceType(logical), "NULL", false)
+  }
+  var params: List[CType] = []
+  var minimum = 0
+  var variadic = false
+  var element: CType? = nil
+  var direct: Any = nil
+  if init != nil {
+    val method = init as MethodInfo
+    params = method.params
+    minimum = method.minimum
+    variadic = method.variadic
+    element = method.element
+    direct = method.node
+  }
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
+    return CValue(instanceType(logical), "NULL", false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(instanceType(logical), params)
+  var argsText = ""
+  for value in plan.values {
+    argsText = argsText + ", ${value.text}"
+  }
+  val result = newTemp(state, instanceType(logical))
+  emitLine(state, "${result} = ((${target})(${layout.ctor.name}))(${classValue}${argsText});")
+  return CValue(instanceType(logical), result, false)
+}
+
 # Construção `C(args)`: resolve a classe pelo tipo estático do callee (o checker impede
 # trocar a classe de um binding), checa o slot global e chama o ctor.
 fn emitClassConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
+  val classInstance = field(node, "class_instance")
+  if classInstance != nil and state.genericClassNodes.has(textField(field(classInstance, "name"))) {
+    return emitGenericClassConstruction(node, classInstance, state)
+  }
   val ty = field(callee, "ty")
   val name = textField(field(ty, "name"))
   # A classe estática pode ser local (o `DeclId` do callee é a chave exata) ou topo.
@@ -5830,6 +6433,13 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val id = intField(field(ref, "decl"))
+  if state.genericClassDecls.has(id) {
+    # Classe genérica como valor (`val c = Box`): o checker aceita no tree, mas não há
+    # descritor único em runtime e o lowering Python também recusa. Lacuna declarada,
+    # nunca um slot que não existe (E4002).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if isGenericCallable(state, id) {
     # Função/lambda genérica como valor não existe em runtime: só a chamada direta a
     # instancia. Lacuna declarada, nunca um slot que não foi criado (E4002).

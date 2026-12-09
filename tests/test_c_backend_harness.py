@@ -152,6 +152,23 @@ def test_enum_generico_com_payload_inferido_bate_com_o_tree(toolchain: Toolchain
 
 
 @pytest.mark.c_harness
+def test_classes_genericas_aninhadas_batem_com_o_tree(toolchain: Toolchain) -> None:
+    """Instância genérica aninhada/recursiva, `Range`/`Any`, itab e `init` com default.
+
+    Cobre o layout por instância (struct/descritor/ctor/vtable/`init` próprios), a
+    descoberta aninhada (`Box[Box[Int]]`, `Pair[Box[Int], String]`), a autorreferência
+    (`No[T]` com `No[T]?`), a interface implementada por uma classe genérica (itab por
+    instância) e o default do `init` preenchido no call site da instância.
+    """
+    case = ROOT / "tests" / "c_backend" / "generic_class_nested.lx"
+
+    outcome = classify(case, toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_identidade_de_classe_local_reexecutada(toolchain: Toolchain) -> None:
     """Duas execuções do mesmo `class` local são descritores distintos (`is`/`as`)."""
     for name in (
@@ -200,33 +217,35 @@ def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
 
 @pytest.mark.c_harness
 def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None:
-    """As lacunas da S5d declaradas no ADR continuam `E4001` no site documentado.
+    """As lacunas da S5d/S5e declaradas no ADR continuam `E4001` no site documentado.
 
-    Cobre a classe genérica que `implements`, o condicional de união de classes
-    retornando interface e o `for-in` sobre iterável de usuário; os casos do corpus
-    (`interfaces.lx`, `user_iterator.lx`) precisam falhar no primeiro site declarado,
-    não em qualquer `E4001` posterior.
+    A S5e removeu a recusa da classe genérica que `implements`: ela agora emite (o
+    comportamento é policiado por `generic_class_nested.lx`). O que continua bloqueado é
+    o condicional de união de classes retornando interface, o `for-in` sobre iterável de
+    usuário e a classe genérica local; os casos do corpus precisam falhar no site
+    declarado, não em qualquer `E4001` posterior.
     """
     source = (
         "interface I { fn m() -> Int }\n"
         "class G[T] implements I {\n"
         "  fn m() -> Int { return 1 }\n"
         "}\n"
-        "print(1)\n"
+        "val g: G[Int] = G()\n"
+        "print(g.m())\n"
     )
     case = tmp_path / "generic_class_implements.lx"
     case.write_text(source, encoding="utf-8")
     built = emit(case)
-    assert built.returncode == 65, built.stderr
-    assert ":2:1: error[E4001]" in built.stderr, built.stderr
+    assert built.returncode == 0, built.stderr
 
-    # `interfaces.lx` começa na classe genérica que `implements` (S5e); depois dela há
-    # também o condicional de tipo união de classes retornando interface. `user_iterator`
-    # começa no `for-in` sobre iterável de usuário e só depois chega nas classes genéricas
-    # (nenhuma delas `implements` interface). O site exato é o contrato declarado.
+    # `interfaces.lx` passa da classe genérica que `implements` (S5e) e para no
+    # condicional de tipo união de classes retornando interface (`A() if p else B()`);
+    # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
+    # `local_generic_class.lx` na classe genérica local (a referência também recusa).
     expected = {
-        "interfaces.lx": ":63:1: error[E4001]",
+        "interfaces.lx": ":144:10: error[E4001]",
         "user_iterator.lx": ":34:1: error[E4001]",
+        "local_generic_class.lx": ":4:3: error[E4001]",
     }
     for name, site in expected.items():
         blocked = emit(ROOT / "tests" / "cases" / name)
@@ -303,6 +322,8 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "lox_interface_method",
         "interface_count",
         "J<",
+        "LoxInst",
+        "gdesc",
     ):
         assert fragment in result.stdout, fragment
 

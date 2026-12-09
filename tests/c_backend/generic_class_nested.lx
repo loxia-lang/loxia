@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# S5e: monomorphized generic classes. Each concrete `(Class, type args)` gets its own
+# struct/descriptor/vtable/ctor; nested and self-recursive instantiations, a `Range`
+# and an `Any` argument, the interface itab per instance and a defaulted `init` must
+# match the tree byte for byte.
+class Box[T] {
+  var value: T
+
+  fn init(value: T) {
+    this.value = value
+  }
+
+  fn get() -> T {
+    return this.value
+  }
+}
+
+class Pair[A, B] {
+  val first: A
+  val second: B
+
+  fn init(first: A, second: B) {
+    this.first = first
+    this.second = second
+  }
+
+  fn swap() -> Pair[B, A] {
+    return Pair(this.second, this.first)
+  }
+}
+
+class No[T] {
+  var value: T
+  var next: No[T]?
+
+  fn init(value: T) {
+    this.value = value
+    this.next = nil
+  }
+}
+
+class ComDefault[T] {
+  val value: T
+  val extra: Int
+
+  fn init(value: T, extra: Int = 2) {
+    this.value = value
+    this.extra = extra
+  }
+}
+
+interface Nomeavel {
+  fn nome() -> String
+}
+
+class Nomeada[T] implements Nomeavel {
+  val valor: T
+
+  fn init(valor: T) {
+    this.valor = valor
+  }
+
+  fn nome() -> String {
+    return "nomeada"
+  }
+}
+
+val inner = Box(Box(3))
+print(inner.get().get())
+
+val pair = Pair(Box(1), "x")
+val swapped = pair.swap()
+print(swapped.first)
+print(swapped.second.get())
+
+val no = No(9)
+print(no.value)
+print(no.next == nil)
+
+val interval = Box(0..3)
+print(interval.get())
+
+val withDefault = ComDefault("z")
+print(withDefault.extra)
+print(withDefault.value)
+
+val nome: Nomeavel = Nomeada(4)
+print(nome.nome())
+print(Nomeada("s").nome())
+
+val anyBox: Box[Any] = Box("x")
+anyBox.value = 2
+print(anyBox.value)

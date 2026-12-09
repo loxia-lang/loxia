@@ -37,6 +37,37 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5e":
+        added = measurement.emitted - 226
+        return (
+            "S5e medido: classes genéricas monomorfizadas por instância. "
+            "`TModule.instances` é a fonte (mais o `TCall.class_instance`/`storage_ty` já "
+            "substituído, nunca re-inferência — I4); cada `(Classe, tipos)` ganha uma "
+            "chave lógica determinística (`Classe$tipo$tipo`, sem `$` nos textos de tipo) "
+            "e um id determinístico, e os símbolos C usam o id (`LoxInst<id>`, `ctor<id>`, "
+            "`m<id>_...`, getter `gdesc<id>`), então não existe colisão de sanitização. O "
+            "layout é por instância: campos/métodos/`init`/vtable/ctor montados com a "
+            "substituição dos parâmetros de tipo ativa, e `Box[Int]`/`Box[String]` não "
+            "compartilham struct. A declaração `TClassDecl` genérica é no-op (como "
+            "enum/interface) e o descritor é construído por um getter idempotente "
+            "(`gdesc<id>`, global `gcls<id>`) na primeira construção, independente da "
+            "ordem de execução do `main`; a worklist drena até estabilizar (um método que "
+            "instancia outra classe genérica registra a nova chave). `Box[Box[Int]]`, "
+            "`Pair[Box[Int], String]`, `No[T]` autorreferente, `Range`/`Any` como "
+            "argumento e `class G[T] implements I` (itab por instância) passam a emitir. "
+            "Orçamento do ADR-0063 (256 instâncias, profundidade 8, chave <= 1024 bytes) "
+            "com `E4001` no site do template; classe genérica local, `init`/método "
+            "genérico, tipo ainda variável no ponto de construção e a classe genérica "
+            "como valor (`val c = Box`) continuam `E4001` declarados. "
+            "`local_generic_class.lx` segue `PENDING` (4:3); `interfaces.lx` passa da "
+            "classe genérica (63:1) e para no condicional de união de classes retornando "
+            "interface (144:10), que não é S5e; `user_iterator.lx` continua no `for-in` "
+            "de usuário (34:1). Sem marcador novo: 29/31. "
+            "cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o "
+            "manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+            f"cases_identical inclui os {measurement.front_end} casos de front-end que "
+            f"falham antes do compilador. S5e adicionou {added} emitidos sobre a S5d."
+        )
     if slice_name == "S5d":
         return (
             "S5d medido: interfaces no emissor C. Ids 1-based na ordem de fonte, nomes de "
