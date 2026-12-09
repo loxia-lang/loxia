@@ -40,15 +40,16 @@ def notes(measurement: Measurement, slice_name: str) -> str:
     if slice_name == "S5g":
         return (
             "S5g medido: união de instâncias no emissor C (primeira metade da #462). "
-            "`UnionTy` cujos membros não-nil são todos nominais (`instance`/`interface`/"
-            '`class`) vira o ponteiro de instância dinâmico `instanceType("")` '
+            "`UnionTy` cujos membros não-nil são todos `instance`/`interface` vira o "
+            'ponteiro de instância dinâmico `instanceType("")` '
             "(`void *`); "
             "com `nil` na união o zero é `NULL` (`optionalType`), e a coerção "
             "instância/interface→ponteiro dinâmico é o mesmo ponteiro, sem box. O dispatch "
             "de método só volta a existir depois da coerção para uma interface (tipo "
             "apagado), então `A() if p else B()` retornando interface emite; uniões mistas "
-            "(nominal+escalar/container), `is`/`as` para o tipo dinâmico e dispatch direto "
-            "na união continuam `E4001` declarados. `interfaces.lx` (144:10) passa a emitir "
+            "(nominal+escalar/container), uniões de objetos de classe e dispatch direto "
+            "no ponteiro continuam `E4001`; `is`/`as` para classe/interface concreta usam "
+            "o matcher do runtime (`as (A | B)` é E3013 do checker). `interfaces.lx` (144:10) passa a emitir "
             "idêntico ao tree nos três canais e sai da tabela de bloqueados; `user_iterator.lx` "
             "(34:1) segue `E4001` (segunda metade da #462, `for-in` de iterável de usuário). "
             f"Medição: {measurement.identical}/{measurement.total} idênticos = "

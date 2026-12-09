@@ -97,11 +97,14 @@ to compile.
   `LoxOptInt`/`LoxOptFloat`/`LoxOptBool` (`{present, value}`, ADR-0047); a union of
   scalars/containers (or `Any`, `Any?`) is the runtime `LoxValue` box
   (`lox_print_any`/`lox_str_from_any`/`lox_any_equal`). A union whose non-`nil` members
-  are all nominal (`instance`/`interface`/`class`) is the dynamic instance pointer
-  (`instanceType("")`, `void *`), with `nil` as `NULL` when present; the representation
-  carries no layout, and method dispatch only exists after the coercion to an interface
-  (the erased-type rule). The emitter never invents a type: the THIR `ty`/`storage_ty`
-  decide the representation.
+  are all `instance`/`interface` is the dynamic instance pointer (`instanceType("")`,
+  `void *`), with `nil` as `NULL` when present; the representation carries no layout,
+  and direct method/field dispatch only exists after the coercion to an interface or a
+  narrowing (`is`/`as`). `x is T`/`x is (A \| B)` and `x as T` for a concrete
+  class/interface use the runtime matcher; `x as (A \| B)` is E3013 from the checker,
+  and dispatch directly on the dynamic pointer is E4001. Class-object unions and mixed
+  nominal+scalar/container unions remain E4001. The emitter never invents a type: the
+  THIR `ty`/`storage_ty` decide the representation.
 - **Operators:** `TUnary` (`-`, `not`), `TBinary` (`+ - * / // % **`, bits and shifts,
   comparisons, equality), `TLogical` (`and`/`or` with short-circuit and `??` coalesce;
   the result may be a union, boxed as `Any`), `TConditional` (`a if c else b`, nested and
@@ -345,8 +348,9 @@ to compile.
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
-  `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes). Local
-  class inheritance and generic local
+  `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes);
+  class-object unions and mixed nominal+scalar/container unions. Local class inheritance
+  and generic local
   classes are `E4001`, the same refusals as the Python lowering. `is L?`/`is (L | A)` for a
   local class L compare the descriptor member by member; a local class nested in a
   `List`/`Map`/tuple/`fn` **inside a type test** is `E4001` (the static text matcher would

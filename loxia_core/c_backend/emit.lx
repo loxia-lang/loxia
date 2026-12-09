@@ -1640,7 +1640,8 @@ fn coerce(
   # layout só volta a existir após a coerção para uma interface ou um `is`/`as`.
   if target.kind == "instance" and
     target.nominal == "" and
-    (value.ty.kind == "instance" or value.ty.kind == "interface") {
+    (value.ty.kind == "instance" or value.ty.kind == "interface") and
+    (target.optional or not value.ty.optional) {
     return CValue(target, value.text, false, value.function)
   }
   # Interface é tipo apagado (ADR-0080/0146): o checker só permite instância de classe
@@ -7169,9 +7170,17 @@ fn nilEqualityText(left: CValue, right: CValue) -> String {
   return "(${other.text}).present == 0"
 }
 
+fn sameNominalPointer(left: CType, right: CType) -> Bool {
+  val leftKind = left.kind == "instance" or left.kind == "interface"
+  val rightKind = right.kind == "instance" or right.kind == "interface"
+  return leftKind and rightKind
+}
+
 fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   if both {
-    if left.ty.kind != right.ty.kind and not (isNumeric(left.ty) and isNumeric(right.ty)) {
+    if left.ty.kind != right.ty.kind and
+      not sameNominalPointer(left.ty, right.ty) and
+      not (isNumeric(left.ty) and isNumeric(right.ty)) {
       return "( (void)(${left.text}), (void)(${right.text}), false )"
     }
     if left.ty.kind == "fn" {
@@ -7195,7 +7204,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
     optional = left
     plain = right
   }
-  if optional.ty.kind != plain.ty.kind and not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
+  if optional.ty.kind != plain.ty.kind and
+    not sameNominalPointer(optional.ty, plain.ty) and
+    not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
     return "( (void)(${optional.text}), (void)(${plain.text}), false )"
   }
   if optional.ty.kind == "fn" {

@@ -663,12 +663,13 @@ exatamente o que esta decisão preserva.
 - **2026-12-09 — S5g: união de instâncias (#462, primeira metade).** A S5g é um
   seguimento pós-S5 para a união de instâncias; a S5 fechou sem ela (#441) e a #462
   rastreava as duas recusas restantes. Decisões:
-  1. **Representação.** `UnionTy` cujos membros não-`nil` são todos nominais
-     (`instance`/`interface`/`class`) vira `instanceType("")` (`void *`); com `nil` na
-     união o zero é `NULL` (`optionalType(instanceType(""))`). O tipo dinâmico não carrega
-     layout, então `print`/`==`/truthiness e a passagem para interface funcionam no
-     ponteiro, mas dispatch direto, `is`/`as` para o tipo dinâmico e uniões mistas
-     (nominal+escalar/container) continuam `E4001` declarados.
+  1. **Representação.** `UnionTy` cujos membros não-`nil` são todos `instance`/`interface`
+     vira `instanceType("")` (`void *`); com `nil` na união o zero é `NULL`
+     (`optionalType(instanceType(""))`). O tipo dinâmico não carrega layout, então
+     `print`/`==`/truthiness e a passagem para interface funcionam no ponteiro; `is`/`as`
+     para uma classe/interface concreta usam o matcher do runtime (`as (A \| B)` é E3013
+     do checker), dispatch direto no ponteiro é `E4001`, e uniões de objetos de classe ou
+     mistas (nominal+escalar/container) continuam `E4001` declaradas.
   2. **Coerção.** Instância/interface → ponteiro dinâmico é o mesmo ponteiro, sem box;
      dinâmico → interface é a regra de tipo apagado já existente. É o que faz
      `A() if p else B()` retornar `Forma` como no lowering Python congelado, sem inventar
