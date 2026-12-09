@@ -606,3 +606,24 @@ fn localInterfaceF4(n: Int) -> Int {
 }
 
 print(localInterfaceF4(8))
+
+# Classe genérica monomorfizada (S5e; sem marcador novo): layout por instância, método
+# devolvendo `T` e instanciação aninhada.
+class CaixaF4[T] {
+  var valorF4: T
+
+  fn init(valorF4: T) {
+    this.valorF4 = valorF4
+  }
+
+  fn pegarF4() -> T {
+    return this.valorF4
+  }
+}
+
+val caixaIntF4 = CaixaF4(11)
+print(caixaIntF4.pegarF4())
+val caixaStringF4 = CaixaF4("s5e")
+print(caixaStringF4.pegarF4())
+val caixaAninhadaF4 = CaixaF4(CaixaF4(12))
+print(caixaAninhadaF4.pegarF4().pegarF4())

@@ -702,3 +702,132 @@ def test_emit_c_orcamento_de_genericos_recusa_com_site(tmp_path: Path, toolchain
     assert result.stdout == ""
     assert "error[E4001]: Generic type nesting is too deep (limit 8)" in result.stderr
     assert "prog.lx:3:7:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_classe_generica_tem_layout_por_instancia(tmp_path: Path, toolchain: None) -> None:
+    """`Box[Int]` e `Box[String]` não compartilham struct/ctor; o `.c` é determinístico.
+
+    O layout é por chave `(Classe, tipos)`: o campo `Int` é `int64_t` e o `String` é
+    `LoxStr *`, cada instância com o seu `LoxInst<id>`/`ctor<id>`/getter de descritor.
+    """
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "class Box[T] {\n"
+        "  var value: T\n"
+        "  fn init(value: T) { this.value = value }\n"
+        "}\n"
+        "print(Box(1))\n"
+        'print(Box("s"))\n',
+        encoding="utf-8",
+    )
+
+    first = _cli("build", "--emit=c", str(program))
+    second = _cli("build", "--emit=c", str(program))
+
+    assert first.returncode == 0, first.stderr
+    assert first.stdout == second.stdout
+    assert "int64_t f0; } LoxInst1;" in first.stdout
+    assert "LoxStr * f0; } LoxInst2;" in first.stdout
+    assert "gdesc1();" in first.stdout
+    assert "gdesc2();" in first.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_orcamento_de_classes_genericas_recusa_a_instanciacao_257(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """A 257ª instância de classe genérica é `E4001` com o site do template."""
+    lines = [
+        "class Box[T] {",
+        "  var value: T",
+        "  fn init(value: T) { this.value = value }",
+        "}",
+    ]
+    lines.extend(f"class C{index} {{ }}" for index in range(257))
+    lines.extend(f"print(Box(C{index}()))" for index in range(257))
+    program = tmp_path / "prog.lx"
+    program.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: Too many generic class instantiations (limit 256)" in result.stderr
+    assert "prog.lx:1:1:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_orcamento_de_classe_generica_aninhada_recusa_com_site(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """Argumento de classe genérica com profundidade > 8 é `E4001`, como nas funções."""
+    ty = "Int"
+    value = "1"
+    for _ in range(10):
+        ty = f"Deep[{ty}]"
+        value = f"Deep({value})"
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "class Deep[T] {\n"
+        "  var value: T\n"
+        "  fn init(value: T) { this.value = value }\n"
+        "}\n"
+        f"val d: {ty} = {value}\n"
+        "print(d.value)\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: Generic type nesting is too deep (limit 8)" in result.stderr
+    assert "prog.lx:1:1:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_classe_generica_com_chave_acima_de_1024_bytes_recusa(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """A chave lógica da instância acima de 1024 bytes é `E4001` (ADR-0063)."""
+    name = "A" * 1100
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        f"class {name} {{ }}\n"
+        "class Box[T] {\n"
+        "  var value: T\n"
+        "  fn init(value: T) { this.value = value }\n"
+        "}\n"
+        f"print(Box({name}()))\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: Mangled generic name is too long (limit 1024 bytes)" in result.stderr
+    assert "prog.lx:2:1:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_classe_generica_como_valor_e4001(tmp_path: Path, toolchain: None) -> None:
+    """`val c = Box` não tem descritor único: `E4001` no site, nunca um slot vazio."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "class Box[T] {\n"
+        "  var value: T\n"
+        "  fn init(value: T) { this.value = value }\n"
+        "}\n"
+        "val c = Box\n"
+        "print(c)\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:5:9:" in result.stderr
