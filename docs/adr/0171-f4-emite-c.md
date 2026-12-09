@@ -563,6 +563,47 @@ exatamente o que esta decisão preserva.
      `interface_instance_print`, `interface_union_optional`, `any_interface`, `fn_any`,
      `generic_constraints`, `selfhost_ast_interface` e `errors/any_interface_cast`.
 
+- **2026-12-09 — S5e: classes genéricas monomorfizadas por instância.** A S5e
+  ([#447](https://github.com/loxia-lang/loxia/issues/447)) é a quinta das seis partes da S5
+  ([#441](https://github.com/loxia-lang/loxia/issues/441)), depois da S5a–S5d, e mantém
+  **29/31** (sem marcador novo, como os genéricos de função na S4c). Decisões:
+  1. **Fonte.** `TModule.instances` é a única descoberta de instâncias (funções e classes),
+     mais o `TCall.class_instance`/`storage_ty` já substituído no ponto de emissão, como a
+     referência congelada (`_prepare_generic_classes`/`_call_generic_class`,
+     [ADR-0050](0050-monomorfizacao-t7.md)/[ADR-0063](0063-orcamento-monomorfizacao.md)).
+     O emissor não varre tipos nem re-infere (I4); `TyVar`, `FnTy` como argumento e
+     aridade errada não geram layout.
+  2. **Chave e símbolos.** A chave lógica é `<Classe>$<tipo>$<tipo>` (texto de tipo
+     determinístico, sem `$` nos textos: `Box$Int`, `Box$Box<Int>`), só para deduplicar e
+     para `nominalIds["C:<chave>"]`. Os símbolos C usam o id determinístico (o próximo
+     `classCount`, como a classe local): struct `LoxInst<id>`, `ctor<id>`, `m<id>_<método>`,
+     global `gcls<id>` e getter `gdesc<id>`. Não há mangle de tipos no C, então não existe
+     colisão de sanitização; o orçamento mede a chave lógica (256 instâncias, profundidade
+     8, ≤ 1024 bytes, ADR-0063) e acima do teto é `E4001` no site do template.
+  3. **Layout por instância.** `buildGenericClassLayout` ativa a substituição dos
+     `type_params` no `typeSubst` corrente e monta campos/métodos/`init`/vtable/ctor com
+     `buildClassLayout(..., genericKey)`: `Box[Int]` e `Box[String]` têm structs distintos e
+     o campo `Any` continua inline (`LoxValue`, duas palavras). O `TClassDecl` genérico é
+     **no-op** em runtime (como enum/interface) e a classe genérica como valor é `E4001`.
+  4. **Descritor.** Ele precisa existir antes de a instância ser construída, e a descoberta
+     pode acontecer dentro de um corpo já em emissão (método que instancia outra classe
+     genérica, função genérica instanciada). Por isso o descritor/vtable/itab/`init` são
+     construídos por um **getter idempotente** (`gdesc<id>`) na primeira construção,
+     guardado na global `gcls<id>` e registrado uma vez; a worklist drena até estabilizar e
+     a ordem de execução do `main` não importa. O getter e o ctor são
+     `__attribute__((unused))`, então uma instância só anotada não quebra `-Werror`.
+  5. **Interfaces.** `class G[T] implements I` reaproveita o itab da S5d **por instância**
+     (métodos com símbolos por id); a herança genérica não existe (checker `E1005`), então
+     um layout genérico nunca tem `super` e o prefixo base→derivada continua só nas
+     classes não-genéricas.
+  6. **Recusas declaradas.** Classe genérica local (a referência também recusa, 4:3),
+     método/`init` genérico, construção com tipo ainda variável e classe genérica como
+     valor são `E4001` com site. `interfaces.lx` passa da classe genérica (63:1) e para no
+     condicional de união de classes retornando interface (144:10), fora da S5e;
+     `user_iterator.lx` continua no `for-in` sobre iterável de usuário (34:1);
+     `local_generic_class.lx` segue `PENDING`. Sem sintaxe nova, sem THIR v2, sem ABI nova.
+  7. **Medição.** **332/436 idênticos = 228 emitidos (224 dos 311 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 104 recusas, **29/31**, 0 divergências. A S5e adicionou **2 emitidos** sobre a S5d: `generic_class` e `any_field_layout`; `local_generic_class` segue `PENDING`, `interfaces.lx` para no condicional de união de classes (144:10) e `user_iterator.lx` no `for-in` de usuário (34:1).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

@@ -286,6 +286,22 @@
       "constructs_total": 31,
       "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
       "notes": "S5d medido: interfaces no emissor C. Ids 1-based na ordem de fonte, nomes de método na ordem da interface e `nominalIds[\"J:Nome\"]` alimentando o texto `J<id>` de `is`/`as`/`fn`; a anotação nominal que chega como `class` no THIR é reescrita para `interface` (mesmo `aliasEnumType` da S5c). `TInterfaceDecl` é no-op em runtime (interface não é valor) e os defaults (métodos com corpo, inclusive o `fn m() {}` vazio) viram uma closure por método numa global C, emitida antes das statements de topo com `this: InterfaceTy(I)`: um default que chama um método abstrato despacha por `lox_interface_method` na implementação concreta, nunca por chamada estática. Cada classe que `implements` (inclusive local e derivada) monta um itab por interface efetiva (próprias primeiro + herdadas sem duplicata) na ordem dos métodos: método da classe vence pelo slot da vtable, senão a closure default; o descritor grava `interface_count`/`interfaces` no lugar do 0/NULL da S5c. A interface é tipo apagado (o mesmo ponteiro da instância, sem wrapper) e o dispatch por tipo estático de interface (e o fallback de um default visível pelo tipo da classe) chama a closure com o `this` da instância; `obj.m` como valor é o bound method de interface (`lox_interface_method` + thunk). `interfaces` passa a ser o 29º construto. `interfaces.lx` segue E4001 por `class Generica[T] implements ...` (S5e) e por um condicional de tipo união de classes retornando interface (`A() if p else B()`, sem propagação de tipo esperado); `user_iterator.lx` por `for-in` sobre iterável de usuário e pelas classes genéricas `BoxIter[T]`/`Box[T]` (S5e), sem classe que `implements`. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S5e",
+      "measured": true,
+      "commit": "a8836f7",
+      "cases_total": 436,
+      "cases_identical": 332,
+      "cases_emitted": 228,
+      "front_end": 104,
+      "refusals": 104,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "8c223407d9f5468bc7c594ad497aa1729070395aed99db2326e02e3286b462d5",
+      "notes": "S5e medido: classes genéricas monomorfizadas por instância. `TModule.instances` é a fonte (mais o `TCall.class_instance`/`storage_ty` já substituído, nunca re-inferência — I4); cada `(Classe, tipos)` ganha uma chave lógica determinística (`Classe$tipo$tipo`, sem `$` nos textos de tipo) e um id determinístico, e os símbolos C usam o id (`LoxInst<id>`, `ctor<id>`, `m<id>_...`, getter `gdesc<id>`), então não existe colisão de sanitização. O layout é por instância: campos/métodos/`init`/vtable/ctor montados com a substituição dos parâmetros de tipo ativa, e `Box[Int]`/`Box[String]` não compartilham struct. A declaração `TClassDecl` genérica é no-op (como enum/interface) e o descritor é construído por um getter idempotente (`gdesc<id>`, global `gcls<id>`) na primeira construção, independente da ordem de execução do `main`; a worklist drena até estabilizar (um método que instancia outra classe genérica registra a nova chave). `Box[Box[Int]]`, `Pair[Box[Int], String]`, `No[T]` autorreferente, `Range`/`Any` como argumento e `class G[T] implements I` (itab por instância) passam a emitir. Orçamento do ADR-0063 (256 instâncias, profundidade 8, chave <= 1024 bytes) com `E4001` no site do template; classe genérica local, `init`/método genérico, tipo ainda variável no ponto de construção e a classe genérica como valor (`val c = Box`) continuam `E4001` declarados. `local_generic_class.lx` segue `PENDING` (4:3); `interfaces.lx` passa da classe genérica (63:1) e para no condicional de união de classes retornando interface (144:10), que não é S5e; `user_iterator.lx` continua no `for-in` de usuário (34:1). Sem marcador novo: 29/31. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. S5e adicionou 2 emitidos sobre a S5d."
     }
   ]
 }

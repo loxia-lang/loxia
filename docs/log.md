@@ -2759,3 +2759,25 @@ Intervalo: `80fe086..HEAD` (processo, não semântica).
   contagem e paths do manifesto contra a última entrada medida.
 - `docs/spec/`, `loxia_core/`, `runtime/`, `std/` — **no-change**: mudança de processo e
   documentação operacional, sem comportamento observável.
+
+## 2026-12-09 — S5e: classes genéricas monomorfizadas
+
+Intervalo: `68ff3a2..1d92b7e` (F4, sem mudança de semântica da linguagem).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S5e, subset de classes genéricas (chave
+  lógica/id determinísticos, símbolos C por id, layout por instância, getter idempotente do
+  descritor, itab por instância, orçamento 256/8/1024 e recusas declaradas), casos
+  bloqueados corrigidos (`local_generic_class` 4:3, `interfaces.lx` 144:10,
+  `user_iterator.lx` 34:1) e medição 332/436 = 228 emitidos + 104 front-end, 29/31.
+- `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md` —
+  **updated**: emenda/entrada da S5e, medição e status do PR (S5d corrigido para merged).
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset F4 e o fixture de 29
+  construtos citam S5e e as classes genéricas sem marcador novo.
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; o corpus de `tests/cases`
+  não mudou (436 casos, mesmo hash) e a S5e só muda o compilador F4, não a semântica.
+- `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; as fatias S5a–S5e
+  usam os construtores existentes no lowering Python congelado.
+- `docs/tech/python-coverage.md` — **no-change**: o #455 mudou alvos do F4 (`c-check`,
+  `c-harness`, `c-ledger`), não a política/pisos de cobertura descritos na página.
+
+<!-- triaged: 1d92b7e -->

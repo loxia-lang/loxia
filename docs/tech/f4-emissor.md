@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S5d, #446)
+## What exists today (S5e, #447)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,8 +33,8 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5d** |
-| Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5e** |
+| Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
@@ -84,7 +84,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S5d)
+## Declared subset (S5e)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -154,8 +154,31 @@ to compile.
   local class compare the **class object in scope** (the descriptor), so two executions of
   the same `class` statement are different classes and an `as` from another execution is
   `R1011`. A local class shadowing another class with fields/methods, local inheritance and
-  generic local classes are `E4001` (the Python lowering rules). Interfaces have their own
-  bullet below; generic classes S5e; exceptions S6; `#388` S5f.
+  generic local classes are `E4001` (the Python lowering rules). Interfaces and generic
+  classes have their own bullets below; exceptions S6; `#388` S5f.
+- **Generic classes:** the checker publishes every concrete instantiation in
+  `TModule.instances` and the generic construction site in `TCall.class_instance`; the
+  emitter monomorphizes from those and never re-infers a type (I4). A top-level
+  `TClassDecl` with `type_params` is a **no-op** in runtime (a generic class is not a
+  value; `val c = Box` is `E4001`). Each concrete `(Class, type args)` gets one logical key
+  `<Class>$<type>$<type>` (deterministic; no `$` inside a type text) and one deterministic
+  id; the C symbols use the id (`LoxInst<id>`, `ctor<id>`, `m<id>_...`, the `gcls<id>`
+  global and the `gdesc<id>` getter), so no sanitization collision exists. The layout is
+  **per instance**: fields/methods/`init`/vtable/ctor are built with the class type
+  parameters substituted, so `Box[Int]` and `Box[String]` do not share a struct and an
+  `Any` field stays inline (`LoxValue`, two words). The descriptor/vtable/itab/`init`
+  closure are built by an **idempotent getter** on the first construction, stored in the
+  `gcls<id>` global and registered once; the getter runs before the object exists, so a
+  generic instance first discovered inside an already-emitting body (a method or generic
+  function instantiating another generic class) is still correct. The worklist drains until
+  stable. A generic class that `implements` an interface gets its own itab per instance;
+  `Box[Box[Int]]`, `Pair[Box[Int], String]`, a self-recursive `No[T]` (`No[T]?` field),
+  `Range`/`Any`/`Nil` as type arguments and a defaulted `init` are covered. Budget: 256
+  instances, depth 8 and key ≤ 1024 bytes (ADR-0063); over the ceiling is `E4001` at the
+  template site. Declared refusals with the site: local generic class (the Python lowering
+  refuses it too), generic method/`init`, a construction whose type argument is still a
+  type variable and a generic class used as a value. Generic inheritance does not exist
+  (checker `E1005`), so a generic layout never has a `super`.
 - **Interfaces:** `TInterfaceDecl` is pre-declared before any body: ids **1..** in source
   order (the same order as the frozen lowering), method names in interface order and
   `nominalIds["J:Nome"]` feeding the `J<id>` text of `is`/`as`/`fn`. The declaration is a
@@ -178,7 +201,8 @@ to compile.
   from the itab and calls it with the instance as `this`; `obj.m` as a value is an interface
   bound method (`lox_interface_method` + a thunk). Interface ids never collide with class
   ids because the kind in the runtime type text differs (`J<id>` × `C<id>`). A generic class
-  that `implements` an interface is `E4001` (S5e); interfaces themselves have no generic v1.
+  that `implements` an interface builds the itab per instance (S5e); interfaces themselves
+  have no generic v1.
 - **Enums and `Result`:** the enum registry is pre-declared before any body — `Result`
   (id **0**) and `BytesError` (id **-1**) are built in, user enums get ids **1..** in
   source order (a generic enum gets one id: the runtime erases the type arguments). The
@@ -290,9 +314,9 @@ to compile.
   the coerced right, never coercing the left to `Bool` (#438). An optional non-`Bool`
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
-- **Out:** inheritance from a local/generic class or an interface (S5e), generic
-  **classes** (S5e) — including a generic class that `implements` an interface — `#388`
-  (S5f); `try`/`raise`/entry `Result` and the
+- **Out:** inheritance from a local/generic class or an interface (S5e), local generic
+  classes and a generic class as a value (S5e), `#388` (S5f); `try`/`raise`/entry `Result`
+  and the
   built-in `Exception`/`RuntimeError` classes (S6); dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
@@ -324,10 +348,10 @@ to compile.
 | Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S5d keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
-`enums` + `interfaces`): generics, variadics and spread are exercised in the fixture but
-are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29 series comparable.
-The fixture
+the ADR ladder); S5e keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
+`enums` + `interfaces`): generics, variadics, spread and generic classes are exercised in
+the fixture but are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29
+series comparable. The fixture
 [`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 29 and
 must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
 casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
@@ -341,7 +365,8 @@ under mutation, the never-falsy `and`/`or` of #438, a class with fields/`init`, 
 using `this`, a class value, a bound method and `is` `C<id>`, an inheritance chain
 with field prefix/override/`super.init`/`super.method`, an inherited `init`, a local class
 whose `init`/method capture and mutate an outer variable through a class-object binding,
-and a user enum with payload (zero-payload variant, `is E<id>`/equality/print), a generic
+a monomorphized generic class (`CaixaF4[Int]`/`[String]`, a nested `CaixaF4[CaixaF4[Int]]`
+and a `T`-returning method) without a new marker, and a user enum with payload (zero-payload variant, `is E<id>`/equality/print), a generic
 recursive enum (`Arvore[T]`), the built-in `Result` with variant `match` bindings, and an
 interface with an abstract method, a default that calls the abstract method through
 `this`, a class implementing two interfaces, an inherited default, `is`/`as` `J<id>`,
@@ -356,9 +381,9 @@ are **declared blocked** in #446, not left as accidental refusals:
 | --- | --- |
 | `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
 | `any_slot_match_enum.lx` | `var e: E` without initializer starts `nil` (`#388` family, S5f) |
-| `generic_class.lx`, `local_generic_class.lx` | generic classes (S5e) |
-| `interfaces.lx` | `class Generica[T] implements ...` (S5e) and an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation) |
-| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1) and the generic classes `BoxIter[T]`/`Box[T]` (S5e); `RangeIter implements IntIter` already emits as S5d, but the first refusal is the `for-in` |
+| `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
+| `interfaces.lx` | an interface-typed conditional (`Quadrado(1) if ... else Outro()` returning `Forma`, an `A \| B` union with no representation); the generic class that `implements` now emits |
+| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in` |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
 | `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
 | `var_uninitialized_int.lx`, `local_var_uninitialized_int.lx`, `any_slot_*`, `global_redeclare_*` | `var x: Int` starting `nil` and the redeclaration annotation (`#388` family, S5f) |
@@ -372,28 +397,25 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-08 (`make c-measure SLICE=S5d`, ledger S5d):
+Measured on 2026-12-09 (`make c-measure SLICE=S5e`, ledger S5e):
 
 | Cases | Count |
 | --- | --- |
 | total | 436 |
-| identical (three channels) | 330 = **226 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 106 |
+| identical (three channels) | 332 = **228 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 104 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **226 emitted** cases: **222 of the 311 differential cases
-(71.4%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`226/436 = 51.8%` of the whole corpus). S5d added **8 emitted cases** over S5c:
-`interface_decl`, `interface_instance_print`, `interface_union_optional`, `any_interface`,
-`fn_any`, `generic_constraints`, `selfhost_ast_interface` and
-`errors/any_interface_cast`. `bytes_result` stays
+The emitter coverage is the **228 emitted** cases: **224 of the 311 differential cases
+(72.0%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`228/436 = 52.3%` of the whole corpus). S5e added **2 emitted cases** over S5d:
+`generic_class` and `any_field_layout`. `bytes_result` stays
 declared blocked by the built-in exception classes (`is Exception`, S6) and
-`any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` stays
-blocked by the generic class that `implements` (S5e) plus the interface-typed conditional,
-and `user_iterator.lx` by the custom-iterable `for-in` and the generic `BoxIter[T]`/`Box[T]`
-classes (S5e); generic classes (S5e) and host/std (S7) keep their declared cases.
-`cases_identical` counts
+`any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` now stops
+at the interface-typed conditional (144:10), and `user_iterator.lx` at the custom-iterable
+`for-in` (34:1); `local_generic_class.lx` stays `PENDING` (local generic class); host/std
+(S7) keeps its declared cases. `cases_identical` counts
 emitted + front-end; the ledger keeps `cases_emitted` as the emitter coverage. The enum
 subset reconstructs the frozen Python lowering (`lower_enums._prepare_enums`/
 `_enum_construct`/`_enum_get`/`_match`): ids 0/-1/1.., no-op declaration, variant
