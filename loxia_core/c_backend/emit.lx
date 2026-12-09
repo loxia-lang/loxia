@@ -7133,6 +7133,13 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
   if isNumeric(left.ty) and isNumeric(right.ty) {
     return "(${toFloat(left)} == ${toFloat(right)})"
   }
+  # Instância, interface e classe são o mesmo ponteiro nominal: a igualdade é
+  # identidade, inclusive entre o ponteiro dinâmico de uma união e uma interface.
+  val leftNominal = leftKind == "instance" or leftKind == "interface" or leftKind == "class"
+  val rightNominal = rightKind == "instance" or rightKind == "interface" or rightKind == "class"
+  if leftNominal and rightNominal {
+    return "(${left.text} == ${right.text})"
+  }
   return "( (void)(${left.text}), (void)(${right.text}), false )"
 }
 
