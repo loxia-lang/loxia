@@ -14,6 +14,20 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S5g — união de instâncias** ([#462](https://github.com/loxia-lang/loxia/issues/462),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a representar uma
+  união cujos membros não-`nil` são todos nominais (`instance`/`interface`/`class`) como o
+  ponteiro de instância dinâmico `instanceType("")` (`void *`), com `nil` como `NULL`; a
+  coerção instância/interface→ponteiro dinâmico é o mesmo ponteiro e o dispatch de método
+  só existe depois da coerção para interface (tipo apagado). É o caso de
+  `A() if p else B()` retornando interface, que o lowering Python congelado já executava;
+  `interfaces.lx` (144:10) passa a emitir idêntico ao tree e sai da tabela de bloqueados.
+  Uniões mistas (nominal+escalar/container), `is`/`as` do tipo dinâmico e dispatch direto
+  na união continuam `E4001` declarados. Medição: **341/439 idênticos = 237 emitidos (233
+  dos 314 diferenciais + 2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 98
+  recusas, **29/31**, 0 divergências. `user_iterator.lx` (34:1) segue na segunda metade
+  da #462. Sem THIR v2, sem ABI nova, sem sintaxe nova.
+
 - **F4/S5f — slot tipado que começa nil e redeclaração global** ([#448](https://github.com/loxia-lang/loxia/issues/448),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a representar
   `var x: Int` sem inicializador como slot `Any` com a flag `uninitializedAny`, a mesma

@@ -660,6 +660,25 @@ exatamente o que esta decisão preserva.
      emitidos antes dela); `global_redeclare_any_chain` já emitia e
      `global_redeclare_any` segue `PENDING` pelo backend nativo.
 
+- **2026-12-09 — S5g: união de instâncias (#462, primeira metade).** A S5g é um
+  seguimento pós-S5 para a união de instâncias; a S5 fechou sem ela (#441) e a #462
+  rastreava as duas recusas restantes. Decisões:
+  1. **Representação.** `UnionTy` cujos membros não-`nil` são todos nominais
+     (`instance`/`interface`/`class`) vira `instanceType("")` (`void *`); com `nil` na
+     união o zero é `NULL` (`optionalType(instanceType(""))`). O tipo dinâmico não carrega
+     layout, então `print`/`==`/truthiness e a passagem para interface funcionam no
+     ponteiro, mas dispatch direto, `is`/`as` para o tipo dinâmico e uniões mistas
+     (nominal+escalar/container) continuam `E4001` declarados.
+  2. **Coerção.** Instância/interface → ponteiro dinâmico é o mesmo ponteiro, sem box;
+     dinâmico → interface é a regra de tipo apagado já existente. É o que faz
+     `A() if p else B()` retornar `Forma` como no lowering Python congelado, sem inventar
+     vtable para a união.
+  3. **Medição.** **341/439 idênticos = 237 emitidos (233 dos 314 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 98 recusas, **29/31**, 0
+     divergências. `interfaces.lx` (144:10) passa a emitir e sai da tabela de bloqueados;
+     `user_iterator.lx` (34:1) segue `E4001` (segunda metade da #462). Sem THIR v2, sem
+     ABI nova, sem sintaxe nova; o lowering Python congelado só documenta a referência.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

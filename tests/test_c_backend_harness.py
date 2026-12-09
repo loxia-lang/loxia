@@ -221,11 +221,10 @@ def test_recusas_de_classe_local_declaradas(tmp_path: Path) -> None:
 def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None:
     """As lacunas da S5d/S5e declaradas no ADR continuam `E4001` no site documentado.
 
-    A S5e removeu a recusa da classe genérica que `implements`: ela agora emite (o
-    comportamento é policiado por `generic_class_nested.lx`). O que continua bloqueado é
-    o condicional de união de classes retornando interface, o `for-in` sobre iterável de
-    usuário e a classe genérica local; os casos do corpus precisam falhar no site
-    declarado, não em qualquer `E4001` posterior.
+    A S5e removeu a recusa da classe genérica que `implements` e a S5g a união de
+    instâncias retornando interface; ambas emitem. O que continua bloqueado é o `for-in`
+    sobre iterável de usuário e a classe genérica local; os casos do corpus precisam
+    falhar no site declarado, não em qualquer `E4001` posterior.
     """
     source = (
         "interface I { fn m() -> Int }\n"
@@ -240,12 +239,9 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
     built = emit(case)
     assert built.returncode == 0, built.stderr
 
-    # `interfaces.lx` passa da classe genérica que `implements` (S5e) e para no
-    # condicional de tipo união de classes retornando interface (`A() if p else B()`);
     # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
     # `local_generic_class.lx` na classe genérica local (a referência também recusa).
     expected = {
-        "interfaces.lx": ":144:10: error[E4001]",
         "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
     }
@@ -254,17 +250,21 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
         assert blocked.returncode == 65, (name, blocked.stderr)
         assert site in blocked.stderr, (name, blocked.stderr)
 
-    # Lacunas declaradas, com site: condicional de união de classes retornando interface
-    # (sem propagação de tipo esperado) e `for-in` sobre iterável de usuário.
+    # A união de instâncias retornando interface deixou de ser lacuna: o condicional
+    # com `Quadrado | Outro` emite e a coerção para a interface é o mesmo ponteiro.
+    union = tmp_path / "interface_conditional.lx"
+    union.write_text(
+        "interface Forma { fn m() -> Int }\n"
+        "class A implements Forma { fn m() -> Int { return 1 } }\n"
+        "class B implements Forma { fn m() -> Int { return 2 } }\n"
+        "fn f(p: Bool) -> Forma { return A() if p else B() }\n"
+        "print(f(true).m())\n",
+        encoding="utf-8",
+    )
+    assert emit(union).returncode == 0
+
+    # Lacuna declarada, com site: `for-in` sobre iterável de usuário.
     gaps = {
-        "interface_conditional": (
-            "interface Forma { fn m() -> Int }\n"
-            "class A implements Forma { fn m() -> Int { return 1 } }\n"
-            "class B implements Forma { fn m() -> Int { return 2 } }\n"
-            "fn f(p: Bool) -> Forma { return A() if p else B() }\n"
-            "print(f(true).m())\n",
-            ":4:33: error[E4001]",
-        ),
         "user_iterable_for": (
             "class It { fn iter() -> It { return this } fn next() -> Int? { return nil } }\n"
             "for x in It() { print(x) }\n",
@@ -419,11 +419,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S5f"
+    assert latest["slice"] == "S5g"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 29
-    assert "S5f" in latest["notes"]
+    assert "S5g" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

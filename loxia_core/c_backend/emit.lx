@@ -1636,6 +1636,13 @@ fn coerce(
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
+  # União de instâncias/interface é um ponteiro dinâmico (`instanceType("")`): o
+  # layout só volta a existir após a coerção para uma interface ou um `is`/`as`.
+  if target.kind == "instance" and
+    target.nominal == "" and
+    (value.ty.kind == "instance" or value.ty.kind == "interface") {
+    return CValue(target, value.text, false, value.function)
+  }
   # Interface é tipo apagado (ADR-0080/0146): o checker só permite instância de classe
   # que implementa, então a conversão é o mesmo ponteiro, sem box/wrapper.
   if target.kind == "interface" and not target.optional and value.ty.kind == "instance" {
