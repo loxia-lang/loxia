@@ -626,8 +626,10 @@ exatamente o que esta decisão preserva.
      vira um slot `Any` com a flag `uninitializedAny` no `Slot`/`CValue`, a mesma
      `uninitialized_any` do lowering Python congelado (#388, #403/#413). O zero do
      `LoxValue` é o nil; `print`/`==`/truthiness/interpolação/`match` literal/atribuição
-     são dinâmicos e `a = 1` boxa no mesmo slot. A flag viaja pela captura (o slot do
-     corpo é reconstruído da célula) e `var b = a` a copia. `coerce` recusa a leitura em
+     são dinâmicos e `a = 1` boxa no mesmo slot. O zero do tipo é gravado no site da
+     declaração, então um local reexecutado em loop/bloco começa nil de novo. A flag
+     viaja pela captura (o slot do corpo é reconstruído da célula) e `var b = a` a
+     copia (o `storage_ty` do `TVar` não carrega a flag; o alvo vira `Any`). `coerce` recusa a leitura em
      posição tipada com `E4001` no site, como a referência: o tree deixa o nil fluir para
      argumento/retorno tipado e o binário não representa isso.
   2. **Redeclaração global.** O interpretador tem **um** binding por nome global, então o

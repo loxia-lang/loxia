@@ -20,8 +20,9 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `uninitialized_any` do lowering Python congelado (#388, #403/#413). O slot começa no
   nil do `LoxValue`; `print`/`==`/truthiness/interpolação/`match` literal/atribuição são
   dinâmicos e `a = 1` boxa o valor no mesmo slot, enquanto a leitura em posição tipada
-  (argumento/retorno) continua o `E4001` declarado. A flag viaja pela captura e
-  `var b = a` a copia. A redeclaração global reusa o **mesmo** `CGlobal`, porque o
+  (argumento/retorno) continua o `E4001` declarado. O store do zero fica no site da
+  declaração, então um local reexecutado em `for`/`while`/bloco começa nil de novo; a
+  flag viaja pela captura e `var b = a` a copia (o alvo vira `Any`). A redeclaração global reusa o **mesmo** `CGlobal`, porque o
   interpretador tem binding único: função, lambda e método já emitidos leem o valor novo
   (antes o C criava um slot novo e divergia, I1); `var g: Int; var g: Int` reseta o slot
   para nil, `var x = 1; var x = 2` reusa o slot `Int` e um slot `Any` recebe o valor

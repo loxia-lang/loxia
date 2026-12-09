@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: a anotação da redeclaração sem inicializador não chega ao THIR (o
-# `Decl` é compartilhado), então o backend recusa em vez de arriscar o tipo (#388).
+# A redeclaração sem inicializador compartilha o `Decl`; o emissor C reusa o slot
+# `Any` e o reseta para nil, como o tree (#388).
 var g: Int
 var g: Int
 print(g) # expect: nil

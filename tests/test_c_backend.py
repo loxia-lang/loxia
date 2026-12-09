@@ -619,6 +619,31 @@ def test_emit_c_var_tipado_sem_inicializador_comeca_nil(tmp_path: Path, toolchai
 
 
 @pytest.mark.backend
+def test_emit_c_redeclaracao_val_bloqueia_atribuicao(tmp_path: Path, toolchain: None) -> None:
+    """`var h: Int; val h = 5; h = 1` é R1009 no tree: o slot reusado troca a mutabilidade."""
+    program = tmp_path / "prog.lx"
+    program.write_text("var h: Int\nval h = 5\nh = 1\n", encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
 def test_emit_c_chamada_indireta_com_default_nao_emite_chamada_curta(
     tmp_path: Path, toolchain: None
 ) -> None:

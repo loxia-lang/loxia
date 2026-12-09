@@ -5584,6 +5584,20 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   refuse(state.diagnostics, stmt)
 }
 
+# Reusa o storage de um slot global e atualiza a mutabilidade do binding corrente
+# (`var g; val g = 5` deixa de aceitar atribuição, como no tree). `Slot` é imutável,
+# então a troca é por um objeto novo no mapa de globais.
+fn reuseSlot(existing: Slot, mutable: Bool) -> Slot {
+  return Slot(
+    existing.name,
+    existing.ty,
+    mutable,
+    existing.cell,
+    existing.direct,
+    existing.uninitializedAny,
+  )
+}
+
 fn declareSlot(
   state: EmitState,
   target: CType,
@@ -5671,6 +5685,9 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val id = intField(field(stmt, "decl"))
   val decl = declOf(state, id)
   val initializer = field(stmt, "initializer")
+  # A mutabilidade do binding corrente vem do statement: um `Decl` compartilhado por
+  # redeclaração (`var g; val g = 5`) mantém o `mutable` da primeira declaração.
+  val bindingMutable = boolField(field(stmt, "mutable"))
   if initializer != nil and kindOf(initializer) == "TLambda" and isGenericLambda(initializer) {
     # `val id = fn(x) => x`: o valor genérico não existe em runtime; o binding é só um
     # registro estático que a chamada `id(1)` usa para instanciar o corpo.
@@ -5703,6 +5720,18 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     target = anyType()
     uninitializedAny = true
   }
+  # `var b = a` sem anotação copia o slot `Any` que pode estar nil: o `storage_ty` do
+  # `TVar` publicado pelo checker é o tipo estático (`Int`), que não carrega a flag.
+  # Espelha o `declared = value.desc` do lowering Python e mantém a leitura dinâmica.
+  if initializer != nil and field(decl, "ty") == nil and kindOf(initializer) == "TVar" {
+    val source = field(field(initializer, "ref"), "decl")
+    if source != nil and hasSlot(state, intField(source)) {
+      if slotOf(state, intField(source)).uninitializedAny {
+        target = anyType()
+        uninitializedAny = true
+      }
+    }
+  }
   if hasSlot(state, id) {
     # Redeclaração (mesmo `Decl`). O interpretador mantém **um** binding por nome
     # global: código já emitido (função, lambda, método) lê o slot antigo, então o
@@ -5722,17 +5751,19 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     }
     if isGlobal {
       if existing.ty.isAny {
+        val reused = reuseSlot(existing, bindingMutable)
+        state.globals[id] = reused
         if initializer == nil {
           # O tree sobrescreve o binding com `nil`; o slot `Any` já está no zero.
-          emitLine(state, slotStore(existing, existing.ty.zero))
+          emitLine(state, slotStore(reused, reused.ty.zero))
           setSlotFunction(state, id, nil)
           return
         }
         # Slot dinâmico (nome anotado sem inicializador ou `Any` explícito): qualquer
         # valor cabe boxeado, e as leituras já emitidas continuam dinâmicas.
         val value = emitExpr(initializer, state)
-        val boxed = coerce(value, existing.ty, stmt, state, false)
-        emitLine(state, slotStore(existing, boxed.text))
+        val boxed = coerce(value, reused.ty, stmt, state, false)
+        emitLine(state, slotStore(reused, boxed.text))
         setSlotFunction(state, id, boxed.function)
         return
       }
@@ -5743,14 +5774,16 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
           refuse(state.diagnostics, stmt)
           return
         }
-        declareSlot(state, anyType(), id, declMutable(decl), true, false, true)
+        declareSlot(state, anyType(), id, bindingMutable, true, false, true)
         setSlotFunction(state, id, nil)
         return
       }
       val value = emitExpr(initializer, state)
       if existing.ty.sameAs(target) {
-        val stored = coerce(value, existing.ty, stmt, state, false)
-        emitLine(state, slotStore(existing, stored.text))
+        val reused = reuseSlot(existing, bindingMutable)
+        state.globals[id] = reused
+        val stored = coerce(value, reused.ty, stmt, state, false)
+        emitLine(state, slotStore(reused, stored.text))
         setSlotFunction(state, id, stored.function)
         return
       }
@@ -5761,7 +5794,7 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
         refuse(state.diagnostics, stmt)
         return
       }
-      val fresh = declareSlot(state, target, id, declMutable(decl), true, false, uninitializedAny)
+      val fresh = declareSlot(state, target, id, bindingMutable, true, false, uninitializedAny)
       val stored = coerce(value, target, stmt, state, false)
       emitLine(state, slotStore(fresh, stored.text))
       setSlotFunction(state, id, stored.function)
@@ -5775,7 +5808,7 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   # O slot é declarado antes do inicializador: uma lambda recursiva
   # (`val f = fn() => f()`) precisa encontrar a própria célula para capturar.
   val cell = boolField(field(decl, "cell"))
-  val slot = declareSlot(state, target, id, declMutable(decl), isGlobal, cell, uninitializedAny)
+  val slot = declareSlot(state, target, id, bindingMutable, isGlobal, cell, uninitializedAny)
   if cell {
     emitLine(state, "${slot.name} = lox_alloc_cell();")
     if target.kind == "fn" {
@@ -5784,7 +5817,10 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     }
   }
   if initializer == nil {
-    # O slot já nasce no zero do tipo (`nil` para `T?`/`Any`).
+    # O slot C é declarado no prologue e reusa o storage quando o statement reexecuta
+    # (`for`/`while`/bloco); o tree cria um binding novo e `var x: Int` começa nil a
+    # cada execução. O zero do tipo também cobre `T?`/`Any` e a sentinela de `fn`.
+    emitLine(state, slotStore(slot, slot.ty.zero))
     return
   }
   val value = emitExpr(initializer, state)

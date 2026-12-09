@@ -110,7 +110,10 @@ to compile.
   (`var x: Int`) also starts `nil`, so it is represented as `Any` with the
   `uninitializedAny` flag (the `uninitialized_any` of the Python lowering): `print`,
   `==`, truthiness, interpolation, literal `match` and assignment are dynamic, and a
-  typed read of that slot is the declared `E4001` (#388/#403/#413). A global
+  typed read of that slot is the declared `E4001` (#388/#403/#413). The declaration
+  site stores the type zero, so a local `var x: T` re-executed in a loop/block starts
+  `nil` again; `var b = a` copies the transient `Any` (and its flag) of an
+  uninitialized source. A global
   redeclaration reuses the same `CGlobal` because the tree has a single binding: code
   already emitted (function, lambda, method) reads the new value; `var g: Int; var g: Int`
   resets the slot to `nil`, and a typed slot built from an initializer (`var x = 1`)

@@ -2799,7 +2799,9 @@ Intervalo: `68ff3a2..HEAD` (F4 e lowering nativo, sem mudança de semântica).
 Intervalo: `3353e1e..HEAD` (S5f, #448).
 
 - `docs/tech/f4-emissor.md` — **updated**: estado S5f, representação do slot tipado sem
-  inicializador (`Any` + `uninitializedAny`), redeclaração global que reusa o `CGlobal`,
+  inicializador (`Any` + `uninitializedAny`), store do zero no site da declaração
+  (local reexecutado), cópia da flag em `var b = a` e redeclaração global que reusa o
+  `CGlobal`,
   recusas mantidas (`global_redeclare_typed_use`, `local_any_slot_*`,
   `errors/any_slot_*`, `any_slot_match_enum`), tabela de bloqueados e medição
   340/439 = 236 emitidos + 104 front-end, 29/31; `global_redeclare_retype` segue

@@ -309,7 +309,7 @@
     "tests/cases/val_shadowing.lx": "edac44c7bb5e1909302d2b07052f299f67446d790e72c7caa731fea819ca3b92",
     "tests/cases/val_var.lx": "2dcdc6fce45e1a4ab8dfc2812efcd64440d622886708b324de6b818ff469cd99",
     "tests/cases/var_redeclare.lx": "d57648826113796b9b194530634e1a3f38ac3f3864826eb2e766c3a7166e03b6",
-    "tests/cases/var_uninitialized_int.lx": "771475040a16e3a1ecc9766e5209ee63c066ea5493855ec45e33d497ef5742e7",
+    "tests/cases/var_uninitialized_int.lx": "23e952785a7f7ba8d247ed37e7755a4e69a4aff3f03ae6f88e2b439caac2b2f1",
     "tests/cases/variables.lx": "0e54a9ace74d6c3e296f3603ba642b9232cbfdbd8938471b7b6740429d3f5701",
     "tests/cases/variadic.lx": "f0ecaf116a470ad0a3d6489dedc1f68ac5fa9716d918b5dd5bfe540744337ee8",
     "tests/cases/variadic_core.lx": "74cb5f448636139e7bd9dcae39dc18426060136789214a1679d046307bfa2c04",
