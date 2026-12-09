@@ -55,6 +55,7 @@ class CType {
     return this.cName == other.cName and
       this.optional == other.optional and
       this.isAny == other.isAny and
+      this.kind == other.kind and
       this.nominal == other.nominal
   }
 }
@@ -294,12 +295,30 @@ fn unionType(members: List[Any]) -> CType? {
     }
     return optionalType(inner)
   }
+  var nominalCount = 0
   for inner in nonNil {
-    if inner.isAny or
-      inner.optional or
-      not (isScalarKind(inner.kind) or isContainerKind(inner.kind)) {
+    if inner.isAny or inner.optional {
       return nil
     }
+    if isScalarKind(inner.kind) or isContainerKind(inner.kind) {
+      continue
+    }
+    if inner.kind == "instance" or inner.kind == "interface" {
+      nominalCount = nominalCount + 1
+      continue
+    }
+    return nil
+  }
+  if nominalCount == len(nonNil) {
+    # União de instâncias/interface: todas compartilham o ponteiro `void *`;
+    # o tipo dinâmico não carrega layout (dispatch só após coerção para interface).
+    if hasNil {
+      return optionalType(instanceType(""))
+    }
+    return instanceType("")
+  }
+  if nominalCount > 0 {
+    return nil
   }
   return anyType()
 }

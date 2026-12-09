@@ -2829,3 +2829,29 @@ Intervalo: `3353e1e..HEAD` (S5f, #448).
   schema/payload THIR v1 segue o mesmo.
 
 <!-- triaged: 3353e1e -->
+
+## 2026-12-09 — S5g: união de instâncias (#462, primeira metade)
+
+Intervalo: `6ac4634..HEAD` (S5g, #462).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S5g, representação da união de instâncias
+  (`instanceType("")`/`NULL`), coerção instância/interface→ponteiro dinâmico, dispatch só
+  após interface, `interfaces.lx` fora da tabela de bloqueados, `user_iterator.lx` ainda
+  bloqueado (#462) e medição 341/439 = 237 emitidos + 104 front-end, 98 recusas, 29/31.
+- `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md`,
+  `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: emenda/entrada da S5g,
+  representação/medição e subset F4.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json` —
+  **no-change**: o corpus não mudou (439 casos, 314 diferenciais); `interfaces.lx` já
+  estava em LEVELS e passa de recusa a emitido, o que o ledger/manifesto registram.
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json` —
+  **no-change**: nenhum `.lx` mudou; o digest do `.c` de `interfaces.lx` é atualizado pelo
+  `make c-measure`, não pelo `regen`.
+- `docs/tech/thir.md`, `docs/spec/semantica.md` — **no-change**: o THIR/payload e a
+  semântica do tree não mudaram; a representação é do emissor C.
+- `docs/tech/f4-emissor.md` — **no-change (follow-up)**: os commits de medição
+  `fe764cf`/`45d245f`/`203240f` atualizaram `tests/c_backend/{coverage,manifest}.json`;
+  os números da página (341/439 = 237 emitidos + 104, 98 recusas, 29/31) já são os
+  finais e não mudaram.
+
+<!-- triaged: 6ac4634 -->

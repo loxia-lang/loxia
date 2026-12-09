@@ -679,6 +679,50 @@ def test_emit_c_default_de_interface_le_global_de_topo(tmp_path: Path, toolchain
 
 
 @pytest.mark.backend
+def test_emit_c_uniao_de_instancias_ponteiro_dinamico(tmp_path: Path, toolchain: None) -> None:
+    """União nominal vira ponteiro dinâmico e pode ser comparada/coagida para interface (#462)."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "interface I { fn n() -> Int }\n"
+        "class A implements I { fn n() -> Int { return 1 } }\n"
+        "class B implements I { fn n() -> Int { return 2 } }\n"
+        "fn f(p: Bool) -> I {\n"
+        "  val x = A() if p else B()\n"
+        "  val y: I = x\n"
+        "  val xo: A | B | Nil = x\n"
+        "  val yo: I? = y\n"
+        "  print(x == y)\n"
+        "  print(xo == yo)\n"
+        "  print(xo == y)\n"
+        "  print(x == yo)\n"
+        "  print(x is I)\n"
+        "  return x as I\n"
+        "}\n"
+        "print(f(true).n())\n"
+        "print(f(false).n())\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
 def test_emit_c_chamada_indireta_com_default_nao_emite_chamada_curta(
     tmp_path: Path, toolchain: None
 ) -> None:

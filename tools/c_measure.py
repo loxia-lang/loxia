@@ -37,6 +37,27 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5g":
+        return (
+            "S5g medido: união de instâncias no emissor C (primeira metade da #462). "
+            "`UnionTy` cujos membros não-nil são todos `instance`/`interface` vira o "
+            'ponteiro de instância dinâmico `instanceType("")` '
+            "(`void *`); "
+            "com `nil` na união o zero é `NULL` (`optionalType`), e a coerção "
+            "instância/interface→ponteiro dinâmico é o mesmo ponteiro, sem box. O dispatch "
+            "de método só volta a existir depois da coerção para uma interface (tipo "
+            "apagado), então `A() if p else B()` retornando interface emite; uniões mistas "
+            "(nominal+escalar/container), uniões de objetos de classe e dispatch direto "
+            "no ponteiro continuam `E4001`; `is`/`as` para classe/interface concreta usam "
+            "o matcher do runtime (`as (A | B)` é E3013 do checker). `interfaces.lx` (144:10) passa a emitir "
+            "idêntico ao tree nos três canais e sai da tabela de bloqueados; `user_iterator.lx` "
+            "(34:1) segue `E4001` (segunda metade da #462, `for-in` de iterável de usuário). "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     if slice_name == "S5f":
         return (
             "S5f medido: família #388 no emissor C. `var x: Int` sem inicializador vira "

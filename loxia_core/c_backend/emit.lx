@@ -1636,6 +1636,14 @@ fn coerce(
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
+  # União de instâncias/interface é um ponteiro dinâmico (`instanceType("")`): o
+  # layout só volta a existir após a coerção para uma interface ou um `is`/`as`.
+  if target.kind == "instance" and
+    target.nominal == "" and
+    (value.ty.kind == "instance" or value.ty.kind == "interface") and
+    (target.optional or not value.ty.optional) {
+    return CValue(target, value.text, false, value.function)
+  }
   # Interface é tipo apagado (ADR-0080/0146): o checker só permite instância de classe
   # que implementa, então a conversão é o mesmo ponteiro, sem box/wrapper.
   if target.kind == "interface" and not target.optional and value.ty.kind == "instance" {
@@ -7126,6 +7134,13 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
   if isNumeric(left.ty) and isNumeric(right.ty) {
     return "(${toFloat(left)} == ${toFloat(right)})"
   }
+  # Instância, interface e classe são o mesmo ponteiro nominal: a igualdade é
+  # identidade, inclusive entre o ponteiro dinâmico de uma união e uma interface.
+  val leftNominal = leftKind == "instance" or leftKind == "interface" or leftKind == "class"
+  val rightNominal = rightKind == "instance" or rightKind == "interface" or rightKind == "class"
+  if leftNominal and rightNominal {
+    return "(${left.text} == ${right.text})"
+  }
   return "( (void)(${left.text}), (void)(${right.text}), false )"
 }
 
@@ -7155,9 +7170,17 @@ fn nilEqualityText(left: CValue, right: CValue) -> String {
   return "(${other.text}).present == 0"
 }
 
+fn sameNominalPointer(left: CType, right: CType) -> Bool {
+  val leftKind = left.kind == "instance" or left.kind == "interface"
+  val rightKind = right.kind == "instance" or right.kind == "interface"
+  return leftKind and rightKind
+}
+
 fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   if both {
-    if left.ty.kind != right.ty.kind and not (isNumeric(left.ty) and isNumeric(right.ty)) {
+    if left.ty.kind != right.ty.kind and
+      not sameNominalPointer(left.ty, right.ty) and
+      not (isNumeric(left.ty) and isNumeric(right.ty)) {
       return "( (void)(${left.text}), (void)(${right.text}), false )"
     }
     if left.ty.kind == "fn" {
@@ -7181,7 +7204,9 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
     optional = left
     plain = right
   }
-  if optional.ty.kind != plain.ty.kind and not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
+  if optional.ty.kind != plain.ty.kind and
+    not sameNominalPointer(optional.ty, plain.ty) and
+    not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
     return "( (void)(${optional.text}), (void)(${plain.text}), false )"
   }
   if optional.ty.kind == "fn" {
