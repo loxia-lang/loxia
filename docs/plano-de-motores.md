@@ -139,10 +139,10 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | S5a | classes núcleo: campos, `init`, métodos/vtable, `this`, valor de classe, bound method | 27 construtos; 292/436 idênticos = 188 emitidos + 104 front-end; 0 divergências | entregue (PR [#449](https://github.com/loxia-lang/loxia/pull/449), [#443](https://github.com/loxia-lang/loxia/issues/443)) |
 | S5b | herança, `super`, classes locais | 27 construtos; 309/436 idênticos = 205 emitidos + 104 front-end; 0 divergências | entregue (PR [#450](https://github.com/loxia-lang/loxia/pull/450), [#444](https://github.com/loxia-lang/loxia/issues/444)) |
 | S5c | enums, `Result`/`BytesError`, `match` de variante | 28 construtos; 322/436 idênticos = 218 emitidos + 104 front-end; 0 divergências | entregue (PR [#451](https://github.com/loxia-lang/loxia/pull/451), [#445](https://github.com/loxia-lang/loxia/issues/445)) |
-| S5d | interfaces (itab, defaults, `is`/`as` `J<id>`) | 29 construtos; 330/436 idênticos = 226 emitidos + 104 front-end; 0 divergências | PR aberto, sem automerge ([#446](https://github.com/loxia-lang/loxia/issues/446)) |
-| S5e | classes genéricas monomorfizadas | casos genéricos emitidos; sem marcador novo | a abrir ([#447](https://github.com/loxia-lang/loxia/issues/447), bloqueada por S5a/S5b/S5d) |
-| S5f | família `#388` (slot tipado que começa `nil`, redeclaração global) | casos `#388` emitidos ou recusa declarada | a abrir ([#448](https://github.com/loxia-lang/loxia/issues/448), bloqueada pela S5a) |
-| S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir |
+| S5d | interfaces (itab, defaults, `is`/`as` `J<id>`) | 29 construtos; 330/436 idênticos = 226 emitidos + 104 front-end; 0 divergências | entregue (PR [#454](https://github.com/loxia-lang/loxia/pull/454), [#446](https://github.com/loxia-lang/loxia/issues/446)) |
+| S5e | classes genéricas monomorfizadas | casos genéricos emitidos; sem marcador novo | entregue (PR [#458](https://github.com/loxia-lang/loxia/pull/458), [#447](https://github.com/loxia-lang/loxia/issues/447)) |
+| S5f | família `#388` (slot tipado que começa `nil`, redeclaração global) | casos `#388` emitidos ou recusa declarada | entregue (PR [#461](https://github.com/loxia-lang/loxia/pull/461), [#448](https://github.com/loxia-lang/loxia/issues/448)) |
+| S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir ([#463](https://github.com/loxia-lang/loxia/issues/463)) |
 | S7 | runtime, GC, `lox_keep`, host calls | coleta forçada verde; 64 MiB; 10 k chamadas | a abrir |
 | S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | a abrir |
 | S9 | G1–G4 | 393/393, G2, G3 default, G4 docs/freeze | a abrir |
