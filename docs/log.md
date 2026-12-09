@@ -2849,5 +2849,8 @@ Intervalo: `6ac4634..HEAD` (S5g, #462).
   `make c-measure`, não pelo `regen`.
 - `docs/tech/thir.md`, `docs/spec/semantica.md` — **no-change**: o THIR/payload e a
   semântica do tree não mudaram; a representação é do emissor C.
+- `docs/tech/f4-emissor.md` — **no-change (follow-up)**: o commit de medição `fe764cf`
+  atualizou `tests/c_backend/{coverage,manifest}.json`; os números da página (341/439 =
+  237 emitidos + 104, 98 recusas, 29/31) já são os medidos e não mudaram.
 
 <!-- triaged: 6ac4634 -->
