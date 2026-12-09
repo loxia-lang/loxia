@@ -382,6 +382,22 @@
       "constructs_total": 31,
       "corpus_hash": "07f461095cb4380a54ecf1fa3d54359201df6bf9283c0c2f02708a5f688e32c7",
       "notes": "S5f medido: família #388 no emissor C. `var x: Int` sem inicializador vira um slot `Any` com a flag `uninitializedAny`, fiel ao `uninitialized_any` do lowering Python: `print`/`==`/truthiness/interpolação/`match` literal e atribuição seguem dinâmicos, enquanto a leitura em posição tipada continua `E4001` declarada (`global_redeclare_typed_use` e `errors/any_slot_*`), sem reabrir a decisão conservadora da #403/#413. A redeclaração global reusa o mesmo `CGlobal` (o interpretador tem binding único): função, lambda e método já emitidos leem o valor novo, e slot novo só existe onde o escopo cria outro binding. `var g: Int; var g: Int` reseta o slot `Any` para nil; `var x = 1; var x = 2` reusa o slot `Int`; trocar a representação de um global já tocado por código emitido continua `E4001`, mas sem toque o slot novo é seguro e `global_redeclare_retype` segue emitindo; `match` de variante sobre o nil do slot `Any` (`any_slot_match_enum`) continua `E4001` declarado. O caso novo `global_redeclare_visible` policia a visibilidade da redeclaração por função/lambda/método emitidos antes dela (a divergência latente da issue). Medição: 340/439 idênticos = 236 emitidos + 104 de front-end, 99 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S5f",
+      "measured": true,
+      "commit": "e4bdf92",
+      "cases_total": 439,
+      "cases_identical": 340,
+      "cases_emitted": 236,
+      "front_end": 104,
+      "refusals": 99,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "07f461095cb4380a54ecf1fa3d54359201df6bf9283c0c2f02708a5f688e32c7",
+      "notes": "S5f medido: família #388 no emissor C. `var x: Int` sem inicializador vira um slot `Any` com a flag `uninitializedAny`, fiel ao `uninitialized_any` do lowering Python: `print`/`==`/truthiness/interpolação/`match` literal e atribuição seguem dinâmicos, enquanto a leitura em posição tipada continua `E4001` declarada (`global_redeclare_typed_use` e `errors/any_slot_*`), sem reabrir a decisão conservadora da #403/#413. A redeclaração global reusa o mesmo `CGlobal` (o interpretador tem binding único): função, lambda e método já emitidos leem o valor novo, e slot novo só existe onde o escopo cria outro binding. `var g: Int; var g: Int` reseta o slot `Any` para nil; `var x = 1; var x = 2` reusa o slot `Int`; trocar a representação de um global já tocado por código emitido continua `E4001`, mas sem toque o slot novo é seguro e `global_redeclare_retype` segue emitindo; `match` de variante sobre o nil do slot `Any` (`any_slot_match_enum`) continua `E4001` declarado. O caso novo `global_redeclare_visible` policia a visibilidade da redeclaração por função/lambda/método emitidos antes dela (a divergência latente da issue). Medição: 340/439 idênticos = 236 emitidos + 104 de front-end, 99 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
     }
   ]
 }
