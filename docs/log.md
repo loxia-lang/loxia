@@ -2818,5 +2818,11 @@ Intervalo: `3353e1e..HEAD` (S5f, #448).
 - `docs/tech/thir.md` — **no-change**: o payload/schema THIR v1 não mudou; o
   `tests/thir/manifest.json` só ganhou a entrada do caso novo
   (`global_redeclare_visible`), e a página descreve a forma/serialização, não a contagem.
+- `docs/tech/f4-emissor.md` — **no-change (follow-up)**: o commit `c879d12` só formata
+  `emit.lx`; o C gerado e o comportamento observável são idênticos, então a página
+  continua verdadeira.
+- `docs/tech/thir.md` — **no-change (follow-up)**: depois da triagem acima, o
+  `tests/thir/manifest.json` só voltou a mudar pelo commit de medição/formatação; o
+  schema/payload THIR v1 segue o mesmo.
 
 <!-- triaged: 3353e1e -->
