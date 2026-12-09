@@ -37,6 +37,28 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S5f":
+        return (
+            "S5f medido: família #388 no emissor C. `var x: Int` sem inicializador vira "
+            "um slot `Any` com a flag `uninitializedAny`, fiel ao `uninitialized_any` do "
+            "lowering Python: `print`/`==`/truthiness/interpolação/`match` literal e "
+            "atribuição seguem dinâmicos, enquanto a leitura em posição tipada continua "
+            "`E4001` declarada (`global_redeclare_typed_use` e `errors/any_slot_*`), sem "
+            "reabrir a decisão conservadora da #403/#413. A redeclaração global reusa o "
+            "mesmo `CGlobal` (o interpretador tem binding único): função, lambda e método "
+            "já emitidos leem o valor novo, e slot novo só existe onde o escopo cria "
+            "outro binding. `var g: Int; var g: Int` reseta o slot `Any` para nil; "
+            "`var x = 1; var x = 2` reusa o slot `Int`; trocar a representação "
+            "(`global_redeclare_retype`) e `match` de variante sobre o nil do slot `Any` "
+            "(`any_slot_match_enum`) continuam `E4001` declarados. O caso novo "
+            "`global_redeclare_visible` policia a visibilidade da redeclaração por "
+            "função/lambda/método emitidos antes dela (a divergência latente da issue). "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     if slice_name == "S5e":
         return (
             "S5e medido: classes genéricas monomorfizadas por instância. "
