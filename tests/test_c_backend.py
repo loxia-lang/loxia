@@ -594,19 +594,28 @@ def test_emit_c_math_clamp_low_maior_que_high_bate_com_tree(
 
 
 @pytest.mark.backend
-def test_emit_c_var_tipado_sem_inicializador_e_lacuna_declarada(
-    tmp_path: Path, toolchain: None
-) -> None:
-    """`var x: Int` guarda nil no tree; o C não tem representação (#388), recusa explícita."""
+def test_emit_c_var_tipado_sem_inicializador_comeca_nil(tmp_path: Path, toolchain: None) -> None:
+    """`var x: Int` começa nil: o slot `Any` imprime nil e aceita o valor depois (#388)."""
     program = tmp_path / "prog.lx"
-    program.write_text("var x: Int\nprint(x)\n", encoding="utf-8")
+    program.write_text("var x: Int\nprint(x)\nx = 1\nprint(x)\n", encoding="utf-8")
 
     result = _cli("build", "--emit=c", str(program))
 
-    assert result.returncode == 65
-    assert result.stdout == ""
-    assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:1:1:" in result.stderr
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
 
 
 @pytest.mark.backend
