@@ -29,8 +29,9 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   boxeado. Trocar a representação de um global já tocado por código emitido continua
   `E4001`; sem toque, o slot novo é seguro e `global_redeclare_retype` segue emitindo.
   `match` de variante sobre o nil de um slot `Any` (`any_slot_match_enum`) continua
-  `E4001` declarado. Caso novo `global_redeclare_visible` policia a visibilidade da
-  redeclaração. Medição: **340/439 idênticos = 236 emitidos (232 dos 314 diferenciais +
+  `E4001` declarado. `var` de topo são pré-declarados antes dos defaults de interface,
+  então um default que lê um global compila e bate com o tree (#459). Caso novo
+  `global_redeclare_visible` policia a visibilidade da redeclaração. Medição: **340/439 idênticos = 236 emitidos (232 dos 314 diferenciais +
   2 `PENDING` + 2 de erro de compilação) + 104 de front-end**, 99 recusas, **29/31**, 0
   divergências. Sem THIR v2, sem ABI nova, sem sintaxe nova.
 

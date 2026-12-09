@@ -2803,7 +2803,8 @@ Intervalo: `3353e1e..HEAD` (S5f, #448).
   (local reexecutado), cópia da flag em `var b = a` e redeclaração global que reusa o
   `CGlobal`,
   recusas mantidas (`global_redeclare_typed_use`, `local_any_slot_*`,
-  `errors/any_slot_*`, `any_slot_match_enum`), tabela de bloqueados e medição
+  `errors/any_slot_*`, `any_slot_match_enum`), tabela de bloqueados, pré-declaração dos
+  `var` de topo antes dos defaults de interface (#459) e medição
   340/439 = 236 emitidos + 104 front-end, 29/31; `global_redeclare_retype` segue
   emitindo (a troca de representação só recusa se o slot antigo já foi tocado).
 - `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md` —

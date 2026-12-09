@@ -640,7 +640,10 @@ exatamente o que esta decisão preserva.
      cria outro binding (local) o slot novo continua. Trocar a representação de um global
      já tocado por código emitido é `E4001` declarado; se nada o leu/escreveu/capturou, o
      slot novo é invisível para o código antigo e bate com o tree (`var x = 1; var x = 2.5`,
-     `global_redeclare_retype`, segue emitindo).
+     `global_redeclare_retype`, segue emitindo). Os `var` de topo são pré-declarados
+     antes dos defaults de interface: um default que lê um global encontra o slot e o
+     valor é gravado na ordem das statements (antes o caminho caía em `E4002` interno,
+     #459).
   3. **Recusas mantidas.** `global_redeclare_typed_use`, `local_any_slot_*` e
      `errors/any_slot_{len,index,index_set,method,for}` seguem `E4001` (leitura/operação
      tipada do slot que começou nil; #403/#413, sem reabrir a decisão pós-freeze).

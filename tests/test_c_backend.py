@@ -644,6 +644,41 @@ def test_emit_c_redeclaracao_val_bloqueia_atribuicao(tmp_path: Path, toolchain: 
 
 
 @pytest.mark.backend
+def test_emit_c_default_de_interface_le_global_de_topo(tmp_path: Path, toolchain: None) -> None:
+    """O default de interface lê um `var` de topo: o slot é pré-declarado (#459)."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "var g = 1\n"
+        "interface I {\n"
+        "  fn show() -> Nil {\n"
+        "    print(g)\n"
+        "  }\n"
+        "}\n"
+        "class C implements I {}\n"
+        "C().show()\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
 def test_emit_c_chamada_indireta_com_default_nao_emite_chamada_curta(
     tmp_path: Path, toolchain: None
 ) -> None:

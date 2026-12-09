@@ -113,7 +113,9 @@ to compile.
   typed read of that slot is the declared `E4001` (#388/#403/#413). The declaration
   site stores the type zero, so a local `var x: T` re-executed in a loop/block starts
   `nil` again; `var b = a` copies the transient `Any` (and its flag) of an
-  uninitialized source. A global
+  uninitialized source. Top-level `var` slots are pre-declared before the interface
+  defaults, so a default body that reads a global finds the slot instead of the old
+  internal `E4002` (#459); the value is still stored in source order. A global
   redeclaration reuses the same `CGlobal` because the tree has a single binding: code
   already emitted (function, lambda, method) reads the new value; `var g: Int; var g: Int`
   resets the slot to `nil`, and a typed slot built from an initializer (`var x = 1`)
