@@ -423,6 +423,10 @@ class EmitState {
   # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
   # módulo: um `DeclId` é único e um global é visível de qualquer função.
   val slotFunctions: Map[Int, Any]
+  # `DeclId` já lido/escrito/capturado por código emitido. Uma redeclaração global que
+  # troca a representação só pode alocar um slot novo se o antigo nunca foi tocado (o
+  # tree tem binding único; código emitido continuaria lendo o slot antigo). #388.
+  val touchedSlots: Map[Int, Bool]
   # Classes de topo por nome (S5a) e por `DeclId` (classe local também). `nominalIds` é
   # o mapa `C:Nome`/`E:Nome`/`J:Nome` -> id determinístico usado no texto de `is`/`as`.
   val classes: Map[String, Any]
@@ -507,6 +511,7 @@ class EmitState {
     this.used = {}
     this.localNames = []
     this.slotFunctions = {}
+    this.touchedSlots = {}
     this.classes = {}
     this.classByDecl = {}
     this.genericClassNodes = {}
@@ -4180,6 +4185,7 @@ fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
       if not slot.cell {
         internal(state.diagnostics, "captured variable is not boxed")
       }
+      state.touchedSlots[intField(field(capture, "decl"))] = true
       markUsed(state, slot)
       emitLine(state, "((void **)${env})[${index}] = ${slot.name};")
       index = index + 1
@@ -5703,6 +5709,7 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     # emissor reusa o mesmo `CGlobal` e só troca o valor. Criar um slot novo deixaria
     # essas leituras no valor antigo (divergência de I1). Um `val` anterior é R1009 no
     # site do nome, como no tree.
+    val wasTouched = state.touchedSlots.has(id)
     val existing = slotOf(state, id)
     if not existing.mutable {
       poisonAt(
@@ -5714,34 +5721,58 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
       return
     }
     if isGlobal {
-      if initializer == nil {
-        if existing.ty.isAny {
+      if existing.ty.isAny {
+        if initializer == nil {
           # O tree sobrescreve o binding com `nil`; o slot `Any` já está no zero.
           emitLine(state, slotStore(existing, existing.ty.zero))
           setSlotFunction(state, id, nil)
           return
         }
-        refuse(state.diagnostics, stmt)
-        return
-      }
-      val value = emitExpr(initializer, state)
-      if existing.ty.isAny {
         # Slot dinâmico (nome anotado sem inicializador ou `Any` explícito): qualquer
         # valor cabe boxeado, e as leituras já emitidas continuam dinâmicas.
+        val value = emitExpr(initializer, state)
         val boxed = coerce(value, existing.ty, stmt, state, false)
         emitLine(state, slotStore(existing, boxed.text))
         setSlotFunction(state, id, boxed.function)
         return
       }
+      if initializer == nil {
+        if wasTouched or existing.cell or state.touchedSlots.has(id) {
+          # `var g = 5; var g: Int` trocaria a representação do binding; só é seguro
+          # quando nada emitido leu/escreveu/capturou o slot antigo.
+          refuse(state.diagnostics, stmt)
+          return
+        }
+        declareSlot(state, anyType(), id, declMutable(decl), true, false, true)
+        setSlotFunction(state, id, nil)
+        return
+      }
+      val value = emitExpr(initializer, state)
       if existing.ty.sameAs(target) {
         val stored = coerce(value, existing.ty, stmt, state, false)
         emitLine(state, slotStore(existing, stored.text))
         setSlotFunction(state, id, stored.function)
         return
       }
-      # Trocar a representação de um slot já lido por código emitido é a lacuna
-      # declarada (#388), nunca um `.c` que diverge.
-      refuse(state.diagnostics, stmt)
+      if wasTouched or existing.cell or state.touchedSlots.has(id) {
+        # Trocar a representação de um slot já tocado por código emitido é a lacuna
+        # declarada (#388), nunca um `.c` que diverge. Sem toque, o slot novo é
+        # invisível para o código antigo e bate com o tree (`var x = 1; var x = 2.5`).
+        refuse(state.diagnostics, stmt)
+        return
+      }
+      val fresh = declareSlot(
+        state,
+        target,
+        id,
+        declMutable(decl),
+        true,
+        false,
+        uninitializedAny,
+      )
+      val stored = coerce(value, target, stmt, state, false)
+      emitLine(state, slotStore(fresh, stored.text))
+      setSlotFunction(state, id, stored.function)
       return
     }
     if initializer == nil {
@@ -6583,6 +6614,7 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
     internal(state.diagnostics, "use of an undeclared slot")
   }
   val slot = slotOf(state, id)
+  state.touchedSlots[id] = true
   markUsed(state, slot)
   if slot.uninitializedAny {
     # `var x: Int` começou `nil`: toda leitura é dinâmica (`Any`), como o
@@ -6673,6 +6705,7 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val slot = slotOf(state, id)
+  state.touchedSlots[id] = true
   if not slot.mutable {
     # Atribuição a `val` é R1009 no site do nome, igual ao tree.
     poisonAt(

@@ -2793,3 +2793,30 @@ Intervalo: `68ff3a2..HEAD` (F4 e lowering nativo, sem mudança de semântica).
   e a página descreve a forma/serialização, não a contagem.
 
 <!-- triaged: 1d92b7e -->
+
+## 2026-12-09 — S5f: slot tipado que começa nil e redeclaração global
+
+Intervalo: `3353e1e..HEAD` (S5f, #448).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S5f, representação do slot tipado sem
+  inicializador (`Any` + `uninitializedAny`), redeclaração global que reusa o `CGlobal`,
+  recusas mantidas (`global_redeclare_typed_use`, `local_any_slot_*`,
+  `errors/any_slot_*`, `any_slot_match_enum`), tabela de bloqueados e medição
+  340/439 = 236 emitidos + 104 front-end, 29/31; `global_redeclare_retype` segue
+  emitindo (a troca de representação só recusa se o slot antigo já foi tocado).
+- `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md` —
+  **updated**: emenda/entrada da S5f, medição, recusas declaradas e status do PR; S5e
+  marcada como merged (#458).
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json` —
+  **updated (gerado)**: o corpus cresceu para 439 com `global_redeclare_visible` (314
+  diferenciais).
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `tests/test_ast_schema.py` — **updated**: snapshots/contagem do corpus regenerados por
+  `make regen` para o caso novo.
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset F4 e o fixture de 29
+  construtos citam S5f.
+- `docs/tech/thir.md` — **no-change**: o payload/schema THIR v1 não mudou; o
+  `tests/thir/manifest.json` só ganhou a entrada do caso novo
+  (`global_redeclare_visible`), e a página descreve a forma/serialização, não a contagem.
+
+<!-- triaged: 3353e1e -->

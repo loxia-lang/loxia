@@ -334,6 +334,22 @@
       "constructs_total": 31,
       "corpus_hash": "170cc3763233f98c6cf050844c802c7408088a041e68eff3670e118fb7ec4dea",
       "notes": "S5e medido: classes genéricas monomorfizadas por instância. `TModule.instances` é a fonte (mais o `TCall.class_instance`/`storage_ty` já substituído, nunca re-inferência — I4); cada `(Classe, tipos)` ganha uma chave lógica determinística (`Classe$tipo$tipo`, sem `$` nos textos de tipo) e um id determinístico, e os símbolos C usam o id (`LoxInst<id>`, `ctor<id>`, `m<id>_...`, getter `gdesc<id>`), então não existe colisão de sanitização. O layout é por instância: campos/métodos/`init`/vtable/ctor montados com a substituição dos parâmetros de tipo ativa, e `Box[Int]`/`Box[String]` não compartilham struct. A declaração `TClassDecl` genérica é no-op (como enum/interface) e o descritor é construído por um getter idempotente (`gdesc<id>`, global `gcls<id>`) na primeira construção, independente da ordem de execução do `main`; a worklist drena até estabilizar (um método que instancia outra classe genérica registra a nova chave). `Box[Box[Int]]`, `Pair[Box[Int], String]`, `No[T]` autorreferente, `Range`/`Any` como argumento e `class G[T] implements I` (itab por instância) passam a emitir. Orçamento do ADR-0063 (256 instâncias, profundidade 8, chave <= 1024 bytes) com `E4001` no site do template; classe genérica local, `init`/método genérico, tipo ainda variável no ponto de construção e a classe genérica como valor (`val c = Box`) continuam `E4001` declarados. `local_generic_class.lx` segue `PENDING` (4:3); `interfaces.lx` passa da classe genérica (63:1) e para no condicional de união de classes retornando interface (144:10), que não é S5e; `user_iterator.lx` continua no `for-in` de usuário (34:1). A auditoria do converge corrigiu formas check-limpas: uma classe genérica herdando de uma base **não-genérica** (`class Box[T](Base)`) passou a incluir o prefixo/vtable/`super`/itab da base no emissor C e no lowering Python (#457; antes a base era descartada e o programa divergia em runtime); o payload de enum com classe genérica (`enumPayloadType` agora aplica `aliasGenericClassType`) deixou de recusar `match` em `Maybe[Box[Int]]`/`Result[Box[Int], _]`; e `coerce` aceita `void -> Nil` no resultado descartado de um `match` com braço `print(...)` (#456). Os dois casos novos (`match_statement_void`, `generic_class_inherit`) entram no corpus (438). Sem marcador novo: 29/31. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 104 casos de front-end que falham antes do compilador. S5e adicionou generic_class, any_field_layout, match_statement_void e generic_class_inherit à cobertura (dois casos novos no corpus)."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S5f",
+      "measured": true,
+      "commit": "872df96",
+      "cases_total": 439,
+      "cases_identical": 339,
+      "cases_emitted": 235,
+      "front_end": 104,
+      "refusals": 100,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "657af63b4fb4bbd5a9ce76c9625a3149f3b55a20c1aea6f5cbd388dd4f3f28d4",
+      "notes": "S5f medido: família #388 no emissor C. `var x: Int` sem inicializador vira um slot `Any` com a flag `uninitializedAny`, fiel ao `uninitialized_any` do lowering Python: `print`/`==`/truthiness/interpolação/`match` literal e atribuição seguem dinâmicos, enquanto a leitura em posição tipada continua `E4001` declarada (`global_redeclare_typed_use` e `errors/any_slot_*`), sem reabrir a decisão conservadora da #403/#413. A redeclaração global reusa o mesmo `CGlobal` (o interpretador tem binding único): função, lambda e método já emitidos leem o valor novo, e slot novo só existe onde o escopo cria outro binding. `var g: Int; var g: Int` reseta o slot `Any` para nil; `var x = 1; var x = 2` reusa o slot `Int`; trocar a representação (`global_redeclare_retype`) e `match` de variante sobre o nil do slot `Any` (`any_slot_match_enum`) continuam `E4001` declarados. O caso novo `global_redeclare_visible` policia a visibilidade da redeclaração por função/lambda/método emitidos antes dela (a divergência latente da issue). Medição: 339/439 idênticos = 235 emitidos + 104 de front-end, 100 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
     }
   ]
 }

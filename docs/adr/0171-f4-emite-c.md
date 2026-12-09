@@ -618,6 +618,43 @@ exatamente o que esta decisão preserva.
      (antes e depois das correções do converge e a final com os casos #456/#457), todas
      monotônicas; os manifestos de digest voltaram a ser medidos no corpus de 438.
 
+- **2026-12-09 — S5f: slot tipado que começa `nil` e redeclaração global.** A S5f
+  ([#448](https://github.com/loxia-lang/loxia/issues/448)) é a sexta e última parte da S5
+  ([#441](https://github.com/loxia-lang/loxia/issues/441)), depois de S5a–S5e, e mantém
+  **29/31** (sem marcador novo). Decisões:
+  1. **Slot sem inicializador.** `var x: T` sem inicializador (T não-opcional e não-`fn`)
+     vira um slot `Any` com a flag `uninitializedAny` no `Slot`/`CValue`, a mesma
+     `uninitialized_any` do lowering Python congelado (#388, #403/#413). O zero do
+     `LoxValue` é o nil; `print`/`==`/truthiness/interpolação/`match` literal/atribuição
+     são dinâmicos e `a = 1` boxa no mesmo slot. A flag viaja pela captura (o slot do
+     corpo é reconstruído da célula) e `var b = a` a copia. `coerce` recusa a leitura em
+     posição tipada com `E4001` no site, como a referência: o tree deixa o nil fluir para
+     argumento/retorno tipado e o binário não representa isso.
+  2. **Redeclaração global.** O interpretador tem **um** binding por nome global, então o
+     emissor reusa o mesmo `CGlobal` em vez de criar outro: código já emitido (função,
+     lambda, método) lê o slot antigo e um slot novo divergiria (I1). `var g: Int; var
+     g: Int` reseta o slot `Any` para nil; `var x = 1; var x = 2` reusa o slot `Int`; um
+     slot `Any` existente recebe o valor boxeado (`var g: Int; var g = 5`). Onde o escopo
+     cria outro binding (local) o slot novo continua. Trocar a representação de um global
+     já tocado por código emitido é `E4001` declarado; se nada o leu/escreveu/capturou, o
+     slot novo é invisível para o código antigo e bate com o tree (`var x = 1; var x = 2.5`,
+     `global_redeclare_retype`, segue emitindo).
+  3. **Recusas mantidas.** `global_redeclare_typed_use`, `local_any_slot_*` e
+     `errors/any_slot_{len,index,index_set,method,for}` seguem `E4001` (leitura/operação
+     tipada do slot que começou nil; #403/#413, sem reabrir a decisão pós-freeze).
+     `any_slot_match_enum` continua `E4001`: o tree panicaria `R1014` no `match` de
+     variante sobre o nil e o emissor não tem essa checagem dinâmica; o braço wildcard
+     silencioso seria divergência. Sem THIR v2 (a anotação, o `Decl` compartilhado e o
+     `storage_ty` já chegam no payload v1), sem ABI nova, sem sintaxe nova.
+  4. **Medição.** **340/439 idênticos = 236 emitidos (232 dos 314 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 99 recusas, **29/31**, 0
+     divergências. A S5f adicionou 6 emitidos: `var_uninitialized_int`,
+     `local_var_uninitialized_int`, `global_redeclare_annotation`,
+     `global_redeclare_no_init`, `any_slot_match_literal` e o caso novo
+     `global_redeclare_visible` (visibilidade da redeclaração por função/lambda/método
+     emitidos antes dela); `global_redeclare_any_chain` já emitia e
+     `global_redeclare_any` segue `PENDING` pelo backend nativo.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.
