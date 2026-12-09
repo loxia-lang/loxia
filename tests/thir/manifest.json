@@ -181,7 +181,7 @@
     "tests/cases/match_arm_local.lx": "edf59197a09a1176873725eceddf3f30d3cbe0252d04439de20a9cb34138e3f3",
     "tests/cases/match_capture.lx": "becf6342a697ac5e7e11b47a4d340c9f96d4145c8b7f08988ac406286cc2df8b",
     "tests/cases/match_literals.lx": "5c5e1a19300cb426b67a0954b727bb60a87c493ab62aa871f1938e524202b003",
-    "tests/cases/match_statement_void.lx": "671d1f15b338b67525f7f075b882c352330956dc0a716d39f475d7f728efaad2",
+    "tests/cases/match_statement_void.lx": "210147116d0cc2a32852ab7f12c17fd011e75b68b1258dbac2895170c0801d3d",
     "tests/cases/math_optional.lx": "31f61b81d782264326cb86181263556a0efb8da88421d6345776c7b75d9973da",
     "tests/cases/method_fn_keyword.lx": "26ae137e631b27724459a99abc03e381376ba966224a74985c90b70244cd29ba",
     "tests/cases/multiline_strings.lx": "98b4ee377e1a193effe2e648f5253e088cbb0db73c0a5f4a0acaf11a049532ee",

@@ -314,7 +314,7 @@
     "tests/cases/match_arm_local.lx": "3c3be8c1f267f7c7488a0466356e93fc55ccaf8eced313bf83818f6942536876",
     "tests/cases/match_capture.lx": "e3c26c8ab0cbc2771b1c3949325ef9706e345a21299c1e1e850b5ef76a89d305",
     "tests/cases/match_literals.lx": "8c71c27c62ff09711950c8c5a90508f038175b444121158f731c3c7280e08863",
-    "tests/cases/match_statement_void.lx": "e7cfae3902c4638cc9fdeb792db68176511434e968163ab42172a4beac28a67c",
+    "tests/cases/match_statement_void.lx": "ec2cc21ea98a259c8d80a351c2e956e8d65da0c747bda379e40df0d453eb0824",
     "tests/cases/math_optional.lx": "25ce100969fc603b2424183d6100b29631fd53a629014832a7b65b33ad15590f",
     "tests/cases/method_fn_keyword.lx": "fc0c28c9a39c13a98407c16e70c539ece7de39283f5a8dfbd9ddea4a24995623",
     "tests/cases/multiline_strings.lx": "e1a85e212b8fb34081d9e7c31b0b689ceade4288e8610308c35f994fb5e4929d",
