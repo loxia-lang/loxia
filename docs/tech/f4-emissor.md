@@ -405,16 +405,18 @@ Measured on 2026-12-09 (`make c-measure SLICE=S5e`, ledger S5e):
 
 | Cases | Count |
 | --- | --- |
-| total | 436 |
-| identical (three channels) | 332 = **228 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| total | 438 |
+| identical (three channels) | 334 = **230 emitted** + 104 front-end (check/syntax fail before the compiler) |
 | refusals (`E4001`) | 104 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **228 emitted** cases: **224 of the 311 differential cases
-(72.0%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`228/436 = 52.3%` of the whole corpus). S5e added **2 emitted cases** over S5d:
-`generic_class` and `any_field_layout`. `bytes_result` stays
+The emitter coverage is the **230 emitted** cases: **226 of the 313 differential cases
+(72.2%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`230/438 = 52.5%` of the whole corpus). S5e added `generic_class` and
+`any_field_layout`, plus the two new cases `match_statement_void` (a discarded `match`
+with a void arm, #456) and `generic_class_inherit` (a generic class inheriting a plain
+base, #457). `bytes_result` stays
 declared blocked by the built-in exception classes (`is Exception`, S6) and
 `any_slot_match_enum` by `var e: E` starting `nil` (#388, S5f); `interfaces.lx` now stops
 at the interface-typed conditional (144:10), and `user_iterator.lx` at the custom-iterable

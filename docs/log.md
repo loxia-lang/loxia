@@ -2762,20 +2762,28 @@ Intervalo: `80fe086..HEAD` (processo, não semântica).
 
 ## 2026-12-09 — S5e: classes genéricas monomorfizadas
 
-Intervalo: `68ff3a2..HEAD` (F4, sem mudança de semântica da linguagem).
+Intervalo: `68ff3a2..HEAD` (F4 e lowering nativo, sem mudança de semântica).
 
 - `docs/tech/f4-emissor.md` — **updated**: estado S5e, subset de classes genéricas (chave
   lógica/id determinísticos, símbolos C por id, layout por instância, getter idempotente do
   descritor, itab por instância, herança de base não-genérica, payload de enum com classe
   genérica, orçamento 256/8/1024 e recusas declaradas), casos bloqueados corrigidos
   (`local_generic_class` 4:3, `interfaces.lx` 144:10, `user_iterator.lx` 34:1) e medição
-  332/436 = 228 emitidos + 104 front-end, 29/31.
+  334/438 = 230 emitidos + 104 front-end, 29/31.
 - `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md` —
-  **updated**: emenda/entrada da S5e, medição e status do PR (S5d corrigido para merged).
+  **updated**: emenda/entrada da S5e, medição, herança de base não-genérica, payload de
+  enum, `void -> Nil` no `match` descartado (#456) e status do PR (S5d corrigido para
+  merged).
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md`, `loxia/_spec/index.json` —
+  **updated (gerado)**: o corpus cresceu para 438 com `match_statement_void` e
+  `generic_class_inherit` (l6 160 → 162; 311 → 313 diferenciais).
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `tests/test_ast_schema.py` — **updated**: snapshots/contagem do corpus regenerados por
+  `make regen` para os dois casos novos.
 - `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset F4 e o fixture de 29
   construtos citam S5e e as classes genéricas sem marcador novo.
-- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; o corpus de `tests/cases`
-  não mudou (436 casos, mesmo hash) e a S5e só muda o compilador F4, não a semântica.
+- `docs/spec/semantica.md` — **no-change**: `match` como statement já é documentado como
+  descarte do resultado; a correção é do emissor/`coerce`, não da especificação.
 - `docs/tech/control-ir.md` — **no-change**: `control_ir/` não foi tocado; as fatias S5a–S5e
   usam os construtores existentes no lowering Python congelado.
 - `docs/tech/python-coverage.md` — **no-change**: o #455 mudou alvos do F4 (`c-check`,
