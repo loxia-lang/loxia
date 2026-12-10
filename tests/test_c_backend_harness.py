@@ -114,7 +114,9 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
         assert built.returncode == 65, (name, built.stderr)
         assert "E4001" in built.stderr, (name, built.stderr)
 
-    for name in ("bytes/bytes_result.lx", "errors/any_slot_match_enum.lx"):
+    # `bytes/bytes_result.lx` saiu desta lista na S6b: `is Exception` sobre o enum
+    # `BytesError` mapeia para `C<900>` e o caso passou a emitir.
+    for name in ("errors/any_slot_match_enum.lx",):
         built = emit(ROOT / "tests" / "cases" / name)
         assert built.returncode == 65, (name, built.stderr)
         assert "E4001" in built.stderr, (name, built.stderr)
@@ -241,10 +243,15 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
 
     # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
     # `local_generic_class.lx` na classe genérica local (a referência também recusa).
+    # `super_exception_init.lx` e `exception_string/site.lx` param no `try` (S6c): as
+    # classes sintéticas já emitem, o `try`/`raise` ainda não.
     expected = {
         "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
         "entry_main_try.lx": ":3:3: error[E4001]",
+        "super_exception_init.lx": ":10:3: error[E4001]",
+        "exception_string.lx": ":8:1: error[E4001]",
+        "exception_site.lx": ":7:1: error[E4001]",
     }
     for name, site in expected.items():
         blocked = emit(ROOT / "tests" / "cases" / name)
@@ -420,11 +427,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S6a"
+    assert latest["slice"] == "S6b"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 29
-    assert "S6a" in latest["notes"]
+    assert "S6b" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

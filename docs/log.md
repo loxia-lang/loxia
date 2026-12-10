@@ -2903,3 +2903,72 @@ Intervalo: `45d2066..5ca6b3d` (converge da S6a).
   supersessão no ADR não muda o resumo executivo.
 
 <!-- triaged: 5ca6b3d -->
+
+## 2026-12-10 — S6b: classes sintéticas `Exception`/`RuntimeError` no emissor C (#467)
+
+Intervalo: `bb48289..HEAD` (S6b, parte 2/4 da #463).
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S6b, contrato das classes sintéticas
+  (ids 900/901, `message`/`site`, descritores base→derivada, ctor de 1 `String` sem
+  `lox_stack_enter`, `TVar` `BUILTIN` → slot e `C<900>`/`C<901>`), subset/coverage,
+  tabela de bloqueados (`bytes_result.lx` fora; `exception_*`/`try_*` seguem S6c) e
+  medição 346/439 = 242 emitidos + 104 front-end, 93 recusas, 29/31.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S6b (layout como contrato do
+  runtime, ctor sintético/aridade, `super.init` = `R1004`, medição); sem ABI/THIR v2.
+- `docs/decisoes.md` — **updated**: linha da S6b (classes sintéticas e medição).
+- `CHANGELOG.md` — **updated**: entrada F4/S6b sob "Mudado" (capacidade do emissor C).
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6b e harness
+  S2-S6b/fixture com as classes sintéticas.
+- `tools/c_measure.py`, `tests/test_c_backend_harness.py` — **updated**: nota da entrada
+  S6b no ledger, última fatia medida e `bytes_result` fora da lista de recusas
+  declaradas (`any_slot_match_enum` permanece).
+- `tests/test_c_backend.py` — **updated**: testes de unidade (layout/print/`is`/`as`/
+  `message`/`site`/igualdade, subclasse `E(Exception)`, `super.init` = `R1004` no site,
+  aridade `R1005` e `is Exception` falso para o enum `BytesError`).
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **updated**:
+  `make c-measure SLICE=S6b` no commit final de código `96c7bb1`; o manifesto cobre os
+  242 emitidos e `bytes_result.lx` é o caso novo.
+- `docs/spec/`, `docs/roadmap.md` — **no-change**: S6b é capacidade do emissor C, sem
+  sintaxe/THIR/ABI nem comportamento observável da linguagem; o fechamento documental da
+  fatia é o S6d (#469).
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou;
+  `bytes_result.lx` já estava em LEVELS e passa de recusa a emitido, o que o
+  ledger/manifesto registram.
+- `docs/tech/test-coverage.md` — **no-change**: nenhum caso golden/`features.toml` novo.
+- `docs/tech/thir.md`, `docs/tech/arquitetura.md` — **no-change**: o THIR/payload e o DAG
+  de `c_backend` não mudaram (nenhum módulo novo); `runtime/**` intocado.
+
+<!-- triaged: 10f286f -->
+
+## 2026-12-10 — S6b: correção do `.site` no topo e ids reservados (converge)
+
+Intervalo: `f7be947..HEAD` (fix do converge da S6b, #467).
+
+- `loxia_core/c_backend/emit.lx` — **updated**: construção sintética emitida no `main` C
+  grava `site = ""` (o tree não tem frame no topo), enquanto dentro de uma chamada o ctor
+  mantém o site do frame; `nextClassId` pula os ids 900/901 reservados na alocação de
+  classes do usuário (topo, local e instância genérica). Sem tocar `runtime/**`, THIR ou
+  o lowering congelado.
+- `tests/test_c_backend.py` — **updated**: regressão do `.site` no topo depois de uma
+  chamada e dentro de uma função (três canais contra o tree) e do programa com 900
+  classes (a 900ª vira 902 e não casa `is Exception`).
+- `tests/test_c_backend_harness.py` — **updated**: `super_exception_init.lx` (10:3),
+  `exception_string.lx` (8:1) e `exception_site.lx` (7:1) passam a ter o site do primeiro
+  `E4001` policiado (o `try`, S6c).
+- `docs/tech/f4-emissor.md`, `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`,
+  `CHANGELOG.md` — **updated**: regra do `.site` na construção, reserva dos ids 900/901 e
+  os follow-ups do lowering congelado ([#476](https://github.com/loxia-lang/loxia/issues/476)
+  para o site, [#477](https://github.com/loxia-lang/loxia/issues/477) para a colisão de id).
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: os
+  242 digests do manifesto foram reconferidos depois do fix (0 mudanças); nenhum caso
+  emitido constrói `Exception` no topo nem tem 900 classes, então a medição S6b de
+  `96c7bb1` continua válida.
+- `docs/spec/`, `docs/roadmap.md`, `tests/oracle/frontend.json`, `tests/thir/manifest.json`,
+  `tests/ll/manifest.json`, `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do
+  corpus mudou; S6b é capacidade do emissor C.
+- Issues [#476](https://github.com/loxia-lang/loxia/issues/476) e
+  [#477](https://github.com/loxia-lang/loxia/issues/477) — **follow-ups** do lowering
+  congelado, abertas antes do PR (RESSALVA/BLOQUEIA do converge).
+
+<!-- triaged: 764a162 -->

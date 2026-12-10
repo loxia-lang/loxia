@@ -37,6 +37,28 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S6b":
+        return (
+            "S6b medido: classes sintéticas `Exception` (id 900) e `RuntimeError` (id 901) "
+            "no emissor C, com o layout que o runtime já fixa (`runtime/strings.c` lê o id "
+            "900, o `bitmap` bit 0 e a palavra 2 para `message`): os campos `message` "
+            '(sem inicializador) e `site` (inicializador `""`), `klass`/`bitmap`, '
+            "descritores registrados em `lox_register_class` (base→derivada), slots "
+            "globais de classe e ctors sintéticos de 1 `String` sem `lox_stack_enter`. "
+            "`Exception`/`RuntimeError` chegam como `TVar` `BUILTIN` (`decl: null`) e são "
+            "mapeadas para o slot e para `C<900>`/`C<901>`; `class E(Exception)` herda o "
+            "prefixo e `super.init` numa base sintética segue `R1004` no site, como o "
+            "tree. `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`) "
+            "passa a emitir idêntico ao tree nos três canais e sai da lista de recusas "
+            "declaradas; `exception_*`/`try_*`/`stack_*`/`super_exception_init`/"
+            "`entry_main_try` seguem `E4001` no `try` (S6c). "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            "`try`/`raise`/`finally` continuam S6c."
+        )
     if slice_name == "S6a":
         return (
             "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de "

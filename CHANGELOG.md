@@ -14,6 +14,24 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S6b — classes sintéticas `Exception` e `RuntimeError`** ([#467](https://github.com/loxia-lang/loxia/issues/467),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a materializar as
+  duas classes nativas que o THIR nunca declara (`TVar` `BUILTIN` com `decl: null`), com o
+  layout que o runtime já fixa — ids **900**/`901`, campos `message`/`site` na palavra 2/3
+  do struct, descritores registrados base→derivada, slots globais de classe e ctors
+  sintéticos de 1 `String` sem `lox_stack_enter`. `Exception("x")`/`RuntimeError("y")`
+  imprimem `Name: message`, leem `e.message`/`e.site`, comparam por identidade e
+  funcionam em `is`/`as` (`C<900>`/`C<901>`); `class E(Exception)` herda o prefixo e
+  `super.init(...)` numa base sintética continua `R1004` no site, como no tree; o
+  ids 900/901 ficam reservados e a alocação de classes do usuário os pula (a 900ª
+  classe vira 902); o `site` de uma construção direta bate com o tree (`""` no topo, call site do frame dentro
+  de uma chamada) e a [#476](https://github.com/loxia-lang/loxia/issues/476) registra a
+  divergência pré-existente do lowering congelado no topo.
+  `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`) passa a emitir
+  idêntico ao tree. `try`/`raise`/`finally` seguem S6c. Medição: **346/439 idênticos = 242
+  emitidos + 104 de front-end**, 93 recusas, **29/31**, 0 divergências. Sem THIR v2, sem
+  ABI nova, sem sintaxe nova.
+
 - **F4/S5g — união de instâncias** ([#462](https://github.com/loxia-lang/loxia/issues/462),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a representar uma
   união cujos membros não-`nil` são todos `instance`/`interface` como o
