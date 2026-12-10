@@ -509,7 +509,7 @@ class ClassCodegenLowering(LoweringBase):
         instance_type = instance_struct(field_words(fields))
         layout = ClassLayout(
             name,
-            len(self._classes) + 1,
+            self._class_index(len(self._classes) + 1),
             fields,
             methods,
             init,

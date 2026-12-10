@@ -216,6 +216,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   gerados do header, e o harness cobre flags estritas, UBSan, `-O0`/`-O2` e digest. O que
   está fora do subset continua recusado com `E4001` e o site do nó, sem fallback.
 
+### Corrigido
+
+- **Exceções: `site` no topo e ids reservados** ([#476](https://github.com/loxia-lang/loxia/issues/476),
+  [#477](https://github.com/loxia-lang/loxia/issues/477)): uma `Exception("x")` construída
+  no topo e nunca lançada grava `site = ""`, como o `current_site()` do tree, mesmo depois
+  de uma chamada; dentro de uma chamada continua valendo o call site do frame. O fallback
+  para o call site *pendente* saiu de `lox_exception_site` (`runtime/core.c`), então
+  native, `--emit=ll`, THIR e C batem com o oráculo. Os ids 900/901 ficam reservados
+  também no lowering congelado (`_class_index`): a 900ª classe do usuário vira 902 e não
+  casa `is Exception` por id. Nenhum caso do corpus muda (as duas situações estão fora
+  dele); o emissor C mantém o `nextClassId` e o teste de 900 classes.
+
 ## [1.4.0] - 2026-12-03
 
 Loxia 1.4.0 é a release do congelamento. A linguagem e o interpretador param na cobertura

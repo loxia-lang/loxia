@@ -596,7 +596,10 @@ static void *site_string(const char *file, int32_t line, int32_t column) {
 }
 
 /* Call site of the current activation (the line that called `f`, not the
- * `raise` inside it). For a top-level constructor, the pending call site. */
+ * `raise` inside it). Without a frame (top level) the answer is "", like
+ * `Interpreter.current_site`; the `lox_call_file`/`lox_call_line` globals are the
+ * *pending* site of the next call and must not leak into an already-finished one
+ * (#476). `line > 0` is the top-level `raise`/re-raise path. */
 void *lox_exception_site(int32_t line, int32_t column) {
     if (lox_call_depth > 0) {
         const LoxFrame *frame = &lox_frames[lox_call_depth - 1];
@@ -604,9 +607,6 @@ void *lox_exception_site(int32_t line, int32_t column) {
     }
     if (line > 0) {
         return site_string(lox_source_path, line, column);
-    }
-    if (lox_call_file != NULL && lox_call_line > 0) {
-        return site_string(lox_call_file, lox_call_line, lox_call_column);
     }
     return site_string(NULL, 0, 0);
 }

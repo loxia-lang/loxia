@@ -500,6 +500,20 @@ b"""));''',
         "print(B().x());",
         "super resolve default de interface da base",
     ),
+    (
+        "fn f() -> Int { return 1 }\n"
+        "print(f());\n"
+        'val e = Exception("y");\n'
+        'print("[" + e.site + "]");\n'
+        'fn make() -> Exception { return Exception("boom") }\n'
+        'print("[" + make().site + "]");',
+        'site da exceção: "" no topo e call site dentro de uma chamada (#476)',
+    ),
+    (
+        "".join(f"class C{n} {{}}\n" for n in range(1, 900))
+        + "class Z {}\nprint(Z() is Exception);\nprint(Z());",
+        "ids 900/901 reservados: a 900ª classe do usuário não colide (#477)",
+    ),
 ]
 
 
