@@ -101,7 +101,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S6c)
+## F4 compiler harness (S2-S6)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -124,12 +124,13 @@ release/milestone). Docs/test-only commits after the measurement do not justify 
 the ledger records the code commit and the prose lives in `docs/tech/f4-emissor.md`/ADR.
 
 `tests/c_backend/constructs.lx` is the fixture of the
-29 S2+S3+S4a+S4b+S5a+S5c+S5d constructs (S4c adds no marker; S5a adds `classes`; S5b adds
+31 S2+S3+S4a+S4b+S5a+S5c+S5d constructs (S4c adds no marker; S5a adds `classes`; S5b adds
 inheritance/`super`/local-class sub-cases without a new marker; S5c adds `enums`; S5d adds
 `interfaces`; S5e adds generic classes, S5f the typed slot that starts `nil`/global
 redeclaration, S5g the union of nominal instances, S6a the entry `main -> Result`, S6b
 the synthetic `Exception`/`RuntimeError` and S6c `try`/`raise`/`finally` (inline cleanup
-and `volatile`), all without a new marker until S6d), not a golden case.
+and `volatile`), and S6d adds the `exceptions`/`entry` markers that close the registry at
+31/31), not a golden case.
 
 ## Backend tests
 

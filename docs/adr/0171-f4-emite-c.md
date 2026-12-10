@@ -785,6 +785,22 @@ exatamente o que esta decisão preserva.
      `super_exception_init`, `exception_string` e `exception_site` das recusas declaradas
      e a lacuna canônica dos testes de recusa virou o `for-in` sobre iterável de usuário.
 
+- **2026-12-10 — S6d: fixture 31/31 e medição S6 (#469).** A S6d fecha a #463 como fatia
+  de evidência, sem código novo de emissor: `tests/c_backend/constructs.lx` passa a marcar
+  `exceptions` e `entry`, indo de 29 para **31 construtos** e continuando idêntico ao tree
+  nos três canais. O fixture exercita `try`/`except`/`finally`, uma classe `Exception` do
+  usuário, `is Exception`, um panic capturado e um `raise;` aninhado; o entry
+  `fn main() -> Result[Int, String]` retorna `Ok` e roda depois das statements de topo,
+  mantendo exit 0. A lacuna canônica dos testes de recusa deixa de ser o iterável de
+  usuário e passa a ser o módulo nativo como valor (`val d = digest`, `E4001` em 1:9,
+  dono S7); `native_module_value.lx` permanece `PENDING`, com o comentário S7 e a linha da
+  tabela de bloqueados. As decisões de `setjmp`/`longjmp`, classes sintéticas, entry e
+  `volatile`/duplicação inline do `finally` já estão nas emendas S6a–S6c; a S6d consolida a
+  evidência. Medição única: **379/439 idênticos = 275 emitidos + 104 de front-end**, 60
+  recusas, **31/31**, 0 divergências; `corpus_hash` inalterado
+  (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`) e manifesto de
+  digest byte a byte. Sem THIR v2, sem ABI nova, sem sintaxe nova.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.
