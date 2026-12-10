@@ -478,6 +478,22 @@
       "constructs_total": 31,
       "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
       "notes": "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de topo é chamado depois de todas as statements, pela closure original capturada na declaração (o `main` C é outro símbolo; `main = outro` não muda o entry) e com o `fn.ret_ty` publicado pelo THIR — sem re-inferência (I4). `Ok` retorna 0; `Err` delega a `lox_unhandled_result` (`error[R1016]: msg`, exit 70), byte a byte igual ao tree. `main -> Nil` continua função comum e módulo/REPL não têm entry. Medição: 345/439 idênticos = 241 emitidos + 104 de front-end, 94 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `entry_main_try` segue `E4001` no `try` (S6c); classes sintéticas e `try`/`raise` são S6b/S6c."
+    },
+    {
+      "date": "2026-12-10",
+      "slice": "S6b",
+      "measured": true,
+      "commit": "96c7bb1",
+      "cases_total": 439,
+      "cases_identical": 346,
+      "cases_emitted": 242,
+      "front_end": 104,
+      "refusals": 93,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
+      "notes": "S6b medido: classes sintéticas `Exception` (id 900) e `RuntimeError` (id 901) no emissor C, com o layout que o runtime já fixa (`runtime/strings.c` lê o id 900, o `bitmap` bit 0 e a palavra 2 para `message`): os campos `message` (sem inicializador) e `site` (inicializador `\"\"`), `klass`/`bitmap`, descritores registrados em `lox_register_class` (base→derivada), slots globais de classe e ctors sintéticos de 1 `String` sem `lox_stack_enter`. `Exception`/`RuntimeError` chegam como `TVar` `BUILTIN` (`decl: null`) e são mapeadas para o slot e para `C<900>`/`C<901>`; `class E(Exception)` herda o prefixo e `super.init` numa base sintética segue `R1004` no site, como o tree. `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`) passa a emitir idêntico ao tree nos três canais e sai da lista de recusas declaradas; `exception_*`/`try_*`/`stack_*`/`super_exception_init`/`entry_main_try` seguem `E4001` no `try` (S6c). Medição: 346/439 idênticos = 242 emitidos + 104 de front-end, 93 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `try`/`raise`/`finally` continuam S6c."
     }
   ]
 }

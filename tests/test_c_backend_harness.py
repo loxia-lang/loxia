@@ -422,11 +422,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S6a"
+    assert latest["slice"] == "S6b"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 29
-    assert "S6a" in latest["notes"]
+    assert "S6b" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
