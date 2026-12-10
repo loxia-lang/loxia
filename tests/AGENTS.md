@@ -107,7 +107,11 @@ in `tests/test_thir_eval_payload.py`.
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
 `.c` with the strict flags, UBSan and `-O0`/`-O2`, and compares the three channels with the
 tree-walk. `cases_identical` counts emitted + front-end; `cases_emitted` is the emitter
-coverage, and the digest manifest covers every emitted case (including accepted `PENDING`). `tests/test_c_backend_harness.py` is the pytest wrapper, marked `c_harness` and
+coverage, and the digest manifest covers every emitted case (including accepted `PENDING`).
+Front-end cases (`COMPILE_ERRORS`/`NEGATIVE`) are decided by the strict check, not by the
+tree exit: `build` is gradual (ADR-0031), so a lowerable `<error>` node can reach the
+emitter and be refused with `E4001`; that is still `front_end`, never a declared refusal.
+Only a clean-check `E4001` counts as a coverage gap (#485). `tests/test_c_backend_harness.py` is the pytest wrapper, marked `c_harness` and
 excluded from `make check`/`make test` by addopts. `make c-harness` (xdist) runs only the
 compiler-dependent part on the gcc/clang matrix; the two `c_ledger` tests (whole-corpus
 measurement + digest manifest) do not depend on the compiler and run once in the `c-ledger`

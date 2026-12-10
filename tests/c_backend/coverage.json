@@ -526,6 +526,22 @@
       "constructs_total": 31,
       "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
       "notes": "S6 medido: fechamento da S6 (#463) no fixture e na evidência, sem código novo de emissor. Os construtos `exceptions` (try/except/finally, `raise`, classe `Exception` do usuário, `is Exception`, panic capturado e `raise;` aninhado) e `entry` (`fn main() -> Result[Int, String]` retornando `Ok`, que roda depois das statements de topo e sai 0) entram em `tests/c_backend/constructs.lx`, que passa de 29 para 31 marcadores e continua idêntico ao tree nos três canais. A lacuna canônica dos testes de recusa vira o módulo nativo como valor (`val d = digest`, E4001 em 1:9), com site preservado; `native_module_value.lx` segue `PENDING` com dono S7. Nenhum caso do corpus mudou: o `corpus_hash` não muda. Medição: 379/439 idênticos = 275 emitidos + 104 de front-end, 60 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `native_edges.lx` continua bloqueado no host/std (S7); `user_iterator`/`local_generic_class` seguem declarados."
+    },
+    {
+      "date": "2026-12-10",
+      "slice": "S7-485",
+      "measured": true,
+      "commit": "a47af35",
+      "cases_total": 439,
+      "cases_identical": 388,
+      "cases_emitted": 275,
+      "front_end": 113,
+      "refusals": 51,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
+      "notes": "S7-485 medido: correção da contagem de recusas (#485), antes das features da S7. Os 9 casos de `tests/cases/errors/` que o check estrito rejeita e que o `build` gradual (ADR-0031) manda ao emissor — onde o nó `<error>` vira `E4001` — passam a ser classificados como `front_end`, não como recusa declarada. O `E4001` continua sendo a falha do caminho C para a entrada inválida; a tabela de bloqueados não ganha linha porque não é lacuna de construto. Os 2 casos de aridade `lowerable` (`list_push_arity`, `range_arity`) continuam emitidos e idênticos; `cases_emitted` não muda. Medição: 388/439 idênticos = 275 emitidos + 113 de front-end, 51 recusas, 31/31, 0 divergências. cases_identical inclui os 113 casos que o front end estrito rejeita (antes: 104 front-end + 9 recusas). O manifesto de digest continua cobrindo todos os emitidos. S7a-S7e (host/std, campos chamáveis, módulos nativos como valor, regex e contratos de runtime/GC) vêm depois."
     }
   ]
 }

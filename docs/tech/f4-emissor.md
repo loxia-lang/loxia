@@ -492,34 +492,36 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-10 (`make c-measure SLICE=S6`, ledger S6):
+Measured on 2026-12-10 (`make c-measure SLICE=S7-485`, ledger S7-485; the S6 entry is
+kept as history):
 
 | Cases | Count |
 | --- | --- |
 | total | 439 |
-| identical (three channels) | 379 = **275 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 60 |
+| identical (three channels) | 388 = **275 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
+| refusals (`E4001`) | 51 |
 | divergences | 0 |
 | constructs | 31/31 |
 
-The 60 refusals include 9 `tests/cases/errors/*` that the strict checker already rejects
-but that `build --emit=c` still sends to the emitter (`E4001` after the type error) and the
-harness counts as a refusal: the honest split is **51 refusals + 113 front-end**
-(`cases_identical` 388). This is a measurement bug, not a parity one; it is tracked in
-[#485](https://github.com/loxia-lang/loxia/issues/485) and corrected by the S7
-measurement ([#484](https://github.com/loxia-lang/loxia/issues/484)). The rest of the
-numbers below are the S6 ledger as measured.
+The S6 ledger recorded 379 = 275 + 104 and 60 refusals. Nine of those 60 are
+`tests/cases/errors/*` that the strict checker rejects and that `build --emit=c` refuses
+with `E4001`: the gradual build (ADR-0031) sends the lowerable `<error>` node to the
+emitter, which cannot represent it. They are front-end cases, not declared gaps — S7-485
+reclassifies them and the table above is the corrected count
+([#485](https://github.com/loxia-lang/loxia/issues/485)). Emitted coverage is unchanged.
 
 The S6 measurement is evidence-only: the emitter code did not change between S6c and S6.
 The slice adds the `exceptions`/`entry` markers, switches the canonical refusal to the
 native module as a value (`val d = digest`, 1:9, owner S7) and records 31/31; the corpus
 hash is unchanged (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`), so
-the 275 emitted cases and the 60 declared refusals are the same as S6c, and the digest
-manifest stays byte-identical.
+the 275 emitted cases are the same as S6c and the digest manifest stays byte-identical.
 
 The emitter coverage is the **275 emitted** cases: **271 of the 314 differential cases
 (86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`275/439 = 62.6%` of the whole corpus). S6c added 33 cases: the 26 whose first `E4001`
+(`275/439 = 62.6%` of the whole corpus). The 2 compile-error cases are the mirror of the
+S7-485 finding: `list_push_arity`/`range_arity` are lowerable arity errors that the emitter
+*can* represent, and their binary matches the tree at runtime; they stay counted as emitted
+coverage (dropping them would trip the ledger's emitted monotonicity). S6c added 33 cases: the 26 whose first `E4001`
 was a `try`/`raise` (`exception_*`, `try_*`, `stack_*`, `entry_main_try`, `bytes_errors`,
 `char_code_at_bounds`, `break_finally`, `break_continue`, `finally_nested_fn`,
 `super_exception_init`, `std_sets`) and 7 std wrappers whose own Loxia source used `try`/`raise`/`Result` and now

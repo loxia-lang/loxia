@@ -3117,3 +3117,32 @@ Intervalo: `d165c2d..HEAD` (converge de fechamento da S6; merge do PR
 - `loxia/_spec/index.json` — **no-change**: nenhuma página de `docs/spec`/`docs/stdlib` mudou.
 
 <!-- triaged: a8e339e -->
+
+## 2026-12-10 — contagem de recusas do F4 (#485)
+
+Intervalo: `c19edff..HEAD` (S7-485; código em `a47af35`, medição no commit de código).
+
+- `tests/c_backend_harness.py` — **updated**: `classify` decide `front_end` pelo conjunto
+  `COMPILE_ERRORS`/`NEGATIVE` antes do ramo do `E4001`; os 9 casos de `errors/` que o check
+  estrito rejeita e que o `build` gradual manda ao emissor (nó `<error>`) deixam de ser
+  recusa declarada. `E4001` num programa check-limpo continua recusa/divergência.
+- `tests/test_c_backend_harness.py` — **updated**: regressão de `errors/undefined_variable.lx`
+  (`front_end`), do espelho `errors/range_arity.lx` (emitido/idêntico) e o teste dos 115
+  casos de front-end renomeado para `test_casos_de_front_end_nao_divergem`.
+- `tools/c_measure.py` — **updated**: notas da fatia S7-485.
+- `tests/c_backend/coverage.json` — **updated**: medição única S7-485 no commit `a47af35`
+  (388/439 idênticos = 275 emitidos + 113 front-end, 51 recusas, 31/31, 0 divergências);
+  a entrada S6 fica como histórico. `tests/c_backend/manifest.json` — **no-change**: nenhum
+  emitido mudou (275 digests).
+- `docs/tech/f4-emissor.md` — **updated**: a tabela de progresso passa a 388 = 275 + 113 e
+  51 recusas, com a nota da reclassificação e do espelho `list_push_arity`/`range_arity`.
+- `tests/AGENTS.md` — **updated**: a definição de `front_end` (check estrito, não exit do
+  tree) e o `E4001` de entrada inválida.
+- `docs/spec/`, `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md`,
+  `loxia_core/AGENTS.md` — **no-change**: é medição/harness, não comportamento da linguagem
+  nem do emissor.
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `docs/spec/garantias.md`, `loxia/_spec/index.json` — **no-change**: nenhum `.lx` do corpus
+  mudou e as páginas de spec/stdlib não foram tocadas.
+
+<!-- triaged: c19edff -->
