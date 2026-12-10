@@ -1154,3 +1154,41 @@ def test_emit_c_is_exception_e_falso_para_enum(tmp_path: Path, toolchain: None) 
         "print(error is BytesError)\n"
         "print(error is Exception)\n",
     )
+
+
+@pytest.mark.backend
+def test_emit_c_exception_site_no_topo_nao_herda_call_site_pendente(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`Exception("y").site` no topo é `""`, mesmo depois de uma chamada (I1, #476).
+
+    O ctor sintético é compartilhado; `lox_exception_site(0, 0)` no topo cairia no
+    `lox_call_file`/`lox_call_line` pendente da última chamada. O tree (`current_site`
+    sem frame) devolve `""`; dentro de uma chamada os dois motores devolvem o site do
+    frame.
+    """
+    _assert_c_matches_tree(
+        tmp_path,
+        "fn f() -> Int { return 1 }\n"
+        "print(f())\n"
+        'val e = Exception("y")\n'
+        'print("[" + e.site + "]")\n'
+        "fn make() -> Exception {\n"
+        '  return Exception("boom")\n'
+        "}\n"
+        'print("[" + make().site + "]")\n',
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_classe_de_usuario_nao_colide_com_ids_sinteticos(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """Ids 900/901 são reservados: a 900ª classe de usuário vira 902 (#467).
+
+    Sem o salto, `Z is Exception` seria `true` e `print(Z())` leria a palavra 2 do struct
+    como `message` (o id 900 é o contrato de `runtime/strings.c`).
+    """
+    source = "".join(f"class C{n} {{}}\n" for n in range(1, 900))
+    source += "class Z {}\nprint(Z() is Exception)\nprint(Z())\n"
+    _assert_c_matches_tree(tmp_path, source)

@@ -243,10 +243,15 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
 
     # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
     # `local_generic_class.lx` na classe genérica local (a referência também recusa).
+    # `super_exception_init.lx` e `exception_string/site.lx` param no `try` (S6c): as
+    # classes sintéticas já emitem, o `try`/`raise` ainda não.
     expected = {
         "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
         "entry_main_try.lx": ":3:3: error[E4001]",
+        "super_exception_init.lx": ":10:3: error[E4001]",
+        "exception_string.lx": ":8:1: error[E4001]",
+        "exception_site.lx": ":7:1: error[E4001]",
     }
     for name, site in expected.items():
         blocked = emit(ROOT / "tests" / "cases" / name)

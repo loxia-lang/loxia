@@ -1049,8 +1049,7 @@ fn ensureGenericClassKey(
     return nil
   }
   state.genericClassCount = state.genericClassCount + 1
-  val id = state.classCount + 1
-  state.classCount = id
+  val id = nextClassId(state)
   state.nominalIds["C:${logical}"] = id
   val globalName = "gcls${id}"
   state.genericClassInfos[logical] = GenericClassInfo(name, typeArgs, id, globalName)
@@ -2765,6 +2764,18 @@ fn syntheticRuntimeErrorId() -> Int {
   return 901
 }
 
+# Próximo id de classe do usuário (topo, local ou instância genérica). Os ids 900/901
+# são reservados pelas sintéticas: sem o salto, uma classe de usuário com id 900 casaria
+# `is Exception`, e `instance_display` leria a palavra 2 do struct como `message`.
+fn nextClassId(state: EmitState) -> Int {
+  var id = state.classCount + 1
+  while id == syntheticExceptionId() or id == syntheticRuntimeErrorId() {
+    id = id + 1
+  }
+  state.classCount = id
+  return id
+}
+
 fn isSyntheticException(layout: ClassInfo) -> Bool {
   # `decl == -1`: não existe `TClassDecl` para elas (as do usuário têm `DeclId` > 0).
   # O guarda evita que uma classe do usuário com id 900/901 caia no ctor sintético.
@@ -2978,6 +2989,17 @@ fn emitSyntheticExceptionConstruction(
     state,
     "${result} = ${layout.ctor.name}((void *)(${classValue.text}), (void *)(${message.text}));",
   )
+  # `Exception("x").site` no topo é `""` no tree (`current_site` sem frame). O ctor é
+  # compartilhado e o `lox_exception_site(0, 0)` cairia no call site **pendente** da
+  # última chamada (o lowering congelado diverge aqui, #476); dentro de uma chamada o
+  # ctor mantém o site do frame, que é o que o tree reporta.
+  val site = classField(layout, "site")
+  if state.function.name == "main" and site != nil {
+    emitLine(
+      state,
+      "${classFieldText(layout, result, site as FieldInfo)} = ${stringConstant("", state).text};",
+    )
+  }
   return CValue(instanceType(layout.name), result, false)
 }
 
@@ -3003,8 +3025,7 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     if not state.globals.has(decl) {
       declareSlot(state, classObjectType(name), decl, false, true, false)
     }
-    val id = state.classCount + 1
-    state.classCount = id
+    val id = nextClassId(state)
     state.nominalIds["C:${name}"] = id
   }
   for statement in nodeList(root, "statements") {
@@ -3284,8 +3305,7 @@ fn emitClassDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   val declId = intField(field(klass, "decl"))
-  val id = state.classCount + 1
-  state.classCount = id
+  val id = nextClassId(state)
   val decl = declOf(state, declId)
   val cell = boolField(field(decl, "cell"))
   val binding = declareSlot(state, classObjectType(name), declId, false, false, cell)
