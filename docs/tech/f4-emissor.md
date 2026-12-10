@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S6b, #463)
+## What exists today (S6c, #463)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,9 +33,10 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result` and the built-in `Exception`/`RuntimeError`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6b** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6c** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6b** |
+| Exception control flow (`TTry`/`TRaise`: heap `LoxTryFrame`, `_setjmp` on the buffer, pop before dispatch/finally, handler descriptor match, typed binding with `RuntimeError` materialization for panics, `finally` inline on every exit, `raise;` through the handler stack, catchable `R1000–R1016`, `volatile` locals/parameters across the `longjmp`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S6c** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
@@ -85,7 +86,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S6b)
+## Declared subset (S6c)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -367,9 +368,43 @@ to compile.
   the runtime). A user `class E(Exception)` inherits the field prefix and the
   descriptor chain (so `e is Exception` is true for `E`); `super.init(...)` on the
   synthetic base is `R1004` at the method site (the tree has no `init` there), never a
-  no-op. `try`/`raise`/`finally` remain S6c, but S6b already registers 900/901 for it.
+  no-op.
+- **`try`/`raise`/`finally`:** `TTry` pushes a heap `LoxTryFrame`
+  (`lox_try_push`), branches on `if (_setjmp((void *)lox_try_buffer(frame)) == 0)`, and
+  never stores the `setjmp` return in a local (it returns twice). The body runs with a
+  `Cleanup` registered; the normal path pops the frame and then runs the `finally`, and
+  the caught path pops the frame first, reads `lox_try_exception`, matches each handler
+  with `lox_exception_matches(exception, descriptor, type_name)` — the descriptor comes
+  from the visible class (synthetic 900/901 included, qualified `mod$E` reduced to its
+  last segment) and falls back to `NULL` + the name — then enters the body with
+  `lox_handler_push`. The binding is `INSTANCE`-typed (a cell when captured); when the
+  panic has no instance (`lox_exception_instance == NULL`) the emitter materializes
+  `RuntimeError` through `ctor901` (class slot as `env`) with `message` from
+  `lox_exception_message` and `site` from `lox_exception_site_at`; a `raise;` override
+  from `lox_exception_rethrow_site` rewrites the binding `site`. `raise value` accepts
+  only an instance (otherwise the catchable `R1004` "Can only raise exceptions." at the
+  node site), writes the instance `site` with `lox_exception_site(line, column)` (bitmap
+  aware: an unset `message` passes `NULL` instead of reading an indeterminate field) and
+  calls `lox_throw(instance, display_name, message, line, column)`; `raise;` uses the
+  static handler pointer with `lox_raise_value` (or `lox_raise_current` from a nested
+  function, whose body clears/saves/restores the state). Every function containing
+  `TTry`/`TRaise` (without descending into a nested `TFunction`/`TLambda`) emits every
+  `CDecl` and parameter as `T volatile name` (pointer qualifier, not pointee), so a
+  `longjmp` back to the `_setjmp` never reads an indeterminate local. No runtime/ABI
+  change: `lox_panic` already longjmps while a frame is active, so `R1000–R1016`
+  (`R1015` included, with the `lox_try_pop` restoring `lox_call_depth`) are catchable
+  inside the `try` and exit 70 outside it.
+- **Cleanup on every exit:** `return`, `break` and `continue` walk the `Cleanup` stack
+  (innermost first, `emitting` skipped, `break`/`continue` limited to the loop's
+  `cleanupDepth`), pop the frames/handlers and emit the active `finally` bodies **inline**
+  (duplication approved, mirrors `_run_cleanups`). A `return` inside a `finally`
+  overwrites the pending value and wins; the emitted `finally` is never re-entered. Each
+  duplicated `finally` gets a fresh copy of the declaration maps, so a `val`/local class
+  in it is not mistaken for a redeclaration. The body of a nested function/lambda/method
+  saves and clears the cleanup stack and the current handler, so a nested `return`/`raise`
+  cannot re-run or swallow the outer `finally` (`finally_nested_fn`).
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
-  classes and a generic class as a value (S5e); `try`/`raise` and `finally` (S6c);
+  classes and a generic class as a value (S5e);
   dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
@@ -394,9 +429,9 @@ to compile.
 | Index | `TIndex`, `TIndexSet` | **S4a** |
 | Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) **S4b**; classe `C<id>` **S5a**; enum `E<id>` **S5c**; interface `J<id>` **S5d**; exceções sintéticas `C<900>`/`C<901>` **S6b** | **S6b** |
 | Pattern matching | `TMatch` (literal/wildcard) **S4b**; `TVariantPattern` (enum id + variante, bindings de payload) **S5c** | **S5c** |
-| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b** | S4b |
+| Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b**; cleanup de `TReturn`/`TBreak`/`TContinue` com `finally` **S6c** | **S6c** |
 | Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` e `TFunction` genérica **S4b/S4c**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl` de topo e local **S5a/S5b**; `TEnumDecl` (no-op, ids pré-declarados) **S5c**; `TInterfaceDecl` (no-op, ids/defaults pré-declarados) **S5d** | **S5d** |
-| Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` | S6c |
+| Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` **S6c** | **S6c** |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
 the ADR ladder); S6b keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
@@ -425,8 +460,9 @@ dispatch through the itab, an interface bound method and `?.` on an interface.
 
 ## Cases blocked by later slices
 
-These still need S6c/S7 constructs, are the declared #388 typed-use gap or the #462
-user iterable. They stay `E4001` with the node site and are **declared blocked** in
+S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case; the
+remaining refusals still need S7 constructs, are the declared #388 typed-use gap or the
+#462 user iterable. They stay `E4001` with the node site and are **declared blocked** in
 #446/#462, not left as accidental refusals:
 
 | Case | Blocked by |
@@ -438,8 +474,7 @@ user iterable. They stay `E4001` with the node site and are **declared blocked**
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
-| `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise` (S6c; the `Exception`/`RuntimeError` classes already emit) |
-| `entry_main_try.lx` | `try` inside `main` (S6c) |
+| `native_edges.lx` | now the first refusal is host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7); the `try` around it emits |
 | `native_module_value.lx` | native module as a value (S6a decision: keeps `PENDING`, owner S7; the C runtime has no module-value representation and the frozen lowering refuses it too) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
 
@@ -449,23 +484,27 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-10 (`make c-measure SLICE=S6b`, ledger S6b):
+Measured on 2026-12-10 (`make c-measure SLICE=S6c`, ledger S6c):
 
 | Cases | Count |
 | --- | --- |
 | total | 439 |
-| identical (three channels) | 346 = **242 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 93 |
+| identical (three channels) | 379 = **275 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 60 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **242 emitted** cases: **238 of the 314 differential cases
-(75.8%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`242/439 = 55.1%` of the whole corpus). S6b added `bytes_result.lx` (`error is Exception`
-over the `BytesError` enum; `exception_*.lx`/`try_*`/`stack_*` stay blocked at the `try`,
-S6c); S6a added `entry_main_ok`, `entry_main_err`,
-`entry_main_order` and `entry_main_alias` (entry `main -> Result`; `entry_main_try` stays
-blocked at the `try`, S6c); S5g added `interfaces.lx` (union of nominal
+The emitter coverage is the **275 emitted** cases: **271 of the 314 differential cases
+(86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`275/439 = 62.6%` of the whole corpus). S6c added 33 cases: the 26 whose first `E4001`
+was a `try`/`raise` (`exception_*`, `try_*`, `stack_*`, `entry_main_try`, `bytes_errors`,
+`char_code_at_bounds`, `break_finally`, `break_continue`, `super_exception_init`,
+`std_sets`) and 7 std wrappers whose own Loxia source used `try`/`raise`/`Result` and now
+compiles (`std_asserts`, `std_bytes`, `std_bytes_errors`, `std_contracts`, `std_rand`,
+`std_timex`, `std_timex_invalid`); `native_edges.lx` stays blocked, now at host/std
+(`io.readUtf8`/`time.sleep`/`os.exit`, S7). S6a added `entry_main_ok`, `entry_main_err`,
+`entry_main_order` and `entry_main_alias` (entry `main -> Result`); S5g added
+`interfaces.lx` (union of nominal
 instances returning an interface, #462); S5f added `var_uninitialized_int`,
 `local_var_uninitialized_int`, `global_redeclare_annotation`,
 `global_redeclare_no_init`, `any_slot_match_literal` and the new case
@@ -499,7 +538,17 @@ synthetic-exception subset reconstructs
 statements so a user subclass finds its base, and a hand-written 1-`String` ctor
 (`lox_exception_site(0, 0)`, no `lox_stack_enter`) because these classes have no `init`
 in the tree. `Exception`/`RuntimeError` are not `TClassDecl` and never appear in
-`root.statements`; the `BUILTIN` `TVar` is the only handle on them.
+`root.statements`; the `BUILTIN` `TVar` is the only handle on them. The
+`try`/`raise`/`finally` subset reconstructs `lower_exceptions._raise`/`_try`/
+`_bind_handler_exception`/`_emit_finally` and the cleanup walk of
+`lower._run_cleanups`/`lower_base.CleanupContext`: the frame is heap-allocated and popped
+before dispatch, the normal and caught paths each emit their own `finally` inline, the
+handler gets its own frame only when a `finally` must run after an exception escapes the
+body, `raise;` keeps the current handler pointer (a nested body clears it and relies on the
+runtime stack), and `locally modified` locals/parameters are `volatile` because `setjmp`
+returns twice. No runtime/ABI change was needed: `lox_try_*`, `lox_handler_*`,
+`lox_exception_*`, `lox_throw`/`lox_rethrow` and `lox_panic` already implement the
+contract.
 
 The verification harness is a deliverable, not a good intention:
 

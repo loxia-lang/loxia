@@ -732,6 +732,54 @@ exatamente o que esta decisão preserva.
      passa a emitir e sai da lista de recusas declaradas; `exception_*`/`try_*`/`stack_*`
      e `entry_main_try` seguem `E4001` no `try` (S6c).
 
+- **2026-12-10 — S6c: `try`/`raise`/`finally` e `R1000–R1016` capturáveis (#468).** A
+  S6c liga o emissor C ao runtime de unwinding que já era ABI (ADR-0062/0077/0120) e
+  reconstrói `lower_exceptions.py` sem tocar o lowering congelado.
+  1. **Frame e dispatch.** `TTry` empilha um `LoxTryFrame` no heap (`lox_try_push`) e usa
+     `if (_setjmp((void *)lox_try_buffer(frame)) == 0) goto normal; goto caught;` — o
+     retorno do `setjmp` nunca vai para um local, porque ele retorna duas vezes. O caminho
+     normal roda o corpo, `lox_try_pop`, o `finally` e vai ao fim; o de exceção popa antes
+     do dispatch, lê `lox_try_exception` e testa cada handler com
+     `lox_exception_matches(exception, descriptor, type_name)` (descritor da classe visível,
+     sintéticas 900/901 incluídas; nome qualificado `mod$E` cai no último segmento; `NULL`
+     usa o nome). O binding `INSTANCE` pode ser célula; um panic sem instância materializa
+     `RuntimeError` (`ctor901` + `lox_exception_message`/`lox_exception_site_at`) e um
+     `raise;` sobrescreve o `site` com `lox_exception_rethrow_site`.
+  2. **`raise` e `finally`.** `raise valor` só aceita instância (`R1004` catchable no site),
+     grava o `site` da instrução com `lox_exception_site(line, column)` e chama
+     `lox_throw(instance, display, message, line, column)`; a mensagem é lida **com o
+     bitmap**: um `message` não inicializado passa `NULL` e não o campo indeterminado
+     (o native segfaultava), o que mantém o caminho capturado igual ao tree. `raise;` usa
+     `lox_raise_value` com o ponteiro do handler corrente (ou `lox_raise_current` num corpo
+     aninhado, cujo estado é salvo/limpo/restaurado). `return`/`break`/`continue`
+     desenrolam a pilha de `Cleanup` (frames/handlers + `finally` inline, duplicação
+     aprovada), `emitting` evita reentrância e `return` no `finally` vence o pendente; cada
+     cópia do `finally` isola os mapas de declaração para não confundir um `val` local com
+     redeclaração.
+  3. **`volatile` e panics.** Toda função que contém `TTry`/`TRaise` (sem descer em
+     `TFunction`/`TLambda` aninhados) emite **todos** os `CDecl` e parâmetros como
+     `T volatile nome` — qualificando o ponteiro (`LoxStr * volatile p`), nunca o pointee
+     —, então um `longjmp` de volta ao `_setjmp` não lê local indeterminado (`-Wclobbered`
+     é o detector). Nenhum sítio de panic muda: `lox_panic` já longjmpa quando há frame,
+     então divisão/`%`/`**`/shift/índice/`as`/aridade/`R1015` ficam capturáveis dentro do
+     `try` e exit 70 fora; o `lox_try_pop` restaura `lox_call_depth` para a pilha
+     (`stack_overflow_caught`). Sem ABI nova, sem THIR v2, sem sintaxe e sem mudança no
+     runtime.
+  4. **Medição.** **379/439 idênticos = 275 emitidos + 104 de front-end**, 60 recusas,
+     **29/31**, 0 divergências. Os 26 casos do corpus que paravam no `try` passam a emitir
+     e mais 7 wrappers `std_*` cujo próprio fonte em Loxia usava `try`/`raise`/`Result`
+     (`std_asserts`, `std_bytes`, `std_bytes_errors`, `std_contracts`, `std_rand`,
+     `std_timex`, `std_timex_invalid`) também passam; `native_edges.lx` continua bloqueado,
+     agora no host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7). O caminho **não capturado** de `raise this` com
+     `message` unset ainda imprime `Unhandled exception: E` em vez de `E instance`
+     (divergência do `lox_diag_unhandled`, registrada na
+     [#480](https://github.com/loxia-lang/loxia/issues/480), fora do escopo “sem mudança
+     no runtime”).
+  5. **Testes.** `make c-harness` (gcc e clang), `make test-backend`, `make check-fast`,
+     `CC=/bin/false` e `make check` verdes; o harness removeu `entry_main_try`,
+     `super_exception_init`, `exception_string` e `exception_site` das recusas declaradas
+     e a lacuna canônica dos testes de recusa virou o `for-in` sobre iterável de usuário.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.
