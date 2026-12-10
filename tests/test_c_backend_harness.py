@@ -244,6 +244,7 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
     expected = {
         "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
+        "entry_main_try.lx": ":3:3: error[E4001]",
     }
     for name, site in expected.items():
         blocked = emit(ROOT / "tests" / "cases" / name)

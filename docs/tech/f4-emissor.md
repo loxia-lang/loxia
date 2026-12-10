@@ -288,9 +288,10 @@ to compile.
   the static `FnTy` signature (decision 7 of the ADR), the call site's `paren_span` in
   `lox_call_file`/`line`/`column`, and `lox_stack_enter` per frame (so `R1015` reports the
   tree's declaration site). `root.entry != nil` (`main -> Result`) runs **after** every
-  top-level statement (ADR-0148), called through the closure already stored in the
-  `main` slot (the C `main` is another symbol) with the THIR's `fn.ret_ty`: `Ok` returns
-  0 and `Err` delegates to `lox_unhandled_result` (`error[R1016]: msg`, exit 70).
+  top-level statement (ADR-0148), called through the closure captured when the `TFnDecl`
+  executes (a dedicated global, never the mutable `main` slot — `main = outro` does not
+  change the entry) with the THIR's `fn.ret_ty`: `Ok` returns 0 and `Err` delegates to
+  `lox_unhandled_result` (`error[R1016]: msg`, exit 70).
 - **Generics:** the checker already publishes the instantiation in `TCall.instance`
   (`name` + `type_args`); the emitter monomorphizes from that, never re-inferring (I4).
   Each `(FnId, type args)` becomes one `static` C function named

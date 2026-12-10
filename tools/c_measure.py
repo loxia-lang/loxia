@@ -40,9 +40,10 @@ def notes(measurement: Measurement, slice_name: str) -> str:
     if slice_name == "S6a":
         return (
             "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de "
-            "topo é chamado depois de todas as statements, pela closure já gravada no slot "
-            "(o `main` C é outro símbolo) e com o `fn.ret_ty` publicado pelo THIR — sem "
-            "re-inferência (I4). `Ok` retorna 0; `Err` delega a `lox_unhandled_result` "
+            "topo é chamado depois de todas as statements, pela closure original capturada "
+            "na declaração (o `main` C é outro símbolo; `main = outro` não muda o entry) e "
+            "com o `fn.ret_ty` publicado pelo THIR — sem re-inferência (I4). `Ok` retorna "
+            "0; `Err` delega a `lox_unhandled_result` "
             "(`error[R1016]: msg`, exit 70), byte a byte igual ao tree. `main -> Nil` "
             "continua função comum e módulo/REPL não têm entry. "
             f"Medição: {measurement.identical}/{measurement.total} idênticos = "

@@ -407,6 +407,12 @@ class EmitState {
   val globals: Map[Int, Slot]
   # `DeclId` da função -> `TFunction` já emitido (chamada direta conhece defaults).
   val functions: Map[Int, Any]
+  # Entry `main -> Result`: `DeclId` da declaração e a closure **original**, guardada na
+  # declaração. A chamada do entry usa essa closure, nunca o slot global: o tree (como o
+  # `_call_entry` do lowering congelado) chama a função declarada mesmo depois de
+  # `main = outro` (o binding é reatribuível).
+  var entryId: Int
+  var entryClosure: String
   # Funções genéricas de topo por `DeclId` (pré-declaradas, sem slot em runtime).
   val topGenerics: Map[Int, Any]
   # Genéricos locais visíveis no escopo corrente: `TFunction` (decl `fn`) ou `TLambda`
@@ -506,6 +512,8 @@ class EmitState {
     this.decls = decls
     this.globals = {}
     this.functions = {}
+    this.entryId = 0
+    this.entryClosure = ""
     this.topGenerics = {}
     this.nestedCallables = {}
     this.genericCases = {}
@@ -1837,6 +1845,13 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   module.functions.push(main)
   val source = textField(field(root, "source_path"))
   val state = EmitState(diagnostics, module, decls, debug, main, source)
+  # `root.entry` é o `main -> Result` do arquivo de entrada; `nil` em módulo/REPL e em
+  # `main -> Nil`. A declaração é registrada antes das statements para a closure original
+  # ser guardada no ponto em que o `TFnDecl` executa.
+  val entry = field(root, "entry")
+  if entry != nil {
+    state.entryId = intField(entry)
+  }
   # As funções de topo são pré-declaradas (o checker faz o mesmo): uma chamada direta
   # anterior à declaração já conhece defaults/aridade, e um corpo pode referenciar outra
   # função de topo declarada depois dele. O slot global nasce NULL (R1003 na leitura,
@@ -1880,8 +1895,7 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
     }
   }
   # `main -> Result` (ADR-0148) roda depois de **todas** as statements de topo, inclusive
-  # as declaradas depois dele; `root.entry` é `nil` em módulo/REPL e em `main -> Nil`.
-  val entry = field(root, "entry")
+  # as declaradas depois dele.
   if entry != nil and not state.current.terminated {
     emitEntryPoint(intField(entry), state)
   }
@@ -1905,13 +1919,17 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   return render(module)
 }
 
-# Entry `main -> Result` (ADR-0148): a função é chamada pela closure já gravada no slot
-# global — o `main` C é outro símbolo — com a assinatura tipada publicada pelo THIR
+# Entry `main -> Result` (ADR-0148): a função é chamada pela closure **original** da
+# declaração — o `main` C é outro símbolo — com a assinatura tipada publicada pelo THIR
 # (`fn.ret_ty`), nunca uma re-inferência. Um `Result.Err` de topo que não é o retorno do
 # `main` não conta; só o valor devolvido decide. `Ok` cai no `return 0` do `main` C.
 fn emitEntryPoint(entry: Int, state: EmitState) -> Nil {
   if not state.functions.has(entry) {
     internal(state.diagnostics, "entry function was not declared")
+    return
+  }
+  if len(state.entryClosure) == 0 {
+    internal(state.diagnostics, "entry function was not emitted")
     return
   }
   val fnNode = state.functions[entry]
@@ -1937,7 +1955,7 @@ fn emitEntryPoint(entry: Int, state: EmitState) -> Nil {
   emitLine(state, "lox_call_line = ${site.line};")
   emitLine(state, "lox_call_column = ${column};")
   val closure = newTemp(state, fnType())
-  emitLine(state, "${closure} = ${slotValue(slotOf(state, entry))};")
+  emitLine(state, "${closure} = ${state.entryClosure};")
   val target = "${ret.cName} (*)(void *)"
   val result = newTemp(state, ret)
   emitLine(
@@ -4550,6 +4568,16 @@ fn emitFnDecl(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val cellTypes = captureTypes(state, fnNode)
   val closure = emitClosure(state, fnNode, info)
   emitLine(state, slotStore(slot, closure.text))
+  if isGlobal and id == state.entryId {
+    # O entry é a **declaração**, não o binding: `main = outro` reatribui o slot global,
+    # mas o tree (`_call_entry` do lowering congelado chama o IR direto) continua
+    # chamando a função declarada. A closure original fica numa global dedicada.
+    if len(state.entryClosure) == 0 {
+      state.module.globals.push(CGlobal(fnType(), "gEntry"))
+      state.entryClosure = "gEntry"
+    }
+    emitLine(state, "${state.entryClosure} = ${closure.text};")
+  }
   setSlotFunction(state, id, fnNode)
   emitFunctionBody(state, fnNode, info, cellTypes)
 }
