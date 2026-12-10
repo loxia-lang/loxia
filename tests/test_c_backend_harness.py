@@ -71,6 +71,19 @@ def test_fixture_de_construtos_e_identica(toolchain: Toolchain) -> None:
 
     assert outcome.status == "identical", outcome.detail
     assert outcome.emitted
+    # Pin the S6d sub-behaviours: removing one of the new blocks would still leave the
+    # 31 markers and the emitted fragments intact, so the oracle output is the guard.
+    tree = run_cli("--engine=tree", str(CONSTRUCT_FIXTURE), cwd=ROOT)
+    assert tree.stdout.splitlines()[-8:] == [
+        "falhou",
+        "true",
+        "finally",
+        "Division by zero not allowed",
+        "re",
+        "inner",
+        "outer re",
+        "entry",
+    ]
 
 
 @pytest.mark.c_harness
@@ -406,6 +419,27 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.emitted > 0
     assert measurement.constructs == 31
     assert measurement.corpus_hash == corpus_hash()
+    # A stale ledger must fail the remeasurement, not just a divergence: the numbers
+    # the slice publishes are the ones this pass derives.
+    latest = json.loads(LEDGER.read_text(encoding="utf-8"))["entries"][-1]
+    fresh = measurement.ledger_entry(
+        date=latest["date"],
+        commit=latest["commit"],
+        slice_name=latest["slice"],
+        notes=latest["notes"],
+    )
+    for field in (
+        "cases_total",
+        "cases_identical",
+        "cases_emitted",
+        "front_end",
+        "refusals",
+        "divergences",
+        "constructs",
+        "constructs_total",
+        "corpus_hash",
+    ):
+        assert fresh[field] == latest[field], field
 
 
 @pytest.mark.c_harness
