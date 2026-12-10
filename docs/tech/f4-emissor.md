@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S5g, #462)
+## What exists today (S6a, #463)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration and unions of nominal instances) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5g** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances and the entry `main -> Result`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6a** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
@@ -84,7 +84,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S5g)
+## Declared subset (S6a)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -287,7 +287,10 @@ to compile.
   `((ret (*)(void *, ...))closure->fn)(closure->env, ...)` with
   the static `FnTy` signature (decision 7 of the ADR), the call site's `paren_span` in
   `lox_call_file`/`line`/`column`, and `lox_stack_enter` per frame (so `R1015` reports the
-  tree's declaration site). `root.entry != nil` (`main -> Result`) is `E4001` (S6).
+  tree's declaration site). `root.entry != nil` (`main -> Result`) runs **after** every
+  top-level statement (ADR-0148), called through the closure already stored in the
+  `main` slot (the C `main` is another symbol) with the THIR's `fn.ret_ty`: `Ok` returns
+  0 and `Err` delegates to `lox_unhandled_result` (`error[R1016]: msg`, exit 70).
 - **Generics:** the checker already publishes the instantiation in `TCall.instance`
   (`name` + `type_args`); the emitter monomorphizes from that, never re-inferring (I4).
   Each `(FnId, type args)` becomes one `static` C function named
@@ -342,9 +345,8 @@ to compile.
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
-  classes and a generic class as a value (S5e); `try`/`raise`/entry `Result`
-  and the
-  built-in `Exception`/`RuntimeError` classes (S6); dynamic arithmetic on `Any`
+  classes and a generic class as a value (S5e); `try`/`raise`
+  and the built-in `Exception`/`RuntimeError` classes (S6b/S6c); dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
@@ -370,13 +372,13 @@ to compile.
 | Pattern matching | `TMatch` (literal/wildcard) **S4b**; `TVariantPattern` (enum id + variante, bindings de payload) **S5c** | **S5c** |
 | Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b** | S4b |
 | Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` e `TFunction` genérica **S4b/S4c**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl` de topo e local **S5a/S5b**; `TEnumDecl` (no-op, ids pré-declarados) **S5c**; `TInterfaceDecl` (no-op, ids/defaults pré-declarados) **S5d** | **S5d** |
-| Errors and entry | `TTry`, `TRaise`, entry `Result` | S6 |
+| Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` | S6b/S6c |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S5g keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
+the ADR ladder); S6a keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
 `enums` + `interfaces`): generics, variadics, spread and generic classes are exercised in
 the fixture but are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29
-series comparable. The fixture
+series comparable. The `entry` marker is added in S6d, when the fixture exercises it. The fixture
 [`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 29 and
 must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
 casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
@@ -414,7 +416,8 @@ user iterable. They stay `E4001` with the node site and are **declared blocked**
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise`/`Exception` (S6) |
-| `native_module_value.lx` | native module as a value (S6, [#463](https://github.com/loxia-lang/loxia/issues/463)) |
+| `entry_main_try.lx` | `try` inside `main` (S6c) |
+| `native_module_value.lx` | native module as a value (S6a decision: keeps `PENDING`, owner S7; the C runtime has no module-value representation and the frozen lowering refuses it too) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:

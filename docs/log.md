@@ -2855,3 +2855,22 @@ Intervalo: `6ac4634..HEAD` (S5g, #462).
   finais e não mudaram.
 
 <!-- triaged: 6ac4634 -->
+
+## 2026-12-09 — S6a: entry `main -> Result` no emissor C (#466)
+
+Intervalo: `64c2ec0..HEAD` (S6a, parte 1/4 da #463).
+
+- `docs/tech/f4-emissor.md` — **updated**: entry emitido depois das statements de topo
+  (`Ok` → 0, `Err` → `lox_unhandled_result`/exit 70), subset/coverage e a tabela de
+  bloqueados com `entry_main_try` (S6c) e `native_module_value` (decisão S6a: dono S7).
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6a e harness S2-S6a;
+  o fixture ainda não marca `entry` (o marcador entra no S6d).
+- `docs/adr/0171-f4-emite-c.md`, `CHANGELOG.md`, `docs/decisoes.md`, `docs/roadmap.md`,
+  `docs/spec/` — **no-change**: S6a é capacidade do emissor C, sem sintaxe/THIR/ABI nem
+  comportamento observável da linguagem; o fechamento documental da fatia é o S6d (#469).
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: a
+  medição da S6 é única e acontece no S6d, no commit final de código.
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou.
+
+<!-- triaged: 64c2ec0 -->

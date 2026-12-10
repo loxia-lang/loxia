@@ -1837,28 +1837,6 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   module.functions.push(main)
   val source = textField(field(root, "source_path"))
   val state = EmitState(diagnostics, module, decls, debug, main, source)
-  # `main -> Result` (ADR-0148) é o entry do S6: roda depois das statements de topo e
-  # não é uma função comum. Recusar antes de emitir, nunca ignorar o entry.
-  val entry = field(root, "entry")
-  if entry != nil {
-    var entryFile = ""
-    var entryLine = 0
-    var entryColumn = 0
-    if decls.has(intField(entry)) {
-      val entrySite = siteOf(decls[intField(entry)])
-      entryFile = entrySite.file
-      entryLine = entrySite.line
-      entryColumn = entrySite.column
-    }
-    abortAt(
-      diagnostics,
-      "E4001",
-      "not supported by the backend yet.",
-      entryFile,
-      entryLine,
-      entryColumn,
-    )
-  }
   # As funções de topo são pré-declaradas (o checker faz o mesmo): uma chamada direta
   # anterior à declaração já conhece defaults/aridade, e um corpo pode referenciar outra
   # função de topo declarada depois dele. O slot global nasce NULL (R1003 na leitura,
@@ -1901,6 +1879,12 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
       emitStmt(statement, state, true)
     }
   }
+  # `main -> Result` (ADR-0148) roda depois de **todas** as statements de topo, inclusive
+  # as declaradas depois dele; `root.entry` é `nil` em módulo/REPL e em `main -> Nil`.
+  val entry = field(root, "entry")
+  if entry != nil and not state.current.terminated {
+    emitEntryPoint(intField(entry), state)
+  }
   if not state.current.terminated {
     terminate(state.current, "return 0;")
   }
@@ -1919,6 +1903,60 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
     internal(diagnostics, "the C model failed verification")
   }
   return render(module)
+}
+
+# Entry `main -> Result` (ADR-0148): a função é chamada pela closure já gravada no slot
+# global — o `main` C é outro símbolo — com a assinatura tipada publicada pelo THIR
+# (`fn.ret_ty`), nunca uma re-inferência. Um `Result.Err` de topo que não é o retorno do
+# `main` não conta; só o valor devolvido decide. `Ok` cai no `return 0` do `main` C.
+fn emitEntryPoint(entry: Int, state: EmitState) -> Nil {
+  if not state.functions.has(entry) {
+    internal(state.diagnostics, "entry function was not declared")
+    return
+  }
+  val fnNode = state.functions[entry]
+  val retTy = mapCType(state, field(fnNode, "ret_ty"))
+  if retTy == nil {
+    refuse(state.diagnostics, fnNode)
+    return
+  }
+  val ret = retTy as CType
+  val decl = declOf(state, entry)
+  val site = siteOf(decl)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var column = site.column
+  if column < 1 {
+    column = 1
+  }
+  # O call site da ativação do entry é o span da declaração, como em `_call_entry`
+  # do lowering congelado; `lox_stack_enter` do `main` grava esse par na trace.
+  emitLine(state, "lox_call_file = ${cLiteral(file)};")
+  emitLine(state, "lox_call_line = ${site.line};")
+  emitLine(state, "lox_call_column = ${column};")
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = ${slotValue(slotOf(state, entry))};")
+  val target = "${ret.cName} (*)(void *)"
+  val result = newTemp(state, ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((LoxClosure *)(${closure}))->fn)(((LoxClosure *)(${closure}))->env);",
+  )
+  val failed = newTemp(state, intType())
+  emitLine(
+    state,
+    "${failed} = lox_enum_variant_index((const void *)(${result}), ${cLiteral("Err")});",
+  )
+  val errorLabel = newLabel(state)
+  val okLabel = newLabel(state)
+  terminate(state.current, "if (${failed} != 0) goto ${errorLabel}; goto ${okLabel};")
+  newBlock(state, errorLabel)
+  emitLine(state, "lox_unhandled_result((const void *)(${result}));")
+  terminate(state.current, "return 70;")
+  newBlock(state, okLabel)
+  terminate(state.current, "return 0;")
 }
 
 # --- classes (S5a/S5b) -------------------------------------------------------

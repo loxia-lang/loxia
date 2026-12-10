@@ -944,3 +944,64 @@ def test_emit_c_classe_generica_como_valor_e4001(tmp_path: Path, toolchain: None
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
     assert "prog.lx:5:9:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_entry_result_ok_roda_depois_das_statements(tmp_path: Path, toolchain: None) -> None:
+    """`main -> Result` (ADR-0148): alias, ordem e `Ok` no emissor C."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "type Entry = Result[Int, String]\n"
+        'print("top")\n'
+        "fn main() -> Entry {\n"
+        '  print("main")\n'
+        "  return Result.Ok(42)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_entry_result_err_imprime_r1016(tmp_path: Path, toolchain: None) -> None:
+    """`Result.Err` do entry: `error[R1016]: msg` no stderr e exit 70, como o tree."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        'fn main() -> Result[Int, String] {\n  return Result.Err("boom")\n}\n',
+        encoding="utf-8",
+    )
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
