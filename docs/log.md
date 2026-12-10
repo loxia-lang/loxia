@@ -2891,3 +2891,15 @@ Intervalo: `64c2ec0..HEAD` (S6a, parte 1/4 da #463).
   comentário de `native_module_value.lx` mudou (o snapshot de front-end acima).
 
 <!-- triaged: 64c2ec0 -->
+
+## 2026-12-09 — S6a: re-medição e correção de triagem
+
+Intervalo: `45d2066..5ca6b3d` (converge da S6a).
+
+- `docs/tech/f4-emissor.md` — **no-change**: a segunda medição (`492a4d1`) e a correção
+  de triagem mudaram só os digests dos casos de entry e o comentário do caso; as
+  contagens e o texto (241/439, 94 recusas, 29/31) continuam os mesmos.
+- `docs/decisoes.md` — **no-change**: a linha S6a já registra a decisão; a nota de
+  supersessão no ADR não muda o resumo executivo.
+
+<!-- triaged: 5ca6b3d -->
