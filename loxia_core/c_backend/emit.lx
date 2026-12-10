@@ -94,10 +94,36 @@ class Slot {
 class LoopLabels {
   val continueLabel: String
   val breakLabel: String
+  # Tamanho da pilha de `Cleanup` na entrada do laço: `break`/`continue` só rodam os
+  # `finally` abertos **dentro** do laço, como `LoopContext.cleanup_depth`.
+  val cleanupDepth: Int
 
-  fn init(continueLabel: String, breakLabel: String) {
+  fn init(continueLabel: String, breakLabel: String, cleanupDepth: Int) {
     this.continueLabel = continueLabel
     this.breakLabel = breakLabel
+    this.cleanupDepth = cleanupDepth
+  }
+}
+
+# Um `try` ativo para o `return`/`break`/`continue` desenrolar. `frame` vazio significa
+# que o frame já foi desempilhado no caminho (corpo do `except`/`finally`); `handler` é o
+# token de `lox_handler_push` e `finallyBody` o corpo léxico do `finally` (ou `nil`).
+# `emitting` evita reemitir o próprio `finally` quando um `return`/`break` nasce dentro
+# dele. Não há flag `unwound` como no lowering Python: aquela flag guarda a profundidade
+# do control IR do LLVM; no C cada caminho de saída emite o seu próprio `lox_try_pop`.
+class Cleanup {
+  val frame: String
+  val finallyBody: Any
+  val scopesDepth: Int
+  var emitting: Bool
+  var handler: String
+
+  fn init(frame: String, finallyBody: Any, scopesDepth: Int) {
+    this.frame = frame
+    this.finallyBody = finallyBody
+    this.scopesDepth = scopesDepth
+    this.emitting = false
+    this.handler = ""
   }
 }
 
@@ -428,7 +454,7 @@ class EmitState {
   var localNames: List[String]
   # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
   # módulo: um `DeclId` é único e um global é visível de qualquer função.
-  val slotFunctions: Map[Int, Any]
+  var slotFunctions: Map[Int, Any]
   # `DeclId` já lido/escrito/capturado por código emitido. Uma redeclaração global que
   # troca a representação só pode alocar um slot novo se o antigo nunca foi tocado (o
   # tree tem binding único; código emitido continuaria lendo o slot antigo). #388.
@@ -440,7 +466,7 @@ class EmitState {
   # Classes de topo por nome (S5a) e por `DeclId` (classe local também). `nominalIds` é
   # o mapa `C:Nome`/`E:Nome`/`J:Nome` -> id determinístico usado no texto de `is`/`as`.
   val classes: Map[String, Any]
-  val classByDecl: Map[Int, Any]
+  var classByDecl: Map[Int, Any]
   # Classes genéricas (S5e), a única fonte é `TModule.instances` mais os sites
   # `TCall.class_instance`/`storage_ty` já substituídos — o emissor não re-infere tipo
   # (I4). `genericClassNodes` é a declaração por nome; `genericClassDecls` marca o
@@ -469,7 +495,7 @@ class EmitState {
   var pendingNominal: Map[String, Any]
   # Nomes de classe já declarados localmente (mesmo fora de escopo): o lowering Python
   # recusa uma classe local homônima com campos/métodos (`_classes[name]` é global).
-  val localClassNames: Map[String, Bool]
+  var localClassNames: Map[String, Bool]
   # Escopos léxicos de classes locais (nome -> `ClassInfo`), do mais externo ao mais
   # interno. Um bloco/função empilha o seu; a resolução mais interna vence.
   var classScopes: List[Map[String, Any]]
@@ -485,6 +511,14 @@ class EmitState {
   val methodThunks: Map[String, Any]
   val debug: Bool
   var loops: List[LoopLabels]
+  # `try`s ativos (S6c): o `return`/`break`/`continue` desenrola a pilha inline.
+  var cleanups: List[Cleanup]
+  # Ponteiro do `LoxException` do `except` corrente, para o `raise;` estático. Corpo de
+  # função aninhada zera e restaura (o `raise;` de lá usa a pilha dinâmica do runtime).
+  var handlerException: String
+  # `true` quando a função corrente contém `TTry`/`TRaise`: todo `CDecl` e parâmetro
+  # nasce `volatile` para atravessar o `longjmp` (C11 7.13.2.1).
+  var volatileLocals: Bool
   val sourcePath: String
   var current: CBlock
   var function: CFunction
@@ -549,6 +583,9 @@ class EmitState {
     this.methodThunks = {}
     this.debug = debug
     this.loops = []
+    this.cleanups = []
+    this.handlerException = ""
+    this.volatileLocals = false
     this.sourcePath = sourcePath
     this.current = function.entry()
     this.function = function
@@ -627,6 +664,22 @@ fn copyAnyMap(map: Map[String, Any]) -> Map[String, Any] {
 
 fn copyIntMap(map: Map[Int, Any]) -> Map[Int, Any] {
   val result: Map[Int, Any] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copySlotMap(map: Map[Int, Slot]) -> Map[Int, Slot] {
+  val result: Map[Int, Slot] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copyStringBoolMap(map: Map[String, Bool]) -> Map[String, Bool] {
+  val result: Map[String, Bool] = {}
   for key in map.keys() {
     result[key] = map[key]
   }
@@ -1312,7 +1365,7 @@ fn newBlock(state: EmitState, label: String) -> CBlock {
 fn newTemp(state: EmitState, ty: CType) -> String {
   val name = "v${state.temps}"
   state.temps = state.temps + 1
-  state.function.decls.push(CDecl(ty, name))
+  state.function.decls.push(CDecl(ty, name, state.volatileLocals))
   return name
 }
 
@@ -1844,6 +1897,13 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   module.functions.push(main)
   val source = textField(field(root, "source_path"))
   val state = EmitState(diagnostics, module, decls, debug, main, source)
+  # `try`/`raise` de topo também protegem o `main` C: um `longjmp` pode retornar ao
+  # `_setjmp` depois que um temporário local já foi escrito.
+  for statement in nodeList(root, "statements") {
+    if containsHandling(statement) {
+      state.volatileLocals = true
+    }
+  }
   # `root.entry` é o `main -> Result` do arquivo de entrada; `nil` em módulo/REPL e em
   # `main -> Nil`. A declaração é registrada antes das statements para a closure original
   # ser guardada no ponto em que o `TFnDecl` executa.
@@ -2912,6 +2972,9 @@ fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   val savedClass = state.currentClass
   val savedLayout = state.currentLayout
   val savedNested = state.nestedCallables
+  val savedCleanups = state.cleanups
+  val savedHandler = state.handlerException
+  val savedVolatile = state.volatileLocals
 
   state.function = layout.ctor
   state.current = layout.ctor.entry()
@@ -2926,6 +2989,9 @@ fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.currentClass = layout.name
   state.currentLayout = layout
   state.nestedCallables = copyIntMap(state.nestedCallables)
+  state.cleanups = []
+  state.handlerException = ""
+  state.volatileLocals = false
   layout.ctor.uses.push("env")
 
   val message = classField(layout, "message")
@@ -2963,6 +3029,9 @@ fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.currentClass = savedClass
   state.currentLayout = savedLayout
   state.nestedCallables = savedNested
+  state.cleanups = savedCleanups
+  state.handlerException = savedHandler
+  state.volatileLocals = savedVolatile
 }
 
 # `Exception("x")`/`RuntimeError("x")` (aridade 1, `String`): a referência tem caminho
@@ -3094,6 +3163,10 @@ fn createMethodInfo(
     }
   }
   var paramsText = "void *env, void *pthis"
+  val needsVolatile = bodyNeedsVolatile(fnNode)
+  if needsVolatile {
+    paramsText = "void * volatile env, void * volatile pthis"
+  }
   val params: List[CType] = []
   var indexParam = 0
   for param in nodeList(fnNode, "params") {
@@ -3111,7 +3184,7 @@ fn createMethodInfo(
       paramType = mapped as CType
     }
     params.push(paramType)
-    paramsText = paramsText + ", ${paramType.cName} p${indexParam}"
+    paramsText = paramsText + ", ${volatileParam(paramType.cName, "p${indexParam}", needsVolatile)}"
     indexParam = indexParam + 1
   }
   var functionName = cname
@@ -3121,7 +3194,7 @@ fn createMethodInfo(
   # Método abstrato de interface não tem corpo: a `CFunction` existe só como metadado de
   # assinatura e não entra no módulo (um bloco de entrada sem terminador quebraria o
   # verificador, e um stub estático sem uso quebraria `-Wunused-function`).
-  val cf = CFunction(functionName, ret, paramsText)
+  val cf = CFunction(functionName, ret, paramsText, false, needsVolatile)
   if register {
     state.module.functions.push(cf)
   }
@@ -3479,6 +3552,9 @@ fn emitGenericClassDescriptor(state: EmitState, layout: ClassInfo) -> Nil {
   val savedLabels = state.labels
   val savedTemps = state.temps
   val savedLocals = state.locals
+  val savedCleanups = state.cleanups
+  val savedHandler = state.handlerException
+  val savedVolatile = state.volatileLocals
 
   val info = state.genericClassInfos[layout.name] as GenericClassInfo
   val cf = CFunction("gdesc${layout.id}", classObjectType(layout.name), "void", true)
@@ -3492,6 +3568,9 @@ fn emitGenericClassDescriptor(state: EmitState, layout: ClassInfo) -> Nil {
   state.labels = 0
   state.temps = 0
   state.locals = 0
+  state.cleanups = []
+  state.handlerException = ""
+  state.volatileLocals = false
 
   val done = newLabel(state)
   val build = newLabel(state)
@@ -3513,6 +3592,9 @@ fn emitGenericClassDescriptor(state: EmitState, layout: ClassInfo) -> Nil {
   state.labels = savedLabels
   state.temps = savedTemps
   state.locals = savedLocals
+  state.cleanups = savedCleanups
+  state.handlerException = savedHandler
+  state.volatileLocals = savedVolatile
 }
 
 # Substituição `parâmetro de tipo -> argumento` de uma instância, a mesma usada no
@@ -3608,6 +3690,9 @@ fn emitCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   val savedClass = state.currentClass
   val savedLayout = state.currentLayout
   val savedNested = state.nestedCallables
+  val savedCleanups = state.cleanups
+  val savedHandler = state.handlerException
+  val savedVolatile = state.volatileLocals
 
   state.function = layout.ctor
   state.current = layout.ctor.entry()
@@ -3622,6 +3707,9 @@ fn emitCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.currentClass = layout.name
   state.currentLayout = layout
   state.nestedCallables = copyIntMap(state.nestedCallables)
+  state.cleanups = []
+  state.handlerException = ""
+  state.volatileLocals = false
   layout.ctor.uses.push("env")
 
   val site = siteOfSpan(layout.declSpan)
@@ -3718,6 +3806,9 @@ fn emitCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.currentClass = savedClass
   state.currentLayout = savedLayout
   state.nestedCallables = savedNested
+  state.cleanups = savedCleanups
+  state.handlerException = savedHandler
+  state.volatileLocals = savedVolatile
 }
 
 fn methodCallTypeText(ret: CType, params: List[CType]) -> String {
@@ -4505,6 +4596,54 @@ fn functionSignature(state: EmitState, tyNode: Any, fnNode: Any, node: Any) -> S
   return text + ",${retPart ?? ""}>"
 }
 
+# Percorre o payload procurando `TTry`/`TRaise` sem descer em `TFunction` (o corpo de
+# uma função/lambda/método aninhado é outro `CFunction`, com o seu próprio `volatile`).
+fn containsHandling(node: Any) -> Bool {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    val kind = kindOf(node)
+    if kind == "TTry" or kind == "TRaise" {
+      return true
+    }
+    if kind == "TFunction" or kind == "TLambda" {
+      return false
+    }
+    for key in map.keys() {
+      if containsHandling(map[key]) {
+        return true
+      }
+    }
+    return false
+  }
+  if node is List[Any] {
+    for item in node as List[Any] {
+      if containsHandling(item) {
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+fn bodyNeedsVolatile(fnNode: Any) -> Bool {
+  for statement in nodeList(fnNode, "body") {
+    if containsHandling(statement) {
+      return true
+    }
+  }
+  return false
+}
+
+# Parâmetro de função que atravessa `longjmp`: o `volatile` qualifica o ponteiro
+# (`LoxStr * volatile p0`), nunca o pointee.
+fn volatileParam(cType: String, name: String, needsVolatile: Bool) -> String {
+  if needsVolatile {
+    return "${cType} volatile ${name}"
+  }
+  return "${cType} ${name}"
+}
+
 # `name` vazio usa o contador determinístico; a instanciação genérica passa o nome
 # mangleado (mesmo tipo ⇒ mesmo símbolo C, `genericCases` garante uma emissão só).
 fn createFunction(
@@ -4527,7 +4666,8 @@ fn createFunction(
   if ret.isNil {
     ret = voidType()
   }
-  var paramsText = "void *env"
+  val needsVolatile = bodyNeedsVolatile(fnNode)
+  var paramsText = volatileParam("void *", "env", needsVolatile)
   var index = 0
   for param in nodeList(fnNode, "params") {
     var paramType = listType()
@@ -4538,7 +4678,7 @@ fn createFunction(
       }
       paramType = mapped as CType
     }
-    paramsText = paramsText + ", ${paramType.cName} p${index}"
+    paramsText = paramsText + ", ${volatileParam(paramType.cName, "p${index}", needsVolatile)}"
     index = index + 1
   }
   var cname = name
@@ -4546,7 +4686,7 @@ fn createFunction(
     cname = "fn${state.functionCount}"
     state.functionCount = state.functionCount + 1
   }
-  val cf = CFunction(cname, ret, paramsText)
+  val cf = CFunction(cname, ret, paramsText, false, needsVolatile)
   state.module.functions.push(cf)
   var display = textField(field(fnNode, "display_name"))
   if len(display) == 0 {
@@ -4629,6 +4769,9 @@ fn emitFunctionBody(
   val savedReturnSlot = state.returnSlot
   val savedReturnType = state.returnType
   val savedNested = state.nestedCallables
+  val savedCleanups = state.cleanups
+  val savedHandler = state.handlerException
+  val savedVolatile = state.volatileLocals
   # A flag de slot não inicializado viaja para a captura: o slot do corpo é reconstruído
   # a partir da célula, e uma leitura tipada do `nil` continua `E4001` (#388/#403).
   val captureUninitialized: List[Bool] = []
@@ -4645,6 +4788,11 @@ fn emitFunctionBody(
   state.labels = 0
   state.temps = 0
   state.locals = 0
+  # `try`/`raise` de um corpo aninhado não podem desenrolar nem engolir o cleanup do
+  # corpo que o contém (`finally_nested_fn`); `raise;` de lá usa a pilha dinâmica.
+  state.cleanups = []
+  state.handlerException = ""
+  state.volatileLocals = info.cf.volatile
   # Genéricos locais declarados aqui são visíveis no corpo e nos aninhados; a cópia
   # evita vazar o registro para o escopo que contém a declaração.
   state.nestedCallables = copyIntMap(state.nestedCallables)
@@ -4699,7 +4847,7 @@ fn emitFunctionBody(
     if boolField(field(paramDecl, "cell")) {
       # Parâmetro capturado vive em célula: o valor chega no argumento e é copiado.
       val cellName = "c${index}"
-      state.function.decls.push(CDecl(cellType(), cellName))
+      state.function.decls.push(CDecl(cellType(), cellName, state.volatileLocals))
       state.localNames.push(cellName)
       emitLine(state, "${cellName} = lox_alloc_cell();")
       emitLine(state, "*(( ${paramType.cName} *)${cellName}) = p${index};")
@@ -4718,7 +4866,7 @@ fn emitFunctionBody(
     val thisDeclNode = declOf(state, thisDecl)
     if boolField(field(thisDeclNode, "cell")) {
       val thisCell = "c_this"
-      state.function.decls.push(CDecl(cellType(), thisCell))
+      state.function.decls.push(CDecl(cellType(), thisCell, state.volatileLocals))
       state.localNames.push(thisCell)
       emitLine(state, "${thisCell} = lox_alloc_cell();")
       emitLine(state, "*(( ${thisC.cName} *)${thisCell}) = pthis;")
@@ -4768,6 +4916,9 @@ fn emitFunctionBody(
   state.returnSlot = savedReturnSlot
   state.returnType = savedReturnType
   state.nestedCallables = savedNested
+  state.cleanups = savedCleanups
+  state.handlerException = savedHandler
+  state.volatileLocals = savedVolatile
   state.classScopes.pop()
 }
 
@@ -4857,6 +5008,16 @@ fn emitLambda(node: Any, state: EmitState) -> CValue {
   return closure
 }
 
+fn finishReturn(state: EmitState) -> Nil {
+  # O valor já está em `returnSlot` (avaliado antes do finally, semântica do tree); só
+  # então os cleanups ativos rodam. Um `return` dentro do finally sobrescreveu o slot e
+  # já foi para o epílogo: o `goto` pendente não é emitido.
+  if emitCleanups(state, 0) {
+    return
+  }
+  terminate(state.current, "goto ${state.returnLabel};")
+}
+
 fn emitReturn(stmt: Any, state: EmitState) -> Nil {
   if len(state.returnLabel) == 0 {
     # `return` fora de função já é erro do resolver (exit 65); nunca chega aqui.
@@ -4866,12 +5027,12 @@ fn emitReturn(stmt: Any, state: EmitState) -> Nil {
   val valueNode = field(stmt, "value")
   if valueNode == nil {
     if state.returnType.isVoid {
-      terminate(state.current, "goto ${state.returnLabel};")
+      finishReturn(state)
       return
     }
     if state.returnType.optional or state.returnType.isAny {
       emitLine(state, "${state.returnSlot} = ${state.returnType.zero};")
-      terminate(state.current, "goto ${state.returnLabel};")
+      finishReturn(state)
       return
     }
     refuse(state.diagnostics, stmt)
@@ -4884,7 +5045,7 @@ fn emitReturn(stmt: Any, state: EmitState) -> Nil {
   } elif not value.isVoid {
     emitLine(state, "(void)(${value.text});")
   }
-  terminate(state.current, "goto ${state.returnLabel};")
+  finishReturn(state)
 }
 
 # Assinatura C de uma chamada indireta: o cast vem do `FnTy` estático (decisão 7 do
@@ -5913,6 +6074,398 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
   return CValue(repr, result, false)
 }
 
+# --- try/raise/finally (S6c) --------------------------------------------------
+#
+# O contrato é o lowering congelado (`lower_exceptions.py`): frame de `setjmp` no heap,
+# `lox_try_pop` antes do dispatch/finally, binding tipado materializando `RuntimeError`
+# para panics, `finally` inline em todo caminho de saída e `raise;` reusando a exceção
+# corrente. O emissor C não tem SSA: cada caminho de `return`/`break`/`continue` emite
+# a sua cópia do `finally`, e os locais da função viram `volatile` (§volatile acima).
+
+fn classScopesUpto(scopes: List[Map[String, Any]], depth: Int) -> List[Map[String, Any]] {
+  val result: List[Map[String, Any]] = []
+  var index = 0
+  while index < depth and index < len(scopes) {
+    result.push(scopes[index])
+    index = index + 1
+  }
+  return result
+}
+
+fn lastQualifiedSegment(name: String) -> String {
+  var index = len(name) - 1
+  while index >= 0 {
+    if substr(name, index, index + 1) == "$" {
+      return substr(name, index + 1, len(name))
+    }
+    index = index - 1
+  }
+  return name
+}
+
+# Descritor do tipo do handler: classe de topo/sintética, classe local visível ou o
+# último segmento de um nome qualificado (`mod$E`). `nil` vira `NULL` e o runtime casa
+# pelo `type_name`, como a referência; nunca um slot inventado.
+fn handlerLayout(state: EmitState, name: String) -> ClassInfo? {
+  val direct = visibleClassLayout(state, name)
+  if direct != nil {
+    return direct
+  }
+  val last = lastQualifiedSegment(name)
+  if last == name {
+    return nil
+  }
+  return visibleClassLayout(state, last)
+}
+
+fn pushCleanup(state: EmitState, frame: String, finallyBody: Any, scopesDepth: Int) -> Cleanup {
+  val cleanup = Cleanup(frame, finallyBody, scopesDepth)
+  state.cleanups.push(cleanup)
+  return cleanup
+}
+
+fn popCleanup(state: EmitState, cleanup: Cleanup) -> Nil {
+  if len(state.cleanups) == 0 {
+    return
+  }
+  if state.cleanups[len(state.cleanups) - 1] == cleanup {
+    state.cleanups.pop()
+  }
+}
+
+# Emite o corpo de um `finally` uma vez, no contexto atual. `depth` trunca os escopos
+# de classe ao ponto léxico do `try`: o `finally` não vê classes locais do corpo.
+fn emitFinallyStatements(state: EmitState, body: Any, depth: Int) -> Nil {
+  val savedScopes = state.classScopes
+  # O `finally` é duplicado inline em cada caminho de saída; os slots/mapas de
+  # declaração da cópia são descartados no fim para que a cópia seguinte não trate um
+  # `val` local como redeclaração (R1009 falso) nem reencontre a classe local do caminho
+  # anterior. O estado de fora (variáveis visíveis) é copiado, não compartilhado.
+  val savedSlots = state.slots
+  val savedSlotFunctions = state.slotFunctions
+  val savedClassByDecl = state.classByDecl
+  val savedLocalClassNames = state.localClassNames
+  state.slots = copySlotMap(savedSlots)
+  state.slotFunctions = copyIntMap(savedSlotFunctions)
+  state.classByDecl = copyIntMap(savedClassByDecl)
+  state.localClassNames = copyStringBoolMap(savedLocalClassNames)
+  state.classScopes = classScopesUpto(savedScopes, depth)
+  state.classScopes.push({})
+  for statement in body as List[Any] {
+    if not state.current.terminated {
+      emitStmt(statement, state, false)
+    }
+  }
+  state.classScopes = savedScopes
+  state.slots = savedSlots
+  state.slotFunctions = savedSlotFunctions
+  state.classByDecl = savedClassByDecl
+  state.localClassNames = savedLocalClassNames
+}
+
+# Fim de um caminho: materializa o `finally` e, quando existe exceção pendente,
+# reemite com o site/código originais. `nil` pendente é o caminho normal.
+fn emitFinallyPath(stmt: Any, pending: Any, endLabel: String, state: EmitState) -> Nil {
+  val body = field(stmt, "finally_body")
+  if body != nil {
+    emitFinallyStatements(state, body, len(state.classScopes))
+    if state.current.terminated {
+      # Um `return`/`raise`/`break` dentro do `finally` vence o desfecho pendente.
+      return
+    }
+  }
+  if pending != nil {
+    val site = siteOf(stmt)
+    emitLine(state, "lox_rethrow((void *)(${pending}), ${site.line}, ${site.column});")
+    terminate(state.current, "/* rethrow */")
+    return
+  }
+  terminate(state.current, "goto ${endLabel};")
+}
+
+# Roda os `finally` ativos sem desempilhá-los léxicamente: `limit` é a profundidade do
+# laço alvo (um `break`/`continue` só roda os `finally` abertos dentro dele). Cada
+# caminho emite o seu próprio `lox_try_pop`/`lox_handler_pop`; `emitting` impede que um
+# `return`/`break` dentro do próprio `finally` o emita de novo.
+fn emitCleanups(state: EmitState, limit: Int) -> Bool {
+  var index = len(state.cleanups) - 1
+  while index >= limit {
+    val cleanup = state.cleanups[index]
+    if not cleanup.emitting {
+      if len(cleanup.frame) > 0 {
+        emitLine(state, "lox_try_pop(${cleanup.frame});")
+      }
+      if len(cleanup.handler) > 0 {
+        emitLine(state, "lox_handler_pop(${cleanup.handler});")
+      }
+      if cleanup.finallyBody != nil {
+        cleanup.emitting = true
+        emitFinallyStatements(state, cleanup.finallyBody, cleanup.scopesDepth)
+        cleanup.emitting = false
+        if state.current.terminated {
+          return true
+        }
+      }
+    }
+    index = index - 1
+  }
+  return false
+}
+
+# Liga o binding do handler: instância do usuário ou `RuntimeError` materializado para
+# um panic (`lox_panic` não tem instância). Um `raise;` reescreve o `site` do binding
+# (ADR-0120). O decl pode ser célula (capturado por lambda).
+fn bindHandlerException(
+  state: EmitState,
+  handler: Any,
+  layout: ClassInfo?,
+  exception: String,
+) -> Nil {
+  val declId = intField(field(handler, "decl"))
+  val decl = declOf(state, declId)
+  val name = textField(field(handler, "type_name"))
+  val ty = instanceType(name)
+  val slot = declareSlot(state, ty, declId, false, false, boolField(field(decl, "cell")))
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
+  val instance = newTemp(state, ty)
+  val raw = newTemp(state, ty)
+  emitLine(state, "${raw} = lox_exception_instance((const void *)(${exception}));")
+  val materialize = newLabel(state)
+  val bound = newLabel(state)
+  terminate(state.current, "if (${raw} == NULL) goto ${materialize}; goto ${bound};")
+  newBlock(state, materialize)
+  val text = newTemp(state, stringType())
+  emitLine(
+    state,
+    "${text} = lox_str_from_cstr(lox_exception_message((const void *)(${exception})));",
+  )
+  val runtimeLayout = classLayout(state, "RuntimeError")
+  if runtimeLayout == nil {
+    internal(state.diagnostics, "synthetic exception 'RuntimeError' was not predeclared")
+    return
+  }
+  val runtimeInfo = runtimeLayout as ClassInfo
+  val constructed = newTemp(state, ty)
+  emitLine(
+    state,
+    "${constructed} = ${runtimeInfo.ctor.name}((void *)(${slotValue(runtimeInfo.binding)}), (void *)(${text}));",
+  )
+  val siteField = classField(runtimeInfo, "site")
+  if siteField != nil {
+    emitLine(
+      state,
+      "${classFieldText(runtimeInfo, constructed, siteField as FieldInfo)} = (LoxStr *)lox_exception_site_at((const void *)(${exception}));",
+    )
+    setFieldBit(state, runtimeInfo, constructed, siteField as FieldInfo)
+  }
+  terminate(state.current, "goto ${bound};")
+  newBlock(state, bound)
+  emitLine(state, "${instance} = ${raw} != NULL ? ${raw} : ${constructed};")
+  if layout != nil {
+    val info = layout as ClassInfo
+    val handlerSite = classField(info, "site")
+    if handlerSite != nil {
+      val override = newTemp(state, stringType())
+      emitLine(
+        state,
+        "${override} = (LoxStr *)lox_exception_rethrow_site((const void *)(${exception}));",
+      )
+      val update = newLabel(state)
+      val after = newLabel(state)
+      terminate(state.current, "if (${override} == NULL) goto ${after}; goto ${update};")
+      newBlock(state, update)
+      emitLine(state, "${classFieldText(info, instance, handlerSite as FieldInfo)} = ${override};")
+      setFieldBit(state, info, instance, handlerSite as FieldInfo)
+      terminate(state.current, "goto ${after};")
+      newBlock(state, after)
+    }
+  }
+  emitLine(state, slotStore(slot, instance))
+}
+
+# Um `except`: testa o descritor, empilha o handler e emite o corpo. Quando o `try`
+# tem `finally`, o corpo do handler ganha um frame extra para que uma exceção que
+# escapa dele ainda rode o `finally` deste `try` (como a referência).
+fn emitHandler(
+  stmt: Any,
+  handler: Any,
+  exception: String,
+  endLabel: String,
+  state: EmitState,
+) -> Nil {
+  val finallyBody = field(stmt, "finally_body")
+  val typeName = textField(field(handler, "type_name"))
+  val layout = handlerLayout(state, typeName)
+  var expected = "NULL"
+  if layout != nil {
+    expected = "(void *)(${slotValue((layout as ClassInfo).binding)})"
+  }
+  val matched = newTemp(state, intType())
+  emitLine(
+    state,
+    "${matched} = lox_exception_matches((const void *)(${exception}), ${expected}, ${cLiteral(typeName)});",
+  )
+  val bodyLabel = newLabel(state)
+  val nextLabel = newLabel(state)
+  terminate(state.current, "if (${matched} != 0) goto ${bodyLabel}; goto ${nextLabel};")
+  newBlock(state, bodyLabel)
+  var handlerFrame = ""
+  var caughtLabel = ""
+  if finallyBody != nil {
+    handlerFrame = newTemp(state, cellType())
+    emitLine(state, "${handlerFrame} = lox_try_push();")
+    val normalLabel = newLabel(state)
+    caughtLabel = newLabel(state)
+    terminate(
+      state.current,
+      "if (_setjmp((void *)lox_try_buffer(${handlerFrame})) == 0) goto ${normalLabel}; goto ${caughtLabel};",
+    )
+    newBlock(state, normalLabel)
+  }
+  val scopesDepth = len(state.classScopes)
+  state.classScopes.push({})
+  val context = pushCleanup(state, handlerFrame, finallyBody, scopesDepth)
+  val previousHandler = state.handlerException
+  state.handlerException = exception
+  val token = newTemp(state, cellType())
+  emitLine(state, "${token} = lox_handler_push((void *)(${exception}));")
+  # Um `raise`/`return` no corpo pode fazer o pop do handler nunca ser emitido; a
+  # leitura mantém o token "usado" sob `-Wunused-but-set-variable`.
+  emitLine(state, "(void)(${token});")
+  context.handler = token
+  bindHandlerException(state, handler, layout, exception)
+  for statement in nodeList(handler, "body") {
+    if not state.current.terminated {
+      emitStmt(statement, state, false)
+    }
+  }
+  # O binding do `except` não está no escopo do `finally`; a exceção corrente volta a
+  # ser a de fora antes do `finally` do `try`.
+  state.handlerException = previousHandler
+  state.classScopes.pop()
+  # O contexto sai da pilha em **todo** desfecho (normal, `return`, `raise`), como o
+  # pop léxico da referência; senão um `return` posterior desenrolaria o handler errado.
+  popCleanup(state, context)
+  if not state.current.terminated {
+    if len(handlerFrame) > 0 {
+      emitLine(state, "lox_try_pop(${handlerFrame});")
+    }
+    emitLine(state, "lox_handler_pop(${token});")
+    emitFinallyPath(stmt, nil, endLabel, state)
+  }
+  if len(handlerFrame) > 0 {
+    # O `longjmp` abandonou o corpo do handler; a pilha de handlers já foi restaurada
+    # pelo runtime para a entrada do frame, então só falta popar o frame e reemitir.
+    newBlock(state, caughtLabel)
+    emitLine(state, "lox_try_pop(${handlerFrame});")
+    val error = newTemp(state, cellType())
+    emitLine(state, "${error} = lox_try_exception(${handlerFrame});")
+    emitFinallyPath(stmt, error, endLabel, state)
+  }
+  newBlock(state, nextLabel)
+}
+
+fn emitTry(stmt: Any, state: EmitState) -> Nil {
+  val frame = newTemp(state, cellType())
+  emitLine(state, "${frame} = lox_try_push();")
+  val normalLabel = newLabel(state)
+  val caughtLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  # O retorno do `setjmp` nunca vai para um temporário: ele retorna duas vezes e um
+  # local não-volatile seria indeterminado depois do `longjmp`.
+  terminate(
+    state.current,
+    "if (_setjmp((void *)lox_try_buffer(${frame})) == 0) goto ${normalLabel}; goto ${caughtLabel};",
+  )
+  val scopesDepth = len(state.classScopes)
+  newBlock(state, normalLabel)
+  val context = pushCleanup(state, frame, field(stmt, "finally_body"), scopesDepth)
+  for statement in nodeList(stmt, "body") {
+    if not state.current.terminated {
+      emitStmt(statement, state, false)
+    }
+  }
+  popCleanup(state, context)
+  if not state.current.terminated {
+    emitLine(state, "lox_try_pop(${frame});")
+    emitFinallyPath(stmt, nil, endLabel, state)
+  }
+  newBlock(state, caughtLabel)
+  emitLine(state, "lox_try_pop(${frame});")
+  val exception = newTemp(state, cellType())
+  emitLine(state, "${exception} = lox_try_exception(${frame});")
+  # Lido pelo `finally`/rethrow; quando o `finally` termina (ex.: `return`) o C ainda
+  # exige uma leitura para não acusar `-Wunused-but-set-variable`.
+  emitLine(state, "(void)(${exception});")
+  for handler in nodeList(stmt, "handlers") {
+    emitHandler(stmt, handler, exception, endLabel, state)
+  }
+  # Nenhum handler casou: `finally` e rethrow, ou rethrow direto.
+  emitFinallyPath(stmt, exception, endLabel, state)
+  newBlock(state, endLabel)
+}
+
+fn emitRaise(stmt: Any, state: EmitState) -> Nil {
+  val site = siteOf(stmt)
+  val valueNode = field(stmt, "value")
+  if valueNode == nil {
+    if len(state.handlerException) > 0 {
+      emitLine(
+        state,
+        "lox_raise_value((void *)(${state.handlerException}), ${site.line}, ${site.column});",
+      )
+    } else {
+      emitLine(state, "lox_raise_current(${site.line}, ${site.column});")
+    }
+    terminate(state.current, "/* raise */")
+    return
+  }
+  val value = emitExpr(valueNode, state)
+  if value.ty.kind != "instance" {
+    poisonAt(state, site, "R1004", "Can only raise exceptions.")
+    return
+  }
+  val instance = newTemp(state, value.ty)
+  emitLine(state, "${instance} = (void *)(${value.text});")
+  if value.ty.optional {
+    val present = newLabel(state)
+    val missing = newLabel(state)
+    terminate(state.current, "if (${instance} != NULL) goto ${present}; goto ${missing};")
+    newBlock(state, missing)
+    emitLine(state, panicText(site, "R1004", "Can only raise exceptions."))
+    terminate(state.current, "goto ${present};")
+    newBlock(state, present)
+  }
+  val layout = visibleClassLayout(state, value.ty.nominal)
+  var typeName = "Exception"
+  var message = "NULL"
+  if layout != nil {
+    val info = layout as ClassInfo
+    typeName = info.display
+    val messageField = classField(info, "message")
+    if messageField != nil {
+      # `raise this` num `init` antes de `this.message = ...`: o bit do bitmap decide;
+      # carregar o campo sem olhar o bit é UB e fazia o native segfaultar.
+      message = "(${fieldBitSet(info, instance, messageField as FieldInfo)}) ? lox_str_data((const void *)(${classFieldText(info, instance, messageField as FieldInfo)})) : NULL"
+    }
+    val siteField = classField(info, "site")
+    if siteField != nil {
+      emitLine(
+        state,
+        "${classFieldText(info, instance, siteField as FieldInfo)} = (LoxStr *)lox_exception_site(${site.line}, ${site.column});",
+      )
+      setFieldBit(state, info, instance, siteField as FieldInfo)
+    }
+  }
+  emitLine(
+    state,
+    "lox_throw((void *)(${instance}), ${cLiteral(typeName)}, ${message}, ${site.line}, ${site.column});",
+  )
+  terminate(state.current, "/* raise */")
+}
+
 fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val kind = kindOf(stmt)
   lineDirective(state, stmt)
@@ -5977,6 +6530,14 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     emitForIn(stmt, state)
     return
   }
+  if kind == "TTry" {
+    emitTry(stmt, state)
+    return
+  }
+  if kind == "TRaise" {
+    emitRaise(stmt, state)
+    return
+  }
   if kind == "TBreak" or kind == "TContinue" {
     if len(state.loops) == 0 {
       refuse(state.diagnostics, stmt)
@@ -5986,6 +6547,11 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     var target = loop.breakLabel
     if kind == "TContinue" {
       target = loop.continueLabel
+    }
+    if emitCleanups(state, loop.cleanupDepth) {
+      # Um `finally` no caminho terminou (ex.: `return` dentro dele); o `goto` do laço
+      # pendente não é emitido.
+      return
     }
     terminate(state.current, "goto ${target};")
     return
@@ -6046,7 +6612,7 @@ fn declareSlot(
   }
   val localName = "l${state.locals}"
   state.locals = state.locals + 1
-  state.function.decls.push(CDecl(storage, localName))
+  state.function.decls.push(CDecl(storage, localName, state.volatileLocals))
   state.localNames.push(localName)
   val localSlot = Slot(localName, target, mutable, cell, true, uninitializedAny)
   state.slots[id] = localSlot
@@ -6298,7 +6864,7 @@ fn emitWhile(stmt: Any, state: EmitState) -> Nil {
   val test = emitExpr(field(stmt, "condition"), state)
   terminate(state.current, "if (${conditionText(test)}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
-  state.loops.push(LoopLabels(conditionLabel, endLabel))
+  state.loops.push(LoopLabels(conditionLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {
@@ -6362,7 +6928,7 @@ fn emitForList(
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
   beginIteration(state, slot)
   emitLine(state, slotStore(slot, value.text))
-  state.loops.push(LoopLabels(continueLabel, endLabel))
+  state.loops.push(LoopLabels(continueLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {
@@ -6409,7 +6975,7 @@ fn emitForMap(
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
   beginIteration(state, slot)
   emitLine(state, slotStore(slot, value.text))
-  state.loops.push(LoopLabels(continueLabel, endLabel))
+  state.loops.push(LoopLabels(continueLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {
@@ -6441,7 +7007,7 @@ fn emitForRange(stmt: Any, slot: Slot, pointer: String, state: EmitState) -> Nil
   newBlock(state, bodyLabel)
   beginIteration(state, slot)
   emitLine(state, slotStore(slot, "${index}"))
-  state.loops.push(LoopLabels(continueLabel, endLabel))
+  state.loops.push(LoopLabels(continueLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {
@@ -6488,7 +7054,7 @@ fn emitForTuple(
   val value = unboxValue(CValue(anyType(), boxed, false), target, stmt, state)
   beginIteration(state, slot)
   emitLine(state, slotStore(slot, value.text))
-  state.loops.push(LoopLabels(continueLabel, endLabel))
+  state.loops.push(LoopLabels(continueLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {
@@ -6518,7 +7084,7 @@ fn emitForBytes(stmt: Any, slot: Slot, pointer: String, site: Site, state: EmitS
     state,
     slotStore(slot, "lox_bytes_at(${pointer}, ${index}, ${site.line}, ${site.column})"),
   )
-  state.loops.push(LoopLabels(continueLabel, endLabel))
+  state.loops.push(LoopLabels(continueLabel, endLabel, len(state.cleanups)))
   emitStmt(field(stmt, "body"), state, false)
   state.loops.pop()
   if not state.current.terminated {

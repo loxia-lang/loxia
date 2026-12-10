@@ -67,9 +67,14 @@ def _program(tmp_path: Path) -> Path:
 
 
 def _unsupported_program(tmp_path: Path) -> Path:
+    """Lacuna canônica fora do subset: `for-in` sobre iterável de usuário (S6+)."""
     program = tmp_path / "prog.lx"
     program.write_text(
-        "try {\n  print(1)\n} except RuntimeError as e {\n  print(e)\n}\n",
+        "class Contador {\n"
+        "  fn iter() -> Contador { return this }\n"
+        "  fn next() -> Int? { return nil }\n"
+        "}\n"
+        "for x in Contador() { print(x) }\n",
         encoding="utf-8",
     )
     return program
@@ -84,7 +89,7 @@ def test_emit_c_recusa_no_fora_do_subset_com_site(tmp_path: Path, toolchain: Non
     assert result.returncode == 65
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:1:1:" in result.stderr
+    assert "prog.lx:5:1:" in result.stderr
     # Uma recusa não escreve C: nenhum artefato nasce dela.
     assert not (tmp_path / "prog.c").exists()
 
@@ -1177,6 +1182,123 @@ def test_emit_c_exception_site_no_topo_nao_herda_call_site_pendente(
         '  return Exception("boom")\n'
         "}\n"
         'print("[" + make().site + "]")\n',
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_try_aninhado_com_return_no_finally(tmp_path: Path, toolchain: None) -> None:
+    """`try`/`except`/`finally` aninhados: `return` no finally vence e roda uma vez."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "fn f(x: Int) -> Int {\n"
+        "  try {\n"
+        "    try {\n"
+        '      if x > 0 { raise Exception("boom") }\n'
+        "      return 1\n"
+        "    } finally {\n"
+        '      print("inner")\n'
+        "    }\n"
+        "  } except Exception as e {\n"
+        "    print(e.message)\n"
+        "    return 2\n"
+        "  } finally {\n"
+        '    print("outer")\n'
+        "  }\n"
+        "}\n"
+        "print(f(1))\n"
+        "print(f(0))\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_break_e_continue_rodam_o_finally_do_laco(tmp_path: Path, toolchain: None) -> None:
+    """`break`/`continue` só desenrolam os `finally` abertos dentro do laço."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "fn f() -> Int {\n"
+        "  var total = 0\n"
+        "  for i in 0..3 {\n"
+        "    try {\n"
+        "      if i == 1 { continue }\n"
+        "      if i == 2 { break }\n"
+        "      total = total + i\n"
+        "    } finally {\n"
+        '      print("fin ${i}")\n'
+        "    }\n"
+        "  }\n"
+        "  return total\n"
+        "}\n"
+        "print(f())\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_panic_capturado_e_re_raise(tmp_path: Path, toolchain: None) -> None:
+    """Panic (`1 / 0`) vira `RuntimeError` no `except`; `raise;` preserva a exceção."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "fn f() -> Int {\n"
+        "  try {\n"
+        "    try {\n"
+        "      print(1 / 0)\n"
+        "    } except RuntimeError as e {\n"
+        "      print(e.message)\n"
+        "      raise;\n"
+        "    } finally {\n"
+        '      print("inner fin")\n'
+        "    }\n"
+        "  } except RuntimeError as e {\n"
+        "    print(e.message)\n"
+        "  } finally {\n"
+        '    print("outer fin")\n'
+        "  }\n"
+        "  return 0\n"
+        "}\n"
+        "print(f())\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_handler_binding_capturado_por_lambda(tmp_path: Path, toolchain: None) -> None:
+    """O binding do `except` pode ser célula (capturado) e o finally roda no caminho normal."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "fn run() -> Nil {\n"
+        "  try {\n"
+        '    raise Exception("boom")\n'
+        "  } except Exception as e {\n"
+        '    val show = fn() => print("caught=${e.message}")\n'
+        "    show()\n"
+        "  } finally {\n"
+        '    print("finally")\n'
+        "  }\n"
+        "}\n"
+        "run()\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_raise_this_com_message_nao_inicializado_capturado(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`raise this` antes de `this.message` não lê o campo sem o bit do bitmap.
+
+    O caminho **capturado** bate com o tree (`E instance`). O não capturado ainda
+    diverge (`Unhandled exception: E` vs `E instance`) e está registrado na issue de
+    acompanhamento: exige mudar `lox_diag_unhandled`, fora do escopo desta fatia.
+    """
+    _assert_c_matches_tree(
+        tmp_path,
+        "class E(Exception) {\n"
+        "  fn init() {\n"
+        "    raise this\n"
+        "  }\n"
+        "}\n"
+        "try {\n"
+        "  E()\n"
+        "} except Exception as e {\n"
+        "  print(e)\n"
+        "}\n",
     )
 
 

@@ -149,6 +149,11 @@ fn renderFunction(lines: List[String], function: CFunction) -> Nil {
 }
 
 fn declarationLine(declaration: CDecl) -> String {
+  # `T * volatile x` qualifica o ponteiro (não o pointee) e é a forma que sobrevive ao
+  # `longjmp`; a mesma grafia vale para escalares e structs.
+  if declaration.volatile {
+    return "  ${declaration.ty.cName} volatile ${declaration.name} = ${declaration.ty.zero};"
+  }
   return "  ${declaration.ty.cName} ${declaration.name} = ${declaration.ty.zero};"
 }
 
