@@ -124,7 +124,7 @@ release/milestone). Docs/test-only commits after the measurement do not justify 
 the ledger records the code commit and the prose lives in `docs/tech/f4-emissor.md`/ADR.
 
 `tests/c_backend/constructs.lx` is the fixture of the
-31 S2+S3+S4a+S4b+S5a+S5c+S5d constructs (S4c adds no marker; S5a adds `classes`; S5b adds
+31 S2+S3+S4a+S4b+S5a+S5c+S5d+S6 constructs (S4c adds no marker; S5a adds `classes`; S5b adds
 inheritance/`super`/local-class sub-cases without a new marker; S5c adds `enums`; S5d adds
 `interfaces`; S5e adds generic classes, S5f the typed slot that starts `nil`/global
 redeclaration, S5g the union of nominal instances, S6a the entry `main -> Result`, S6b

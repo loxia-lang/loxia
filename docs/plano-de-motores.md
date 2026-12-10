@@ -142,7 +142,8 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | S5d | interfaces (itab, defaults, `is`/`as` `J<id>`) | 29 construtos; 330/436 idênticos = 226 emitidos + 104 front-end; 0 divergências | entregue (PR [#454](https://github.com/loxia-lang/loxia/pull/454), [#446](https://github.com/loxia-lang/loxia/issues/446)) |
 | S5e | classes genéricas monomorfizadas | casos genéricos emitidos; sem marcador novo | entregue (PR [#458](https://github.com/loxia-lang/loxia/pull/458), [#447](https://github.com/loxia-lang/loxia/issues/447)) |
 | S5f | família `#388` (slot tipado que começa `nil`, redeclaração global) | casos `#388` emitidos ou recusa declarada | entregue (PR [#461](https://github.com/loxia-lang/loxia/pull/461), [#448](https://github.com/loxia-lang/loxia/issues/448)) |
-| S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; bloco de recusas igual | a abrir ([#463](https://github.com/loxia-lang/loxia/issues/463)) |
+| S5g | união de instâncias (ponteiro dinâmico, `interfaces.lx`) | 29 construtos; 341/439 idênticos = 237 emitidos + 104 front-end; 0 divergências | entregue (PR [#465](https://github.com/loxia-lang/loxia/pull/465), [#462](https://github.com/loxia-lang/loxia/issues/462)) |
+| S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; 379/439 idênticos = 275 emitidos + 104 front-end; 0 divergências | entregue (PRs [#470](https://github.com/loxia-lang/loxia/pull/470), [#478](https://github.com/loxia-lang/loxia/pull/478), [#481](https://github.com/loxia-lang/loxia/pull/481), [#469](https://github.com/loxia-lang/loxia/issues/469)) |
 | S7 | runtime, GC, `lox_keep`, host calls | coleta forçada verde; 64 MiB; 10 k chamadas | a abrir |
 | S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | a abrir |
 | S9 | G1–G4 | 393/393, G2, G3 default, G4 docs/freeze | a abrir |
@@ -156,8 +157,9 @@ A **S5** foi dividida em **seis PRs sequenciais** em 2026-12-08
 enums, interfaces, classes genéricas e `#388` — porque um único PR não cabe em review
 convergente e as partes editam o mesmo `emit.lx`. A ordem é a da tabela; cada PR termina com
 `make c-measure SLICE=S5x` (ledger monotônico), **`lox-converge` completo** e PR em inglês
-para `dev` por squash, **sem automerge**. A S5d fecha **29/31**; S5e/S5f adicionam casos
-emitidos sem marcador novo.
+para `dev` por squash, **sem automerge**. A S5g fecha a união de instâncias; a **S6** foi
+dividida em quatro fatias (entry, classes sintéticas, `try`/`raise`/`finally` e a evidência
+S6d) e fecha **31/31** construtos na medição S6.
 
 ### Triagem de issues vs freeze (2026-12-02)
 
