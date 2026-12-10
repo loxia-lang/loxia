@@ -446,6 +446,38 @@
       "constructs_total": 31,
       "corpus_hash": "a52c6c468375fc1e18d44f5ce67ba347b451f3189e7ecfed8ae0c82783022522",
       "notes": "S5g medido: união de instâncias no emissor C (primeira metade da #462). `UnionTy` cujos membros não-nil são todos `instance`/`interface` vira o ponteiro de instância dinâmico `instanceType(\"\")` (`void *`); com `nil` na união o zero é `NULL` (`optionalType`), e a coerção instância/interface→ponteiro dinâmico é o mesmo ponteiro, sem box. O dispatch de método só volta a existir depois da coerção para uma interface (tipo apagado), então `A() if p else B()` retornando interface emite; uniões mistas (nominal+escalar/container), uniões de objetos de classe e dispatch direto no ponteiro continuam `E4001`; `is`/`as` para classe/interface concreta usam o matcher do runtime (`as (A | B)` é E3013 do checker). `interfaces.lx` (144:10) passa a emitir idêntico ao tree nos três canais e sai da tabela de bloqueados; `user_iterator.lx` (34:1) segue `E4001` (segunda metade da #462, `for-in` de iterável de usuário). Medição: 341/439 idênticos = 237 emitidos + 104 de front-end, 98 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S6a",
+      "measured": true,
+      "commit": "474e658",
+      "cases_total": 439,
+      "cases_identical": 345,
+      "cases_emitted": 241,
+      "front_end": 104,
+      "refusals": 94,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "a52c6c468375fc1e18d44f5ce67ba347b451f3189e7ecfed8ae0c82783022522",
+      "notes": "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de topo é chamado depois de todas as statements, pela closure já gravada no slot (o `main` C é outro símbolo) e com o `fn.ret_ty` publicado pelo THIR — sem re-inferência (I4). `Ok` retorna 0; `Err` delega a `lox_unhandled_result` (`error[R1016]: msg`, exit 70), byte a byte igual ao tree. `main -> Nil` continua função comum e módulo/REPL não têm entry. Medição: 345/439 idênticos = 241 emitidos + 104 de front-end, 94 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `entry_main_try` segue `E4001` no `try` (S6c); classes sintéticas e `try`/`raise` são S6b/S6c."
+    },
+    {
+      "date": "2026-12-09",
+      "slice": "S6a",
+      "measured": true,
+      "commit": "492a4d1",
+      "cases_total": 439,
+      "cases_identical": 345,
+      "cases_emitted": 241,
+      "front_end": 104,
+      "refusals": 94,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
+      "notes": "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de topo é chamado depois de todas as statements, pela closure original capturada na declaração (o `main` C é outro símbolo; `main = outro` não muda o entry) e com o `fn.ret_ty` publicado pelo THIR — sem re-inferência (I4). `Ok` retorna 0; `Err` delega a `lox_unhandled_result` (`error[R1016]: msg`, exit 70), byte a byte igual ao tree. `main -> Nil` continua função comum e módulo/REPL não têm entry. Medição: 345/439 idênticos = 241 emitidos + 104 de front-end, 94 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `entry_main_try` segue `E4001` no `try` (S6c); classes sintéticas e `try`/`raise` são S6b/S6c."
     }
   ]
 }

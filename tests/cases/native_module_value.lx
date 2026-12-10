@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # PENDING: ler um módulo nativo (`digest`) como valor é lacuna declarada
-# E4001 no backend (S6, #463); o nome em si já é reservado no escopo global.
+# E4001 no backend (S7); o nome em si já é reservado no escopo global.
 val d = digest
 print(d) # expect: <native module digest>
