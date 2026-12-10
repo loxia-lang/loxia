@@ -6439,16 +6439,16 @@ fn emitRaise(stmt: Any, state: EmitState) -> Nil {
     newBlock(state, present)
   }
   val layout = visibleClassLayout(state, value.ty.nominal)
-  var typeName = "Exception"
-  var message = "NULL"
+  var typeNameText = cLiteral("Exception")
+  var messageText = "NULL"
   if layout != nil {
     val info = layout as ClassInfo
-    typeName = info.display
+    typeNameText = cLiteral(info.display)
     val messageField = classField(info, "message")
     if messageField != nil {
       # `raise this` num `init` antes de `this.message = ...`: o bit do bitmap decide;
       # carregar o campo sem olhar o bit é UB e fazia o native segfaultar.
-      message = "(${fieldBitSet(info, instance, messageField as FieldInfo)}) ? lox_str_data((const void *)(${classFieldText(info, instance, messageField as FieldInfo)})) : NULL"
+      messageText = "(${fieldBitSet(info, instance, messageField as FieldInfo)}) ? lox_str_data((const void *)(${classFieldText(info, instance, messageField as FieldInfo)})) : NULL"
     }
     val siteField = classField(info, "site")
     if siteField != nil {
@@ -6458,10 +6458,52 @@ fn emitRaise(stmt: Any, state: EmitState) -> Nil {
       )
       setFieldBit(state, info, instance, siteField as FieldInfo)
     }
+  } else {
+    # União de instâncias (`A | B`) é o ponteiro dinâmico sem layout estático: o nome
+    # e a `message` vêm do descritor da instância, como o tree. O prefixo sintético
+    # (`bitmap`, `f0`/`f1`) é comum a toda subclasse de `Exception`; a caminhada até o
+    # id 900 evita ler o campo errado numa classe que não herda de `Exception`.
+    val descriptor = newTemp(state, cellType())
+    emitLine(state, "${descriptor} = *((void **)(${instance}));")
+    val probe = newTemp(state, cellType())
+    emitLine(state, "${probe} = ${descriptor};")
+    val messageValue = newTemp(state, cellType())
+    val loopLabel = newLabel(state)
+    val found = newLabel(state)
+    val noException = newLabel(state)
+    val after = newLabel(state)
+    terminate(state.current, "goto ${loopLabel};")
+    newBlock(state, loopLabel)
+    terminate(
+      state.current,
+      "if (${probe} == NULL) goto ${noException}; " +
+        "if (((LoxClassDescRuntime *)(${probe}))->id == INT64_C(900)) goto ${found}; " +
+        "${probe} = (void *)((LoxClassDescRuntime *)(${probe}))->super; goto ${loopLabel};",
+    )
+    newBlock(state, found)
+    emitLine(
+      state,
+      "${messageValue} = ((((LoxInst900 *)(${instance}))->bitmap & (INT64_C(1) << 0)) != 0) ? " +
+        "(void *)lox_str_data((const void *)(((LoxInst900 *)(${instance}))->f0)) : NULL;",
+    )
+    emitLine(
+      state,
+      "((LoxInst900 *)(${instance}))->f1 = (LoxStr *)lox_exception_site(${site.line}, ${site.column});",
+    )
+    emitLine(
+      state,
+      "((LoxInst900 *)(${instance}))->bitmap = ((LoxInst900 *)(${instance}))->bitmap | (INT64_C(1) << 1);",
+    )
+    terminate(state.current, "goto ${after};")
+    newBlock(state, noException)
+    terminate(state.current, "goto ${after};")
+    newBlock(state, after)
+    typeNameText = "lox_str_data((const void *)((LoxClassDescRuntime *)(${descriptor}))->name)"
+    messageText = messageValue
   }
   emitLine(
     state,
-    "lox_throw((void *)(${instance}), ${cLiteral(typeName)}, ${message}, ${site.line}, ${site.column});",
+    "lox_throw((void *)(${instance}), ${typeNameText}, ${messageText}, ${site.line}, ${site.column});",
   )
   terminate(state.current, "/* raise */")
 }

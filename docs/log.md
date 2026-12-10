@@ -2993,7 +2993,8 @@ Intervalo: `562e42c..HEAD` (follow-up do converge da S6b).
   construída e não lançada (call site do frame; `""` no topo).
 - `docs/tech/f4-emissor.md`, `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`,
   `CHANGELOG.md` — **updated**: #476/#477 fechados (runtime e lowering).
-- `loxia/_spec/index.json` — **updated (gerado)**: `make docs-index` depois das páginas.
+- `loxia/_spec/index.json` — **no-change**: `make docs-index` foi rodado, mas o gerador
+  projeta só `docs/spec`/`docs/stdlib`, que não mudaram; o arquivo ficou byte a byte.
 - `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: os 242
   digests foram reconferidos depois do fix (0 mudanças); nenhum caso do corpus dispara os
   dois paths.
@@ -3015,9 +3016,15 @@ Intervalo: `a8a3423..HEAD` (fatia S6c; código em `4a98f38`, medição no commit
   `raise` bitmap-aware, cleanup/`volatile`, medição e o follow-up #480).
 - `docs/decisoes.md`, `CHANGELOG.md` — **updated**: resumo da S6c e da capacidade do emissor.
 - `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6c e o harness S2-S6c.
-- `loxia/_spec/index.json` — **updated (gerado)**: `make docs-index` depois das páginas.
-- `docs/spec/` — **no-change**: a linguagem já documenta `try`/`raise`/`finally`; S6c é
-  capacidade do emissor C, não comportamento novo.
+- `loxia/_spec/index.json` — **no-change**: `make docs-index` foi rodado, mas o gerador
+  projeta só `docs/spec`/`docs/stdlib`, que não mudaram; o arquivo ficou byte a byte.
+- `runtime/core.c` — **updated**: `lox_throw_at` copia a mensagem de panic formatada em
+  buffer de pilha para memória GC (`stable_panic_message`) antes de guardá-la no frame;
+  sem isso um `except` lia bytes mortos depois do `longjmp`. Bug fix do contrato
+  existente, sem ABI.
+- `docs/spec/` — **no-change**: a linguagem já documenta `try`/`raise`/`finally` e a
+  mensagem dos panics; S6c é capacidade do emissor C e a correção de runtime faz o native
+  cumprir o texto já existente.
 - `docs/roadmap.md` — **no-change**: a S6c é uma fatia interna da F4; o roadmap não duplica
   status de fatia.
 - `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,

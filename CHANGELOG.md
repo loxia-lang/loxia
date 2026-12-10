@@ -24,7 +24,10 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   (uma vez, com `emitting`) e `return` dentro do `finally` vence o pendente; toda função
   com `try`/`raise` emite locais/parâmetros `volatile` para atravessar o `longjmp`. Panics
   `R1000–R1016` (divisão, `%`, `**`, shift, índice, `as`, aridade, `R1015`) ficam
-  capturáveis dentro do `try` e exit 70 fora; `entry main -> Result` com `try` emite.
+  capturáveis dentro do `try` e exit 70 fora, com a mensagem de panic copiada para memória
+  GC antes do `longjmp` (um `except` lia o buffer de pilha morto); `entry main -> Result`
+  com `try` emite e um `raise` de união de instâncias lê o tipo/message dinâmicos do
+  descritor.
   Medição: **379/439 idênticos = 275 emitidos + 104 de front-end**, 60 recusas, **29/31**,
   0 divergências; `native_edges.lx` segue declarado no host/std (S7) e 7 wrappers `std_*`
   cujo fonte em Loxia usava `try`/`raise`/`Result` também passam a emitir. O `raise this` não

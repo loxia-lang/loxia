@@ -128,8 +128,8 @@ the ledger records the code commit and the prose lives in `docs/tech/f4-emissor.
 inheritance/`super`/local-class sub-cases without a new marker; S5c adds `enums`; S5d adds
 `interfaces`; S5e adds generic classes, S5f the typed slot that starts `nil`/global
 redeclaration, S5g the union of nominal instances, S6a the entry `main -> Result`, S6b
-the synthetic `Exception`/`RuntimeError` and S6c `try`/`raise`/`finally` (cleanup inline
-e `volatile`), all without a new marker until S6d), not a golden case.
+the synthetic `Exception`/`RuntimeError` and S6c `try`/`raise`/`finally` (inline cleanup
+and `volatile`), all without a new marker until S6d), not a golden case.
 
 ## Backend tests
 

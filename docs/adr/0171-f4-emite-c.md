@@ -760,11 +760,16 @@ exatamente o que esta decisão preserva.
      `TFunction`/`TLambda` aninhados) emite **todos** os `CDecl` e parâmetros como
      `T volatile nome` — qualificando o ponteiro (`LoxStr * volatile p`), nunca o pointee
      —, então um `longjmp` de volta ao `_setjmp` não lê local indeterminado (`-Wclobbered`
-     é o detector). Nenhum sítio de panic muda: `lox_panic` já longjmpa quando há frame,
+     é o detector). Os sítios de panic não mudam: `lox_panic` já longjmpa quando há frame,
      então divisão/`%`/`**`/shift/índice/`as`/aridade/`R1015` ficam capturáveis dentro do
      `try` e exit 70 fora; o `lox_try_pop` restaura `lox_call_depth` para a pilha
-     (`stack_overflow_caught`). Sem ABI nova, sem THIR v2, sem sintaxe e sem mudança no
-     runtime.
+     (`stack_overflow_caught`). O converge encontrou duas correções: `lox_throw_at` copia
+     a mensagem de panic formatada em buffer de pilha para memória GC
+     (`stable_panic_message`) antes de guardá-la no frame, senão um `except` lia bytes
+     mortos depois do `longjmp`; e um `raise` cujo tipo estático é a união de instâncias
+     (`A | B`, `void *` dinâmico) lê nome/message/site do descritor da instância (cadeia
+     até o id 900), em vez de cair no fallback `Exception` sem mensagem. Sem ABI nova,
+     sem THIR v2 e sem sintaxe; a correção de runtime é bug fix do contrato existente.
   4. **Medição.** **379/439 idênticos = 275 emitidos + 104 de front-end**, 60 recusas,
      **29/31**, 0 divergências. Os 26 casos do corpus que paravam no `try` passam a emitir
      e mais 7 wrappers `std_*` cujo próprio fonte em Loxia usava `try`/`raise`/`Result`

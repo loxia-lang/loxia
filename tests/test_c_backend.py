@@ -1303,6 +1303,54 @@ def test_emit_c_raise_this_com_message_nao_inicializado_capturado(
 
 
 @pytest.mark.backend
+def test_emit_c_panic_de_indice_capturado_tem_mensagem_estavel(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """A `message` do panic formatada na pilha continua válida depois do `longjmp`.
+
+    `containers.c::panic_index` formata num buffer local; sem a cópia para o heap GC,
+    o `except` lia bytes mortos (e podia nem ser UTF-8 válido).
+    """
+    _assert_c_matches_tree(
+        tmp_path,
+        "try {\n"
+        "  val xs = [1, 2]\n"
+        "  print(xs[5])\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "  print(e.site)\n"
+        "}\n",
+    )
+    _assert_c_matches_tree(
+        tmp_path,
+        "try {\n  val xs = [1]\n  xs[2] = 3\n} except RuntimeError as e {\n  print(e.message)\n}\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_raise_de_uniao_de_instancias_usa_o_tipo_dinamico(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`raise e` com `e: A | B` lê nome/message/site do descritor, não de `Exception`."""
+    source = (
+        'class A(Exception) { fn init() { this.message = "a" } }\n'
+        'class B(Exception) { fn init() { this.message = "b" } }\n'
+        "fn pick(x: Bool) -> Nil { val e: A | B = A() if x else B(); raise e }\n"
+    )
+    _assert_c_matches_tree(tmp_path, source + "pick(false)\n")
+    _assert_c_matches_tree(
+        tmp_path,
+        source + "try {\n"
+        "  pick(true)\n"
+        "} except Exception as e {\n"
+        "  print(e)\n"
+        "  print(e.message)\n"
+        "  print(e.site)\n"
+        "}\n",
+    )
+
+
+@pytest.mark.backend
 def test_emit_c_classe_de_usuario_nao_colide_com_ids_sinteticos(
     tmp_path: Path, toolchain: None
 ) -> None:

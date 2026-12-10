@@ -393,7 +393,11 @@ to compile.
   `longjmp` back to the `_setjmp` never reads an indeterminate local. No runtime/ABI
   change: `lox_panic` already longjmps while a frame is active, so `R1000–R1016`
   (`R1015` included, with the `lox_try_pop` restoring `lox_call_depth`) are catchable
-  inside the `try` and exit 70 outside it.
+  inside the `try` and exit 70 outside it. Formatted panic messages (`containers.c::
+  panic_index`, `kernel.c`, `proc.c`) live in stack buffers; `lox_throw_at` copies the
+  text to GC memory before storing it on the heap frame (`stable_panic_message`), so a
+  caught `e.message` is the tree's text instead of bytes reclaimed by the `longjmp`.
+  That is a correctness fix inside the existing runtime contract, not an ABI change.
 - **Cleanup on every exit:** `return`, `break` and `continue` walk the `Cleanup` stack
   (innermost first, `emitting` skipped, `break`/`continue` limited to the loop's
   `cleanupDepth`), pop the frames/handlers and emit the active `finally` bodies **inline**
@@ -498,8 +502,8 @@ The emitter coverage is the **275 emitted** cases: **271 of the 314 differential
 (86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
 (`275/439 = 62.6%` of the whole corpus). S6c added 33 cases: the 26 whose first `E4001`
 was a `try`/`raise` (`exception_*`, `try_*`, `stack_*`, `entry_main_try`, `bytes_errors`,
-`char_code_at_bounds`, `break_finally`, `break_continue`, `super_exception_init`,
-`std_sets`) and 7 std wrappers whose own Loxia source used `try`/`raise`/`Result` and now
+`char_code_at_bounds`, `break_finally`, `break_continue`, `finally_nested_fn`,
+`super_exception_init`, `std_sets`) and 7 std wrappers whose own Loxia source used `try`/`raise`/`Result` and now
 compiles (`std_asserts`, `std_bytes`, `std_bytes_errors`, `std_contracts`, `std_rand`,
 `std_timex`, `std_timex_invalid`); `native_edges.lx` stays blocked, now at host/std
 (`io.readUtf8`/`time.sleep`/`os.exit`, S7). S6a added `entry_main_ok`, `entry_main_err`,
@@ -546,9 +550,10 @@ before dispatch, the normal and caught paths each emit their own `finally` inlin
 handler gets its own frame only when a `finally` must run after an exception escapes the
 body, `raise;` keeps the current handler pointer (a nested body clears it and relies on the
 runtime stack), and `locally modified` locals/parameters are `volatile` because `setjmp`
-returns twice. No runtime/ABI change was needed: `lox_try_*`, `lox_handler_*`,
-`lox_exception_*`, `lox_throw`/`lox_rethrow` and `lox_panic` already implement the
-contract.
+returns twice. No ABI change was needed: `lox_try_*`, `lox_handler_*`, `lox_exception_*`,
+`lox_throw`/`lox_rethrow` and `lox_panic` already implement the contract. The one runtime
+fix is `stable_panic_message` in `lox_throw_at` (copy a formatted panic message to GC
+memory before the `longjmp`); without it a caught index panic read a dead stack buffer.
 
 The verification harness is a deliverable, not a good intention:
 

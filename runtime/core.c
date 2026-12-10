@@ -646,6 +646,22 @@ void lox_print_prefix_at(const char *file, int32_t line, int32_t column,
 }
 
 /*
+ * Panics format their message into a stack buffer (`containers.c::panic_index`,
+ * `kernel.c`, `proc.c`); the frame outlives the `longjmp`, so the pointer in
+ * `LoxException.message` would dangle. Copy the text to GC memory before storing
+ * it on the frame. `bytes.c` already allocates its message this way locally.
+ */
+static const char *stable_panic_message(const char *message) {
+    if (message == NULL) {
+        return NULL;
+    }
+    size_t length = strlen(message);
+    char *copy = lox_alloc(length + 1);
+    memcpy(copy, message, length + 1);
+    return copy;
+}
+
+/*
  * `code != NULL` marks a runtime panic converted into an exception for a `try`.
  * If it is not caught, top level prints the original code (e.g. R1015), like the
  * tree-walk; without `code`, it is a user exception (R1010 unhandled).
@@ -671,7 +687,9 @@ static void lox_throw_at(const char *file, const char *code,
     }
     frame->exception.type_name = type_name;
     frame->exception.instance = instance;
-    frame->exception.message = message;
+    /* A panic message may point at a stack buffer of the throwing function. */
+    frame->exception.message =
+        code != NULL ? stable_panic_message(message) : message;
     frame->exception.code = code;
     frame->exception.file = file;
     frame->exception.line = line;
