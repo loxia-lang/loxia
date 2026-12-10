@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness de verificação do compilador F4, S2-S5f (ADR-0171 §8).
+"""Harness de verificação do compilador F4, S2-S6 (ADR-0171 §8).
 
 O harness é o substituto do verificador do LLVM: ele classifica o corpus inteiro e, para
 cada caso que o compilador aceita, compara o binário C com o oráculo tree-walk nos três
@@ -32,9 +32,10 @@ DIFFERENTIAL: tuple[Path, ...] = tuple(
     sorted({ROOT / case for level in LEVELS.values() for case in level})
 )
 # Registro dos construtos do emissor (ADR-0171, ladder de 31): 17 da S2 + 4 da S3 +
-# 4 da S4a + `functions` da S4b + `classes`/`enums`/`interfaces` da S5. O fixture marca
-# cada um com `# construct: <nome>`; a
-# contagem do ledger é derivada do fixture, nunca fixa.
+# 4 da S4a + `functions` da S4b + `classes`/`enums`/`interfaces` da S5 +
+# `exceptions`/`entry` da S6. O fixture marca
+# cada um com `# construct: <nome>`; a contagem `constructs` vem do fixture e o
+# denominador `constructs_total` é `len(CONSTRUCTS)`, nunca um número solto.
 CONSTRUCTS: tuple[str, ...] = (
     "module",
     "global",
@@ -65,6 +66,8 @@ CONSTRUCTS: tuple[str, ...] = (
     "classes",
     "enums",
     "interfaces",
+    "exceptions",
+    "entry",
 )
 CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
@@ -122,7 +125,7 @@ class Measurement:
             "refusals": self.refusals,
             "divergences": self.divergences,
             "constructs": self.constructs,
-            "constructs_total": 31,
+            "constructs_total": len(CONSTRUCTS),
             "corpus_hash": self.corpus_hash,
             "notes": notes,
         }

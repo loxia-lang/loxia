@@ -67,16 +67,9 @@ def _program(tmp_path: Path) -> Path:
 
 
 def _unsupported_program(tmp_path: Path) -> Path:
-    """Lacuna canônica fora do subset: `for-in` sobre iterável de usuário (S6+)."""
+    """Lacuna canônica fora do subset: módulo nativo como valor (S7)."""
     program = tmp_path / "prog.lx"
-    program.write_text(
-        "class Contador {\n"
-        "  fn iter() -> Contador { return this }\n"
-        "  fn next() -> Int? { return nil }\n"
-        "}\n"
-        "for x in Contador() { print(x) }\n",
-        encoding="utf-8",
-    )
+    program.write_text("val d = digest\nprint(d)\n", encoding="utf-8")
     return program
 
 
@@ -89,7 +82,7 @@ def test_emit_c_recusa_no_fora_do_subset_com_site(tmp_path: Path, toolchain: Non
     assert result.returncode == 65
     assert result.stdout == ""
     assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:5:1:" in result.stderr
+    assert "prog.lx:1:9:" in result.stderr
     # Uma recusa não escreve C: nenhum artefato nasce dela.
     assert not (tmp_path / "prog.c").exists()
 

@@ -510,6 +510,22 @@
       "constructs_total": 31,
       "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
       "notes": "S6c medido: `try`/`raise`/`finally` no emissor C, com o runtime de unwinding que já era ABI (`LoxTryFrame`/`setjmp`/`longjmp`). `emitTry` empilha o frame, `_setjmp` no buffer com o retorno direto no `if` (nunca num local), popa antes do dispatch/finally e reemite a exceção; cada `except` casa por `lox_exception_matches(exception, descritor, type_name)`, empilha `lox_handler_push` e materializa `RuntimeError` (`ctor901` + `lox_exception_site_at`) quando o panic não tem instância; `raise` grava o `site` na instância e chama `lox_throw`, e `raise;` usa `lox_handler_stack`/`lox_raise_value` com o handler corrente (corpo aninhado zera/restaura). Todo exit (`return`/`break`/`continue`) desenrola a pilha de `Cleanup` e emite os `finally` inline uma vez; `return` no finally vence o pendente; `volatile` em todo `CDecl`/parâmetro de função que contém `try`/`raise` atravessa o `longjmp`. Panics `R1000-R1016` (divisão, `as`, índice, `R1015`) ficam capturáveis sem mudança no runtime; `main -> Result` com `try` emite e um `Err` continua `R1016`. Medição: 379/439 idênticos = 275 emitidos + 104 de front-end, 60 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `native_edges.lx` continua bloqueado, agora em `io.readUtf8`/`time.sleep`/`os.exit` (S7); `user_iterator`/`local_generic_class` seguem declarados."
+    },
+    {
+      "date": "2026-12-10",
+      "slice": "S6",
+      "measured": true,
+      "commit": "69d6e85",
+      "cases_total": 439,
+      "cases_identical": 379,
+      "cases_emitted": 275,
+      "front_end": 104,
+      "refusals": 60,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
+      "notes": "S6 medido: fechamento da S6 (#463) no fixture e na evidência, sem código novo de emissor. Os construtos `exceptions` (try/except/finally, `raise`, classe `Exception` do usuário, `is Exception`, panic capturado e `raise;` aninhado) e `entry` (`fn main() -> Result[Int, String]` retornando `Ok`, que roda depois das statements de topo e sai 0) entram em `tests/c_backend/constructs.lx`, que passa de 29 para 31 marcadores e continua idêntico ao tree nos três canais. A lacuna canônica dos testes de recusa vira o módulo nativo como valor (`val d = digest`, E4001 em 1:9), com site preservado; `native_module_value.lx` segue `PENDING` com dono S7. Nenhum caso do corpus mudou: o `corpus_hash` não muda. Medição: 379/439 idênticos = 275 emitidos + 104 de front-end, 60 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `native_edges.lx` continua bloqueado no host/std (S7); `user_iterator`/`local_generic_class` seguem declarados."
     }
   ]
 }

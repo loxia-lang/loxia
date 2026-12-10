@@ -26,6 +26,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S6 — fechamento 31/31** ([#469](https://github.com/loxia-lang/loxia/issues/469),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): a fatia de evidência que fecha a
+  [#463](https://github.com/loxia-lang/loxia/issues/463) leva o fixture de construtos a
+  **31/31** com `exceptions` (`try`/`except`/`finally`, `raise`, classe `Exception` do
+  usuário, `is Exception`, panic capturado e `raise;` aninhado) e `entry`
+  (`fn main() -> Result` retornando `Ok`, exit 0). A lacuna canônica dos testes de recusa
+  passa a ser o módulo nativo como valor (`val d = digest`, `E4001` em 1:9, dono S7), com
+  `native_module_value.lx` ainda `PENDING`. Sem código novo de emissor: medição única
+  **379/439 idênticos = 275 emitidos + 104 de front-end**, 60 recusas, **31/31**, 0
+  divergências; `corpus_hash` e manifesto de digest inalterados. Sem sintaxe nova, sem
+  THIR v2, sem ABI nova.
+
 - **F4/S6c — `try`/`raise`/`finally` no emissor C** ([#468](https://github.com/loxia-lang/loxia/issues/468),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir
   `TTry`/`TRaise` sobre o runtime de unwinding que já era ABI (`LoxTryFrame`,

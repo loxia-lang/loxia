@@ -3049,3 +3049,43 @@ Intervalo: `c0ae9d3..HEAD` (fix runtime, sem mudança de corpus).
 - `CHANGELOG.md` — **updated**: entrada em Corrigido com o #480.
 
 <!-- triaged: 179b9af -->
+
+## 2026-12-10 — S6d: fixture 31/31, medição S6 e fechamento da #463 (#469)
+
+Intervalo: `0219e71..HEAD` (fechamento da S6; código em `69d6e85`, medição no commit final de código).
+
+- `tests/c_backend/constructs.lx` — **updated**: marcadores `exceptions` (`try`/`except`/
+  `finally`, `raise`, classe `Exception` do usuário, `is Exception`, panic capturado e
+  `raise;` aninhado) e `entry` (`fn main() -> Result[Int, String]` retornando `Ok`);
+  29 → 31 construtos, ainda idêntico ao tree nos três canais.
+- `tests/c_backend_harness.py`, `tests/test_c_backend_harness.py` — **updated**:
+  `CONSTRUCTS`/contagens em 31, fragmentos emitidos (`_setjmp`, `lox_try_push`/`pop`,
+  handlers, `lox_exception_matches`, `lox_throw`, `gEntry`) e a última fatia medida em
+  S6/31.
+- `tests/test_c_backend.py`, `tests/test_c_backend_harness.py` — **updated**: a lacuna
+  canônica dos testes de recusa vira o módulo nativo como valor (`val d = digest`,
+  `E4001` em 1:9), com o site preservado; o caso `native_module_value.lx` segue
+  `PENDING` com dono S7.
+- `tools/c_measure.py` — **updated**: notas da fatia S6 (evidência, sem código novo).
+- `tests/c_backend/coverage.json` — **updated**: medição única `S6` no commit `69d6e85`
+  (379/439 idênticos = 275 emitidos + 104 front-end, 60 recusas, 31/31, 0 divergências,
+  `corpus_hash` inalterado). `tests/c_backend/manifest.json` — **no-change**: nenhum
+  digest de `.c` emitido mudou.
+- `docs/tech/f4-emissor.md` — **updated**: estado S6, registro em 31/31, fixture de
+  `exceptions`/`entry`, medição S6 e nota de que a fatia é só evidência.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S6d (fixture 31/31, medição S6,
+  lacuna S7 e fechamento da #463, consolidando as decisões de S6a–S6c).
+- `docs/decisoes.md`, `CHANGELOG.md` — **updated**: resumo da S6d e do fechamento 31/31.
+- `docs/roadmap.md` — **updated**: cadeia S5g→S6d com as medições e os PRs das
+  fatias anteriores (S6d em revisão nesta entrega).
+- `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6 e harness S2-S6,
+  fixture com os 31 construtos.
+- `docs/spec/` — **no-change**: a linguagem não mudou (`try`/`raise`/`finally`/entry já
+  estavam documentados); a fatia é evidência do emissor.
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou; `.ll`, THIR e o
+  status gerado continuam byte a byte.
+- `loxia/_spec/index.json` — **no-change**: `make docs-index` foi rodado; o gerador
+  projeta só `docs/spec`/`docs/stdlib`, que não mudaram.
+
+<!-- triaged: 69d6e85 -->

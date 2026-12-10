@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S6c, #463)
+## What exists today (S6, #463)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6c** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6b** |
 | Exception control flow (`TTry`/`TRaise`: heap `LoxTryFrame`, `_setjmp` on the buffer, pop before dispatch/finally, handler descriptor match, typed binding with `RuntimeError` materialization for panics, `finally` inline on every exit, `raise;` through the handler stack, catchable `R1000–R1016`, `volatile` locals/parameters across the `longjmp`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S6c** |
@@ -41,7 +41,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
-| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S5d** |
+| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S6** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v1
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -86,7 +86,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S6c)
+## Declared subset (S6)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -438,11 +438,10 @@ to compile.
 | Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` **S6c** | **S6c** |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S6b keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
-`enums` + `interfaces`): generics, variadics, spread and generic classes are exercised in
-the fixture but are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29
-series comparable. The `entry` marker is added in S6d, when the fixture exercises it. The fixture
-[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 29 and
+the ADR ladder); S6 completes all 31 (29 from S2–S5 + `exceptions` + `entry`): generics,
+variadics, spread and generic classes are exercised in the fixture but are not separate
+markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29 → 31 series comparable. The fixture
+[`tests/c_backend/constructs.lx`](../../tests/c_backend/constructs.lx) exercises the 31 and
 must be identical to the oracle; it also covers nested tuple destructuring, `Any` numeric
 casts, optional-receiver `?.push` with a `Nil` result, `math.*` above 2^53, `range()` at the
 `int64` edge, loops whose body always breaks (no orphan label under `-Werror`), top-level
@@ -460,7 +459,10 @@ and a `T`-returning method) without a new marker, and a user enum with payload (
 recursive enum (`Arvore[T]`), the built-in `Result` with variant `match` bindings, and an
 interface with an abstract method, a default that calls the abstract method through
 `this`, a class implementing two interfaces, an inherited default, `is`/`as` `J<id>`,
-dispatch through the itab, an interface bound method and `?.` on an interface.
+dispatch through the itab, an interface bound method and `?.` on an interface, and the
+S6d close: exceptions (`try`/`except`/`finally`, a user `Exception` subclass, `is
+Exception`, a caught panic and a nested `raise;`) and the entry `fn main() -> Result`
+returning `Ok` after the top-level statements.
 
 ## Cases blocked by later slices
 
@@ -488,7 +490,7 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-10 (`make c-measure SLICE=S6c`, ledger S6c):
+Measured on 2026-12-10 (`make c-measure SLICE=S6`, ledger S6):
 
 | Cases | Count |
 | --- | --- |
@@ -496,7 +498,14 @@ Measured on 2026-12-10 (`make c-measure SLICE=S6c`, ledger S6c):
 | identical (three channels) | 379 = **275 emitted** + 104 front-end (check/syntax fail before the compiler) |
 | refusals (`E4001`) | 60 |
 | divergences | 0 |
-| constructs | 29/31 |
+| constructs | 31/31 |
+
+The S6 measurement is evidence-only: the emitter code did not change between S6c and S6.
+The slice adds the `exceptions`/`entry` markers, switches the canonical refusal to the
+native module as a value (`val d = digest`, 1:9, owner S7) and records 31/31; the corpus
+hash is unchanged (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`), so
+the 275 emitted cases and the 60 declared refusals are the same as S6c, and the digest
+manifest stays byte-identical.
 
 The emitter coverage is the **275 emitted** cases: **271 of the 314 differential cases
 (86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)

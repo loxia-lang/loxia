@@ -101,8 +101,20 @@ issue.
    redeclaração global (medida: 340/439 idênticos = 236 emitidos + 104 front-end,
    29/31, 0 divergências; PR [#461](https://github.com/loxia-lang/loxia/pull/461) merged) →
    [S5g](https://github.com/loxia-lang/loxia/issues/462) união de instâncias (medida:
-   341/439 idênticos = 237 emitidos + 104 front-end, 29/31, 0 divergências; PR em
-   revisão); cada PR termina com
+   341/439 idênticos = 237 emitidos + 104 front-end, 29/31, 0 divergências; PR
+   [#465](https://github.com/loxia-lang/loxia/pull/465) merged) →
+   [S6a](https://github.com/loxia-lang/loxia/issues/466) entry `main -> Result` (medida:
+   345/439 idênticos = 241 emitidos + 104 front-end, 29/31, 0 divergências; PR
+   [#470](https://github.com/loxia-lang/loxia/pull/470) merged) →
+   [S6b](https://github.com/loxia-lang/loxia/issues/467) classes sintéticas
+   `Exception`/`RuntimeError` (medida: 346/439 idênticos = 242 emitidos + 104 front-end,
+   29/31, 0 divergências; PR [#478](https://github.com/loxia-lang/loxia/pull/478) merged) →
+   [S6c](https://github.com/loxia-lang/loxia/issues/468) `try`/`raise`/`finally` (medida:
+   379/439 idênticos = 275 emitidos + 104 front-end, 29/31, 0 divergências; PR
+   [#481](https://github.com/loxia-lang/loxia/pull/481) merged) →
+   [S6d](https://github.com/loxia-lang/loxia/issues/469) fechamento 31/31 e medição S6
+   (medida: 379/439 idênticos = 275 emitidos + 104 front-end, 31/31, 0 divergências; PR
+   em revisão); cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que
    dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das fatias. O
    compilador vira o default no G3 e o lowering Python congela lá
