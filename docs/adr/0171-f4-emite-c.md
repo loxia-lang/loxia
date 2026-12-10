@@ -680,7 +680,8 @@ exatamente o que esta decisão preserva.
      `user_iterator.lx` (34:1) segue `E4001` (segunda metade da #462). Sem THIR v2, sem
      ABI nova, sem sintaxe nova; o lowering Python congelado só documenta a referência.
 
-- **2026-12-09 — S6a: entry `main -> Result` (#466).** A S6a emite o entry; `try`/`raise`
+- **2026-12-09 — S6a: entry `main -> Result` (#466).** A S6a emite o entry (substitui o
+  item 7 da decisão original no que toca o entry); `try`/`raise`
   e as classes sintéticas `Exception`/`RuntimeError` seguem `E4001` até S6b/S6c.
   1. **Chamada pela declaração, não pelo binding.** O `main` de topo é chamado depois de
      **todas** as statements de topo pela closure guardada no ponto em que o `TFnDecl`

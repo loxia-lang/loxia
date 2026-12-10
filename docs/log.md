@@ -2886,7 +2886,8 @@ Intervalo: `64c2ec0..HEAD` (S6a, parte 1/4 da #463).
   S6a é capacidade do emissor C, sem sintaxe/THIR/ABI nem comportamento observável da
   linguagem; o fechamento documental da fatia é o S6d (#469).
 - `tests/cases/native_module_value.lx` — **updated**: comentário atribui o `PENDING` à S7.
-- `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
-  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou.
+- `tests/thir/manifest.json`, `tests/ll/manifest.json`, `docs/spec/garantias.md` —
+  **no-change**: o payload THIR, o lowering LLVM e o corpus classificado não mudam; só o
+  comentário de `native_module_value.lx` mudou (o snapshot de front-end acima).
 
 <!-- triaged: 64c2ec0 -->
