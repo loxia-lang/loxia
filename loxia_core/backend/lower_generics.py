@@ -230,7 +230,7 @@ class GenericLowering(LoweringBase):
         instance_type = instance_struct(base_words + field_words(fields))
         layout = ClassLayout(
             key,
-            len(self._classes) + 1,
+            self._class_index(len(self._classes) + 1),
             fields,
             methods,
             init,

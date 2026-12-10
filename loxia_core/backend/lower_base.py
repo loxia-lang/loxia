@@ -137,6 +137,18 @@ class LoweringBase:
             return layout.decl
         return SyntheticKey("class", layout.name)
 
+    def _class_index(self, index: int) -> int:
+        """Id de classe do usuário; 900/901 são reservados pelas sintéticas.
+
+        `Exception`/`RuntimeError` usam 900/901 (contrato do runtime: `instance_display`
+        lê o id 900 e a cadeia de descritores) e nenhuma classe do usuário pode colidir
+        (#477). O deslocamento de 2 mantém o mapa injetivo e não muda nenhum id < 900,
+        então o corpus congelado e o `.ll` continuam byte a byte.
+        """
+        if index < 900:
+            return index
+        return index + 2
+
     def _class_binding(self, name: str) -> Binding | None:
         """Valor da classe no escopo mais interno: binding de classe local ou
         capturada (pelo `class_name`/`layout_key` do próprio binding), senão o

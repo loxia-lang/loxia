@@ -361,11 +361,10 @@ to compile.
   (`nextClassId`), so the 900th user class is 902 instead of colliding with
   `Exception`; a program with 900 classes cannot make `x is Exception` true by id.
   A direct construction stores the tree's `current_site()` in `site`:
-  `""` at top level (no frame, even after a previous call) and the caller's site inside a
-  call; the C `main` overrides the ctor's value for that, which is why the shared ctor
-  does not inherit a pending call site (the frozen lowering still does at top level,
-  [#476](https://github.com/loxia-lang/loxia/issues/476)). A user `class E(Exception)`
-  inherits the field prefix and the
+  `lox_exception_site(0, 0)` returns `""` without a frame (top level, even after a
+  previous call) and the caller's site inside a call; the shared ctor does not inherit
+  the pending call site ([#476](https://github.com/loxia-lang/loxia/issues/476), fixed in
+  the runtime). A user `class E(Exception)` inherits the field prefix and the
   descriptor chain (so `e is Exception` is true for `E`); `super.init(...)` on the
   synthetic base is `R1004` at the method site (the tree has no `init` there), never a
   no-op. `try`/`raise`/`finally` remain S6c, but S6b already registers 900/901 for it.

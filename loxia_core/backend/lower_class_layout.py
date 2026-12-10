@@ -55,7 +55,7 @@ class ClassLayoutLowering(LoweringBase):
                 continue
             self._validate_class(klass)
             super_name, super_layout = self._class_super(klass)
-            self._register_class(klass, index, super_name, super_layout)
+            self._register_class(klass, self._class_index(index), super_name, super_layout)
 
     def _validate_class(self, klass: TClass) -> None:
         if len(klass.fields) > 64:

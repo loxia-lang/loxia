@@ -86,7 +86,9 @@ introduced by an ABI mismatch.
 - Runtime: stops at the **first** uncaught error. Without `try`, the error is **fatal**
   (exit 70) and whatever was already printed remains ([ADR-0026](../adr/0026-freeze-1.0.md)).
   Inside `try`, the error becomes a catchable `RuntimeError` and `except ... as e` exposes
-  `e.message` and `e.site` (`file:line:column` of the throw, `""` when unknown)
+  `e.message` and `e.site` (`file:line:column` of the throw, `""` when unknown; a
+  constructed but unthrown `Exception` uses the call site of the current activation,
+  and `""` at top level)
   ([ADR-0042](../adr/0042-excecoes.md), [ADR-0120](../adr/0120-localizacao-de-falha-em-excecoes.md));
   `Result` is the explicit alternative for expected errors
   ([ADR-0041](../adr/0041-enums-match.md)). The runtime uses the

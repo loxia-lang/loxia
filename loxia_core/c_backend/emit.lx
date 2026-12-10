@@ -2989,17 +2989,6 @@ fn emitSyntheticExceptionConstruction(
     state,
     "${result} = ${layout.ctor.name}((void *)(${classValue.text}), (void *)(${message.text}));",
   )
-  # `Exception("x").site` no topo é `""` no tree (`current_site` sem frame). O ctor é
-  # compartilhado e o `lox_exception_site(0, 0)` cairia no call site **pendente** da
-  # última chamada (o lowering congelado diverge aqui, #476); dentro de uma chamada o
-  # ctor mantém o site do frame, que é o que o tree reporta.
-  val site = classField(layout, "site")
-  if state.function.name == "main" and site != nil {
-    emitLine(
-      state,
-      "${classFieldText(layout, result, site as FieldInfo)} = ${stringConstant("", state).text};",
-    )
-  }
   return CValue(instanceType(layout.name), result, false)
 }
 

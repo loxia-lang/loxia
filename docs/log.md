@@ -2972,3 +2972,33 @@ Intervalo: `f7be947..HEAD` (fix do converge da S6b, #467).
   congelado, abertas antes do PR (RESSALVA/BLOQUEIA do converge).
 
 <!-- triaged: 764a162 -->
+
+## 2026-12-10 — Correção: `.site` e ids reservados (#476, #477)
+
+Intervalo: `562e42c..HEAD` (follow-up do converge da S6b).
+
+- `runtime/core.c` — **updated**: `lox_exception_site` não usa mais o call site
+  **pendente** quando não há frame; no topo devolve `""`, como `current_site()`, e dentro
+  de uma chamada o frame continua valendo. Sem mudança de ABI.
+- `loxia_core/backend/lower_base.py`, `lower_class_layout.py`, `lower_class_codegen.py`,
+  `lower_generics.py` — **updated**: `_class_index` pula 900/901 na alocação de classes do
+  usuário (topo, local e instância genérica); ids < 900 inalterados, então o `.ll` e o
+  corpus continuam byte a byte (regressão sob o freeze do ADR-0173).
+- `loxia_core/c_backend/emit.lx` — **updated**: remove o override de `site` no `main` C;
+  o runtime passa a ser a regra única. A emissão dos 242 casos do manifesto ficou igual.
+- `tests/test_backend.py` — **updated**: casos nativos do `site` (topo depois de uma
+  chamada e dentro de uma chamada, três canais) e do programa com 900 classes
+  (`Z is Exception` falso).
+- `docs/spec/erros.md`, `docs/spec/semantica.md` — **updated**: `site` de uma exceção
+  construída e não lançada (call site do frame; `""` no topo).
+- `docs/tech/f4-emissor.md`, `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`,
+  `CHANGELOG.md` — **updated**: #476/#477 fechados (runtime e lowering).
+- `loxia/_spec/index.json` — **updated (gerado)**: `make docs-index` depois das páginas.
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: os 242
+  digests foram reconferidos depois do fix (0 mudanças); nenhum caso do corpus dispara os
+  dois paths.
+- `tests/ll/manifest.json`, `tests/thir/manifest.json`, `tests/oracle/frontend.json`,
+  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou; `make test-backend`
+  confirma o `.ll` byte a byte.
+
+<!-- triaged: e5b94f2 -->

@@ -1091,7 +1091,10 @@ try {
   `class MyError(Exception)` with `message`. Every exception also exposes
   `site: String` — `arquivo:linha:coluna` of the throw's caller (for `t.expect(...).toBe(...)`
   this is the `expect` line) or `""` when there is no position
-  ([ADR-0120](../adr/0120-localizacao-de-falha-em-excecoes.md)).
+  ([ADR-0120](../adr/0120-localizacao-de-falha-em-excecoes.md)). The same rule applies to a
+  construction that is never thrown (`Exception("x").site`): inside a call it is the call
+  site of the current activation; at top level (no frame) it is `""`, even after a
+  previous call.
 - `print(e)`, `str(e)`, `repr(e)`, interpolation and containers render an exception as
   `Name: message` (the concrete runtime class, not the static type); before `message` is
   set (e.g. inside `init`), as `Name instance`.
