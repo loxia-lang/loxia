@@ -3048,4 +3048,4 @@ Intervalo: `c0ae9d3..HEAD` (fix runtime, sem mudança de corpus).
   status gerado continua o mesmo.
 - `CHANGELOG.md` — **updated**: entrada em Corrigido com o #480.
 
-<!-- triaged: c0ae9d3 -->
+<!-- triaged: 179b9af -->
