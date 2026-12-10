@@ -2860,20 +2860,32 @@ Intervalo: `6ac4634..HEAD` (S5g, #462).
 
 Intervalo: `64c2ec0..HEAD` (S6a, parte 1/4 da #463).
 
-- `docs/tech/f4-emissor.md` — **updated**: entry emitido depois das statements de topo
-  (`Ok` → 0, `Err` → `lox_unhandled_result`/exit 70), subset/coverage, medição S6a
+- `docs/tech/f4-emissor.md` — **updated**: entry emitido depois das statements de topo,
+  chamado pela declaração original (não pelo slot mutável), `Ok` → 0,
+  `Err` → `lox_unhandled_result`/exit 70, subset/coverage, medição S6a
   (345/439 = 241 emitidos + 104, 94 recusas, 29/31) e a tabela de bloqueados com
   `entry_main_try` (S6c) e `native_module_value` (decisão S6a: dono S7).
 - `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6a e harness S2-S6a;
   o fixture ainda não marca `entry` (o marcador entra no S6d).
 - `tools/c_measure.py`, `tests/test_c_backend_harness.py` — **updated**: nota/expectativa
-  da entrada S6a no ledger e da última fatia medida.
+  da entrada S6a no ledger, da última fatia medida e do site declarado de
+  `entry_main_try` (`3:3`).
+- `tests/test_c_backend.py` — **updated**: regressão de `main = outro` (o entry chama a
+  declaração original; a chamada explícita usa o binding) e o teste de `Ok` com uma
+  statement **depois** do `main`.
+- `tests/oracle/frontend.json` — **updated**: snapshot de formatter/AST do
+  `native_module_value.lx` acompanha o comentário corrigido (S7).
+- `docs/decisoes.md` — **updated**: linha da S6a (entry pela declaração original).
 - `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **updated**:
-  `make c-measure SLICE=S6a` no commit de código `474e658`; o manifesto de digest cobre
-  os quatro casos `entry_main_*` recém-emitidos.
-- `docs/adr/0171-f4-emite-c.md`, `CHANGELOG.md`, `docs/decisoes.md`, `docs/roadmap.md`,
-  `docs/spec/` — **no-change**: S6a é capacidade do emissor C, sem sintaxe/THIR/ABI nem
-  comportamento observável da linguagem; o fechamento documental da fatia é o S6d (#469).
+  `make c-measure SLICE=S6a` no commit final de código `492a4d1` (o fix do converge
+  mudou os digests dos casos de entry); o manifesto cobre os quatro `entry_main_*`.
+  A medição anterior (`474e658`) fica no histórico do ledger; contagens idênticas.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S6a (entry chamado pela declaração
+  original, `Ok`/`Err`, medição); `try`/`raise` seguem `E4001` até S6c.
+- `CHANGELOG.md`, `docs/decisoes.md`, `docs/roadmap.md`, `docs/spec/` — **no-change**:
+  S6a é capacidade do emissor C, sem sintaxe/THIR/ABI nem comportamento observável da
+  linguagem; o fechamento documental da fatia é o S6d (#469).
+- `tests/cases/native_module_value.lx` — **updated**: comentário atribui o `PENDING` à S7.
 - `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
   `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do corpus mudou.
 
