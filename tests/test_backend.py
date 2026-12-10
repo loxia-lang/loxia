@@ -431,6 +431,10 @@ b"""));''',
     ("val xs = [1, 2, 3]; for x in xs { xs.push(x) }", "lista mutada durante for-in"),
     ("val m = {1: 2}; for k in m { m[3] = 4 }", "mapa mutado durante for-in"),
     ("val xs = [1]; print(xs[2]);", "índice de lista: mensagem detalhada"),
+    (
+        "try { val xs = [1, 2]; print(xs[5]) } except RuntimeError as e { print(e.message) }",
+        "panic de índice capturado: mensagem estável depois do longjmp",
+    ),
     ("val xs = [1]; xs[2] = 3;", "índice de lista em atribuição: mensagem detalhada"),
     (
         "fn f(t: (Int, Int), i: Int) -> Int { return t[i] } print(f((1, 2), 5));",

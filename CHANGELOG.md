@@ -14,6 +14,27 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **F4/S6c — `try`/`raise`/`finally` no emissor C** ([#468](https://github.com/loxia-lang/loxia/issues/468),
+  emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a emitir
+  `TTry`/`TRaise` sobre o runtime de unwinding que já era ABI (`LoxTryFrame`,
+  `_setjmp`/`longjmp`). O frame é popado antes do dispatch/finally, cada `except` casa com
+  `lox_exception_matches` sobre o descritor da classe e o binding tipado materializa
+  `RuntimeError` para panics; `raise` grava o `site` da instrução e `raise;` reusa o
+  handler corrente. `return`/`break`/`continue` desenrolam os `finally` ativos inline
+  (uma vez, com `emitting`) e `return` dentro do `finally` vence o pendente; toda função
+  com `try`/`raise` emite locais/parâmetros `volatile` para atravessar o `longjmp`. Panics
+  `R1000–R1016` (divisão, `%`, `**`, shift, índice, `as`, aridade, `R1015`) ficam
+  capturáveis dentro do `try` e exit 70 fora, com a mensagem de panic copiada para memória
+  GC antes do `longjmp` (um `except` lia o buffer de pilha morto); `entry main -> Result`
+  com `try` emite e um `raise` de união de instâncias lê o tipo/message dinâmicos do
+  descritor.
+  Medição: **379/439 idênticos = 275 emitidos + 104 de front-end**, 60 recusas, **29/31**,
+  0 divergências; `native_edges.lx` segue declarado no host/std (S7) e 7 wrappers `std_*`
+  cujo fonte em Loxia usava `try`/`raise`/`Result` também passam a emitir. O `raise this` não
+  capturado com `message` unset ainda diverge do tree no `lox_diag_unhandled`
+  ([#480](https://github.com/loxia-lang/loxia/issues/480)). Sem ABI nova, sem THIR v2,
+  sem sintaxe nova.
+
 - **F4/S6b — classes sintéticas `Exception` e `RuntimeError`** ([#467](https://github.com/loxia-lang/loxia/issues/467),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): `--emit=c` passa a materializar as
   duas classes nativas que o THIR nunca declara (`TVar` `BUILTIN` com `decl: null`), com o

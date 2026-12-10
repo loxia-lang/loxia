@@ -243,15 +243,11 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
 
     # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
     # `local_generic_class.lx` na classe genérica local (a referência também recusa).
-    # `super_exception_init.lx` e `exception_string/site.lx` param no `try` (S6c): as
-    # classes sintéticas já emitem, o `try`/`raise` ainda não.
+    # S6c desbloqueou `try`/`raise`/`finally`: `entry_main_try`, `super_exception_init`
+    # e `exception_string/site` passam a emitir, então não entram mais no mapa.
     expected = {
         "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
-        "entry_main_try.lx": ":3:3: error[E4001]",
-        "super_exception_init.lx": ":10:3: error[E4001]",
-        "exception_string.lx": ":8:1: error[E4001]",
-        "exception_site.lx": ":7:1: error[E4001]",
     }
     for name, site in expected.items():
         blocked = emit(ROOT / "tests" / "cases" / name)
@@ -427,11 +423,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S6b"
+    assert latest["slice"] == "S6c"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 29
-    assert "S6b" in latest["notes"]
+    assert "S6c" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -452,18 +448,22 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Programa S6 estável (try/except sem classe): a recusa continua no try, não em
-    # herança/local de classe (S5b), que também recusaria e mascararia o teste.
+    # Lacuna estável fora do subset: `for-in` sobre iterável de usuário (S7+). Uma
+    # recusa não escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
     program.write_text(
-        "try {\n  print(1)\n} except RuntimeError as e {\n  print(e)\n}\n",
+        "class Contador {\n"
+        "  fn iter() -> Contador { return this }\n"
+        "  fn next() -> Int? { return nil }\n"
+        "}\n"
+        "for x in Contador() { print(x) }\n",
         encoding="utf-8",
     )
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:1:1: error[E4001]" in result.stderr
+    assert "prog.lx:5:1: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

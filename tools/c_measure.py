@@ -37,6 +37,31 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S6c":
+        return (
+            "S6c medido: `try`/`raise`/`finally` no emissor C, com o runtime de "
+            "unwinding que já era ABI (`LoxTryFrame`/`setjmp`/`longjmp`). `emitTry` "
+            "empilha o frame, `_setjmp` no buffer com o retorno direto no `if` (nunca "
+            "num local), popa antes do dispatch/finally e reemite a exceção; cada "
+            "`except` casa por `lox_exception_matches(exception, descritor, type_name)`, "
+            "empilha `lox_handler_push` e materializa `RuntimeError` (`ctor901` + "
+            "`lox_exception_site_at`) quando o panic não tem instância; `raise` grava o "
+            "`site` na instância e chama `lox_throw`, e `raise;` usa `lox_handler_stack`/"
+            "`lox_raise_value` com o handler corrente (corpo aninhado zera/restaura). "
+            "Todo exit (`return`/`break`/`continue`) desenrola a pilha de `Cleanup` e "
+            "emite os `finally` inline uma vez; `return` no finally vence o pendente; "
+            "`volatile` em todo `CDecl`/parâmetro de função que contém `try`/`raise` "
+            "atravessa o `longjmp`. Panics `R1000-R1016` (divisão, `as`, índice, "
+            "`R1015`) ficam capturáveis sem mudança no runtime; `main -> Result` com "
+            "`try` emite e um `Err` continua `R1016`. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            "`native_edges.lx` continua bloqueado, agora em `io.readUtf8`/`time.sleep`/"
+            "`os.exit` (S7); `user_iterator`/`local_generic_class` seguem declarados."
+        )
     if slice_name == "S6b":
         return (
             "S6b medido: classes sintéticas `Exception` (id 900) e `RuntimeError` (id 901) "

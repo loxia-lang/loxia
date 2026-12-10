@@ -494,6 +494,22 @@
       "constructs_total": 31,
       "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
       "notes": "S6b medido: classes sintéticas `Exception` (id 900) e `RuntimeError` (id 901) no emissor C, com o layout que o runtime já fixa (`runtime/strings.c` lê o id 900, o `bitmap` bit 0 e a palavra 2 para `message`): os campos `message` (sem inicializador) e `site` (inicializador `\"\"`), `klass`/`bitmap`, descritores registrados em `lox_register_class` (base→derivada), slots globais de classe e ctors sintéticos de 1 `String` sem `lox_stack_enter`. `Exception`/`RuntimeError` chegam como `TVar` `BUILTIN` (`decl: null`) e são mapeadas para o slot e para `C<900>`/`C<901>`; `class E(Exception)` herda o prefixo e `super.init` numa base sintética segue `R1004` no site, como o tree. `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`) passa a emitir idêntico ao tree nos três canais e sai da lista de recusas declaradas; `exception_*`/`try_*`/`stack_*`/`super_exception_init`/`entry_main_try` seguem `E4001` no `try` (S6c). Medição: 346/439 idênticos = 242 emitidos + 104 de front-end, 93 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `try`/`raise`/`finally` continuam S6c."
+    },
+    {
+      "date": "2026-12-10",
+      "slice": "S6c",
+      "measured": true,
+      "commit": "4a98f38",
+      "cases_total": 439,
+      "cases_identical": 379,
+      "cases_emitted": 275,
+      "front_end": 104,
+      "refusals": 60,
+      "divergences": 0,
+      "constructs": 29,
+      "constructs_total": 31,
+      "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
+      "notes": "S6c medido: `try`/`raise`/`finally` no emissor C, com o runtime de unwinding que já era ABI (`LoxTryFrame`/`setjmp`/`longjmp`). `emitTry` empilha o frame, `_setjmp` no buffer com o retorno direto no `if` (nunca num local), popa antes do dispatch/finally e reemite a exceção; cada `except` casa por `lox_exception_matches(exception, descritor, type_name)`, empilha `lox_handler_push` e materializa `RuntimeError` (`ctor901` + `lox_exception_site_at`) quando o panic não tem instância; `raise` grava o `site` na instância e chama `lox_throw`, e `raise;` usa `lox_handler_stack`/`lox_raise_value` com o handler corrente (corpo aninhado zera/restaura). Todo exit (`return`/`break`/`continue`) desenrola a pilha de `Cleanup` e emite os `finally` inline uma vez; `return` no finally vence o pendente; `volatile` em todo `CDecl`/parâmetro de função que contém `try`/`raise` atravessa o `longjmp`. Panics `R1000-R1016` (divisão, `as`, índice, `R1015`) ficam capturáveis sem mudança no runtime; `main -> Result` com `try` emite e um `Err` continua `R1016`. Medição: 379/439 idênticos = 275 emitidos + 104 de front-end, 60 recusas, 29/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 104 casos de front-end que falham antes do compilador. `native_edges.lx` continua bloqueado, agora em `io.readUtf8`/`time.sleep`/`os.exit` (S7); `user_iterator`/`local_generic_class` seguem declarados."
     }
   ]
 }

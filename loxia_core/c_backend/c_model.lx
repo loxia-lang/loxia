@@ -9,10 +9,14 @@ from c_type import CType
 class CDecl {
   val ty: CType
   val name: String
+  # `volatile` quando a função contém `try`/`raise`: um `longjmp` pode voltar ao
+  # `_setjmp` e um local não-volatile modificado depois dele é indeterminado.
+  val volatile: Bool
 
-  fn init(ty: CType, name: String) {
+  fn init(ty: CType, name: String, volatile: Bool = false) {
     this.ty = ty
     this.name = name
+    this.volatile = volatile
   }
 }
 
@@ -69,8 +73,11 @@ class CFunction {
   # `__attribute__((unused))` evita `-Wunused-function` no clang. As demais funções só
   # ganham a marca quando o emissor sabe que o símbolo pode ficar sem uso.
   val unused: Bool
+  # A função contém `TTry`/`TRaise` (sem descer em funções aninhadas): os parâmetros
+  # também precisam de `volatile` porque o `longjmp` pode retornar ao `_setjmp` do corpo.
+  val volatile: Bool
 
-  fn init(name: String, ret: CType, params: String, unused: Bool = false) {
+  fn init(name: String, ret: CType, params: String, unused: Bool = false, volatile: Bool = false) {
     this.name = name
     this.ret = ret
     this.params = params
@@ -79,6 +86,7 @@ class CFunction {
     this.blocks = []
     this.blocks.push(CBlock("entry"))
     this.unused = unused
+    this.volatile = volatile
   }
 
   fn entry() -> CBlock {
