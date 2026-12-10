@@ -2940,3 +2940,35 @@ Intervalo: `bb48289..HEAD` (S6b, parte 2/4 da #463).
   de `c_backend` não mudaram (nenhum módulo novo); `runtime/**` intocado.
 
 <!-- triaged: 10f286f -->
+
+## 2026-12-10 — S6b: correção do `.site` no topo e ids reservados (converge)
+
+Intervalo: `f7be947..HEAD` (fix do converge da S6b, #467).
+
+- `loxia_core/c_backend/emit.lx` — **updated**: construção sintética emitida no `main` C
+  grava `site = ""` (o tree não tem frame no topo), enquanto dentro de uma chamada o ctor
+  mantém o site do frame; `nextClassId` pula os ids 900/901 reservados na alocação de
+  classes do usuário (topo, local e instância genérica). Sem tocar `runtime/**`, THIR ou
+  o lowering congelado.
+- `tests/test_c_backend.py` — **updated**: regressão do `.site` no topo depois de uma
+  chamada e dentro de uma função (três canais contra o tree) e do programa com 900
+  classes (a 900ª vira 902 e não casa `is Exception`).
+- `tests/test_c_backend_harness.py` — **updated**: `super_exception_init.lx` (10:3),
+  `exception_string.lx` (8:1) e `exception_site.lx` (7:1) passam a ter o site do primeiro
+  `E4001` policiado (o `try`, S6c).
+- `docs/tech/f4-emissor.md`, `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`,
+  `CHANGELOG.md` — **updated**: regra do `.site` na construção, reserva dos ids 900/901 e
+  os follow-ups do lowering congelado ([#476](https://github.com/loxia-lang/loxia/issues/476)
+  para o site, [#477](https://github.com/loxia-lang/loxia/issues/477) para a colisão de id).
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: os
+  242 digests do manifesto foram reconferidos depois do fix (0 mudanças); nenhum caso
+  emitido constrói `Exception` no topo nem tem 900 classes, então a medição S6b de
+  `96c7bb1` continua válida.
+- `docs/spec/`, `docs/roadmap.md`, `tests/oracle/frontend.json`, `tests/thir/manifest.json`,
+  `tests/ll/manifest.json`, `docs/spec/garantias.md` — **no-change**: nenhum `.lx` do
+  corpus mudou; S6b é capacidade do emissor C.
+- Issues [#476](https://github.com/loxia-lang/loxia/issues/476) e
+  [#477](https://github.com/loxia-lang/loxia/issues/477) — **follow-ups** do lowering
+  congelado, abertas antes do PR (RESSALVA/BLOQUEIA do converge).
+
+<!-- triaged: 764a162 -->

@@ -22,7 +22,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   sintéticos de 1 `String` sem `lox_stack_enter`. `Exception("x")`/`RuntimeError("y")`
   imprimem `Name: message`, leem `e.message`/`e.site`, comparam por identidade e
   funcionam em `is`/`as` (`C<900>`/`C<901>`); `class E(Exception)` herda o prefixo e
-  `super.init(...)` numa base sintética continua `R1004` no site, como no tree.
+  `super.init(...)` numa base sintética continua `R1004` no site, como no tree; o
+  ids 900/901 ficam reservados e a alocação de classes do usuário os pula (a 900ª
+  classe vira 902); o `site` de uma construção direta bate com o tree (`""` no topo, call site do frame dentro
+  de uma chamada) e a [#476](https://github.com/loxia-lang/loxia/issues/476) registra a
+  divergência pré-existente do lowering congelado no topo.
   `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`) passa a emitir
   idêntico ao tree. `try`/`raise`/`finally` seguem S6c. Medição: **346/439 idênticos = 242
   emitidos + 104 de front-end**, 93 recusas, **29/31**, 0 divergências. Sem THIR v2, sem

@@ -712,10 +712,18 @@ exatamente o que esta decisão preserva.
   2. **Ctor sintético e ligação com o THIR.** `Exception("x")`/`RuntimeError("x")` têm
      ctor próprio de 1 `String` (aloca o struct, grava `message`, `site =
      lox_exception_site(0, 0)`, marca os bits) **sem `lox_stack_enter`**, porque as
-     nativas não entram na trace. Como essas classes **não têm `init`** no tree, o ctor
+     nativas não entram na trace. No topo o tree não tem frame e `.site` é `""`, então o
+     emissor grava `""` no campo quando a construção é emitida no `main` C; dentro de uma
+     chamada vale o site do frame, como `current_site()`. O ctor compartilhado não pode
+     herdar o call site **pendente** da última chamada — o lowering congelado ainda
+     diverge aí no topo e a [#476](https://github.com/loxia-lang/loxia/issues/476)
+     rastreia o caminho nativo. Como essas classes **não têm `init`** no tree, o ctor
      não passa pelo caminho de aridade das classes do usuário (aridade diferente de 1 é
      `R1005` no parêntese) e `super.init(...)` numa base sintética continua `R1004` no
-     site do método. O THIR as cita só como `TVar` `BUILTIN` com `decl: null`; o emissor
+     site do método. Os ids 900/901 são reservados: o contador de classes do usuário
+     pula os dois (`nextClassId`), então a 900ª classe vira 902 e não casa `is
+     Exception` por id (o lowering congelado ainda pode colidir aí; #477). O THIR as
+     cita só como `TVar` `BUILTIN` com `decl: null`; o emissor
      mapeia os dois nomes para o slot de classe e publica `C:Exception = 900`/
      `C:RuntimeError = 901` para `is`/`as`/`fn`. Sem ABI nova, sem THIR v2, sem tocar o
      lowering congelado; classes do usuário seguem 1.. e não entram no contador sintético.
