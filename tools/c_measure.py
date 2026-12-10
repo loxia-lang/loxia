@@ -37,6 +37,22 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S6a":
+        return (
+            "S6a medido: entry `main -> Result` no emissor C (`root.entry`). O `main` de "
+            "topo é chamado depois de todas as statements, pela closure já gravada no slot "
+            "(o `main` C é outro símbolo) e com o `fn.ret_ty` publicado pelo THIR — sem "
+            "re-inferência (I4). `Ok` retorna 0; `Err` delega a `lox_unhandled_result` "
+            "(`error[R1016]: msg`, exit 70), byte a byte igual ao tree. `main -> Nil` "
+            "continua função comum e módulo/REPL não têm entry. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            "`entry_main_try` segue `E4001` no `try` (S6c); classes sintéticas e "
+            "`try`/`raise` são S6b/S6c."
+        )
     if slice_name == "S5g":
         return (
             "S5g medido: união de instâncias no emissor C (primeira metade da #462). "

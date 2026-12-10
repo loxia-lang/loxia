@@ -426,19 +426,21 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-09 (`make c-measure SLICE=S5g`, ledger S5g):
+Measured on 2026-12-09 (`make c-measure SLICE=S6a`, ledger S6a):
 
 | Cases | Count |
 | --- | --- |
 | total | 439 |
-| identical (three channels) | 341 = **237 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 98 |
+| identical (three channels) | 345 = **241 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 94 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **237 emitted** cases: **233 of the 314 differential cases
-(74.2%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`237/439 = 54.0%` of the whole corpus). S5g added `interfaces.lx` (union of nominal
+The emitter coverage is the **241 emitted** cases: **237 of the 314 differential cases
+(75.5%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`241/439 = 54.9%` of the whole corpus). S6a added `entry_main_ok`, `entry_main_err`,
+`entry_main_order` and `entry_main_alias` (entry `main -> Result`; `entry_main_try` stays
+blocked at the `try`, S6c); S5g added `interfaces.lx` (union of nominal
 instances returning an interface, #462); S5f added `var_uninitialized_int`,
 `local_var_uninitialized_int`, `global_redeclare_annotation`,
 `global_redeclare_no_init`, `any_slot_match_literal` and the new case
