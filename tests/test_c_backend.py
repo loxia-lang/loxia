@@ -1046,3 +1046,111 @@ def test_emit_c_entry_chama_a_declaracao_original_apos_reassign(
         tree.stderr,
         tree.returncode,
     )
+
+
+def _assert_c_matches_tree(tmp_path: Path, source: str) -> None:
+    """Emite o C, compila e compara os três canais com o tree-walk (I1)."""
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir(exist_ok=True)
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_exception_e_runtime_error_tem_layout_e_operacoes(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`Exception`(900)/`RuntimeError`(901) sintéticas: layout, descritor e operações."""
+    _assert_c_matches_tree(
+        tmp_path,
+        'val e = Exception("x")\n'
+        "print(e)\n"
+        "print(str(e))\n"
+        'print("${e}!")\n'
+        "print(e.message)\n"
+        'print("[" + e.site + "]")\n'
+        "print(e is Exception)\n"
+        "print(e is RuntimeError)\n"
+        'val r = RuntimeError("y")\n'
+        "print(r)\n"
+        "print(r is Exception)\n"
+        "print(r is RuntimeError)\n"
+        "print(e == e)\n"
+        "print(e == r)\n"
+        "val c = e as Exception\n"
+        "print(c.message)\n"
+        "val C = Exception\n"
+        'print(C("via binding"))\n',
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_subclasse_de_exception_imprime_nome_e_mensagem(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`class E(Exception)` herda o prefixo `message`/`site` e imprime `E: msg`."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "class E(Exception) {\n"
+        "  fn init(m: String) {\n"
+        "    this.message = m\n"
+        "  }\n"
+        "}\n"
+        'val e = E("z")\n'
+        "print(e)\n"
+        "print(e is Exception)\n"
+        "print(e is E)\n"
+        "print(e.message)\n"
+        'print("[" + e.site + "]")\n',
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_super_init_em_base_sintetica_e_r1004_no_site(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`super.init` numa base sintética não tem `init`: `R1004` no site (como o tree)."""
+    _assert_c_matches_tree(
+        tmp_path,
+        "class E(Exception) {\n"
+        "  fn init(m: String) {\n"
+        "    super.init(m)\n"
+        "  }\n"
+        "}\n"
+        'val e = E("x")\n'
+        "print(e)\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_exception_com_aridade_errada_e_r1005(tmp_path: Path, toolchain: None) -> None:
+    """O ctor sintético é de 1 `String`: 0/2 argumentos dão `R1005` no parêntese."""
+    _assert_c_matches_tree(tmp_path, "val e = Exception()\nprint(e)\n")
+    _assert_c_matches_tree(tmp_path, 'val e = Exception("a", "b")\nprint(e)\n')
+
+
+@pytest.mark.backend
+def test_emit_c_is_exception_e_falso_para_enum(tmp_path: Path, toolchain: None) -> None:
+    """`is Exception` sobre `BytesError` é `false` (o caso `bytes_result.lx`)."""
+    _assert_c_matches_tree(
+        tmp_path,
+        'val error = BytesError.InvalidBase64("detail")\n'
+        "print(error is BytesError)\n"
+        "print(error is Exception)\n",
+    )

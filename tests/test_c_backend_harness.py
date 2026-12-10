@@ -114,7 +114,9 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
         assert built.returncode == 65, (name, built.stderr)
         assert "E4001" in built.stderr, (name, built.stderr)
 
-    for name in ("bytes/bytes_result.lx", "errors/any_slot_match_enum.lx"):
+    # `bytes/bytes_result.lx` saiu desta lista na S6b: `is Exception` sobre o enum
+    # `BytesError` mapeia para `C<900>` e o caso passou a emitir.
+    for name in ("errors/any_slot_match_enum.lx",):
         built = emit(ROOT / "tests" / "cases" / name)
         assert built.returncode == 65, (name, built.stderr)
         assert "E4001" in built.stderr, (name, built.stderr)

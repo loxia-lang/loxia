@@ -1876,12 +1876,19 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   # assinaturas dos métodos esperam os ids das classes.
   predeclareEnums(state, root)
   predeclareInterfaces(state, root)
+  # `Exception`/`RuntimeError` antes das classes do usuário: uma subclasse precisa do
+  # layout da base para herdar o prefixo de campos e o descritor.
+  predeclareSyntheticExceptions(state)
   predeclareClasses(state, root)
   predeclareInterfaceMethods(state)
   # `var` de topo antes dos defaults: um default que lê um global encontra o slot
   # (era `E4002` interno); o valor só é gravado na ordem das statements.
   predeclareGlobals(state, root)
   emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
+  # Descritores sintéticos logo depois do `lox_init` e antes dos defaults/statements:
+  # `Exception`/`RuntimeError` já estão registradas quando qualquer corpo constrói uma
+  # instância ou herda de `Exception` (a mesma ordem do lowering Python).
+  emitSyntheticExceptions(state)
   # Defaults de interface antes das statements: uma classe declarada antes da interface
   # já monta o itab com a closure default (a mesma ordem do lowering Python).
   emitInterfaceDefaults(state)
@@ -2738,6 +2745,240 @@ fn predeclareInterfaces(state: EmitState, root: Map[String, Any]) -> Nil {
     state.interfaceOrder.push(name)
     nextId = nextId + 1
   }
+}
+
+# --- exceções sintéticas (S6b) ----------------------------------------------
+#
+# `Exception`/`RuntimeError` não são `TClassDecl`: o THIR só as cita como `TVar` com
+# `Ref.storage == "BUILTIN"` e `decl: null`. O layout é **contrato do runtime**: id 900
+# (e 901), `klass`/`bitmap` e `message` na palavra 2 são lidos por
+# `runtime/strings.c::instance_display`; a cadeia de descritores é lida por
+# `runtime/core.c::lox_exception_matches`. O lowering congelado as cria em
+# `_prepare_exception_classes` com os mesmos ids/campos; o emissor materializa o mesmo
+# contrato, antes das classes do usuário (uma subclasse pode herdar de `Exception`).
+
+fn syntheticExceptionId() -> Int {
+  return 900
+}
+
+fn syntheticRuntimeErrorId() -> Int {
+  return 901
+}
+
+fn isSyntheticException(layout: ClassInfo) -> Bool {
+  # `decl == -1`: não existe `TClassDecl` para elas (as do usuário têm `DeclId` > 0).
+  # O guarda evita que uma classe do usuário com id 900/901 caia no ctor sintético.
+  return layout.decl == -1 and
+    (layout.id == syntheticExceptionId() or layout.id == syntheticRuntimeErrorId())
+}
+
+# `site` nasce `""` (ADR-0120), como `FieldLayout` da referência. O inicializador é um
+# `TConst` porque uma subclasse do usuário reemite os inicializadores herdados no ctor.
+fn syntheticExceptionSiteInitializer() -> Any {
+  return {
+    "k": "TConst",
+    "value": "",
+    "ty": { "k": "prim", "name": "String" },
+    "storage_ty": { "k": "prim", "name": "String" },
+  }
+}
+
+fn syntheticExceptionFields() -> List[FieldInfo] {
+  val fields: List[FieldInfo] = []
+  fields.push(FieldInfo("message", "f0", stringType(), false, 0, nil, 0, 0))
+  fields.push(
+    FieldInfo("site", "f1", stringType(), false, 1, syntheticExceptionSiteInitializer(), 0, 0),
+  )
+  return fields
+}
+
+fn syntheticStructText(id: Int, fields: List[FieldInfo]) -> String {
+  var structFields = "void *klass; int64_t bitmap;"
+  for item in fields {
+    structFields = structFields + " ${item.ty.cName} ${item.member};"
+  }
+  return "typedef struct { ${structFields} } LoxInst${id};"
+}
+
+# Slot global da classe sintética: os sintéticos não têm `DeclId`, então não entram no
+# mapa `globals`; o nome é determinístico (`g<contador>`), como o resto do módulo.
+fn declareSyntheticClassSlot(state: EmitState, target: CType) -> Slot {
+  val globalName = "g${state.globalsCount}"
+  state.globalsCount = state.globalsCount + 1
+  state.module.globals.push(CGlobal(target, globalName))
+  return Slot(globalName, target, false, false, true)
+}
+
+# Ctor sintético de um `String` (nunca está na trace: a referência também não entra).
+fn createSyntheticCtorFunction(state: EmitState, name: String, id: Int) -> CFunction {
+  val cf = CFunction("ctor${id}", instanceType(name), "void *env, void *p0", true)
+  state.module.functions.push(cf)
+  return cf
+}
+
+fn predeclareSyntheticExceptions(state: EmitState) -> Nil {
+  val fields = syntheticExceptionFields()
+  state.module.types.push(syntheticStructText(syntheticExceptionId(), fields))
+  state.module.types.push(syntheticStructText(syntheticRuntimeErrorId(), fields))
+  val exceptionSlot = declareSyntheticClassSlot(state, classObjectType("Exception"))
+  val exception = ClassInfo(
+    "Exception",
+    "Exception",
+    syntheticExceptionId(),
+    "LoxInst${syntheticExceptionId()}",
+    -1,
+    exceptionSlot,
+    nil,
+    fields,
+    [],
+    nil,
+    nil,
+    createSyntheticCtorFunction(state, "Exception", syntheticExceptionId()),
+    0,
+    nil,
+    false,
+    [],
+  )
+  state.classes["Exception"] = exception
+  state.nominalIds["C:Exception"] = syntheticExceptionId()
+  val runtimeErrorSlot = declareSyntheticClassSlot(state, classObjectType("RuntimeError"))
+  val runtimeError = ClassInfo(
+    "RuntimeError",
+    "RuntimeError",
+    syntheticRuntimeErrorId(),
+    "LoxInst${syntheticRuntimeErrorId()}",
+    -1,
+    runtimeErrorSlot,
+    exception,
+    fields,
+    [],
+    nil,
+    nil,
+    createSyntheticCtorFunction(state, "RuntimeError", syntheticRuntimeErrorId()),
+    0,
+    nil,
+    false,
+    [],
+  )
+  state.classes["RuntimeError"] = runtimeError
+  state.nominalIds["C:RuntimeError"] = syntheticRuntimeErrorId()
+}
+
+# Descritores + ctors, depois de `lox_init` e antes dos defaults/statements: qualquer
+# subclasse do usuário acha o descritor da base e `Exception("x")` no topo já registrou
+# os ids. `Exception` antes de `RuntimeError` (o descritor da segunda lê o slot da
+# primeira), na mesma ordem da referência.
+fn emitSyntheticExceptions(state: EmitState) -> Nil {
+  val names: List[String] = ["Exception", "RuntimeError"]
+  for name in names {
+    val found = classLayout(state, name)
+    if found == nil {
+      internal(state.diagnostics, "synthetic exception '${name}' was not predeclared")
+      return
+    }
+    val layout = found as ClassInfo
+    val descriptor = emitClassDescriptor(state, layout)
+    emitLine(state, "lox_register_class((void *)(${descriptor}));")
+    emitLine(state, slotStore(layout.binding, descriptor))
+    emitSyntheticCtorBody(state, layout)
+  }
+}
+
+fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedLoops = state.loops
+  val savedLabels = state.labels
+  val savedTemps = state.temps
+  val savedLocals = state.locals
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+  val savedInInit = state.inInit
+  val savedClass = state.currentClass
+  val savedLayout = state.currentLayout
+  val savedNested = state.nestedCallables
+
+  state.function = layout.ctor
+  state.current = layout.ctor.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.loops = []
+  state.labels = 0
+  state.temps = 0
+  state.locals = 0
+  state.inInit = false
+  state.currentClass = layout.name
+  state.currentLayout = layout
+  state.nestedCallables = copyIntMap(state.nestedCallables)
+  layout.ctor.uses.push("env")
+
+  val message = classField(layout, "message")
+  val site = classField(layout, "site")
+  if message == nil or site == nil {
+    internal(state.diagnostics, "synthetic exception layout")
+  } else {
+    val instance = newTemp(state, instanceType(layout.name))
+    emitLine(state, "${instance} = lox_alloc_bytes(sizeof(${layout.structName}));")
+    emitLine(state, "(((${layout.structName} *)(${instance}))->klass) = env;")
+    emitLine(state, "(((${layout.structName} *)(${instance}))->bitmap) = INT64_C(0);")
+    emitLine(state, "${classFieldText(layout, instance, message as FieldInfo)} = (LoxStr *)(p0);")
+    setFieldBit(state, layout, instance, message as FieldInfo)
+    emitLine(
+      state,
+      "${classFieldText(layout, instance, site as FieldInfo)} = (LoxStr *)lox_exception_site(INT32_C(0), INT32_C(0));",
+    )
+    setFieldBit(state, layout, instance, site as FieldInfo)
+    terminate(state.current, "return ${instance};")
+  }
+
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.loops = savedLoops
+  state.labels = savedLabels
+  state.temps = savedTemps
+  state.locals = savedLocals
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+  state.inInit = savedInInit
+  state.currentClass = savedClass
+  state.currentLayout = savedLayout
+  state.nestedCallables = savedNested
+}
+
+# `Exception("x")`/`RuntimeError("x")` (aridade 1, `String`): a referência tem caminho
+# próprio (`_call_class`, `synthetic_exception`), porque essas classes não têm `init` —
+# não podem cair no `R1005` de "sem init" que as classes do usuário usam.
+fn emitSyntheticExceptionConstruction(
+  node: Any,
+  layout: ClassInfo,
+  callee: Any,
+  state: EmitState,
+) -> CValue {
+  val classValue = emitExpr(callee, state)
+  val values: List[CValue] = []
+  for argument in nodeList(node, "arguments") {
+    values.push(emitExpr(argument, state))
+  }
+  if len(values) != 1 {
+    poisonAt(state, parenSite(node), "R1005", arityMessage(1, 1, len(values)))
+    return CValue(instanceType(layout.name), "NULL", false)
+  }
+  val message = coerce(values[0], stringType(), node, state)
+  val result = newTemp(state, instanceType(layout.name))
+  emitLine(
+    state,
+    "${result} = ${layout.ctor.name}((void *)(${classValue.text}), (void *)(${message.text}));",
+  )
+  return CValue(instanceType(layout.name), result, false)
 }
 
 # Pré-declaração: ids e slots de **todas** as classes de topo primeiro (um método pode
@@ -3875,7 +4116,10 @@ fn emitSuper(node: Any, state: EmitState) -> CValue {
     val found = classInit(base)
     if found == nil {
       # Base sintética (Exception/RuntimeError) ou sem `init` na cadeia: o tree falha
-      # em runtime no site do método, nunca no compile (I4).
+      # em runtime no site do método, nunca no compile (I4). O descritor e o `this` já
+      # emitidos não têm uso neste caminho: o `(void)` evita o aviso estrito.
+      emitLine(state, "(void)(${descriptor});")
+      emitLine(state, "(void)(${instance.text});")
       poisonAt(state, site, "R1004", "Undefined property 'init'.")
       return CValue(fnType(), "((LoxClosure *)&lox_uninitialized_function)", false)
     }
@@ -4104,6 +4348,9 @@ fn emitClassConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
     return CValue(nilType(), "0", false)
   }
   val layout = found as ClassInfo
+  if isSyntheticException(layout) {
+    return emitSyntheticExceptionConstruction(node, layout, callee, state)
+  }
   # O valor do callee é o descritor em runtime (classe local capturada inclusive); é ele
   # que o ctor recebe, nunca relido de um slot global fixo.
   val classValue = emitExpr(callee, state)
@@ -6775,6 +7022,22 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   }
   val ref = field(node, "ref")
   val storage = textField(field(ref, "storage"))
+  if storage == "BUILTIN" {
+    # `Exception`/`RuntimeError` como valor: o descritor do slot sintético, criado por
+    # `predeclareSyntheticExceptions`. `print`/`len`/... continuam sem valor.
+    val builtin = textField(field(ref, "name"))
+    if builtin == "Exception" or builtin == "RuntimeError" {
+      val found = classLayout(state, builtin)
+      if found == nil {
+        internal(state.diagnostics, "synthetic exception '${builtin}' was not predeclared")
+        return CValue(nilType(), "0", false)
+      }
+      val layout = found as ClassInfo
+      return CValue(classObjectType(builtin), slotValue(layout.binding), false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
   if storage != "GLOBAL" and storage != "LOCAL" and storage != "CAPTURE" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -8251,7 +8514,12 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
   if kindOf(callee) == "TVar" {
     val ref = field(callee, "ref")
     if textField(field(ref, "storage")) == "BUILTIN" {
-      return emitBuiltinCall(node, textField(field(ref, "name")), state)
+      val builtin = textField(field(ref, "name"))
+      if builtin == "Exception" or builtin == "RuntimeError" {
+        # Classes nativas da linguagem: o valor é o descritor sintético (S6b).
+        return emitClassConstruction(node, callee, state)
+      }
+      return emitBuiltinCall(node, builtin, state)
     }
     if kindOf(field(callee, "ty")) == "class_object" {
       return emitClassConstruction(node, callee, state)
