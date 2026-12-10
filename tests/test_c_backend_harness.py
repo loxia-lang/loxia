@@ -373,10 +373,35 @@ def test_diferencial_do_corpus(case: Path, toolchain: Toolchain) -> None:
     sorted(ROOT / name for name in (*COMPILE_ERRORS, *NEGATIVE)),
     ids=lambda case: _id(case),
 )
-def test_front_end_falha_antes_do_compilador(case: Path, toolchain: Toolchain) -> None:
+def test_casos_de_front_end_nao_divergem(case: Path, toolchain: Toolchain) -> None:
     outcome = classify(case, toolchain)
 
     assert outcome.status != "divergence", outcome.detail
+
+
+@pytest.mark.c_harness
+def test_erro_lowerable_recusado_pelo_emissor_conta_como_front_end(
+    toolchain: Toolchain,
+) -> None:
+    """`E4001` num caso de `errors/` é a entrada inválida, não lacuna declarada (#485).
+
+    O `build` é gradual (ADR-0031): `print(naoexiste)` chega ao emissor com o nó
+    `<error>` e o emissor recusa com `E4001`. Contar isso como recusa declarada inflava
+    o ledger; o caso existe para o fail do front end e continua sendo front-end. Um
+    `E4001` num programa check-limpo segue recusa (ou divergência, se o tree rejeitar).
+    """
+    outcome = classify(ROOT / "tests" / "cases" / "errors" / "undefined_variable.lx", toolchain)
+
+    assert outcome.status == "front_end", outcome.detail
+
+
+@pytest.mark.c_harness
+def test_erro_lowerable_emitido_pelo_emissor_continua_cobertura(toolchain: Toolchain) -> None:
+    """O espelho do #485: aridade `lowerable` é emitida e continua contando cobertura."""
+    outcome = classify(ROOT / "tests" / "cases" / "errors" / "range_arity.lx", toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
 
 
 _DIGESTS: dict[str, str] | None = None
@@ -465,11 +490,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S6"
+    assert latest["slice"] == "S7-485"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S6" in latest["notes"]
+    assert "S7-485" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
