@@ -114,7 +114,11 @@ issue.
    [#481](https://github.com/loxia-lang/loxia/pull/481) merged) →
    [S6d](https://github.com/loxia-lang/loxia/issues/469) fechamento 31/31 e medição S6
    (medida: 379/439 idênticos = 275 emitidos + 104 front-end, 31/31, 0 divergências; PR
-   em revisão); cada PR termina com
+   [#483](https://github.com/loxia-lang/loxia/pull/483) merged; **S6 fechada**,
+   [#463](https://github.com/loxia-lang/loxia/issues/463)) →
+   [S7](https://github.com/loxia-lang/loxia/issues/484) host/std, campos chamáveis,
+   módulos nativos como valor e contratos de runtime/GC (aberta em 2026-12-10; partes
+   S7a–S7e em janela rolante). Cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que
    dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das fatias. O
    compilador vira o default no G3 e o lowering Python congela lá

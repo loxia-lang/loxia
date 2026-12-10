@@ -3089,3 +3089,31 @@ Intervalo: `0219e71..HEAD` (fechamento da S6; código em `69d6e85`, medição no
   projeta só `docs/spec`/`docs/stdlib`, que não mudaram.
 
 <!-- triaged: 69d6e85 -->
+
+## 2026-12-10 — fechamento da S6 (#463) e abertura da S7 (#484)
+
+Intervalo: `d165c2d..HEAD` (converge de fechamento da S6; merge do PR
+[#483](https://github.com/loxia-lang/loxia/pull/483) em `a8e339e`).
+
+- `docs/roadmap.md` — **updated**: S6d com o PR [#483](https://github.com/loxia-lang/loxia/pull/483)
+  merged e a S6 fechada ([#463](https://github.com/loxia-lang/loxia/issues/463)); a S7 entra
+  na cadeia ([#484](https://github.com/loxia-lang/loxia/issues/484), partes S7a–S7e).
+- `docs/tech/f4-emissor.md` — **updated**: a tabela de bloqueados ganha as linhas do campo
+  `fn` chamado (`std_property`/`std_contracts*`/`std_collections`, dono S7) e separa
+  `list_typed_storage`/`class_field_typed_list`/`kernel_*` do resto de `std_*`; a medição
+  S6 registra a ressalva das 9 recusas de `errors/` contadas errado
+  ([#485](https://github.com/loxia-lang/loxia/issues/485)).
+- `docs/adr/0171-f4-emite-c.md` — **updated**: a nota da S6c sobre o display não capturado
+  aponta a correção da [#482](https://github.com/loxia-lang/loxia/pull/482).
+- Issues abertas no converge: [#484](https://github.com/loxia-lang/loxia/issues/484) (S7) e
+  [#485](https://github.com/loxia-lang/loxia/issues/485) (contagem de recusas).
+- `docs/spec/`, `docs/decisoes.md`, `CHANGELOG.md`, `loxia_core/AGENTS.md`,
+  `tests/AGENTS.md` — **no-change**: a linguagem não muda e o código do emissor/harness não
+  foi tocado neste fechamento.
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json`,
+  `tests/oracle/frontend.json`, `tests/thir/manifest.json`, `tests/ll/manifest.json`,
+  `docs/spec/garantias.md` — **no-change**: nenhum `.lx` mudou; a medição S6 continua sendo a
+  última evidência e a reclassificação acontece na passada S7.
+- `loxia/_spec/index.json` — **no-change**: nenhuma página de `docs/spec`/`docs/stdlib` mudou.
+
+<!-- triaged: a8e339e -->

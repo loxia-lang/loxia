@@ -482,7 +482,9 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `native_edges.lx` | now the first refusal is host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7); the `try` around it emits |
 | `native_module_value.lx` | native module as a value (S6a decision: keeps `PENDING`, owner S7; the C runtime has no module-value representation and the frozen lowering refuses it too) |
-| `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
+| `std/property.lx` via `std_property.lx`, `std_contracts_pilot.lx`, `std_contracts_property.lx` | call of a `fn`-typed field (`this.generate(random)`, 27:12); the frozen lowering emits it, so this is a C-emitter gap owned by S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)), not a host/std gap |
+| `std_collections.lx` | the same `fn`-typed field call (`this.less(value, ...)`, 298:31), also S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)) |
+| `list_typed_storage.lx`, `class_field_typed_list.lx`, `kernel_*`, the other `std_*` (incl. `std_hash*`) | `join`/`substr`/`fromCodePoint`/`digest.*`/host/std primitives (S7) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
@@ -499,6 +501,14 @@ Measured on 2026-12-10 (`make c-measure SLICE=S6`, ledger S6):
 | refusals (`E4001`) | 60 |
 | divergences | 0 |
 | constructs | 31/31 |
+
+The 60 refusals include 9 `tests/cases/errors/*` that the strict checker already rejects
+but that `build --emit=c` still sends to the emitter (`E4001` after the type error) and the
+harness counts as a refusal: the honest split is **51 refusals + 113 front-end**
+(`cases_identical` 388). This is a measurement bug, not a parity one; it is tracked in
+[#485](https://github.com/loxia-lang/loxia/issues/485) and corrected by the S7
+measurement ([#484](https://github.com/loxia-lang/loxia/issues/484)). The rest of the
+numbers below are the S6 ledger as measured.
 
 The S6 measurement is evidence-only: the emitter code did not change between S6c and S6.
 The slice adds the `exceptions`/`entry` markers, switches the canonical refusal to the
