@@ -698,6 +698,33 @@ exatamente o que esta decisão preserva.
      divergências. `entry_main_{ok,err,order,alias}` passam a emitir; `entry_main_try`
      segue `E4001` no `try` (S6c). Sem THIR v2, sem ABI nova, sem sintaxe nova.
 
+- **2026-12-10 — S6b: classes sintéticas `Exception`/`RuntimeError` (#467).** A S6b
+  materializa as classes nativas que o THIR nunca declara; `try`/`raise` continuam S6c.
+  1. **Contrato do runtime, não escolha nova.** `Exception` id **900** e `RuntimeError` id
+     **901** com o layout que `runtime/strings.c::instance_display` já lê (id 900,
+     `bitmap` bit 0, palavra 2 para `message`) e que `runtime/core.c::
+     lox_exception_matches` percorre nos descritores. Campos `message` (String, sem
+     inicializador) e `site` (String, inicializador `""`, ADR-0120); `klass`/`bitmap` no
+     header; structs `LoxInst900`/`LoxInst901`; descritores com `vtable=NULL`,
+     `field_count=2`, `init=NULL` e `init_min/max=0`, registrados em `lox_register_class`
+     em `Exception` → `RuntimeError` e emitidos depois de `lox_init`, antes das
+     statements — o mesmo ponto de `_prepare_exception_classes`/`_emit_exception_classes`.
+  2. **Ctor sintético e ligação com o THIR.** `Exception("x")`/`RuntimeError("x")` têm
+     ctor próprio de 1 `String` (aloca o struct, grava `message`, `site =
+     lox_exception_site(0, 0)`, marca os bits) **sem `lox_stack_enter`**, porque as
+     nativas não entram na trace. Como essas classes **não têm `init`** no tree, o ctor
+     não passa pelo caminho de aridade das classes do usuário (aridade diferente de 1 é
+     `R1005` no parêntese) e `super.init(...)` numa base sintética continua `R1004` no
+     site do método. O THIR as cita só como `TVar` `BUILTIN` com `decl: null`; o emissor
+     mapeia os dois nomes para o slot de classe e publica `C:Exception = 900`/
+     `C:RuntimeError = 901` para `is`/`as`/`fn`. Sem ABI nova, sem THIR v2, sem tocar o
+     lowering congelado; classes do usuário seguem 1.. e não entram no contador sintético.
+  3. **Medição.** **346/439 idênticos = 242 emitidos (238 dos 314 diferenciais + 2
+     `PENDING` + 2 de erro de compilação) + 104 de front-end**, 93 recusas, **29/31**, 0
+     divergências. `bytes_result.lx` (`error is Exception` sobre o enum `BytesError`)
+     passa a emitir e sai da lista de recusas declaradas; `exception_*`/`try_*`/`stack_*`
+     e `entry_main_try` seguem `E4001` no `try` (S6c).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

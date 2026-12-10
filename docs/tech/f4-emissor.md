@@ -22,7 +22,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S6a, #463)
+## What exists today (S6b, #463)
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -33,8 +33,9 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S5b**/S5c/**S5d** |
-| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances and the entry `main -> Result`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6a** |
+| Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result` and the built-in `Exception`/`RuntimeError`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6b** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
+| Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx) | **S6b** |
 | Enum model (`Result` 0/`BytesError` -1/user 1.., no-op `TEnumDecl`, variant construction `lox_enum_new`/`lox_enum_set`, `LoxEnumValue`, `match` by enum id + variant name with payload bindings) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5c** |
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
@@ -84,7 +85,7 @@ computes offsets by hand. `make c-abi` regenerates the table, `make regen` inclu
 perturbed header (an extra `LoxStr` field in an isolated copy) makes the generated C fail
 to compile.
 
-## Declared subset (S6a)
+## Declared subset (S6b)
 
 - **Values:** `TConst` for `Nil`, `Bool`, `Int`, `Float`, `String`; static `LoxStr`
   constants (UTF-8, exact lengths, `\xNN` escapes); `Bytes` built by `Bytes.fromText` /
@@ -345,9 +346,24 @@ to compile.
   the coerced right, never coercing the left to `Bool` (#438). An optional non-`Bool`
   left whose falsy branch is `nil` writes the nil of the result representation
   (`Bool?`) instead of coercing the payload.
+- **Exceptions:** `Exception` (id 900) and `RuntimeError` (id 901) are **synthetic**
+  classes, not `TClassDecl`: the THIR cites them as a `TVar` with
+  `Ref.storage == "BUILTIN"` and `decl: null`. The emitter materializes the runtime
+  contract (`runtime/strings.c::instance_display` reads id 900, `bitmap` bit 0 and word 2
+  for `message`; `runtime/core.c::lox_exception_matches` walks the descriptor chain):
+  fields `message` (String, no initializer, bit 0) and `site` (String, initializer `""`,
+  bit 1), `klass`/`bitmap` header, descriptors registered base→derived, class global slots
+  and a 1-`String` synthetic ctor without `lox_stack_enter`. `Exception("x")`/
+  `RuntimeError("y")` evaluate the arguments and panic `R1005` on any arity other than 1;
+  the class objects are values, `print`/`str`/`repr`/interpolation print `Name: message`,
+  `e.message`/`e.site` read the fields, equality is identity and `is`/`as` use
+  `C<900>`/`C<901>`. A user `class E(Exception)` inherits the field prefix and the
+  descriptor chain (so `e is Exception` is true for `E`); `super.init(...)` on the
+  synthetic base is `R1004` at the method site (the tree has no `init` there), never a
+  no-op. `try`/`raise`/`finally` remain S6c, but S6b already registers 900/901 for it.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
-  classes and a generic class as a value (S5e); `try`/`raise`
-  and the built-in `Exception`/`RuntimeError` classes (S6b/S6c); dynamic arithmetic on `Any`
+  classes and a generic class as a value (S5e); `try`/`raise` and `finally` (S6c);
+  dynamic arithmetic on `Any`
   (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
@@ -367,16 +383,16 @@ to compile.
 | Unary/binary/logical/conditional | `TUnary`, `TBinary`, `TLogical` **S2** (incl. `??` **S3**); `TConditional` **S3** | S3 |
 | Variables | `TVar`, `TVarStmt`, `TAssign` (initialized) **S2**; `T?`/`Any`/`Any?`, sem init opcional **S3** | S3 |
 | Containers | `TList`, `TMap`, `TTuple`, `TRange` | **S4a** |
-| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TFnDecl`/`TFunction`/`TParam`/`TCapture`/`TReturn` **S4b**; `TCall` genérico/`TInstance` e variádicos/spread **S4c**; `TThis`, `TGet`/`TSet` de instância, `TCall` de classe e bound method **S5a**; `TSuper` **S5b**; `TCall` de variante e `TGet` de variante sem payload **S5c**; dispatch de interface e bound method de interface **S5d** | **S5d** |
+| Calls, closures, classes in expressions | `TCall` nativo **S2**; `Bytes.empty`/`fromText` **S3**; `TCall(TGet(...))` e namespaces nativos **S4a**; `TCall` de usuário, `TLambda`, `TFnDecl`/`TFunction`/`TParam`/`TCapture`/`TReturn` **S4b**; `TCall` genérico/`TInstance` e variádicos/spread **S4c**; `TThis`, `TGet`/`TSet` de instância, `TCall` de classe e bound method **S5a**; `TSuper` **S5b**; `TCall` de variante e `TGet` de variante sem payload **S5c**; dispatch de interface e bound method de interface **S5d**; `TCall`/`TVar` de `Exception`/`RuntimeError` **S6b** | **S6b** |
 | Index | `TIndex`, `TIndexSet` | **S4a** |
-| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) **S4b**; classe `C<id>` **S5a**; enum `E<id>` **S5c**; interface `J<id>` **S5d** | **S5d** |
+| Casts and tests | `TIs`, `TAs` (escalares/containers/uniões/`fn`) **S4b**; classe `C<id>` **S5a**; enum `E<id>` **S5c**; interface `J<id>` **S5d**; exceções sintéticas `C<900>`/`C<901>` **S6b** | **S6b** |
 | Pattern matching | `TMatch` (literal/wildcard) **S4b**; `TVariantPattern` (enum id + variante, bindings de payload) **S5c** | **S5c** |
 | Statements / control | `TExprStmt`, `TBlock`, `TIf`, `TWhile` **S2**; `TForIn`, `TBreak`, `TContinue` **S4a**; `TReturn` **S4b** | S4b |
 | Declarations | `TVarStmt` global/local **S2**; `TDestructureStmt` (tupla) **S4a**; `TFnDecl` e `TFunction` genérica **S4b/S4c**; `TTypeAlias` (sem efeito, expandido) **S4b**; `TClassDecl` de topo e local **S5a/S5b**; `TEnumDecl` (no-op, ids pré-declarados) **S5c**; `TInterfaceDecl` (no-op, ids/defaults pré-declarados) **S5d** | **S5d** |
-| Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` | S6b/S6c |
+| Errors and entry | entry `Result` **S6a**; `TTry`, `TRaise` | S6c |
 
 The progress indicator is the **construct registry** (31 entries, the same denominator as
-the ADR ladder); S6a keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
+the ADR ladder); S6b keeps 29 of them (25 from S2+S3+S4a + `functions` + `classes` +
 `enums` + `interfaces`): generics, variadics, spread and generic classes are exercised in
 the fixture but are not separate markers, to keep the 17 → 21 → 25 → 26 → 27 → 28 → 29
 series comparable. The `entry` marker is added in S6d, when the fixture exercises it. The fixture
@@ -402,13 +418,12 @@ dispatch through the itab, an interface bound method and `?.` on an interface.
 
 ## Cases blocked by later slices
 
-These still need S6/S7 constructs, are the declared #388 typed-use gap or the #462
+These still need S6c/S7 constructs, are the declared #388 typed-use gap or the #462
 user iterable. They stay `E4001` with the node site and are **declared blocked** in
 #446/#462, not left as accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
-| `bytes_result.lx` | `error is Exception` — built-in exception classes (S6) |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
 | `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in`; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
@@ -416,7 +431,7 @@ user iterable. They stay `E4001` with the node site and are **declared blocked**
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
-| `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise`/`Exception` (S6) |
+| `exception_*.lx`, `try_handler_value_return.lx`, `stack_exception_user.lx` | `try`/`raise` (S6c; the `Exception`/`RuntimeError` classes already emit) |
 | `entry_main_try.lx` | `try` inside `main` (S6c) |
 | `native_module_value.lx` | native module as a value (S6a decision: keeps `PENDING`, owner S7; the C runtime has no module-value representation and the frozen lowering refuses it too) |
 | `list_typed_storage.lx`, `kernel_*`, `std_*` (incl. `std_hash*`) | `join`/`digest.*`/host/std primitives (S7) |
@@ -427,27 +442,28 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 ## Progress and verification
 
-Measured on 2026-12-09 (`make c-measure SLICE=S6a`, ledger S6a):
+Measured on 2026-12-10 (`make c-measure SLICE=S6b`, ledger S6b):
 
 | Cases | Count |
 | --- | --- |
 | total | 439 |
-| identical (three channels) | 345 = **241 emitted** + 104 front-end (check/syntax fail before the compiler) |
-| refusals (`E4001`) | 94 |
+| identical (three channels) | 346 = **242 emitted** + 104 front-end (check/syntax fail before the compiler) |
+| refusals (`E4001`) | 93 |
 | divergences | 0 |
 | constructs | 29/31 |
 
-The emitter coverage is the **241 emitted** cases: **237 of the 314 differential cases
-(75.5%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`241/439 = 54.9%` of the whole corpus). S6a added `entry_main_ok`, `entry_main_err`,
+The emitter coverage is the **242 emitted** cases: **238 of the 314 differential cases
+(75.8%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
+(`242/439 = 55.1%` of the whole corpus). S6b added `bytes_result.lx` (`error is Exception`
+over the `BytesError` enum; `exception_*.lx`/`try_*`/`stack_*` stay blocked at the `try`,
+S6c); S6a added `entry_main_ok`, `entry_main_err`,
 `entry_main_order` and `entry_main_alias` (entry `main -> Result`; `entry_main_try` stays
 blocked at the `try`, S6c); S5g added `interfaces.lx` (union of nominal
 instances returning an interface, #462); S5f added `var_uninitialized_int`,
 `local_var_uninitialized_int`, `global_redeclare_annotation`,
 `global_redeclare_no_init`, `any_slot_match_literal` and the new case
 `global_redeclare_visible` (the redeclaration is visible to function/lambda/method code
-emitted before it, the latent I1 divergence from #388). `bytes_result` stays declared
-blocked by the built-in exception classes (`is Exception`, S6); `any_slot_match_enum`
+emitted before it, the latent I1 divergence from #388). `any_slot_match_enum`
 stays declared because a variant `match` over the nil of an `Any` slot needs the tree's
 `R1014` check; `global_redeclare_typed_use`/`local_any_slot_*`/
 `errors/any_slot_{len,index,index_set,method,for}` keep the #403/#413 typed-operation
@@ -468,7 +484,15 @@ landed in S4a; classes, enums and interfaces add emitted cases and one marker ea
 lowering (`lower_class_codegen._prepare_interface_ids`/`_prepare_interface_signatures`/
 `_emit_interface_defaults`/`_class_interface_table`): ids 1.., no-op declaration, default
 closures before the statements, effective itab with the class method winning over the
-default, erased instance-pointer representation and `J<id>` in `is`/`as`.
+default, erased instance-pointer representation and `J<id>` in `is`/`as`. The
+synthetic-exception subset reconstructs
+`lower_exceptions._prepare_exception_classes`: ids 900/901 fixed (user classes keep
+1.. and do not enter the counter), `message`/`site` as the two-word prefix that
+`runtime/strings.c` reads, descriptors emitted after `lox_init` and before the
+statements so a user subclass finds its base, and a hand-written 1-`String` ctor
+(`lox_exception_site(0, 0)`, no `lox_stack_enter`) because these classes have no `init`
+in the tree. `Exception`/`RuntimeError` are not `TClassDecl` and never appear in
+`root.statements`; the `BUILTIN` `TVar` is the only handle on them.
 
 The verification harness is a deliverable, not a good intention:
 
