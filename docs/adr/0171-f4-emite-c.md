@@ -779,7 +779,7 @@ exatamente o que esta decisão preserva.
      `message` unset ainda imprime `Unhandled exception: E` em vez de `E instance`
      (divergência do `lox_diag_unhandled`, registrada na
      [#480](https://github.com/loxia-lang/loxia/issues/480), fora do escopo “sem mudança
-     no runtime”).
+     no runtime”; corrigida depois na [#482](https://github.com/loxia-lang/loxia/pull/482)).
   5. **Testes.** `make c-harness` (gcc e clang), `make test-backend`, `make check-fast`,
      `CC=/bin/false` e `make check` verdes; o harness removeu `entry_main_try`,
      `super_exception_init`, `exception_string` e `exception_site` das recusas declaradas
