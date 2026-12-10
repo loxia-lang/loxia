@@ -1278,14 +1278,11 @@ def test_emit_c_handler_binding_capturado_por_lambda(tmp_path: Path, toolchain: 
 
 
 @pytest.mark.backend
-def test_emit_c_raise_this_com_message_nao_inicializado_capturado(
-    tmp_path: Path, toolchain: None
-) -> None:
-    """`raise this` antes de `this.message` não lê o campo sem o bit do bitmap.
+def test_emit_c_raise_this_com_message_nao_inicializado(tmp_path: Path, toolchain: None) -> None:
+    """`raise this` antes de `this.message` bate com o tree capturado e não capturado.
 
-    O caminho **capturado** bate com o tree (`E instance`). O não capturado ainda
-    diverge (`Unhandled exception: E` vs `E instance`) e está registrado na issue de
-    acompanhamento: exige mudar `lox_diag_unhandled`, fora do escopo desta fatia.
+    O binding capturado lê o bitmap (`E instance`); o não capturado também usa o
+    display da instância no `lox_diag_unhandled` (#480).
     """
     _assert_c_matches_tree(
         tmp_path,
@@ -1299,6 +1296,10 @@ def test_emit_c_raise_this_com_message_nao_inicializado_capturado(
         "} except Exception as e {\n"
         "  print(e)\n"
         "}\n",
+    )
+    _assert_c_matches_tree(
+        tmp_path,
+        "class E(Exception) {\n  fn init() {\n    raise this\n  }\n}\nE()\n",
     )
 
 

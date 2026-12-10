@@ -679,7 +679,13 @@ static void lox_throw_at(const char *file, const char *code,
         if (code != NULL) {
             lox_diag_emit(file, line, column, code, message, trace_depth);
         } else {
-            lox_diag_unhandled(file, line, column, type_name, message,
+            /* No message: the tree renders the instance display (`Name instance`,
+             * ADR-0120/`instance_display`), not only the static type name. */
+            const char *display = type_name;
+            if (instance != NULL && message == NULL) {
+                display = lox_str_data(lox_str_from_instance(instance));
+            }
+            lox_diag_unhandled(file, line, column, display, message,
                                trace_depth);
         }
         fflush(stderr);
