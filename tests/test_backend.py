@@ -435,6 +435,15 @@ b"""));''',
         "try { val xs = [1, 2]; print(xs[5]) } except RuntimeError as e { print(e.message) }",
         "panic de índice capturado: mensagem estável depois do longjmp",
     ),
+    (
+        "class E(Exception) { fn init() { raise this } }\n"
+        "try { E() } except Exception as e { print(e); print(e is E) }",
+        "exceção sem message capturada: display `E instance`",
+    ),
+    (
+        "class E(Exception) { fn init() { raise this } }\nE()",
+        "exceção sem message não capturada: display `E instance`",
+    ),
     ("val xs = [1]; xs[2] = 3;", "índice de lista em atribuição: mensagem detalhada"),
     (
         "fn f(t: (Int, Int), i: Int) -> Int { return t[i] } print(f((1, 2), 5));",

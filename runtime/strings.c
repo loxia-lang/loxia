@@ -495,8 +495,14 @@ const char *lox_str_bytes(const LoxStr *string) {
     return buffer;
 }
 
-/* Pointer to the bytes (valid while the LoxStr lives; the GC keeps it alive). */
+/* Pointer to the bytes (valid while the LoxStr lives; the GC keeps it alive).
+ * `NULL` is tolerated because the frozen lowering loads a `message` field without the
+ * bitmap guard; returning `NULL` lets `lox_throw` treat it as "no message" instead of
+ * dereferencing address 0. */
 const char *lox_str_data(const void *pointer) {
+    if (pointer == NULL) {
+        return NULL;
+    }
     return lox_str_bytes((const LoxStr *)pointer);
 }
 

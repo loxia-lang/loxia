@@ -12,6 +12,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 > ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). As quebras da
 > 1.3.0 continuam documentadas na seção dela.
 
+### Corrigido
+
+- **Exceção não capturada sem `message` mostra `Name instance`** ([#480](https://github.com/loxia-lang/loxia/issues/480)):
+  o diagnóstico de exceção não capturada (`R1010`) usava só o nome da classe quando o
+  campo `message` não estava inicializado (`raise this` dentro de `init`), enquanto o
+  tree-walk e a spec ([`docs/spec/semantica.md`](docs/spec/semantica.md)) mostram o
+  display da instância (`E instance`). O runtime agora usa
+  `lox_str_from_instance` nesse caminho, e `lox_str_data(NULL)` devolve `NULL` para o
+  lowering congelado não desreferenciar o campo ausente (antes o motor nativo saía 245
+  com o mesmo programa). Capturado e não capturado, C e nativo, batem com o tree; sem
+  ABI nova, THIR ou mudança de sintaxe.
+
 ### Mudado
 
 - **F4/S6c — `try`/`raise`/`finally` no emissor C** ([#468](https://github.com/loxia-lang/loxia/issues/468),

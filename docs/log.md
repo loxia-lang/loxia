@@ -3032,3 +3032,20 @@ Intervalo: `a8a3423..HEAD` (fatia S6c; código em `4a98f38`, medição no commit
   continuam byte a byte.
 
 <!-- triaged: a8a3423 -->
+
+## 2026-12-10 — Exceção não capturada sem `message` (#480)
+
+Intervalo: `c0ae9d3..HEAD` (fix runtime, sem mudança de corpus).
+
+- `runtime/core.c`, `runtime/strings.c` — **updated**: o diagnóstico de exceção não
+  capturada usa o display da instância quando `message` está ausente (`E instance`), e
+  `lox_str_data(NULL)` devolve `NULL` para o `message` que o lowering congelado carrega
+  sem o bitmap. Sem ABI nova.
+- `docs/spec/erros.md` — **no-change**: o formato do header e o stderr continuam os
+  mesmos; o texto não descreve o caso `message` ausente (a regra `Name instance` está em
+  `docs/spec/semantica.md`, que não foi tocada).
+- `docs/spec/garantias.md` — **no-change (gerado)**: nenhum `.lx` do corpus mudou; o
+  status gerado continua o mesmo.
+- `CHANGELOG.md` — **updated**: entrada em Corrigido com o #480.
+
+<!-- triaged: c0ae9d3 -->
