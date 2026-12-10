@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: Python and jlox spell the receiver `self`/`this`. Loxia's receiver is implicit
+# and the keyword is `this`; `self` is an undefined variable. The cascade (E3003 then
+# E3001) is part of what the fixture pins: one prior mistake can cost two diagnostics.
+# expect code: E3003
+# expect code: E3001
+class P {
+  var x: Int = 0
+
+  fn set(v: Int) -> Nil {
+    self.x = v
+  }
+}
+
+print(1)

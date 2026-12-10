@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: Python and Lox say `1 / 2` is Int. In Loxia `/` always returns Float.
+# expect code: E3001
+fn main() -> Result[Nil, String] {
+  val meio: Int = 1 / 2
+  print(meio)
+  return Result.Ok(nil)
+}

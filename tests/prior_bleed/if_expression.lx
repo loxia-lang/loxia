@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: Rust and Kotlin use `if` as an expression. In Loxia `if` is a statement.
+# expect code: E1001
+val x = if true { 1 } else { 2 }
+print(x)

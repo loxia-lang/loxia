@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: Rust/TS write `null`. Loxia's empty value is `nil`.
+# expect code: E3003
+val x = null
+print(x)

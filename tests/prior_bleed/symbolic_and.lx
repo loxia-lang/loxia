@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: JS/Rust write `&&`. Loxia spells the operators `and`/`or`; `&` is bitwise.
+# expect code: E1001
+val ok = true && false
+print(ok)
