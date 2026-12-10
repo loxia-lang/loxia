@@ -3076,7 +3076,8 @@ Intervalo: `0219e71..HEAD` (fechamento da S6; código em `69d6e85`, medição no
 - `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S6d (fixture 31/31, medição S6,
   lacuna S7 e fechamento da #463, consolidando as decisões de S6a–S6c).
 - `docs/decisoes.md`, `CHANGELOG.md` — **updated**: resumo da S6d e do fechamento 31/31.
-- `docs/roadmap.md` — **updated**: cadeia S5g→S6d com as medições e PRs merged.
+- `docs/roadmap.md` — **updated**: cadeia S5g→S6d com as medições e os PRs das
+  fatias anteriores (S6d em revisão nesta entrega).
 - `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: subset S6 e harness S2-S6,
   fixture com os 31 construtos.
 - `docs/spec/` — **no-change**: a linguagem não mudou (`try`/`raise`/`finally`/entry já
