@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Prior: Python treats `True` as 1. In Loxia `bool` is never a number (I2).
+# expect code: E3007
+fn main() -> Result[Nil, String] {
+  val n = 1 + true
+  print(n)
+  return Result.Ok(nil)
+}
