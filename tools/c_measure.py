@@ -37,6 +37,26 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S6":
+        return (
+            "S6 medido: fechamento da S6 (#463) no fixture e na evidência, sem código "
+            "novo de emissor. Os construtos `exceptions` (try/except/finally, `raise`, "
+            "classe `Exception` do usuário, `is Exception`, panic capturado e `raise;` "
+            "aninhado) e `entry` (`fn main() -> Result[Int, String]` retornando `Ok`, que "
+            "roda depois das statements de topo e sai 0) entram em "
+            "`tests/c_backend/constructs.lx`, que passa de 29 para 31 marcadores e "
+            "continua idêntico ao tree nos três canais. A lacuna canônica dos testes de "
+            "recusa vira o módulo nativo como valor (`val d = digest`, E4001 em 1:9), "
+            "com site preservado; `native_module_value.lx` segue `PENDING` com dono S7. "
+            "Nenhum caso do corpus mudou: o `corpus_hash` não muda. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            "`native_edges.lx` continua bloqueado no host/std (S7); `user_iterator`/"
+            "`local_generic_class` seguem declarados."
+        )
     if slice_name == "S6c":
         return (
             "S6c medido: `try`/`raise`/`finally` no emissor C, com o runtime de "

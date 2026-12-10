@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4/S4c construct fixture (not part of the golden corpus).
+# F4/S6d construct fixture (not part of the golden corpus).
 #
-# Exercises the 29 emitter constructs of S2–S5f. `tests/test_c_backend_harness.py` runs it
+# Exercises the 31 emitter constructs of S2–S6d. `tests/test_c_backend_harness.py` runs it
 # against the tree oracle and validates the `# construct:` markers against
 # `CONSTRUCTS`; the ledger only counts a construct when this file emits and matches.
 # Keep it deterministic and inside the declared subset.
@@ -627,3 +627,44 @@ val caixaStringF4 = CaixaF4("s5e")
 print(caixaStringF4.pegarF4())
 val caixaAninhadaF4 = CaixaF4(CaixaF4(12))
 print(caixaAninhadaF4.pegarF4().pegarF4())
+
+# construct: exceptions
+class FalhaF4(Exception) {
+  fn init(mensagem: String) {
+    this.message = mensagem
+  }
+}
+
+try {
+  raise FalhaF4("falhou")
+} except FalhaF4 as e {
+  print(e.message)
+  print(e is Exception)
+} finally {
+  print("finally")
+}
+
+try {
+  print(1 / 0)
+} except RuntimeError as e {
+  print(e.message)
+}
+
+try {
+  try {
+    raise FalhaF4("re")
+  } except FalhaF4 as erro {
+    print(erro.message)
+    raise;
+  } finally {
+    print("inner")
+  }
+} except FalhaF4 as erro {
+  print("outer ${erro.message}")
+}
+
+# construct: entry
+fn main() -> Result[Int, String] {
+  print("entry")
+  return Result.Ok(0)
+}

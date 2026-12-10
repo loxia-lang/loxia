@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Harness pytest do compilador F4, S2-S5f (marcador `c_harness`).
+"""Harness pytest do compilador F4, S2-S6d (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
 e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
@@ -287,7 +287,7 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
 def test_registro_de_construtos_bate_com_o_fixture() -> None:
     markers = fixture_constructs()
 
-    assert len(markers) == len(set(markers)) == 29
+    assert len(markers) == len(set(markers)) == 31
     assert set(markers) == set(CONSTRUCTS)
 
 
@@ -330,6 +330,14 @@ def test_construtos_do_fixture_sao_exercitados(toolchain: Toolchain) -> None:
         "J<",
         "LoxInst",
         "gdesc",
+        "_setjmp",
+        "lox_try_push",
+        "lox_try_pop",
+        "lox_handler_push",
+        "lox_handler_pop",
+        "lox_exception_matches",
+        "lox_throw",
+        "gEntry",
     ):
         assert fragment in result.stdout, fragment
 
@@ -396,7 +404,7 @@ def test_medicao_nao_tem_divergencias() -> None:
     assert measurement.divergences == 0, "\n".join(measurement.findings[:10])
     assert measurement.identical + measurement.refusals == measurement.total
     assert measurement.emitted > 0
-    assert measurement.constructs == 29
+    assert measurement.constructs == 31
     assert measurement.corpus_hash == corpus_hash()
 
 
@@ -448,22 +456,15 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: `for-in` sobre iterável de usuário (S7+). Uma
-    # recusa não escreve C nem cai em herança/local de classe (S5b).
+    # Lacuna estável fora do subset: módulo nativo como valor (S7). Uma recusa não
+    # escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
-    program.write_text(
-        "class Contador {\n"
-        "  fn iter() -> Contador { return this }\n"
-        "  fn next() -> Int? { return nil }\n"
-        "}\n"
-        "for x in Contador() { print(x) }\n",
-        encoding="utf-8",
-    )
+    program.write_text("val d = digest\nprint(d)\n", encoding="utf-8")
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:5:1: error[E4001]" in result.stderr
+    assert "prog.lx:1:9: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

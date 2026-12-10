@@ -32,7 +32,8 @@ DIFFERENTIAL: tuple[Path, ...] = tuple(
     sorted({ROOT / case for level in LEVELS.values() for case in level})
 )
 # Registro dos construtos do emissor (ADR-0171, ladder de 31): 17 da S2 + 4 da S3 +
-# 4 da S4a + `functions` da S4b + `classes`/`enums`/`interfaces` da S5. O fixture marca
+# 4 da S4a + `functions` da S4b + `classes`/`enums`/`interfaces` da S5 +
+# `exceptions`/`entry` da S6. O fixture marca
 # cada um com `# construct: <nome>`; a
 # contagem do ledger é derivada do fixture, nunca fixa.
 CONSTRUCTS: tuple[str, ...] = (
@@ -65,6 +66,8 @@ CONSTRUCTS: tuple[str, ...] = (
     "classes",
     "enums",
     "interfaces",
+    "exceptions",
+    "entry",
 )
 CONSTRUCT_MARKER = re.compile(r"^#\s*construct:\s*(\S+)\s*$", re.MULTILINE)
 CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
