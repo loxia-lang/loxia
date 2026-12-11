@@ -55,6 +55,9 @@ fn scalarTag(kind: String) -> String {
   if kind == "enum" {
     return "LOX_TAG_ENUM"
   }
+  if kind == "native_module" {
+    return "LOX_TAG_NATIVE_MODULE"
+  }
   return "LOX_TAG_INT"
 }
 
@@ -62,6 +65,7 @@ fn isPointerKind(kind: String) -> Bool {
   return kind == "string" or
     kind == "bytes" or
     kind == "fn" or
+    kind == "native_module" or
     kind == "list" or
     kind == "map" or
     kind == "tuple" or

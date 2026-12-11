@@ -76,8 +76,15 @@ A pure expression such as `1 + 1` is wrapped in `print(1 + 1)` and shows `2`; de
 | string | literals, `+`, interpolation | contents |
 | function | `fn` | `<fn name>` |
 | native function | `len` | `<native fn>` |
+| bound method | `obj.m` | `<fn m>` |
+| value method | `data.toHex` (`Bytes`/containers) | `<native fn>` |
+| native module | prelude name used as a value (`val d = digest`) | `<native module digest>` |
 | class | `class` | class name |
 | instance | class call | `Name instance` |
+
+Two reads of the same method (`data.toHex == data.toHex`) are **different** bound
+closures and compare `false`; a bound method compares equal only to itself. The native
+module display is fixed and carries no address (I3); modules compare by name.
 
 Instances of `Exception` (and subclasses) are the exception to `Name instance`: once
 `message` is initialized they print `Name: message` (the concrete runtime class, not the

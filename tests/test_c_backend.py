@@ -67,9 +67,9 @@ def _program(tmp_path: Path) -> Path:
 
 
 def _unsupported_program(tmp_path: Path) -> Path:
-    """Lacuna canônica fora do subset: módulo nativo como valor (S7)."""
+    """Lacuna canônica fora do subset: membro de módulo nativo como valor (S7c)."""
     program = tmp_path / "prog.lx"
-    program.write_text("val d = digest\nprint(d)\n", encoding="utf-8")
+    program.write_text("val f = Bytes.fromText\n", encoding="utf-8")
     return program
 
 
@@ -511,7 +511,7 @@ def test_emit_c_val_reatribuido_vira_panic_r1009(tmp_path: Path, toolchain: None
 
 @pytest.mark.backend
 def test_emit_c_bytes_metodo_de_valor_emite(tmp_path: Path, toolchain: None) -> None:
-    """S4a: `.toHex()` é chamada imediata de método de valor; method value segue E4001."""
+    """S4a: `.toHex()` é chamada imediata de método de valor."""
     program = tmp_path / "prog.lx"
     program.write_text('val b = Bytes.fromText("x")\nprint(b.toHex())\n', encoding="utf-8")
 
@@ -522,10 +522,25 @@ def test_emit_c_bytes_metodo_de_valor_emite(tmp_path: Path, toolchain: None) -> 
 
 
 @pytest.mark.backend
-def test_emit_c_method_value_continua_recusado(tmp_path: Path, toolchain: None) -> None:
-    """Method value (`val f = b.toHex`) é lacuna declarada: `E4001` com o site."""
+def test_emit_c_method_value_de_bytes_emite(tmp_path: Path, toolchain: None) -> None:
+    """S7c: `val f = b.toHex` materializa o bound native (thunk + receptor)."""
     program = tmp_path / "prog.lx"
     program.write_text('val b = Bytes.fromText("x")\nval f = b.toHex\n', encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    assert "th_vm_bytes_toHex" in result.stdout
+    assert "lox_alloc_env" in result.stdout
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_de_container_continua_recusado(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """Method value de List/Map é lacuna declarada: `E4001` com o site."""
+    program = tmp_path / "prog.lx"
+    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
 
     result = _cli("build", "--emit=c", str(program))
 

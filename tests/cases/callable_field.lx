@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# S7c: um campo `fn` chamado por `this` usa a assinatura declarada no THIR e o site do
+# parêntese; a classe genérica devolve `T` (a forma de `std.property.Gen`).
+val base = 10
+
+class Adder {
+  val f: fn(Int) -> Int
+
+  fn init(f: fn(Int) -> Int) {
+    this.f = f
+  }
+
+  fn add(value: Int) -> Int {
+    return this.f(value)
+  }
+}
+
+class Gen[T] {
+  val get: fn() -> T
+
+  fn init(get: fn() -> T) {
+    this.get = get
+  }
+
+  fn sample() -> T {
+    return this.get()
+  }
+}
+
+fn double(value: Int) -> Int {
+  return value * 2
+}
+
+print(Adder(double).add(21))
+print(
+  Adder(
+    fn(x: Int) -> Int {
+      return x + base
+    },
+  ).add(
+    5,
+  ),
+)
+print(
+  Gen(
+    fn() -> Int {
+      return 7
+    },
+  ).sample(
+  ),
+)
+print(
+  Gen(
+    fn() -> String {
+      return "ok"
+    },
+  ).sample(
+  ),
+)
+# expect: 42
+# expect: 15
+# expect: 7
+# expect: ok

@@ -1,5 +1,16 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: ler um módulo nativo (`digest`) como valor é lacuna declarada
-# E4001 no backend (S7); o nome em si já é reservado no escopo global.
+# S7c: a native module is a first-class value with a fixed display (no address, I3):
+# `print`/`str`/`repr`/interpolation, equality by name and truthiness are deterministic,
+# including through `Any` and inside a container.
 val d = digest
-print(d) # expect: <native module digest>
+print(d)            # expect: <native module digest>
+print(str(d))       # expect: <native module digest>
+print(repr(d))      # expect: <native module digest>
+print("x ${d}")     # expect: x <native module digest>
+print(d == digest)  # expect: true
+if d {
+  print("truthy") # expect: truthy
+}
+val a: Any = d
+print(a)         # expect: <native module digest>
+print([digest])  # expect: [<native module digest>]

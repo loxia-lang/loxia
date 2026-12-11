@@ -801,6 +801,55 @@ exatamente o que esta decisão preserva.
   (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`) e manifesto de
   digest byte a byte. Sem THIR v2, sem ABI nova, sem sintaxe nova.
 
+- **2026-12-10 — S7c: campos chamáveis, módulo nativo como valor e method values (#491).**
+  A S7c fecha três lacunas de representação da S7 e sobe o que o `std/` já usava. Decisões:
+  1. **Campo chamável.** `TCall(TGet(this, campo))` com campo de tipo `fn` lê o campo **uma
+     vez** (bitmap/`R1004` no site do nome) e chama a closure armazenada pela assinatura
+     publicada no `ty` do `TGet` (I4), com o site do parêntese; sem dispatch dinâmico e sem
+     re-inferência. `emitFunctionCall` ganhou o núcleo `emitClosureCall(node, calleeNode,
+     callee)`, reusado pelo `TVar`/lambda e pelo campo, para não duplicar aridade/defaults.
+     Chamar um campo que não é `fn` continua `E4001` (leitura tipada de slot `Any`,
+     #388/#403). `std_collections.lx` (campo `less`, 298:31) passa a emitir.
+  2. **Módulo nativo como valor: nome estável, não objeto.** A representação mínima é o
+     **nome do módulo** (`const char *`, o `ty.name` que o THIR publica para um `TVar`
+     `BUILTIN`): não há struct, alocação, tabela de métodos nem campo novo em `LoxValue`.
+     O nome é a identidade (`lox_native_module_equal` compara por `strcmp`) e o display é
+     fixo — `<native module digest>` — em `print`/`str`/`repr`/interpolação/containers,
+     sem endereço (I3). Truthiness é explícita: só `nil`/`false` são falsos, então o módulo
+     é sempre verdadeiro. **Emenda de ABI:** `LOX_TAG_NATIVE_MODULE = 14` no
+     `runtime/lox_runtime.h`, com o payload sendo o mesmo ponteiro de nome; é o que faz
+     `Any` e containers (box/unbox, `==`, `format_value`) funcionarem sem representação
+     paralela. Superfície nova do runtime: `lox_print_native_module`,
+     `lox_str_from_native_module` e `lox_native_module_equal`; `LoxValue`/structs não
+     mudam e `abi_gen.lx` (só `sizeof`/`offsetof`) não muda. O espelho Python
+     (`ANY_TAG_*` em `lower_model.py`) não ganha o 14 porque o lowering congelado continua
+     recusando módulo nativo como valor (ADR-0173) e não o emite; a tag é do caminho
+     C/runtime. `errors/native_module_redeclare_*` continuam `E3014` do checker, com a
+     mesma mensagem/site. `native_module_value.lx` sai da lacuna do emissor C.
+  3. **Method value de `Bytes`.** `val hex = data.toHex` materializa o **mesmo bound
+     method do ADR-0048**: `env` de duas palavras `{NULL, receptor}` (célula varrida pelo
+     GC, então o receptor continua alcançável) e um thunk por `(tipo, método)` com a
+     assinatura publicada no `TGet.ty`; `display` é o `<native fn>` do tree e `signature`
+     fica `NULL`, o que reproduz o `is fn(...)` **falso** do tree; a igualdade é a
+     identidade da closure (dois `.get` → `false`), como no tree. `slice` carrega no thunk
+     o site do **token do método** (o tree ancora o panic ali, não no parêntese da chamada
+     que passa pelo valor). List/Map method values e membro de módulo nativo como valor
+     continuam `E4001` declarados (fora do corpus desta fatia). `bytes_method_value.lx`
+     sai da lacuna do emissor C.
+  4. **Determinismo.** Nenhum endereço/PID/timestamp no display dos três valores;
+     `native_module_value.lx` cobre `print`/`str`/`repr`/interpolação/igualdade/truthiness,
+     `Any` e container; `bytes_method_value.lx` cobre display/identidade e a chamada.
+  5. **Testes.** `native_module_value` e `bytes_method_value` saem da lacuna do **emissor
+     C** (o harness os classifica como emitidos e idênticos ao tree); os dois continuam no
+     `PENDING` do corpus apenas porque `run` ainda compila com o lowering Python congelado,
+     que recusa módulo nativo como valor e method value — a promoção a `LEVELS` segue o G3.
+     `callable_field.lx` é o caso focado novo do campo `fn` (lambda com captura e classe
+     genérica `Gen[T]`, a forma de `std.property`). `std_collections` fica idêntico;
+     `std_property`/`std_contracts_property` seguem bloqueados por `substr`
+     (`std/strings.lx:38`) e `std_contracts_pilot` por `fromCodePoint` (`std/convert.lx:99`)
+     — S7a, não esta fatia. Sem sintaxe nova, sem THIR v2; a emenda de ABI é só a tag 14
+     (runtime-only, sem struct/`LoxValue` novo e sem espelho em `lower_model.py`).
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

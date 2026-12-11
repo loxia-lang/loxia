@@ -119,6 +119,15 @@ fn enumObjectType(name: String) -> CType {
   return CType("void *", "NULL", false, false, false, false, "enum_object", 0, name)
 }
 
+# S7c (ADR-0171 amendment): a native module as a value is the **stable module name**
+# (`const char *`), never an allocated object. The name is the identity, so display
+# (`<native module N>`), equality and the boxed payload are deterministic without an
+# address; the runtime tag `LOX_TAG_NATIVE_MODULE` carries the same pointer when the
+# value goes through `Any`.
+fn nativeModuleType() -> CType {
+  return CType("const char *", "NULL", false, false, false, false, "native_module")
+}
+
 # Função é ponteiro para a closure do runtime (ADR-0046). A variável não inicializada
 # carrega a sentinela, que imprime/compara como `nil` e é recusada pela chamada; `fn?`
 # usa NULL (a representação normal de nil para ponteiro).
@@ -198,6 +207,7 @@ fn isPointerType(kind: String) -> Bool {
   return kind == "string" or
     kind == "bytes" or
     kind == "fn" or
+    kind == "native_module" or
     isContainerKind(kind) or
     isNominalKind(kind)
 }
@@ -220,6 +230,9 @@ fn plainType(kind: String) -> CType? {
   }
   if kind == "fn" {
     return fnType()
+  }
+  if kind == "native_module" {
+    return nativeModuleType()
   }
   if kind == "list" {
     return listType()
@@ -390,6 +403,9 @@ fn cTypeOf(ty: Any) -> CType? {
   }
   if kind == "fn" {
     return fnTypeOf(len(nodeList(tyMap, "params")), false)
+  }
+  if kind == "native_module" {
+    return nativeModuleType()
   }
   return nil
 }

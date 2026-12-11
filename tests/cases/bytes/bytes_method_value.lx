@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: method values are interpreter-only until the native method-value ABI.
+# S7c: method value of a value type (`data.toHex`) is a bound native closure with a
+# deterministic display and identity equality (ADR-0048 pattern).
 val data = Bytes.fromText("a")
 val hex = data.toHex
-print(hex())
-# expect: 61
+print(hex)                # expect: <native fn>
+print(str(hex))           # expect: <native fn>
+print(repr(hex))          # expect: <native fn>
+print(hex())              # expect: 61
+print(hex == hex)         # expect: true
+print(hex == data.toHex)  # expect: false
+
+val concat = Bytes.fromText("bc").concat
+val both = concat(Bytes.fromText("d"))
+print(both) # expect: 0x626364

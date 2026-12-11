@@ -215,6 +215,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/selfhost_recursive_class.lx",
         "tests/cases/narrowing_write_shape.lx",
         "tests/cases/this_field_narrowing.lx",
+        "tests/cases/callable_field.lx",
     ),
     "t7": (
         "tests/cases/generic_class.lx",
@@ -361,6 +362,9 @@ LEVELS: dict[str, tuple[str, ...]] = {
 PENDING: dict[str, str] = {
     # Check-clean, mas o backend ainda recusa (exit 65). O nível é a expectativa,
     # não uma promessa: o teste diferencial só roda o que está em LEVELS.
+    # `bytes_method_value`/`native_module_value` são emitidos pelo compilador C desde a
+    # S7c (o harness os conta como emitidos e idênticos), mas `run` ainda usa o backend
+    # Python congelado, que recusa os dois; a promoção para LEVELS espera o G3.
     "tests/cases/bytes/bytes_method_value.lx": "l6",
     "tests/cases/local_generic_class.lx": "l6",
     "tests/cases/generic_local_function_capture_outer.lx": "l6",

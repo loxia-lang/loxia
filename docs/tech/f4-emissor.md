@@ -148,9 +148,15 @@ to compile.
   (`toHex`/`toText`/`toBase64`/`toList`/`slice`) and the native namespaces `Int.parse`,
   `Float.parse`, `math.*`. `math.min`/`max`/`clamp` keep `Int` exact when every argument
   is `Int` (no `double` round-trip, which loses precision above 2^53). `TGet` as a value
-  is a bound method on a class instance (S5a) and `E4001` for container/Bytes method
-  values (`bytes_method_value` is `PENDING`, S7); host namespaces (`io`, `fs`, `term`)
-  are S7.
+  is a bound method on a class instance (S5a) and a bound native closure for **Bytes**
+  methods (S7c, `bytes_method_value`); a native module as a value is the stable module
+  name with the fixed display `<native module NAME>` (S7c, `native_module_value`).
+  List/Map method values and native-module members as values are declared `E4001`; host
+  namespaces (`io`, `fs`, `term`) are S7.
+- **Callable fields:** `TCall(TGet(this, campo))` with a `fn`-typed field reads the field
+  once (bitmap/`R1004` at the name) and calls the stored closure through the `TGet.ty`
+  signature published by the checker, with the call paren site — no dynamic dispatch and
+  no re-inference (S7c, `callable_field`/`std_collections`).
 - **Classes:** `TClassDecl` of top-level and local classes, `TClass`/`TField`/
   `TFunction` methods, `TThis`, `TGet`/`TSet` on instances, `TCall` of a class object,
   `TCall(TGet(...))` for a method and `TSuper` for `super.m()`/`super.init(...)`. Each
@@ -486,19 +492,28 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
 | `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in`; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
-| `bytes_method_value.lx` | container/Bytes method value (declared `PENDING`, S7) |
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `native_edges.lx` | now the first refusal is host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7); the `try` around it emits |
-| `native_module_value.lx` | native module as a value (S6a decision: keeps `PENDING`, owner S7; the C runtime has no module-value representation and the frozen lowering refuses it too) |
-| `std/property.lx` via `std_property.lx`, `std_contracts_pilot.lx`, `std_contracts_property.lx` | call of a `fn`-typed field (`this.generate(random)`, 27:12); the frozen lowering emits it, so this is a C-emitter gap owned by S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)), not a host/std gap |
-| `std_collections.lx` | the same `fn`-typed field call (`this.less(value, ...)`, 298:31), also S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)) |
+| `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner S7c follow-up) |
+| `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
+| `std/property.lx` via `std_property.lx`, `std_contracts_property.lx` | now the first refusal is `substr` (`std/strings.lx:38`, S7a); the `fn`-typed field call (`this.generate(random)`, 27:12) emits since S7c |
+| `std_contracts_pilot.lx` | now the first refusal is `fromCodePoint` (`std/convert.lx:99`, S7a); same `fn` field call emits |
 | `list_typed_storage.lx`, `class_field_typed_list.lx`, `kernel_*`, the other `std_*` (incl. `std_hash*`) | `join`/`substr`/`fromCodePoint`/`digest.*`/host/std primitives (S7) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
 the declaration); the Python lowering refuses it too, so it stays a declared gap.
+
+S7c closes `bytes_method_value.lx`, `native_module_value.lx` and `std_collections.lx` in
+the C emitter (the harness counts them as emitted and identical to the tree), and adds the
+focused `callable_field.lx` to `LEVELS`. The first two stay in the corpus `PENDING` only
+because `run` still compiles with the frozen Python backend, which refuses a native module
+value and a value-method closure; promotion to `LEVELS` follows the G3 switch, not this
+slice (the harness already polices their three channels). `std_property.lx`,
+`std_contracts_property.lx` and `std_contracts_pilot.lx` remain blocked by S7a
+(`substr`/`fromCodePoint`), not by the `fn` field call anymore.
 
 ## Progress and verification
 

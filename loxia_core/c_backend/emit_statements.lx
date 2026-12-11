@@ -3,7 +3,8 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 from c_model import CDecl, CGlobal, terminate
-from c_type import CType, anyType, cellType, classObjectType, nilType, tupleType
+from c_type import CType, anyType, cellType, classObjectType, nativeModuleType, nilType, tupleType
+from c_writer import cLiteral
 from payload import boolField, field, intField, kindOf, nodeList, siteOf, textField
 from emit_state import ClassInfo, CValue, EmitState, Slot
 from emit_support import declOf, emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotFunction, slotOf, slotStore, slotValue
@@ -140,6 +141,16 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
       }
       val layout = found as ClassInfo
       return CValue(classObjectType(builtin), slotValue(layout.binding), false)
+    }
+    # Módulo nativo como valor (`val d = digest`): a representação é o **nome** estável
+    # publicado no THIR (S7c, emenda do ADR-0171), nunca um objeto alocado.
+    if kindOf(field(node, "ty")) == "native_module" {
+      val module = textField(field(field(node, "ty"), "name"))
+      if len(module) == 0 {
+        refuse(state.diagnostics, node)
+        return CValue(nilType(), "0", false)
+      }
+      return CValue(nativeModuleType(), cLiteral(module), false)
     }
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)

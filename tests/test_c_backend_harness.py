@@ -545,15 +545,15 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: módulo nativo como valor (S7). Uma recusa não
+    # Lacuna estável fora do subset: method value de List/Map (S7c). Uma recusa não
     # escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
-    program.write_text("val d = digest\nprint(d)\n", encoding="utf-8")
+    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:1:9: error[E4001]" in result.stderr
+    assert "prog.lx:2:9: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

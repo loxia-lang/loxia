@@ -337,7 +337,9 @@ def test_json_nativo_com_json_out_e_erro_de_runtime(tmp_path: Path, cache: Path)
 
 
 def test_lacuna_pending_recusa_declarada(cache: Path) -> None:
-    case = ROOT / "tests" / "cases" / "bytes" / "bytes_method_value.lx"
+    # `bytes_method_value` deixou de ser lacuna na S7c; a recusa declarada continua
+    # policiada por uma classe genérica local, que o backend nativo ainda recusa.
+    case = ROOT / "tests" / "cases" / "local_generic_class.lx"
 
     strict = _run(["run", str(case)], cache=cache)
 

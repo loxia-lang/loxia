@@ -56,6 +56,30 @@ void *lox_str_from_function(const void *pointer) {
     return result;
 }
 
+/* S7c: native module as a value (`val d = digest`). The payload is the static
+ * module name, so the display is fixed and never carries an address (I3). */
+void *lox_str_from_native_module(const char *name) {
+    LoxBuffer buffer;
+    buffer_init(&buffer);
+    buffer_text(&buffer, "<native module ");
+    buffer_text(&buffer, name);
+    buffer_text(&buffer, ">");
+    return string_from_ascii(buffer.data, buffer.length);
+}
+
+/* `print(module)`: `<native module NAME>` plus newline. */
+void lox_print_native_module(const char *name) {
+    lox_print_str(lox_str_from_native_module(name));
+}
+
+/* Equality of native modules is equality of the stable name. */
+int lox_native_module_equal(const char *left, const char *right) {
+    if (left == NULL || right == NULL) {
+        return left == right;
+    }
+    return strcmp(left, right) == 0;
+}
+
 /* Instances of `Exception` and its subclasses print `Name: message`; every
  * other instance prints `Name instance`. The synthetic `Exception` base owns
  * class id 900 (`lower_exceptions.py`), bitmap bit 0 and word slot 2 for
@@ -819,6 +843,13 @@ void format_value(LoxBuffer *buffer, LoxValue value) {
         case LOX_TAG_BYTES:
             format_bytes(buffer, (const LoxBytes *)value.payload);
             break;
+        case LOX_TAG_NATIVE_MODULE: {
+            const char *name = (const char *)value.payload;
+            buffer_text(buffer, "<native module ");
+            buffer_text(buffer, name);
+            buffer_text(buffer, ">");
+            break;
+        }
         default:
             buffer_text(buffer, "<value>");
             break;
@@ -976,6 +1007,9 @@ void lox_print_any(int64_t tag, int64_t payload) {
             break;
         case LOX_TAG_BYTES:
             lox_print_bytes((const void *)payload);
+            break;
+        case LOX_TAG_NATIVE_MODULE:
+            lox_print_native_module((const char *)payload);
             break;
         default:
             lox_panic(0, 0, "R1000", "Unknown Any tag");
