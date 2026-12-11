@@ -14,6 +14,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`io.readLine`/`io.readAll` validam UTF-8 estrito nos três motores** ([#500](https://github.com/loxia-lang/loxia/issues/500)):
+  o runtime C agora faz `R1000` no parêntese com a mensagem do tree em vez de devolver
+  os bytes inválidos; `site: true` na tabela move o `.c` emitido dos casos com
+  `std/io.lx` (digests remedidos em S7-followups). `--engine=native`, `--engine=thir` e
+  o C batem com o tree em stdin binário inválido.
 - **`os.exit` roda os `finally` ativos nos três motores** ([#499](https://github.com/loxia-lang/loxia/issues/499)):
   o runtime passou a lançar um sinal reservado e não capturável em vez de chamar
   `exit()` no ponto da chamada; o desenrolar existente de `try` executa os `finally`

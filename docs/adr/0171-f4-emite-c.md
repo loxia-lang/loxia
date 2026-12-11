@@ -893,11 +893,11 @@ exatamente o que esta decisão preserva.
      ([#499](https://github.com/loxia-lang/loxia/issues/499)). As leituras de
      host validam UTF-8 estrito como o tree onde o panic/saída tem site: `io.readFile`
      devolve `nil` para bytes inválidos ou diretório (um diretório é erro, não arquivo
-     vazio), e `io.readUtf8`/`fs.read` fazem `R1000` no parêntese. `io.readLine`/
-     `io.readAll` continuam sem validar (o tree faz `R1000` no parêntese); corrigir exige
-     `site: true` na tabela, o que muda o `.c` emitido dos casos com `std/io.lx` — é a
-     lacuna declarada na [#500](https://github.com/loxia-lang/loxia/issues/500), com
-     fatia/medição própria.
+     vazio), e `io.readUtf8`/`fs.read`/`io.readLine`/`io.readAll` fazem `R1000` no
+     parêntese. As duas leituras de stdin ganharam `site: true` na tabela, então o `.c`
+     emitido dos casos que incluem `std/io.lx` passa a mandar o par do parêntese — a
+     mudança de digest foi medida na fatia S7-followups
+     ([#500](https://github.com/loxia-lang/loxia/issues/500)).
   5. **Unidades de runtime: só `regex.c` é condicional.** O “link por uso” do texto da
      [#484](https://github.com/loxia-lang/loxia/issues/484) não vira mapa capacidade→unidade:
      as unidades base (`core`, `objects`, `strings`, `containers`, `numeric`, `kernel`,

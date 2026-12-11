@@ -465,13 +465,21 @@ PRIMITIVES: tuple[Primitive, ...] = (
     Primitive(
         "io.readFile", "lox_io_read_file", (STRING,), union(STRING, NIL), _read_file, ambient=True
     ),
-    Primitive("io.readAll", "lox_io_read_all", (), STRING, _read_all, ambient=True),
+    Primitive("io.readAll", "lox_io_read_all", (), STRING, _read_all, ambient=True, site=True),
     Primitive("io.write", "lox_io_write", (STRING,), NIL, _write),
     Primitive("io.writeErr", "lox_io_write_err", (STRING,), NIL, _write_err),
     Primitive(
         "io.writeFile", "lox_io_write_file", (STRING, STRING), BOOL, _write_file, ambient=True
     ),
-    Primitive("io.readLine", "lox_io_read_line", (), union(STRING, NIL), _read_line, ambient=True),
+    Primitive(
+        "io.readLine",
+        "lox_io_read_line",
+        (),
+        union(STRING, NIL),
+        _read_line,
+        ambient=True,
+        site=True,
+    ),
     Primitive(
         "io.readUtf8",
         "lox_io_read_utf8",

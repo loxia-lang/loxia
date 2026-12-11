@@ -378,10 +378,9 @@ to compile.
   `lox_panic`/`longjmp` path). The reads validate strict UTF-8 like the tree where the
   failure has a site: `io.readFile` returns `nil` for invalid bytes or a directory (a
   directory is an error, not an empty file) and `io.readUtf8`/`fs.read` panic `R1000` at
-  the paren with the tree's message. `io.readLine`/`io.readAll` still return the raw
-  bytes on invalid UTF-8 (the tree panics at the paren); fixing it needs `site: true` in
-  the table, which moves the emitted `.c` of the cases that include `std/io.lx` — declared
-  gap [#500](https://github.com/loxia-lang/loxia/issues/500). `os.exit` throws a reserved,
+  the paren with the tree's message. `io.readLine`/`io.readAll` validate strict UTF-8
+  too and panic `R1000` at the paren (`site: true` in the table, so their emitted `.c`
+  carries the pair; the digest change was measured in S7-followups, #500). `os.exit` throws a reserved,
   uncatchable exit signal through the same `longjmp` path, so every active `finally` runs
   (and a `return`/`raise` in a `finally` wins over the exit, like the tree's `SystemExit`);
   the code is flushed and returned only at the top when unhandled. The frozen lowering and

@@ -553,6 +553,47 @@ def test_emit_c_method_value_de_container_continua_recusado(
 
 
 @pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("print(io.readLine())\n", "io.readLine"),
+        ("print(io.readAll())\n", "io.readAll"),
+    ],
+)
+def test_emit_c_io_reads_rejeitam_utf8_invalido(
+    tmp_path: Path, toolchain: None, source: str, name: str
+) -> None:
+    """#500: `site: true` em io.readLine/readAll; o panic é o R1000 do tree no par."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    payload = b"ab\xffcd\n"
+    tree = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", str(program)],
+        input=payload,
+        capture_output=True,
+        cwd=ROOT,
+        check=False,
+    )
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run_bytes(engine.build(built.stdout, "-O0"), payload)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.returncode == 70
+    assert f"{name}() expects UTF-8 input.".encode() in got.stderr
+
+
+@pytest.mark.backend
 def test_emit_c_ctor_sem_init_confere_aridade_com_o_tree(tmp_path: Path, toolchain: None) -> None:
     """Classe sem `init` chamada com argumento: R1005 no parêntese, como o tree."""
     program = tmp_path / "prog.lx"
@@ -1423,8 +1464,12 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
             item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item
         )
         if primitive.site:
-            # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
-            assert f", {line}, {len(call)})" in emitted, (primitive.lox, emitted)
+            # `site: true` appenda (line, column) do parêntese de fechamento da chamada;
+            # sem argumentos não existe a vírgula que separa os parâmetros.
+            site = f"{line}, {len(call)})"
+            if primitive.params:
+                site = f", {site}"
+            assert site in emitted, (primitive.lox, emitted)
         else:
             assert f", {line}, " not in emitted, (primitive.lox, emitted)
 

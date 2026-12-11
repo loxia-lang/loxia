@@ -160,6 +160,8 @@ fn hostSymbol(name: String) -> String {
 # so a panic points at the call paren, exactly like the tree-walk's `LoxRuntimeError`.
 fn hostTakesSite(name: String) -> Bool {
   return name == "io.readUtf8" or
+    name == "io.readAll" or
+    name == "io.readLine" or
     name == "fs.open" or
     name == "fs.read" or
     name == "fs.readBytes" or

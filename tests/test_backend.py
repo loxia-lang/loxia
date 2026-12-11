@@ -2004,6 +2004,32 @@ def test_io_read_utf8_nativo(tmp_path: Path) -> None:
 
 
 @pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("print(io.readLine())\n", "io.readLine"),
+        ("print(io.readAll())\n", "io.readAll"),
+    ],
+)
+def test_io_reads_rejeitam_utf8_invalido_nativo(tmp_path: Path, source: str, name: str) -> None:
+    """#500: stdin binário inválido é R1000 no parêntese nos três motores."""
+    path = _write(tmp_path, source)
+    result, binary = _build(path, tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    payload = b"ab\xffcd\n"
+    native = _run_bytes([str(binary)], payload)
+    interpreted = _run_bytes([sys.executable, str(ENTRYPOINT), "--engine=tree", str(path)], payload)
+    thir = _run_bytes([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)], payload)
+
+    expected = (interpreted.stdout, interpreted.stderr, interpreted.returncode)
+    assert (native.stdout, native.stderr, native.returncode) == expected
+    assert (thir.stdout, thir.stderr, thir.returncode) == expected
+    assert native.returncode == 70
+    assert f"{name}() expects UTF-8 input.".encode() in native.stderr
+
+
+@pytest.mark.backend
 def test_io_write_flush_antes_de_bloquear_no_stdin(tmp_path: Path) -> None:
     """Regressão do R1: `io.write` tem que chegar ao pipe antes do `readLine`.
 

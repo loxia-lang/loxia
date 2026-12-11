@@ -359,11 +359,8 @@ int32_t lox_io_write_file(const void *path_pointer, const void *text_pointer) {
 }
 
 /* `io.readLine`: one line, stripping LF and a trailing CR; NULL at immediate EOF.
- *
- * NOTE: no UTF-8 validation here (the tree-walk raises on invalid input); declared
- * gap in #500 because the panic needs `site: true` and the table change moves the
- * digest of the cases that include the `std.io` wrappers. */
-void *lox_io_read_line(void) {
+ * Invalid UTF-8 is the tree-walk's R1000 at the call paren, never raw bytes. */
+void *lox_io_read_line(int32_t line, int32_t column) {
     LoxBuffer buffer;
     buffer_init(&buffer);
     int byte;
@@ -376,19 +373,27 @@ void *lox_io_read_line(void) {
     if (buffer.length > 0 && buffer.data[buffer.length - 1] == '\r') {
         buffer.length -= 1;
     }
+    if (!utf8_valid((const unsigned char *)buffer.data, buffer.length)) {
+        lox_panic(line, column, "R1000", "io.readLine() expects UTF-8 input.");
+        return NULL;
+    }
     return string_from_bytes(buffer.data, buffer.length,
                              utf8_code_points(buffer.data, buffer.length));
 }
 
-/* `io.readAll`: all remaining stdin. No UTF-8 validation on this path (declared gap
- * in #500, same reason as `io.readLine`). */
-void *lox_io_read_all(void) {
+/* `io.readAll`: all remaining stdin, validated as strict UTF-8 (R1000 at the call
+ * paren) like `io.readLine` and the tree-walk. */
+void *lox_io_read_all(int32_t line, int32_t column) {
     LoxBuffer buffer;
     buffer_init(&buffer);
     char chunk[4096];
     size_t read;
     while ((read = fread(chunk, 1, sizeof chunk, stdin)) > 0) {
         buffer_bytes(&buffer, chunk, read);
+    }
+    if (!utf8_valid((const unsigned char *)buffer.data, buffer.length)) {
+        lox_panic(line, column, "R1000", "io.readAll() expects UTF-8 input.");
+        return NULL;
     }
     return string_from_bytes(buffer.data, buffer.length,
                              utf8_code_points(buffer.data, buffer.length));

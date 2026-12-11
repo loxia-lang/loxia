@@ -24,7 +24,7 @@ void * lox_args(void);
 /* io.readFile */
 void * lox_io_read_file(const void *);
 /* io.readAll */
-void * lox_io_read_all(void);
+void * lox_io_read_all(int32_t, int32_t);
 /* io.write */
 void lox_io_write(const void *);
 /* io.writeErr */
@@ -32,7 +32,7 @@ void lox_io_write_err(const void *);
 /* io.writeFile */
 int32_t lox_io_write_file(const void *, const void *);
 /* io.readLine */
-void * lox_io_read_line(void);
+void * lox_io_read_line(int32_t, int32_t);
 /* io.readUtf8 */
 void * lox_io_read_utf8(int64_t, int32_t, int32_t);
 /* io.flush */
