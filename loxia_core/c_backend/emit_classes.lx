@@ -12,6 +12,7 @@ from emit_support import emitLine, internal, markUsed, newBlock, newLabel, newTe
 from emit_types import mapCType, mapCTypeText
 from emit_coerce import coerce, hasSlot, panicText, poisonAt, unboxValue, unwrapValue
 from emit_ops import stringConstant
+from emit_builtins import emitValueMethod
 from emit_containers import listHasString
 from emit_functions import bodyNeedsVolatile, declVariadicElement, emitClosure, functionSignature, hasVariadicParam, maxArity, minArity, volatileParam
 from emit_generics import genericSubst, mergeTypeSubst, sanitizeMangle
@@ -530,8 +531,20 @@ fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
 # `TGet` de instância: campo (bitmap) antes de método (bound), como o tree.
 fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue {
   if receiver.ty.kind == "bytes" {
-    # Method value de Bytes (`val f = b.toHex`) é PENDING (S7); a chamada imediata
-    # `b.toHex()` continua em `emitGetCall`.
+    # Method value de Bytes (`val f = b.toHex`): bound native com o mesmo padrão do
+    # bound method de classe (S7c). A chamada imediata `b.toHex()` continua em
+    # `emitGetCall`.
+    return emitValueMethod(node, receiver, state)
+  }
+  if receiver.ty.kind == "list" or receiver.ty.kind == "map" {
+    # Method value de List/Map é lacuna declarada (E4001): a chamada indireta exige a
+    # coerção do elemento publicado pelo checker e o corpus não a pede ainda.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if receiver.ty.kind == "native_module" {
+    # Membro de módulo nativo como valor (`val f = Bytes.fromText`): fora do escopo do
+    # S7c; o namespace direto continua em `emitCall`.
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }

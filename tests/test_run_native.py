@@ -337,6 +337,8 @@ def test_json_nativo_com_json_out_e_erro_de_runtime(tmp_path: Path, cache: Path)
 
 
 def test_lacuna_pending_recusa_declarada(cache: Path) -> None:
+    # A S7c emite `bytes_method_value` no C, mas `run` ainda usa o lowering Python
+    # congelado, que recusa o caso; a recusa declarada continua sendo o contrato.
     case = ROOT / "tests" / "cases" / "bytes" / "bytes_method_value.lx"
 
     strict = _run(["run", str(case)], cache=cache)

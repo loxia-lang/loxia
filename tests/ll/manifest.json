@@ -31,6 +31,7 @@
     "tests/cases/bytes/bytes_shapes.lx": "0e43c355aedbf061ac6737a37325479baf1564dbdd11488a78b583cdcdd2c04f",
     "tests/cases/bytes/bytes_slice_error_site.lx": "84b240b83860c51e5104e1532a52dd7ebfcfebbcbee26f30ba7207911654495e",
     "tests/cases/bytes/bytes_truthy.lx": "f0aea4326abbfccb0cd66ade218d5f109bb542c798118b157af6b40d4cdcdc43",
+    "tests/cases/callable_field.lx": "5d36ff751fc93893c623c849b9d4995e0b0211a8c7f8044319ff16b3d27c506d",
     "tests/cases/cast_module_class.lx": "5fd4a97dfb453f44fea82dcab9217fb17df46ed415be515f9dd252c496664809",
     "tests/cases/casts_math.lx": "d14e7c4bec5cd530b9567404b720523139b084315ee867205e6275fe9842fc0e",
     "tests/cases/char_code_at_bounds.lx": "3b9009cd1fc8a2569d7116c67a04d3d785f7aeb70c64f0dbaa7c4b296e8ec8fc",

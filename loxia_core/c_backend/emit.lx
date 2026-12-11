@@ -18,7 +18,7 @@ from emit_types import aliasEnumType, ensureGenericClassKey, fnVariadicElement, 
 from emit_coerce import boxToTemp, coerce, conditionExpression, conditionText, copiesUninitialized, functionMissingText, hasSlot, isNumeric, isPointerKind, opColumn, opLine, optionalMissing, panicText, poisonAt, someText, toFloat, unboxValue, unwrapValue, varTarget
 from emit_ops import alwaysTruthy, anyPayloadText, canStr, comparison, emitConst, equality, intBinary, isNilFlow, literalCondition, operandMessage, presentPayloadText, requireRepresentation, stringConstant, toStr
 from emit_builtins import arityPanic, emitPrintValue, mathValue
-from emit_classes import buildClassLayout, buildGenericClassLayout, classField, classFieldText, classInit, classLayout, classMethod, classShadowRefused, emitClassDescriptor, emitGenericClassDescriptor, emitGenericClassValue, emitInstanceGet, emitInstanceSet, emitSuper, emitThis, fieldBitSet, localClassMatchText, localClassMatchType, localClassTarget, methodCallTypeText, setFieldBit, typeHasLocalClass, valueLayout, visibleClassLayout
+from emit_classes import buildClassLayout, buildGenericClassLayout, classField, classFieldText, classInit, classLayout, classMethod, classShadowRefused, emitClassDescriptor, emitGenericClassDescriptor, emitGenericClassValue, emitInstanceGet, emitInstanceGetPlain, emitInstanceSet, emitSuper, emitThis, fieldBitSet, localClassMatchText, localClassMatchType, localClassTarget, methodCallTypeText, setFieldBit, typeHasLocalClass, valueLayout, visibleClassLayout
 from emit_containers import beginIteration, forElementType, isBytesNamespace, iterationGuard, unwrapIfOptional
 from emit_enums import emitEnumDecl, emitEnumNew, emitEnumVariantGet, emitVariantBindings, enumLayout, enumVariant, enumVariantPayload, variantCondition
 from emit_exceptions import bindHandlerException, classScopesUpto, handlerLayout, isSyntheticException, popCleanup, pushCleanup
@@ -1246,6 +1246,14 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
   if field(node, "instance") != nil {
     return emitGenericCall(node, calleeNode, state)
   }
+  val callee = emitExpr(calleeNode, state)
+  return emitClosureCall(node, calleeNode, callee, state)
+}
+
+# Chamada indireta de uma closure já avaliada. `calleeNode` só publica a assinatura
+# estática (`ty`); a chamada de campo (`this.f(x)`, S7c) reusa este caminho com o
+# valor do campo já lido.
+fn emitClosureCall(node: Any, calleeNode: Any, callee: CValue, state: EmitState) -> CValue {
   val tyNode = field(calleeNode, "ty")
   val calleeType = mapCType(state, tyNode)
   if calleeType == nil {
@@ -1257,7 +1265,6 @@ fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val callee = emitExpr(calleeNode, state)
   var direct: Any = callee.function
   if direct == nil and kindOf(calleeNode) == "TVar" {
     val id = intField(field(field(calleeNode, "ref"), "decl"))
@@ -3365,8 +3372,17 @@ fn emitMethodDispatch(
     }
     val maybeField = classField(layout, name)
     if maybeField != nil {
-      # Campo que guarda função como callee: lacuna declarada por enquanto; o valor
-      # continua disponível via `TGet` e a chamada direta por `emitFunctionCall`.
+      val info = maybeField as FieldInfo
+      if info.ty.kind == "fn" {
+        # `this.f(x)`: campo `fn` chamado. O campo é lido uma vez (bitmap incluso) e a
+        # closure armazenada é chamada com a assinatura estática do `TGet` (I4) e o
+        # site do parêntese; sem dispatch dinâmico nem re-inferência (S7c).
+        val fieldNode = field(node, "callee")
+        val value = emitInstanceGetPlain(fieldNode, receiver, state)
+        return emitClosureCall(node, fieldNode, value, state)
+      }
+      # Campo que não é `fn` chamado como valor: a leitura tipada de slot `Any`
+      # (#388/#403) é a lacuna declarada; nada de C aproximado.
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
     }

@@ -418,6 +418,15 @@ def test_kernel_strings_errors_emite_e_bate_com_o_tree(toolchain: Toolchain) -> 
 
 
 @pytest.mark.c_harness
+def test_native_module_value_e_identico(toolchain: Toolchain) -> None:
+    """S7c: o caso está PENDING para o `run` congelado, mas o C tem de emitir e bater."""
+    outcome = classify(ROOT / "tests" / "cases" / "native_module_value.lx", toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_arity_de_builtin_avalia_argumentos_antes_do_r1005(
     tmp_path: Path, toolchain: Toolchain
 ) -> None:
@@ -432,6 +441,17 @@ def test_arity_de_builtin_avalia_argumentos_antes_do_r1005(
     got = toolchain.run(toolchain.build(built.stdout, "-O0"))
 
     assert _process_channels(got) == _channels(want), (got, want)
+
+
+@pytest.mark.c_harness
+def test_bytes_method_value_to_text_e_identico(toolchain: Toolchain) -> None:
+    """`toText` devolve String, não Bytes; o payload do `Result.Ok` tem de ter tag 4.
+    O caso está PENDING (o `run` congela o backend Python), então o C é classificado
+    manualmente."""
+    outcome = classify(ROOT / "tests" / "cases" / "bytes" / "bytes_method_value.lx", toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
 
 
 _DIGESTS: dict[str, str] | None = None
@@ -520,11 +540,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S7a"
+    assert latest["slice"] == "S7c"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert latest["notes"]
+    assert "S7c" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -545,15 +565,15 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: módulo nativo como valor (S7). Uma recusa não
+    # Lacuna estável fora do subset: method value de List/Map (S7c). Uma recusa não
     # escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
-    program.write_text("val d = digest\nprint(d)\n", encoding="utf-8")
+    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:1:9: error[E4001]" in result.stderr
+    assert "prog.lx:2:9: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

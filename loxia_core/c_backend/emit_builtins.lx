@@ -2,12 +2,15 @@
 # Builtins de valor: print/len/str/math/parse.
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
-from c_model import terminate
-from payload import parenSite
+from c_model import CFunction, terminate
+from c_type import CType, cellType, fnType, fnTypeOf, nilType
+from c_writer import cLiteral
+from payload import Site, boolField, field, nameSite, nodeList, parenSite, textField
 from emit_state import CValue, EmitState
-from emit_support import emitLine, newBlock, newLabel, refuse
+from emit_support import emitLine, newBlock, newLabel, newTemp, refuse
 from emit_coerce import optionalMissing, poisonAt
 from emit_ops import optionalPlainValue
+from emit_types import mapCType
 
 fn mathValue(value: CValue) -> String {
   if value.ty.kind == "float" {
@@ -95,5 +98,194 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
     emitLine(state, "lox_print_tuple(${value.text});")
     return
   }
+  if value.ty.kind == "native_module" {
+    emitLine(state, "lox_print_native_module(${value.text});")
+    return
+  }
   refuse(state.diagnostics, node)
+}
+
+# --- method value de valor nativo (S7c) ---------------------------------------
+#
+# `val hex = data.toHex; print(hex())` materializa o mesmo bound method do ADR-0048:
+# `env = {NULL, receptor}` (uma célula varrida pelo GC, então o receptor continua
+# alcançável) + um thunk com a assinatura publicada pelo checker. O display é o
+# `<native fn>` do tree e `signature` fica NULL, o que reproduz o `is fn(...)` falso
+# do tree; a igualdade é a identidade da closure. `List`/`Map` continuam lacuna
+# declarada (E4001) — a chamada pelo thunk exige a coerção do elemento publicado, e
+# nada de C aproximado entra sem o caso do corpus.
+
+# Expressão C do corpo do thunk, ou a string vazia quando a assinatura publicada não
+# casa com a chamada de runtime (recusa declarada, nunca ABI errada).
+fn valueMethodCall(
+  kind: String,
+  method: String,
+  receiver: String,
+  params: List[CType],
+  ret: CType,
+  site: Site,
+) -> String {
+  if kind == "bytes" {
+    if method == "toHex" or method == "toBase64" {
+      if len(params) != 0 or ret.kind != "string" {
+        return ""
+      }
+      var function = "lox_bytes_to_hex"
+      if method == "toBase64" {
+        function = "lox_bytes_to_base64"
+      }
+      return "${function}(${receiver})"
+    }
+    if method == "toList" {
+      if len(params) != 0 or ret.kind != "list" {
+        return ""
+      }
+      return "lox_bytes_to_list(${receiver})"
+    }
+    if method == "toText" {
+      if len(params) != 0 or ret.kind != "enum" {
+        return ""
+      }
+      return "lox_bytes_to_text(${receiver})"
+    }
+    if method == "concat" {
+      if len(params) != 1 or params[0].kind != "bytes" or ret.kind != "bytes" {
+        return ""
+      }
+      return "lox_bytes_concat(${receiver}, p0)"
+    }
+    if method == "slice" {
+      # O tree ancora o panic no token do método (o site do `TGet`), não no parêntese
+      # da chamada que passa pelo valor; o thunk carrega o site de binding.
+      if len(params) != 2 or
+        params[0].kind != "int" or
+        params[1].kind != "int" or
+        ret.kind != "bytes" {
+        return ""
+      }
+      return "lox_bytes_slice(${receiver}, p0, p1, ${site.line}, ${site.column})"
+    }
+  }
+  return ""
+}
+
+# Um thunk por (tipo, método) — e por site quando o panic depende do site do binding.
+fn valueMethodThunk(
+  state: EmitState,
+  kind: String,
+  method: String,
+  params: List[CType],
+  ret: CType,
+  call: String,
+  site: Site,
+) -> CFunction {
+  # `slice` ancora o panic no site do binding, então cada site tem o seu thunk; os
+  # demais métodos têm um thunk só por tipo/método.
+  var suffix = ""
+  if method == "slice" {
+    suffix = "_${site.line}_${site.column}"
+  }
+  val key = "${kind}.${method}${suffix}"
+  if state.methodThunks.has(key) {
+    return state.methodThunks[key] as CFunction
+  }
+  var paramsText = "void *env"
+  var index = 0
+  for param in params {
+    paramsText = paramsText + ", ${param.cName} p${index}"
+    index = index + 1
+  }
+  val thunk = CFunction("th_vm_${kind}_${method}${suffix}", ret, paramsText)
+  state.module.functions.push(thunk)
+  state.methodThunks[key] = thunk
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+  state.function = thunk
+  state.current = thunk.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.returnLabel = ""
+  state.returnSlot = ""
+  state.returnType = ret
+  if ret.isVoid {
+    emitLine(state, "${call};")
+    terminate(state.current, "return;")
+  } else {
+    val result = newTemp(state, ret)
+    emitLine(state, "${result} = (${ret.cName})(${call});")
+    terminate(state.current, "return ${result};")
+  }
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+  return thunk
+}
+
+fn bindNativeMethod(
+  state: EmitState,
+  receiver: CValue,
+  params: List[CType],
+  thunk: CFunction,
+) -> CValue {
+  val env = newTemp(state, cellType())
+  emitLine(state, "${env} = lox_alloc_env(INT64_C(2));")
+  # A célula do env é varrida pelo GC: o receptor continua alcançável enquanto a
+  # closure viver (ADR-0048). O slot 0 é o placeholder da `method_closure` de classe.
+  emitLine(state, "((void **)(${env}))[0] = NULL;")
+  emitLine(state, "((void **)(${env}))[1] = (void *)(${receiver.text});")
+  val bound = newTemp(state, fnType())
+  emitLine(state, "${bound} = (LoxClosure *)lox_alloc_closure();")
+  emitLine(state, "(${bound})->fn = (void *)(&${thunk.name});")
+  emitLine(state, "(${bound})->env = ${env};")
+  emitLine(state, "(${bound})->display = ${cLiteral("<native fn>")};")
+  emitLine(state, "(${bound})->min_arity = INT64_C(${len(params)});")
+  emitLine(state, "(${bound})->max_arity = INT64_C(${len(params)});")
+  emitLine(state, "(${bound})->signature = NULL;")
+  return CValue(fnTypeOf(len(params), false), bound, false)
+}
+
+# `TGet` de método de valor (`data.toHex` como valor). O tipo do `TGet` publicado pelo
+# checker é a única fonte da assinatura (I4).
+fn emitValueMethod(node: Any, receiver: CValue, state: EmitState) -> CValue {
+  val method = textField(field(node, "name"))
+  val tyNode = field(node, "ty")
+  if tyNode == nil or boolField(field(tyNode, "variadic")) {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val params: List[CType] = []
+  for paramNode in nodeList(tyNode, "params") {
+    val mapped = mapCType(state, paramNode)
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    params.push(mapped as CType)
+  }
+  val retMapped = mapCType(state, field(tyNode, "ret"))
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val ret = retMapped as CType
+  val site = nameSite(node)
+  val call = valueMethodCall(receiver.ty.kind, method, "((void **)(env))[1]", params, ret, site)
+  if len(call) == 0 {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val thunk = valueMethodThunk(state, receiver.ty.kind, method, params, ret, call, site)
+  return bindNativeMethod(state, receiver, params, thunk)
 }

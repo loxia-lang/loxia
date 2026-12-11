@@ -84,6 +84,9 @@
 #define LOX_TAG_TUPLE 11
 #define LOX_TAG_ENUM 12
 #define LOX_TAG_BYTES 13
+/* S7c (ADR-0171 amendment): a native module used as a value. The payload is the
+ * module name as a static C string; identity is the name, never an address. */
+#define LOX_TAG_NATIVE_MODULE 14
 
 /* `lox_any_binary` opcodes. */
 #define LOX_OP_PLUS 0
@@ -214,9 +217,11 @@ typedef struct {
  * `LOX_TAG_*` macros above; keep in sync with strings.c, objects.c and
  * containers.c):
  *   0 nil, 1 Int, 2 Float, 3 Bool, 4 String, 5 Class, 6 Instance,
- *   7 Function, 8 Range, 9 List, 10 Map, 11 Tuple, 12 Enum, 13 Bytes.
+ *   7 Function, 8 Range, 9 List, 10 Map, 11 Tuple, 12 Enum, 13 Bytes,
+ *   14 NativeModule.
  * Float stores its bit pattern in `payload`; tags 0..3 carry immediates, tag 4
- * carries a LoxStr pointer, and tags 5..12 carry object/container pointers.
+ * carries a LoxStr pointer, tag 14 carries the static module name, and tags
+ * 5..13 carry object/container pointers.
  */
 typedef struct {
     int64_t tag;
@@ -379,6 +384,11 @@ extern void *lox_str_from_instance (const void *pointer);
  * --------------------------------------------------------------------------- */
 
 extern void *lox_str_from_function (const void *pointer);
+/* S7c: native module as a value (`val d = digest`). `name` is a static C string;
+ * display is `<native module NAME>` and equality compares the name (I3). */
+extern void lox_print_native_module (const char *name);
+extern void *lox_str_from_native_module (const char *name);
+extern int lox_native_module_equal (const char *left, const char *right);
 extern void lox_print_str (const void *pointer);
 extern int64_t lox_str_len (const void *pointer);
 extern int32_t lox_str_compare (const void *left_pointer, const void *right_pointer);

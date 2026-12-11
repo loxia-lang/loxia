@@ -61,6 +61,14 @@ static void *result_ok(void *bytes) {
     return result;
 }
 
+/* `toText` returns a String, not Bytes; the enum payload tag is what `format_value`
+ * dispatches on. `result_ok` above is the Bytes-returning family. */
+static void *result_ok_text(void *text) {
+    void *result = lox_enum_new(0, "Result", "Ok", 1);
+    lox_enum_set(result, 0, 4, (int64_t)text);
+    return result;
+}
+
 static void *result_err(void *error) {
     void *result = lox_enum_new(0, "Result", "Err", 1);
     lox_enum_set(result, 0, 12, (int64_t)error);
@@ -258,7 +266,7 @@ void *lox_bytes_to_text(const void *pointer) {
     LoxStr *text = string_from_bytes((const char *)value->data, (size_t)value->len,
                                      utf8_code_points((const char *)value->data,
                                                       (size_t)value->len));
-    return result_ok(text);
+    return result_ok_text(text);
 }
 
 void *lox_bytes_to_list(const void *pointer) {

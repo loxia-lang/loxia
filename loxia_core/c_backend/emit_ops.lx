@@ -121,6 +121,9 @@ fn pointerStrText(kind: String, text: String) -> String {
   if kind == "enum" {
     return "lox_str_from_enum(${text})"
   }
+  if kind == "native_module" {
+    return "lox_str_from_native_module(${text})"
+  }
   return "lox_str_nil()"
 }
 
@@ -348,6 +351,9 @@ fn pointerEqualText(kind: String, left: String, right: String) -> String {
   if kind == "enum" {
     return "(lox_enum_equal(${left}, ${right}) != 0)"
   }
+  if kind == "native_module" {
+    return "(lox_native_module_equal(${left}, ${right}) != 0)"
+  }
   return "false"
 }
 
@@ -364,7 +370,8 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
       leftKind == "instance" or
       leftKind == "class" or
       leftKind == "interface" or
-      leftKind == "enum" {
+      leftKind == "enum" or
+      leftKind == "native_module" {
       return pointerEqualText(leftKind, left.text, right.text)
     }
     if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
@@ -545,6 +552,7 @@ fn alwaysTruthy(ty: CType) -> Bool {
     ty.kind == "float" or
     ty.kind == "string" or
     ty.kind == "bytes" or
+    ty.kind == "native_module" or
     ty.kind == "list" or
     ty.kind == "map" or
     ty.kind == "tuple" or
@@ -635,5 +643,6 @@ fn canStr(value: CValue) -> Bool {
     value.ty.kind == "class" or
     value.ty.kind == "instance" or
     value.ty.kind == "interface" or
-    value.ty.kind == "enum"
+    value.ty.kind == "enum" or
+    value.ty.kind == "native_module"
 }

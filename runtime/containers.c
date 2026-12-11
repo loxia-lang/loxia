@@ -368,6 +368,9 @@ int lox_value_equal(LoxValue left, LoxValue right) {
         case LOX_TAG_BYTES:
             return lox_bytes_equal((const void *)left.payload,
                                    (const void *)right.payload);
+        case LOX_TAG_NATIVE_MODULE:
+            return lox_native_module_equal((const char *)left.payload,
+                                           (const char *)right.payload);
         default:
             return left.payload == right.payload;
     }
