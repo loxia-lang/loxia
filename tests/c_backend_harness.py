@@ -111,17 +111,19 @@ def case_uses_regex(case: Path, emitted: str) -> bool:
     `build --emit=exe`); os dois casos lowerable que o check estrito rejeita e o emissor
     aceita caem no scan de chamadas do `.c`, que não confunde o nome do arquivo.
     """
-    from loxia_core.backend.driver import _uses_regex
-
-    name = case.resolve().relative_to(ROOT).as_posix()
-    if name in COMPILE_ERRORS or name in NEGATIVE:
-        return emitted_uses_regex(emitted)
+    if not emitted_uses_regex(emitted):
+        return False
+    # Só o programa que emitiu uma chamada paga a construção do THIR; o negativo é o
+    # caminho comum (439 dos 442 casos) e não pode custar uma passada de loader/checker.
     try:
+        from loxia_core.backend.driver import _uses_regex
         from tests.thir_support import module_for_case
 
+        name = case.resolve().relative_to(ROOT).as_posix()
         return _uses_regex(module_for_case(name))
     except AssertionError:
-        return emitted_uses_regex(emitted)
+        # Caso lowerable que o check estrito rejeita: a chamada emitida é a evidência.
+        return True
 
 
 @dataclass(frozen=True)

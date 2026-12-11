@@ -3225,12 +3225,15 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   runtime`, 10 unidades base explícitas e `runtime/regex.c` + archive/libs só com regex).
 - `tests/c_backend_harness.py` — **updated**: `classify()` decide o link pelo uso nomeado
   no THIR (`driver._uses_regex`), com fallback para as chamadas reais do `.c`; o nome do
-  arquivo em `lox_init`/`#line` não conta mais como uso do motor.
+  arquivo em `lox_init`/`#line` não conta mais como uso do motor. O THIR só é construído
+  quando o `.c` tem uma chamada candidata, então o caminho negativo não paga a passada de
+  loader/checker.
 - `tests/test_c_backend.py` — **updated**: cobre flags/modo/start/handle/aridade inválidos
   no teste focado e pina a detecção sem falso positivo por nome de arquivo.
 - `.github/workflows/ci.yml` — **updated**: o job `c-ledger` instala o toolchain Rust
   pinado (e cacheia o crate), porque os `std_regex/*` agora são emitidos e o archive
-  estático entra no link da passada de medição.
+  estático entra no link da passada de medição; o timeout passa a 20 min para o pior caso
+  com cache frio.
 - `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: o
   converge não altera o `.c` emitido; a medição S7d no commit `1afeb39` continua a
   evidência.

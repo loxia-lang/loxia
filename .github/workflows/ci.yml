@@ -254,8 +254,10 @@ jobs:
     name: C ledger
     # A medição e o manifesto não dependem do compilador; rodam uma vez, em vez de quatro
     # (a matriz `c-surface` fica com o diferencial, que é o que ela de fato policia).
+    # S7d: o corpus emite os std_regex/* e linka o archive Rust, então o job também
+    # paga o crate; 20 min cobre o pior caso com cache frio.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
