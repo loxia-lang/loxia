@@ -37,6 +37,24 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S7-485":
+        return (
+            "S7-485 medido: correção da contagem de recusas (#485), antes das features "
+            "da S7. Os 9 casos de `tests/cases/errors/` que o check estrito rejeita e que "
+            "o `build` gradual (ADR-0031) manda ao emissor — onde o nó `<error>` vira "
+            "`E4001` — passam a ser classificados como `front_end`, não como recusa "
+            "declarada. O `E4001` continua sendo a falha do caminho C para a entrada "
+            "inválida; a tabela de bloqueados não ganha linha porque não é lacuna de "
+            "construto. Os 2 casos de aridade `lowerable` (`list_push_arity`, "
+            "`range_arity`) continuam emitidos e idênticos; `cases_emitted` não muda. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            f"cases_identical inclui os {measurement.front_end} casos que o front end "
+            "estrito rejeita (antes: 104 front-end + 9 recusas). O manifesto de digest "
+            "continua cobrindo todos os emitidos. S7a-S7e (host/std, campos chamáveis, "
+            "módulos nativos como valor, regex e contratos de runtime/GC) vêm depois."
+        )
     if slice_name == "S6":
         return (
             "S6 medido: fechamento da S6 (#463) no fixture e na evidência, sem código "

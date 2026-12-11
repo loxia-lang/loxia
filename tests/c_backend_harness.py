@@ -302,16 +302,6 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
         digests[name] = hashlib.sha256(built.stdout.encode("utf-8")).hexdigest()
     want = oracle(case)
     if built.returncode != 0:
-        if "E4001" in built.stderr:
-            # Recusa declarada do compilador. Se o front end já rejeitava o programa,
-            # a recusa não deveria ter chegado até aqui: é divergência de contrato.
-            if want.returncode == 65:
-                return Outcome(
-                    name,
-                    "divergence",
-                    detail="E4001 for a program the front end rejects",
-                )
-            return Outcome(name, "refusal")
         clean = (
             built.returncode == 65
             and built.stdout == ""
@@ -322,7 +312,21 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
             # O rótulo do manifesto é o contrato: o caso existe para o front end falhar.
             # O tree-walk roda em modo gradual e pode chegar ao runtime; o `build` usa o
             # check estrito e falha antes do compilador. Só exigimos "falha limpa".
+            # O `build` deixa passar erro `lowerable` (ADR-0031): nesses casos o emissor
+            # pode recusar o nó `<error>` com `E4001` (ex.: variável indefinida). Isso não
+            # é lacuna declarada do emissor — o caso continua sendo de front-end, e um
+            # `E4001` num programa check-limpo continua sendo recusa (ou divergência).
             return Outcome(name, "front_end")
+        if "E4001" in built.stderr:
+            # Recusa declarada do compilador. Se o front end já rejeitava o programa,
+            # a recusa não deveria ter chegado até aqui: é divergência de contrato.
+            if want.returncode == 65:
+                return Outcome(
+                    name,
+                    "divergence",
+                    detail="E4001 for a program the front end rejects",
+                )
+            return Outcome(name, "refusal")
         if _channels(built) == _channels(want):
             return Outcome(name, "front_end")
         return Outcome(
