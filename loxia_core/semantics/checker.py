@@ -142,6 +142,7 @@ from loxia_core.semantics.flow import (
     join_states,
     write_affects,
 )
+from loxia_core.semantics.invariants import assert_published
 from loxia_core.semantics.type_ops import TypeOps
 
 RESERVED_TYPE_PARAM_NAMES = frozenset(
@@ -1170,6 +1171,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         ty = expr.accept(self)
         self.types[expr] = ty
         self.storage_types[expr] = self._storage_type(expr, ty)
+        if __debug__:
+            assert_published(expr, self.types, self.storage_types)
         return ty
 
     def _storage_type(self, expr: Expr, flow: Ty) -> Ty:
@@ -1224,6 +1227,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # esperadas (ex.: `return math.sqrt(x)`) daqui.
             self.types[expr] = actual
             self.storage_types[expr] = self._storage_type(expr, actual)
+            if __debug__:
+                assert_published(expr, self.types, self.storage_types)
             if not self._assignable_value(expected, actual, expr):
                 self._error(
                     token,
@@ -1239,6 +1244,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             actual = self._match(expr, expected)
             self.types[expr] = actual
             self.storage_types[expr] = self._storage_type(expr, actual)
+            if __debug__:
+                assert_published(expr, self.types, self.storage_types)
             if actual is ERROR:
                 return ERROR
             if (
@@ -1291,6 +1298,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 result = TupleTy(items)
                 self.types[expr] = result
                 self.storage_types[expr] = self._storage_type(expr, result)
+                if __debug__:
+                    assert_published(expr, self.types, self.storage_types)
                 return result
 
         if isinstance(expr, Lambda):
@@ -1299,6 +1308,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # `_check` não passa por `_infer`, então publica aqui.
             self.types[expr] = actual
             self.storage_types[expr] = actual
+            if __debug__:
+                assert_published(expr, self.types, self.storage_types)
             if not self._assignable_value(expected, actual, expr):
                 self._error(
                     token,
@@ -3884,6 +3895,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             scheme = self._polymorphic_lambda(stmt.initializer)
             self.types[stmt.initializer] = scheme
             self.storage_types[stmt.initializer] = scheme
+            if __debug__:
+                assert_published(stmt.initializer, self.types, self.storage_types)
             self._define(stmt.name, scheme)
             return
 

@@ -35,6 +35,10 @@ from loxia_core.frontend.ty import (
     union,
 )
 from loxia_core.semantics.decl_table import DeclTable
+from loxia_core.semantics.invariants import (
+    assert_substitution_closed,
+    assert_unify_binding,
+)
 
 ErrorCallback = Callable[..., None]
 NativeSignature = Callable[[str], FnTy | None]
@@ -191,6 +195,8 @@ class TypeOps:
                 )
                 return False
             bindings[expected] = actual
+            if __debug__:
+                assert_unify_binding(expected, actual)
             return True
 
         if expected == actual:
@@ -262,39 +268,45 @@ class TypeOps:
         return False
 
     def substitute(self, ty: Ty, bindings: dict[TyVar, Ty]) -> Ty:
+        result = self._substitute(ty, bindings)
+        if __debug__:
+            assert_substitution_closed(ty, bindings, result)
+        return result
+
+    def _substitute(self, ty: Ty, bindings: dict[TyVar, Ty]) -> Ty:
         if isinstance(ty, TyVar):
             replacement = bindings.get(ty)
             if replacement is None or replacement == ty:
                 return ty
-            return self.substitute(replacement, bindings)
+            return self._substitute(replacement, bindings)
         if isinstance(ty, ClassTy):
             return ClassTy(
                 ty.name,
-                tuple(self.substitute(arg, bindings) for arg in ty.args),
+                tuple(self._substitute(arg, bindings) for arg in ty.args),
             )
         if isinstance(ty, EnumTy):
             return EnumTy(
                 ty.name,
-                tuple(self.substitute(arg, bindings) for arg in ty.args),
+                tuple(self._substitute(arg, bindings) for arg in ty.args),
             )
         if isinstance(ty, ListTy):
-            return ListTy(self.substitute(ty.element, bindings))
+            return ListTy(self._substitute(ty.element, bindings))
         if isinstance(ty, MapTy):
             return MapTy(
-                self.substitute(ty.key, bindings),
-                self.substitute(ty.value, bindings),
+                self._substitute(ty.key, bindings),
+                self._substitute(ty.value, bindings),
             )
         if isinstance(ty, TupleTy):
-            return TupleTy(tuple(self.substitute(item, bindings) for item in ty.items))
+            return TupleTy(tuple(self._substitute(item, bindings) for item in ty.items))
         if isinstance(ty, FnTy):
             return FnTy(
-                tuple(self.substitute(param, bindings) for param in ty.params),
-                self.substitute(ty.ret, bindings),
+                tuple(self._substitute(param, bindings) for param in ty.params),
+                self._substitute(ty.ret, bindings),
                 ty.min_params,
                 ty.variadic,
             )
         if isinstance(ty, UnionTy):
-            return union(*(self.substitute(member, bindings) for member in ty.members))
+            return union(*(self._substitute(member, bindings) for member in ty.members))
 
         return ty
 
