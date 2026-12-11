@@ -3544,7 +3544,50 @@ fn emitCall(node: Any, state: EmitState) -> CValue {
   return emitFunctionCall(node, callee, state)
 }
 
-# Builtins de valor (`print`, `len`, `str`, `repr`, `range`, `chars`, `charCodeAt`).
+# Assinatura publicada pelo THIR para um builtin de valor: `callee.ty` é `fn(...)`,
+# então parâmetros e aridade vêm do checker — o emissor não re-infere tipo (I4).
+fn builtinSignature(state: EmitState, node: Any) -> List[CType] {
+  val params: List[CType] = []
+  val fnTy = field(field(node, "callee"), "ty")
+  if kindOf(fnTy) != "fn" {
+    internal(state.diagnostics, "builtin call without a fn signature")
+    return params
+  }
+  for param in nodeList(fnTy, "params") {
+    val mapped = mapCType(state, param)
+    if mapped == nil {
+      refuse(state.diagnostics, node)
+      return params
+    }
+    params.push(mapped as CType)
+  }
+  return params
+}
+
+# Avalia e coage os argumentos pela assinatura acima. Aridade errada vira o panic
+# `R1005` do parêntese (o mesmo dos outros builtins) e a lista volta vazia: o caso é
+# inalcançável e o chamador só devolve o zero do tipo.
+fn builtinArguments(
+  state: EmitState,
+  node: Any,
+  arguments: List[Any],
+  params: List[CType],
+) -> List[CValue] {
+  val values: List[CValue] = []
+  if len(arguments) != len(params) {
+    arityPanic(state, node, len(params), len(arguments))
+    return values
+  }
+  var index = 0
+  for argument in arguments {
+    values.push(coerce(emitExpr(argument, state), params[index], argument, state))
+    index = index + 1
+  }
+  return values
+}
+
+# Builtins de valor (`print`, `len`, `str`, `repr`, `range`, `chars`, `charCodeAt`,
+# `substr`, `join`, `fromCodePoint`).
 fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
   val arguments = nodeList(node, "arguments")
   if name == "print" {
@@ -3604,6 +3647,66 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
       "${value} = lox_char_code_at(${text.text}, ${index.text}, ${site.line}, ${site.column});",
     )
     return CValue(intType(), value, false)
+  }
+  # `substr(s, start, end)`: índices em code points; o kernel valida (start < 0,
+  # end < start, end > cp_len) e emite R1000 no parêntese da chamada, como o tree.
+  if name == "substr" {
+    val params = builtinSignature(state, node)
+    if len(params) != 3 {
+      internal(state.diagnostics, "substr signature")
+    }
+    val resultType = requireType(state, node)
+    val values = builtinArguments(state, node, arguments, params)
+    if len(values) != 3 {
+      return CValue(resultType, resultType.zero, false)
+    }
+    val site = parenSite(node)
+    val value = newTemp(state, resultType)
+    emitLine(
+      state,
+      "${value} = (LoxStr *)lox_substr(${values[0].text}, ${values[1].text}, ${values[2].text}, ${site.line}, ${site.column});",
+    )
+    return CValue(resultType, value, false)
+  }
+  # `join(parts, separator)`: o kernel percorre a lista e emite R1000 quando um
+  # elemento não é String (o tipo estático não garante o conteúdo, I1).
+  if name == "join" {
+    val params = builtinSignature(state, node)
+    if len(params) != 2 {
+      internal(state.diagnostics, "join signature")
+    }
+    val resultType = requireType(state, node)
+    val values = builtinArguments(state, node, arguments, params)
+    if len(values) != 2 {
+      return CValue(resultType, resultType.zero, false)
+    }
+    val site = parenSite(node)
+    val value = newTemp(state, resultType)
+    emitLine(
+      state,
+      "${value} = (LoxStr *)lox_join(${values[0].text}, ${values[1].text}, ${site.line}, ${site.column});",
+    )
+    return CValue(resultType, value, false)
+  }
+  # `fromCodePoint(code)`: o kernel rejeita fora de 0..U+10FFFF e o intervalo de
+  # surrogates com R1000 no parêntese.
+  if name == "fromCodePoint" {
+    val params = builtinSignature(state, node)
+    if len(params) != 1 {
+      internal(state.diagnostics, "fromCodePoint signature")
+    }
+    val resultType = requireType(state, node)
+    val values = builtinArguments(state, node, arguments, params)
+    if len(values) != 1 {
+      return CValue(resultType, resultType.zero, false)
+    }
+    val site = parenSite(node)
+    val value = newTemp(state, resultType)
+    emitLine(
+      state,
+      "${value} = (LoxStr *)lox_from_code_point(${values[0].text}, ${site.line}, ${site.column});",
+    )
+    return CValue(resultType, value, false)
   }
   refuse(state.diagnostics, node)
   return CValue(nilType(), "0", false)

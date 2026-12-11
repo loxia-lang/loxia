@@ -325,6 +325,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
     "k0": (
         "tests/cases/kernel_io.lx",
         "tests/cases/kernel_strings.lx",
+        "tests/cases/kernel_strings_errors.lx",
     ),
     "l2": (
         "tests/cases/assignment.lx",

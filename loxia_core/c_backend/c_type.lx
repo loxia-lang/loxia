@@ -394,7 +394,28 @@ fn cTypeOf(ty: Any) -> CType? {
   return nil
 }
 
-fn typeName(ty: Any) -> String {
+# Nome local de uma classe de módulo: o THIR qualifica a declaração (`std$jsonrpc$X`),
+# mas a mensagem do tree/avaliador usa o nome da declaração (`X`, `shortName` do
+# `tyDisplay`). O `$` não aparece em identificador, então o último segmento é o nome.
+fn localTypeName(name: String) -> String {
+  var start = 0
+  var index = 0
+  while index < len(name) {
+    if substr(name, index, index + 1) == "$" {
+      start = index + 1
+    }
+    index = index + 1
+  }
+  if start == 0 {
+    return name
+  }
+  return substr(name, start, len(name))
+}
+
+# `display` = texto da mensagem (nome local e argumentos do tipo genérico, como o
+# `tyDisplay` do avaliador); sem ele, o nome bruto é a chave determinística do mangle
+# de classes genéricas, que não pode perder o prefixo do módulo.
+fn typeName(ty: Any, display: Bool = false) -> String {
   if ty is Map[String, Any] {
     val map = ty as Map[String, Any]
     val kind = kindOf(map)
@@ -402,10 +423,10 @@ fn typeName(ty: Any) -> String {
       return textField(field(map, "name"))
     }
     if kind == "list" {
-      return "List[${typeName(field(map, "element"))}]"
+      return "List[${typeName(field(map, "element"), display)}]"
     }
     if kind == "map" {
-      return "Map[${typeName(field(map, "key"))}, ${typeName(field(map, "value"))}]"
+      return "Map[${typeName(field(map, "key"), display)}, ${typeName(field(map, "value"), display)}]"
     }
     if kind == "tuple" {
       var text = "("
@@ -415,7 +436,7 @@ fn typeName(ty: Any) -> String {
         if index > 0 {
           text = text + ", "
         }
-        text = text + typeName(items[index])
+        text = text + typeName(items[index], display)
         index = index + 1
       }
       return text + ")"
@@ -433,14 +454,14 @@ fn typeName(ty: Any) -> String {
         if index > 0 {
           text = text + ", "
         }
-        var rendered = typeName(params[index])
+        var rendered = typeName(params[index], display)
         if boolField(field(map, "variadic")) and index == len(params) - 1 {
           rendered = "..." + rendered
         }
         text = text + rendered
         index = index + 1
       }
-      return text + ") -> " + typeName(field(map, "ret"))
+      return text + ") -> " + typeName(field(map, "ret"), display)
     }
     if kind == "union" {
       var text = ""
@@ -448,7 +469,7 @@ fn typeName(ty: Any) -> String {
         if len(text) > 0 {
           text = text + " | "
         }
-        text = text + typeName(member)
+        text = text + typeName(member, display)
       }
       return text
     }
@@ -457,7 +478,26 @@ fn typeName(ty: Any) -> String {
       kind == "interface" or
       kind == "enum" or
       kind == "enum_object" {
-      return textField(field(map, "name"))
+      var name = textField(field(map, "name"))
+      if display {
+        name = localTypeName(name)
+      }
+      if display and (kind == "class" or kind == "enum") {
+        val args = nodeList(map, "args")
+        if len(args) > 0 {
+          var rendered = name + "["
+          var index = 0
+          for arg in args {
+            if index > 0 {
+              rendered = rendered + ", "
+            }
+            rendered = rendered + typeName(arg, display)
+            index = index + 1
+          }
+          return rendered + "]"
+        }
+      }
+      return name
     }
     return kind
   }
