@@ -910,9 +910,11 @@ exatamente o que esta decisão preserva.
      registra **425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31,
      0 divergências**: os 14 casos cujo primeiro `E4001` era host/std passam a emitir
      (digest_local_shadow, kernel_io, native_edges, property_failure_trace,
-std_contracts_pilot, std_contracts_property, std_framing, std_hash, std_hash_bytes,
-std_hash_sha256, std_property, std_test, std_test_any and std_test_hooks) e `host_io.lx` entra no total. (`std_cli`/`std_timex*` já emitiam desde a
-     S7c; a lista acima é o diff de digests de `dev` para a S7b.) Cobertura monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
+     std_contracts_pilot, std_contracts_property, std_framing, std_hash,
+     std_hash_bytes, std_hash_sha256, std_property, std_test, std_test_any and
+     std_test_hooks) e `host_io.lx` entra no total. (`std_cli`/`std_timex*` já emitiam
+     desde a S7c; a lista acima é o diff de digests de `dev` para a S7b.) Cobertura
+     monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
      digest cobre os 312 emitidos; a correção de `io.readFile` vinda do converge é
      runtime-only e não muda o `.c` emitido (o manifesto foi reemitido e comparado:
      0/312 digests alterados), então a medição continua sendo a evidência da fatia.

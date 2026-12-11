@@ -533,7 +533,7 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `regex_engine.*` (no corpus case; `std_regex/*` use the native module) | the regex engine is S7d; it is a native-only capability with its own crate, not a host primitive |
 | `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner [#498](https://github.com/loxia-lang/loxia/issues/498)) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
-| `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing` and the `std_property`/`std_contracts*` wrappers |
+| `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before

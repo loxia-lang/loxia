@@ -1410,9 +1410,8 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
         assert f"{primitive.c_symbol}(" in result.stdout, primitive.lox
         line = next(item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item)
         if primitive.site:
-            # `site: true` appenda (line, column) do parêntese de fechamento da chamada;
-            # numa primitiva sem parâmetros o par é o primeiro argumento do símbolo.
-            assert f"1, {len(call)})" in line, (primitive.lox, line)
+            # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
+            assert f", 1, {len(call)})" in line, (primitive.lox, line)
         else:
             assert ", 1, " not in line, (primitive.lox, line)
 
