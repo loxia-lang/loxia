@@ -3239,3 +3239,13 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   evidência.
 
 <!-- triaged: 5b64ba1 -->
+
+## 2026-12-11 — triagem pós-converge S7d
+
+- `docs/tech/f4-emissor.md` — **no-change**: o texto do harness/c-ledger já foi atualizado
+  no converge; os commits seguintes só ajustaram o timeout e a detecção.
+- `docs/tech/python-coverage.md` — **no-change**: o `ci.yml` ganhou a instalação do Rust
+  nos jobs `c-surface`/`c-ledger`; o contrato de cobertura Python e o `coverage-ratchet`
+  não mudam.
+
+<!-- triaged: c0d8435 -->
