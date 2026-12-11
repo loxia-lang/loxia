@@ -1068,7 +1068,7 @@ def test_nil_aware_and_conditional_types_are_clean() -> None:
         (
             'class C { var nome: String; init() { this.nome = "x"; } }'
             " val c: C? = nil; val x: Int = c?.nome ?? 0;",
-            "Expected Int, found String | Int.",
+            "Expected Int, found Int | String.",
         ),
         ("print(1?.x);", "Only instances have properties."),
         (
