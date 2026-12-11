@@ -373,7 +373,16 @@ to compile.
   `os.exit`/`getenv`, `process.*`, `args()` and `digest.sha256`/`sha256Bytes` are
   covered; `regex_engine.*` stays `E4001` (S7d). A host failure inside `try` is a
   catchable `RuntimeError` at the same site (the kernel panics through the same
-  `lox_panic`/`longjmp` path). `--sandbox` (build profile, ADR-0128 §6) lowers a denied
+  `lox_panic`/`longjmp` path). The reads validate strict UTF-8 like the tree where the
+  failure has a site: `io.readFile` returns `nil` for invalid bytes or a directory (a
+  directory is an error, not an empty file) and `io.readUtf8`/`fs.read` panic `R1000` at
+  the paren with the tree's message. `io.readLine`/`io.readAll` still return the raw
+  bytes on invalid UTF-8 (the tree panics at the paren); fixing it needs `site: true` in
+  the table, which moves the emitted `.c` of the cases that include `std/io.lx` — declared
+  gap [#500](https://github.com/loxia-lang/loxia/issues/500). `os.exit` exits immediately and does not run an active
+  `finally`, matching the frozen lowering and the THIR evaluator; the tree unwinds
+  `SystemExit`, so this is the declared native-engine gap
+  ([#499](https://github.com/loxia-lang/loxia/issues/499)), not a C-emitter divergence. `--sandbox` (build profile, ADR-0128 §6) lowers a denied
   capability to `lox_panic` at the paren with the tree's message and `R1000`; the
   `build --emit=c --sandbox` path forwards the profile to the compiler.
 - **Runtime units:** the base units (`core`, `objects`, `strings`, `containers`,
@@ -532,10 +541,11 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 S7c closes `bytes_method_value.lx`, `native_module_value.lx` and `std_collections.lx` in
 the C emitter (the harness counts them as emitted and identical to the tree), and adds the
-focused `callable_field.lx` to `LEVELS`. S7b closes the host/std cases: `kernel_io.lx`,
-`native_edges.lx`, `std_hash*`, `std_cli.lx`, `std_timex*`, `std_framing.lx`,
-`digest_local_shadow.lx` and the `std_property`/`std_contracts*` wrappers are identical in
-the three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`.
+focused `callable_field.lx` to `LEVELS`. S7b closes the host/std cases: `kernel_io.lx`, `native_edges.lx`, `std_hash*`,
+`std_framing.lx`, `digest_local_shadow.lx`, `property_failure_trace.lx`, `std_test*`,
+the `std_property`/`std_contracts*` wrappers and `std_test_any.lx` are identical in the
+three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`/
+`std_timex*` had already emitted at S7c.)
 `bytes_method_value.lx` and `native_module_value.lx` stay in the corpus `PENDING` only
 because `run` still compiles with the frozen Python backend, which refuses a native module
 value and a value-method closure; promotion to `LEVELS` follows the G3 switch, not this
@@ -557,10 +567,12 @@ kept as history):
 | constructs | 31/31 |
 
 S7b added `host_io.lx` and unblocked the 14 cases whose first `E4001` was host/std —
-`kernel_io`, `native_edges`, `std_hash`/`std_hash_bytes`/`std_hash_sha256`, `std_cli`,
-`std_timex`, `std_timex_invalid`, `std_framing`, `std_property`,
-`std_contracts_property`, `std_contracts_pilot` and `digest_local_shadow` — so
-`cases_emitted` goes 297 → 312, refusals 31 → 17 and the total 441 → 442. The 17
+digest_local_shadow, kernel_io, native_edges, property_failure_trace,
+std_contracts_pilot, std_contracts_property, std_framing, std_hash, std_hash_bytes,
+std_hash_sha256, std_property, std_test, std_test_any and std_test_hooks — so
+`cases_emitted` goes 297 → 312, refusals 31 → 17 and the total 441 → 442. (`std_cli`,
+`std_timex` and `std_timex_invalid` already emitted since S7c, after S7a removed the
+`substr`/`fromCodePoint` refusal.) The 17
 declared refusals are 11 `LEVELS` (the six `errors/any_slot_*` of #388/#403/#413,
 `std_iter`/`user_iterator` of #462 and the three `std_regex/*` of S7d) plus 6 `PENDING`;
 the 113 front-end are the strict-check rejections.

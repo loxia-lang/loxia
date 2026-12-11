@@ -883,12 +883,23 @@ exatamente o que esta decisão preserva.
      (`<nome>() is not available in sandbox mode.`), capturável em `try`; o perfil entra
      pelo novo `build --sandbox` (e pelo caminho legado) e é encaminhado ao compilador e ao
      `Loxia.build`. Nenhum host silencioso: sob o perfil, a chamada emitida recusa em
-     runtime exatamente como o tree/THIR.
+     runtime exatamente como o tree/THIR. `os.exit` sai imediatamente (como o lowering
+     congelado e o avaliador THIR) e **não** roda os `finally` ativos, enquanto o tree
+     desenrola o `SystemExit`; é a lacuna declarada da engine nativa, aberta na
+     [#499](https://github.com/loxia-lang/loxia/issues/499) e fora do protocolo desta fatia
+     (o C emitido não tem "exit pendente" através dos frames de `try`). As leituras de
+     host validam UTF-8 estrito como o tree onde o panic/saída tem site: `io.readFile`
+     devolve `nil` para bytes inválidos ou diretório (um diretório é erro, não arquivo
+     vazio), e `io.readUtf8`/`fs.read` fazem `R1000` no parêntese. `io.readLine`/
+     `io.readAll` continuam sem validar (o tree faz `R1000` no parêntese); corrigir exige
+     `site: true` na tabela, o que muda o `.c` emitido dos casos com `std/io.lx` — é a
+     lacuna declarada na [#500](https://github.com/loxia-lang/loxia/issues/500), com
+     fatia/medição própria.
   5. **Unidades de runtime: só `regex.c` é condicional.** O “link por uso” do texto da
      [#484](https://github.com/loxia-lang/loxia/issues/484) não vira mapa capacidade→unidade:
      as unidades base (`core`, `objects`, `strings`, `containers`, `numeric`, `kernel`,
-     `term`, `proc`, `digest`, `bytes`) entram sempre, no harness (`runtime_sources(regex=
-     False)`) e no `build --emit=exe`; `regex.c` continua a única unidade condicional
+     `term`, `proc`, `digest`, `bytes`) entram sempre, no harness (`runtime_sources(regex=False)`) e no
+     `build --emit=exe`; `regex.c` continua a única unidade condicional
      (ADR-0126/ADR-0131) e o C gerado já inclui `kernel_gen.h` com as declarações. A
      chave do cache de runtime hasheia todas as unidades e headers, então a decisão não
      deixa “por uso” sem dono nem muda o cache.
@@ -898,10 +909,13 @@ exatamente o que esta decisão preserva.
      focado e entra em `k0`. A passada única do corpus (`SLICE=S7b`, commit `ba7be3d`)
      registra **425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31,
      0 divergências**: os 14 casos cujo primeiro `E4001` era host/std passam a emitir
-     (`kernel_io`, `native_edges`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing`,
-     `std_property`/`std_contracts*` e `digest_local_shadow`) e `host_io.lx` entra no
-     total. Cobertura monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
-     digest cobre os 312 emitidos.
+     (digest_local_shadow, kernel_io, native_edges, property_failure_trace,
+std_contracts_pilot, std_contracts_property, std_framing, std_hash, std_hash_bytes,
+std_hash_sha256, std_property, std_test, std_test_any and std_test_hooks) e `host_io.lx` entra no total. (`std_cli`/`std_timex*` já emitiam desde a
+     S7c; a lista acima é o diff de digests de `dev` para a S7b.) Cobertura monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
+     digest cobre os 312 emitidos; a correção de `io.readFile` vinda do converge é
+     runtime-only e não muda o `.c` emitido (o manifesto foi reemitido e comparado:
+     0/312 digests alterados), então a medição continua sendo a evidência da fatia.
 
 ## Referências
 
