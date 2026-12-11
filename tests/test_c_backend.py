@@ -1396,33 +1396,41 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
 
     O teste é a guarda da tabela de `emit_host.lx`: um `c_symbol`/`site` novo em
     `primitives.py` sem a linha correspondente no emissor falha aqui, em vez de virar
-    `E4001` silencioso (ou um símbolo inventado).
+    `E4001` silencioso (ou um símbolo inventado). As 39 chamadas vão num programa só
+    (uma emissão normal e uma com `--sandbox`): o custo é o build do compilador, não 78
+    invocações — o que também mantém o caso abaixo do timeout do CI.
     """
-    for primitive in kernel_primitives():
+    primitives = list(kernel_primitives())
+    calls = []
+    for primitive in primitives:
         arguments = ", ".join(_host_argument(param) for param in primitive.params)
-        call = f"{primitive.lox}({arguments})"
-        program = tmp_path / "host.lx"
-        program.write_text(call + "\n", encoding="utf-8")
+        calls.append(f"{primitive.lox}({arguments})")
+    program = tmp_path / "host.lx"
+    program.write_text("\n".join(calls) + "\n", encoding="utf-8")
 
-        result = run_cli("build", "--emit=c", str(program))
+    result = run_cli("build", "--emit=c", str(program))
 
-        assert result.returncode == 0, (primitive.lox, result.stderr)
-        assert f"{primitive.c_symbol}(" in result.stdout, primitive.lox
-        line = next(item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item)
+    assert result.returncode == 0, result.stderr
+    sandboxed = run_cli("build", "--emit=c", "--sandbox", str(program))
+    assert sandboxed.returncode == 0, sandboxed.stderr
+
+    for index, primitive in enumerate(primitives):
+        line = index + 1
+        call = calls[index]
+        emitted = next(
+            item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item
+        )
         if primitive.site:
             # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
-            assert f", 1, {len(call)})" in line, (primitive.lox, line)
+            assert f", {line}, {len(call)})" in emitted, (primitive.lox, emitted)
         else:
-            assert ", 1, " not in line, (primitive.lox, line)
+            assert f", {line}, " not in emitted, (primitive.lox, emitted)
 
         # Perfil `--sandbox`: a negação de `is_sandbox_denied` vira o `R1000` do tree no
         # parêntese e a chamada ao host não é emitida.
-        sandboxed = run_cli("build", "--emit=c", "--sandbox", str(program))
-        assert sandboxed.returncode == 0, (primitive.lox, sandboxed.stderr)
         denial = f"{primitive.lox}() is not available in sandbox mode."
         if is_sandbox_denied(primitive.lox):
-            assert denial in sandboxed.stdout, primitive.lox
-            assert f'lox_panic(1, {len(call)}, "R1000", "{denial}")' in sandboxed.stdout
+            assert f'lox_panic({line}, {len(call)}, "R1000", "{denial}")' in sandboxed.stdout
             assert f"{primitive.c_symbol}(" not in sandboxed.stdout, primitive.lox
         else:
             assert denial not in sandboxed.stdout, primitive.lox
