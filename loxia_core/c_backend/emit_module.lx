@@ -56,7 +56,12 @@ fn predeclareGlobals(state: EmitState, root: Map[String, Any]) -> Nil {
   }
 }
 
-fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> String {
+fn emitModule(
+  root: Map[String, Any],
+  debug: Bool,
+  sandbox: Bool,
+  diagnostics: Diagnostics,
+) -> String {
   val module = CModule(abiAsserts())
   val decls: Map[Int, Any] = {}
   for decl in nodeList(root, "decls") {
@@ -65,7 +70,7 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   val main = CFunction("main", intType(), "int argc, char **argv")
   module.functions.push(main)
   val source = textField(field(root, "source_path"))
-  val state = EmitState(diagnostics, module, decls, debug, main, source)
+  val state = EmitState(diagnostics, module, decls, debug, sandbox, main, source)
   # `try`/`raise` de topo também protegem o `main` C: um `longjmp` pode retornar ao
   # `_setjmp` depois que um temporário local já foi escrito.
   for statement in nodeList(root, "statements") {

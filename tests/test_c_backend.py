@@ -22,6 +22,8 @@ from typing import Any
 import pytest
 
 from loxia import c_backend
+from loxia_core.execution.primitives import is_sandbox_denied, kernel_primitives
+from loxia_core.frontend.ty import BOOL, BYTES, INT, STRING, ListTy, Ty
 from tests.inprocess import run_cli
 from tests.thir_support import missing_toolchain
 
@@ -1371,3 +1373,385 @@ def test_emit_c_classe_de_usuario_nao_colide_com_ids_sinteticos(
     source = "".join(f"class C{n} {{}}\n" for n in range(1, 900))
     source += "class Z {}\nprint(Z() is Exception)\nprint(Z())\n"
     _assert_c_matches_tree(tmp_path, source)
+
+
+def _host_argument(ty: Ty) -> str:
+    """Literal Loxia mínimo de um parâmetro da tabela de primitivas (só emissão)."""
+    if ty is STRING:
+        return '"x"'
+    if ty is INT:
+        return "1"
+    if ty is BOOL:
+        return "true"
+    if ty is BYTES:
+        return "Bytes.empty()"
+    if isinstance(ty, ListTy):
+        return "[1]" if ty.element is INT else '["x"]'
+    raise AssertionError(f"no host argument for {ty!r}")
+
+
+@pytest.mark.backend
+def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Path) -> None:
+    """S7b: cada primitiva do kernel vira a chamada `lox_*` da tabela, com o site.
+
+    O teste é a guarda da tabela de `emit_host.lx`: um `c_symbol`/`site` novo em
+    `primitives.py` sem a linha correspondente no emissor falha aqui, em vez de virar
+    `E4001` silencioso (ou um símbolo inventado). As 39 chamadas vão num programa só
+    (uma emissão normal e uma com `--sandbox`): o custo é o build do compilador, não 78
+    invocações — o que também mantém o caso abaixo do timeout do CI.
+    """
+    primitives = list(kernel_primitives())
+    calls = []
+    for primitive in primitives:
+        arguments = ", ".join(_host_argument(param) for param in primitive.params)
+        calls.append(f"{primitive.lox}({arguments})")
+    program = tmp_path / "host.lx"
+    program.write_text("\n".join(calls) + "\n", encoding="utf-8")
+
+    result = run_cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    sandboxed = run_cli("build", "--emit=c", "--sandbox", str(program))
+    assert sandboxed.returncode == 0, sandboxed.stderr
+
+    for index, primitive in enumerate(primitives):
+        line = index + 1
+        call = calls[index]
+        emitted = next(
+            item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item
+        )
+        if primitive.site:
+            # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
+            assert f", {line}, {len(call)})" in emitted, (primitive.lox, emitted)
+        else:
+            assert f", {line}, " not in emitted, (primitive.lox, emitted)
+
+        # Perfil `--sandbox`: a negação de `is_sandbox_denied` vira o `R1000` do tree no
+        # parêntese e a chamada ao host não é emitida.
+        denial = f"{primitive.lox}() is not available in sandbox mode."
+        if is_sandbox_denied(primitive.lox):
+            assert f'lox_panic({line}, {len(call)}, "R1000", "{denial}")' in sandboxed.stdout
+            assert f"{primitive.c_symbol}(" not in sandboxed.stdout, primitive.lox
+        else:
+            assert denial not in sandboxed.stdout, primitive.lox
+            assert f"{primitive.c_symbol}(" in sandboxed.stdout, primitive.lox
+
+
+_HOST_ENV = "LOX_S7B_DIR"
+
+
+def _assert_host_matches_tree(tmp_path: Path, source: str) -> None:
+    """Tree e binário C em diretórios isolados: o caso de host usa `LOX_S7B_DIR`.
+
+    Diferente de `_assert_c_matches_tree`, o binário roda **antes** do tree; qualquer
+    efeito no filesystem (arquivo criado, listagem) apareceria no segundo motor e a
+    comparação acusaria uma diferença que não é do emissor. Cada motor recebe um
+    diretório vazio próprio pelo ambiente.
+    """
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 0, result.stderr
+    base = tmp_path / "isolated"
+    tree_dir = base / "tree"
+    c_dir = base / "c"
+    tree_dir.mkdir(parents=True)
+    c_dir.mkdir()
+    tree = run_cli("--engine=tree", str(program), env={_HOST_ENV: str(tree_dir)})
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(result.stdout, "-O0")
+    got = toolchain_run.run(generated, env={_HOST_ENV: str(c_dir)})
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_host_io_fs_e_digest_batem_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7b: io/fs/digest/os/args com stdout/stderr/exit idênticos ao tree."""
+    source = (
+        'val dir = os.getenv("LOX_S7B_DIR") ?? "."\n'
+        'val data = dir + "/data.txt"\n'
+        "print(io.readFile(data))\n"
+        'print(io.writeFile(data, "olá\\n"))\n'
+        "print(io.readFile(data))\n"
+        "print(fs.exists(data))\n"
+        "print(fs.listDir(dir))\n"
+        "val (size, _mtime, isDir) = fs.stat(data)\n"
+        "print(size)\n"
+        "print(isDir)\n"
+        'print(io.write("A"))\n'
+        "io.flush()\n"
+        'print(digest.sha256("abc"))\n'
+        'print(digest.sha256("ação😀"))\n'
+        'print(len(digest.sha256Bytes(Bytes.fromText("abc"))))\n'
+        'print(os.getenv("LOXIA_S7B_NAO_EXISTE"))\n'
+        "print(args())\n"
+        "time.sleep(0)\n"
+    )
+    _assert_host_matches_tree(tmp_path, source)
+
+
+@pytest.mark.backend
+def test_emit_c_host_fs_handles_batem_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7b: handles de `fs.open`/`read`/`readBytes`/`write`/`close` como no tree."""
+    source = (
+        'val dir = os.getenv("LOX_S7B_DIR") ?? "."\n'
+        'val path = dir + "/handle.txt"\n'
+        'val w = fs.open(path, "w")\n'
+        'fs.write(w, "olá\\n")\n'
+        "fs.close(w)\n"
+        'val r = fs.open(path, "r")\n'
+        "print(fs.read(r, 100))\n"
+        "print(fs.read(r, 100))\n"
+        "fs.close(r)\n"
+        'val b = fs.open(path, "r")\n'
+        "print(fs.readBytes(b, 3) ?? Bytes.empty())\n"
+        "fs.close(b)\n"
+        'val a = fs.open(path, "a")\n'
+        'fs.write(a, "fim")\n'
+        "fs.close(a)\n"
+        "print(io.readFile(path))\n"
+        "print(fs.remove(path))\n"
+        "print(fs.exists(path))\n"
+    )
+    _assert_host_matches_tree(tmp_path, source)
+
+
+@pytest.mark.backend
+def test_emit_c_host_erro_de_os_tem_o_mesmo_site_e_captura(tmp_path: Path, toolchain: None) -> None:
+    """Erro de host é R1000 no parêntese, catchable como RuntimeError no mesmo site."""
+    path = tmp_path / "ausente.txt"
+    source = (
+        "fn failures() -> Nil {\n"
+        f'  fs.open("{path}", "r")\n'
+        "}\n"
+        "try {\n"
+        "  failures()\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        f'fs.remove("{tmp_path}")\n'
+    )
+    _assert_c_matches_tree(tmp_path, source)
+
+
+@pytest.mark.backend
+def test_emit_c_host_aridade_avalia_argumentos_antes_do_r1005(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """S7b: o tree avalia a lista inteira antes do `R1005` de aridade da primitiva."""
+    source = (
+        "fn side() -> String {\n"
+        '  print("S")\n'
+        '  return "x"\n'
+        "}\n"
+        "try {\n"
+        "  io.writeFile(side())\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        "  digest.sha256()\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+    )
+    _assert_c_matches_tree(tmp_path, source)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="spawn/pipe POSIX")
+@pytest.mark.backend
+def test_emit_c_host_process_bate_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7b: `process.*` (spawn, streams, wait, poll, close) com os três canais iguais."""
+    source = (
+        'val p = process.spawn(["sh", "-c", "printf hello"])\n'
+        "print(p > 0)\n"
+        "val out = process.stdout(p)\n"
+        "print(process.read(out, 100))\n"
+        "print(process.wait(p))\n"
+        "process.close(p)\n"
+        "print(process.poll([], 0))\n"
+        'val q = process.spawn(["sh", "-c", "cat; printf done"])\n'
+        "val stdin = process.stdin(q)\n"
+        'print(process.write(stdin, "ping\\n"))\n'
+        "process.close(stdin)\n"
+        "val stdout = process.stdout(q)\n"
+        "print(process.read(stdout, 100))\n"
+        "print(process.wait(q))\n"
+        "process.close(q)\n"
+    )
+    _assert_c_matches_tree(tmp_path, source)
+
+
+@pytest.mark.backend
+def test_emit_c_sandbox_nega_as_capacidades_ambient(tmp_path: Path, toolchain: None) -> None:
+    """S7b: `--sandbox` no build vira o mesmo `R1000` no parêntese do tree/THIR."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "print(1 + 2)\n"
+        "try {\n"
+        '  io.readFile("README.md")\n'
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        'fs.exists(".")\n',
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", "--sandbox", str(program))
+
+    assert built.returncode == 0, built.stderr
+    tree = run_cli("run", "--engine=tree", "--sandbox", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_regex_engine_continua_e4001(tmp_path: Path, toolchain: None) -> None:
+    """S7d: `regex_engine.*` fica fora do S7b; a recusa é `E4001` no site."""
+    program = tmp_path / "prog.lx"
+    program.write_text('regex_engine.compile("a", 0, 0)\n', encoding="utf-8")
+
+    result = _cli("build", "--emit=c", str(program))
+
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert "error[E4001]: not supported by the backend yet." in result.stderr
+    assert "prog.lx:1:1:" in result.stderr
+
+
+@pytest.mark.backend
+def test_emit_c_repr_de_any_e_string_opcional_bate_com_o_tree(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """`repr` de `Any` cita String (como o tree) e `String?` nil devolve "nil"."""
+    _assert_c_matches_tree(
+        tmp_path,
+        'val dynamic: Any = "loxia"\n'
+        "print(repr(dynamic))\n"
+        "val absent: String? = nil\n"
+        "print(repr(absent))\n"
+        'val present: String? = "x"\n'
+        "print(repr(present))\n"
+        "print(repr(nil))\n"
+        "print(repr(1))\n"
+        'print(repr(Bytes.fromText("x")))\n'
+        "print(repr([1, 2]))\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_host_readfile_utf8_e_diretorio_bate_com_o_tree(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """S7b: `io.readFile` valida UTF-8 e trata diretório como erro, como o tree.
+
+    O C devolvia os bytes inválidos e tratava um diretório como arquivo vazio; o tree
+    devolve `nil` nos dois (só um arquivo vazio, válido, é `""`).
+    """
+    dirs = {}
+    for name in ("tree", "c"):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "bad.bin").write_bytes(b"\xff\xfe")
+        (directory / "empty.bin").write_bytes(b"")
+        dirs[name] = directory
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        'val dir = os.getenv("LOX_S7B_DIR") ?? "."\n'
+        'print(io.readFile(dir + "/bad.bin"))\n'
+        "print(io.readFile(dir))\n"
+        'print(io.readFile(dir + "/missing.bin"))\n'
+        'print(io.readFile(dir + "/empty.bin"))\n',
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    tree = run_cli("--engine=tree", str(program), env={_HOST_ENV: str(dirs["tree"])})
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated, env={_HOST_ENV: str(dirs["c"])})
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process.* é POSIX")
+@pytest.mark.backend
+def test_emit_c_host_term_e_restantes_batem_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7b: `io.writeErr`, `term.*` e `process.kill` compilam e rodam como o tree."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        'io.writeErr("E")\n'
+        "print(term.size())\n"
+        "term.raw(false)\n"
+        "print(term.read(0, 4))\n"
+        'val p = process.spawn(["sh", "-c", "exit 0"])\n'
+        "print(process.wait(p))\n"
+        "print(process.kill(p))\n"
+        "process.close(p)\n"
+        "print(process.poll([], 0))\n",
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = subprocess.run(
+        [str(generated)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+        check=False,
+    )
+    want = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", str(program)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+        check=False,
+    )
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        want.stdout,
+        want.stderr,
+        want.returncode,
+    )

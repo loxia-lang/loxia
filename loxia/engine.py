@@ -726,6 +726,7 @@ class Loxia:
             max_call_depth=max_call_depth,
             command=command,
             warn_unused=warn_unused,
+            sandbox=sandbox,
         )
 
     def prepare_thir(

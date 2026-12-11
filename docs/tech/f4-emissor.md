@@ -44,6 +44,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_types.lx`](../../loxia_core/c_backend/emit_types.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx) | **S5b**/S5c/**S5d** |
 | Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`emit_module.lx`](../../loxia_core/c_backend/emit_module.lx), [`emit_builtins.lx`](../../loxia_core/c_backend/emit_builtins.lx) | **S6** |
+| Host/std calls (`io`, `fs`, `term`, `time`, `os`, `process`, `args`, `digest`): direct `lox_*` symbol with the THIR signature, `R1005` at the paren after evaluating the arguments, `(line, column)` for `site: true` primitives and the sandbox denial as the tree's `R1000` | [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) | **S7b** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit_classes.lx`](../../loxia_core/c_backend/emit_classes.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx) | **S6b** |
 | Exception control flow (`TTry`/`TRaise`: heap `LoxTryFrame`, `_setjmp` on the buffer, pop before dispatch/finally, handler descriptor match, typed binding with `RuntimeError` materialization for panics, `finally` inline on every exit, `raise;` through the handler stack, catchable `R1000–R1016`, `volatile` locals/parameters across the `longjmp`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S6c** |
@@ -357,6 +358,40 @@ to compile.
   keys with the bracket/key site; `R1009` on `val` assignment/redeclaration; `R1012` on
   mutation during iteration; `R1011` on a failed `as`; `R1003`/`R1001`/`R1005`/`R1015` on
   the function paths (undefined forward reference, uninitialized call, arity, stack).
+- **Host/std calls:** `TCall(TGet(BUILTIN io/fs/term/time/os/process/digest, m))` and the
+  `core` `args()` emit the direct `lox_*` symbol of the single primitive table
+  (`loxia_core/execution/primitives.py`), with the parameters and the return type taken
+  from the THIR (`callee.ty`/`node.ty`, I4), never re-inferred. The name→symbol, the
+  `site: true` set and the sandbox denial set live in `emit_host.lx` and
+  `tests/test_c_backend.py` polices every entry against the table, so a new primitive
+  cannot silently become a made-up symbol. Argument order is the tree's: every argument
+  is evaluated, then arity panics `R1005` at the call paren; `site: true` primitives
+  append `(line, column)`, always the closing paren (the tree's `expr.paren`). `Nil`
+  results are statements; `Bool` compares the C `int32_t` with zero; pointer kinds
+  (`String`/`Bytes`/`List`/`Tuple`/optional) are a cast from `void *`, so `nil` stays
+  `NULL`. `io.readFile`/`readAll`/`readLine`/`readUtf8`, `fs.*`, `term.*`, `time.*`,
+  `os.exit`/`getenv`, `process.*`, `args()` and `digest.sha256`/`sha256Bytes` are
+  covered; `regex_engine.*` stays `E4001` (S7d). A host failure inside `try` is a
+  catchable `RuntimeError` at the same site (the kernel panics through the same
+  `lox_panic`/`longjmp` path). The reads validate strict UTF-8 like the tree where the
+  failure has a site: `io.readFile` returns `nil` for invalid bytes or a directory (a
+  directory is an error, not an empty file) and `io.readUtf8`/`fs.read` panic `R1000` at
+  the paren with the tree's message. `io.readLine`/`io.readAll` still return the raw
+  bytes on invalid UTF-8 (the tree panics at the paren); fixing it needs `site: true` in
+  the table, which moves the emitted `.c` of the cases that include `std/io.lx` — declared
+  gap [#500](https://github.com/loxia-lang/loxia/issues/500). `os.exit` exits immediately and does not run an active
+  `finally`, matching the frozen lowering and the THIR evaluator; the tree unwinds
+  `SystemExit`, so this is the declared native-engine gap
+  ([#499](https://github.com/loxia-lang/loxia/issues/499)), not a C-emitter divergence. `--sandbox` (build profile, ADR-0128 §6) lowers a denied
+  capability to `lox_panic` at the paren with the tree's message and `R1000`; the
+  `build --emit=c --sandbox` path forwards the profile to the compiler.
+- **Runtime units:** the base units (`core`, `objects`, `strings`, `containers`,
+  `numeric`, `kernel`, `term`, `proc`, `digest`, `bytes`) are **always** compiled and
+  linked — the host emitter does not select units per capability. Only `regex.c` is
+  conditional (`regex_engine.*`, ADR-0126/ADR-0131) and it is built from the native crate.
+  The harness and `build --emit=exe` share `runtime_sources(regex=False)`/`RUNTIME_NAMES`;
+  the cache key hashes every unit and header, so this decision needs no capacity→unit map
+  (ADR-0171 amendment, S7b).
 - **`and`/`or` with a never-falsy left:** an `Int`/`Float`/`String`/`Bytes`/container
   operand is always true, so `and` always returns the right side and the checker types
   the node as the right side; the emitter evaluates the left for its effects and returns
@@ -426,8 +461,8 @@ to compile.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
   classes and a generic class as a value (S5e);
   dynamic arithmetic on `Any`
-  (`lox_any_*`), List/Map method values, defaults in non-`init` methods, host/std
-  (S7); generic functions that capture, generic lambdas used as values, and generic calls
+  (`lox_any_*`), List/Map method values, defaults in non-`init` methods,
+  `regex_engine.*` (S7d); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
   `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes);
   class-object unions and mixed nominal+scalar/container unions. Local class inheritance
@@ -495,12 +530,10 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
-| `native_edges.lx` | now the first refusal is host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7); the `try` around it emits |
+| `regex_engine.*` (no corpus case; `std_regex/*` use the native module) | the regex engine is S7d; it is a native-only capability with its own crate, not a host primitive |
 | `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner [#498](https://github.com/loxia-lang/loxia/issues/498)) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
-| `std/property.lx` via `std_property.lx`, `std_contracts_property.lx` | now the first refusal is `substr` (`std/strings.lx:38`, S7a); the `fn`-typed field call (`this.generate(random)`, 27:12) emits since S7c |
-| `std_contracts_pilot.lx` | now the first refusal is `fromCodePoint` (`std/convert.lx:99`, S7a); same `fn` field call emits |
-| `list_typed_storage.lx`, `class_field_typed_list.lx`, `kernel_*`, the other `std_*` (incl. `std_hash*`) | `join`/`substr`/`fromCodePoint`/`digest.*`/host/std primitives (S7) |
+| `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
@@ -508,25 +541,41 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 S7c closes `bytes_method_value.lx`, `native_module_value.lx` and `std_collections.lx` in
 the C emitter (the harness counts them as emitted and identical to the tree), and adds the
-focused `callable_field.lx` to `LEVELS`. The first two stay in the corpus `PENDING` only
+focused `callable_field.lx` to `LEVELS`. S7b closes the host/std cases: `kernel_io.lx`, `native_edges.lx`, `std_hash*`,
+`std_framing.lx`, `digest_local_shadow.lx`, `property_failure_trace.lx`, `std_test*`,
+the `std_property`/`std_contracts*` wrappers and `std_test_any.lx` are identical in the
+three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`/
+`std_timex*` had already emitted at S7c.)
+`bytes_method_value.lx` and `native_module_value.lx` stay in the corpus `PENDING` only
 because `run` still compiles with the frozen Python backend, which refuses a native module
 value and a value-method closure; promotion to `LEVELS` follows the G3 switch, not this
-slice (the harness already polices their three channels). `std_property.lx`,
-`std_contracts_property.lx` and `std_contracts_pilot.lx` remain blocked by S7a
-(`substr`/`fromCodePoint`), not by the `fn` field call anymore.
+slice (the harness already polices their three channels). `std_property`/
+`std_contracts*` are no longer blocked: S7a merged (`substr`/`join`/`fromCodePoint`) and
+S7b removes the host/std refusal, so the harness records them as emitted and identical.
 
 ## Progress and verification
 
-Measured on 2026-12-10 (`make c-measure SLICE=S7-485`, ledger S7-485; the S6 entry is
+Measured on 2026-12-11 (`make c-measure SLICE=S7b`; the S7a/S7c/S7-485/S6 entries are
 kept as history):
 
 | Cases | Count |
 | --- | --- |
-| total | 439 |
-| identical (three channels) | 388 = **275 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
-| refusals (`E4001`) | 51 |
+| total | 442 |
+| identical (three channels) | 425 = **312 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
+| refusals (`E4001`) | 17 |
 | divergences | 0 |
 | constructs | 31/31 |
+
+S7b added `host_io.lx` and unblocked the 14 cases whose first `E4001` was host/std —
+digest_local_shadow, kernel_io, native_edges, property_failure_trace,
+std_contracts_pilot, std_contracts_property, std_framing, std_hash, std_hash_bytes,
+std_hash_sha256, std_property, std_test, std_test_any and std_test_hooks — so
+`cases_emitted` goes 297 → 312, refusals 31 → 17 and the total 441 → 442. (`std_cli`,
+`std_timex` and `std_timex_invalid` already emitted since S7c, after S7a removed the
+`substr`/`fromCodePoint` refusal.) The 17
+declared refusals are 11 `LEVELS` (the six `errors/any_slot_*` of #388/#403/#413,
+`std_iter`/`user_iterator` of #462 and the three `std_regex/*` of S7d) plus 6 `PENDING`;
+the 113 front-end are the strict-check rejections.
 
 The S6 ledger recorded 379 = 275 + 104 and 60 refusals. Nine of those 60 are
 `tests/cases/errors/*` that the strict checker rejects and that `build --emit=c` refuses
@@ -541,11 +590,11 @@ native module as a value (`val d = digest`, 1:9, owner S7) and records 31/31; th
 hash is unchanged (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`), so
 the 275 emitted cases are the same as S6c and the digest manifest stays byte-identical.
 
-The emitter coverage is the **275 emitted** cases: **271 of the 314 differential cases
-(86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`275/439 = 62.6%` of the whole corpus). The 2 compile-error cases are the mirror of the
-S7-485 finding: `list_push_arity`/`range_arity` are lowerable arity errors that the emitter
-*can* represent, and their binary matches the tree at runtime; they stay counted as emitted
+The emitter coverage is the **312 emitted** cases: **306 of the 317 differential cases
+(96.5%)** plus 4 `PENDING` and 2 compile-error cases (`312/442 = 70.6%` of the whole
+corpus). The 2 compile-error cases are the mirror of the S7-485 finding:
+`list_push_arity`/`range_arity` are lowerable arity errors that the emitter *can*
+represent, and their binary matches the tree at runtime; they stay counted as emitted
 coverage (dropping them would trip the ledger's emitted monotonicity). S6c added 33 cases: the 26 whose first `E4001`
 was a `try`/`raise` (`exception_*`, `try_*`, `stack_*`, `entry_main_try`, `bytes_errors`,
 `char_code_at_bounds`, `break_finally`, `break_continue`, `finally_nested_fn`,

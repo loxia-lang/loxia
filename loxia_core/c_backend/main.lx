@@ -2,7 +2,8 @@
 # F4 compiler (ADR-0171): reads a THIR v1 payload and emits C11 text for `$CC`.
 #
 # This file is the compiler's entry point. It has no source parser: `args()` is
-# `[--diagnostics FORMAT] [--diagnostics-file PATH] [--debug] --out PATH PAYLOAD`, the
+# `[--diagnostics FORMAT] [--diagnostics-file PATH] [--debug] [--sandbox]
+# --out PATH PAYLOAD`, the
 # notes of the THIR eval (ADR-0157) applied to the compiler. Stdout/stderr belong to the
 # compiler diagnostics, never to the payload; the C text is written to `--out` only, and
 # only after the whole module emitted (a refusal leaves no partial file).
@@ -33,6 +34,7 @@ fn start() -> Nil {
   var diagnosticsFile = ""
   var outPath = ""
   var debug = false
+  var sandbox = false
   var index = 0
   var parsing = true
   # Internal flags come before the payload and are not program args.
@@ -49,6 +51,9 @@ fn start() -> Nil {
       index = index + 2
     } elif argument == "--debug" {
       debug = true
+      index = index + 1
+    } elif argument == "--sandbox" {
+      sandbox = true
       index = index + 1
     } else {
       parsing = false
@@ -97,7 +102,7 @@ fn start() -> Nil {
     )
     return
   }
-  val cText = emitModule(expandTypeAliases(root), debug, diagnostics)
+  val cText = emitModule(expandTypeAliases(root), debug, sandbox, diagnostics)
   val written = match fs.writeText(outPath, cText) {
     Result.Ok(_value) => true
     Result.Err(_error) => false

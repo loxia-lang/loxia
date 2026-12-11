@@ -303,7 +303,10 @@ def _add_sandbox(container: argparse._ActionsContainer) -> None:
     container.add_argument(
         "--sandbox",
         action="store_true",
-        help="nega fs/process ambientais ao programa (tree-walk e --engine=thir)",
+        help=(
+            "nega fs/process/term ambientais ao programa (perfil de build no nativo; "
+            "argv no tree-walk e no --engine=thir)"
+        ),
     )
 
 
@@ -710,6 +713,7 @@ def _build_subcommand_parser(command: str) -> argparse.ArgumentParser:
         _add_diagnostics_options(groups.diagnostics)
         _add_module_options(groups.modules)
         _add_build_options(groups.build, default_emit=True)
+        _add_sandbox(groups.build)
         _add_dependency_options(groups.modules)
         parser.add_argument("script", help="script Loxia")
     elif command == "ast":
@@ -1088,6 +1092,8 @@ def _validate(
             parser.error("build does not support --stdin yet")
         if args.max_heap is not None and args.emit != "exe":
             parser.error("--max-heap requires --emit=exe")
+        if args.sandbox and args.emit == "thir":
+            parser.error("--sandbox requires a lowered emit (ll, obj, exe or c)")
 
 
 def _validate_legacy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:

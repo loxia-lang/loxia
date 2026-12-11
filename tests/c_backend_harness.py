@@ -14,6 +14,7 @@ fora de `make check`/`make test`.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -270,7 +271,13 @@ class Toolchain:
             raise RuntimeError(f"generated C failed to link:\n{result.stderr}")
         return binary
 
-    def run(self, binary: Path) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, binary: Path, *, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        child_env = None
+        if env is not None:
+            child_env = dict(os.environ)
+            child_env.update(env)
         return subprocess.run(
             [str(binary)],
             capture_output=True,
@@ -278,6 +285,7 @@ class Toolchain:
             cwd=ROOT,
             timeout=120,
             check=False,
+            env=child_env,
         )
 
 

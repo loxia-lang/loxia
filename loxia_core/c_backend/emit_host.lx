@@ -1,0 +1,256 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Host/std primitives (S7b): `io`, `fs`, `term`, `time`, `os`, `process`, `args`
+# and `digest`.
+#
+# The THIR publishes the call signature (`callee.ty`) and the checker the return type;
+# the C symbol, the `site` pair and the sandbox denial come from the single primitive
+# table (`loxia_core/execution/primitives.py`, ADR-0071). This module mirrors that
+# table and `tests/test_c_backend.py` polices every entry against it, so a new
+# primitive cannot silently become a made-up `lox_*` symbol. A name outside the table
+# is `E4001` at the call site, never "roughly right" C.
+#
+# Argument order is the tree's: evaluate every argument, then check arity (`R1005` at
+# the paren), then the sandbox profile. The panic site is the call paren, as in the
+# frozen lowering and the tree-walk.
+from c_type import nilType
+from payload import nodeList, parenSite
+from emit_state import CValue, EmitState
+from emit_support import emitLine, newTemp, refuse
+from emit_types import requireType
+from emit_coerce import poisonAt
+from emit import builtinArguments, builtinSignature
+
+# `lox_*` symbol of a host/std primitive; "" when the name is not in the kernel table.
+# The only namespace that is not the prefix is `process` -> `lox_proc_*`; `args` is the
+# bare `core` primitive and has its own symbol.
+fn hostSymbol(name: String) -> String {
+  if name == "args" {
+    return "lox_args"
+  }
+  if name == "io.readFile" {
+    return "lox_io_read_file"
+  }
+  if name == "io.readAll" {
+    return "lox_io_read_all"
+  }
+  if name == "io.write" {
+    return "lox_io_write"
+  }
+  if name == "io.writeErr" {
+    return "lox_io_write_err"
+  }
+  if name == "io.writeFile" {
+    return "lox_io_write_file"
+  }
+  if name == "io.readLine" {
+    return "lox_io_read_line"
+  }
+  if name == "io.readUtf8" {
+    return "lox_io_read_utf8"
+  }
+  if name == "io.flush" {
+    return "lox_io_flush"
+  }
+  if name == "fs.exists" {
+    return "lox_fs_exists"
+  }
+  if name == "fs.listDir" {
+    return "lox_fs_list_dir"
+  }
+  if name == "fs.open" {
+    return "lox_fs_open"
+  }
+  if name == "fs.read" {
+    return "lox_fs_read"
+  }
+  if name == "fs.readBytes" {
+    return "lox_fs_read_bytes"
+  }
+  if name == "fs.write" {
+    return "lox_fs_write"
+  }
+  if name == "fs.close" {
+    return "lox_fs_close"
+  }
+  if name == "fs.rename" {
+    return "lox_fs_rename"
+  }
+  if name == "fs.remove" {
+    return "lox_fs_remove"
+  }
+  if name == "fs.mkdir" {
+    return "lox_fs_mkdir"
+  }
+  if name == "fs.stat" {
+    return "lox_fs_stat"
+  }
+  if name == "os.exit" {
+    return "lox_os_exit"
+  }
+  if name == "os.getenv" {
+    return "lox_os_getenv"
+  }
+  if name == "process.spawn" {
+    return "lox_proc_spawn"
+  }
+  if name == "process.stdin" {
+    return "lox_proc_stdin"
+  }
+  if name == "process.stdout" {
+    return "lox_proc_stdout"
+  }
+  if name == "process.stderr" {
+    return "lox_proc_stderr"
+  }
+  if name == "process.wait" {
+    return "lox_proc_wait"
+  }
+  if name == "process.kill" {
+    return "lox_proc_kill"
+  }
+  if name == "process.close" {
+    return "lox_proc_close"
+  }
+  if name == "process.read" {
+    return "lox_proc_read"
+  }
+  if name == "process.write" {
+    return "lox_proc_write"
+  }
+  if name == "process.poll" {
+    return "lox_proc_poll"
+  }
+  if name == "term.size" {
+    return "lox_term_size"
+  }
+  if name == "term.raw" {
+    return "lox_term_raw"
+  }
+  if name == "term.read" {
+    return "lox_term_read"
+  }
+  if name == "time.now" {
+    return "lox_time_now"
+  }
+  if name == "time.sleep" {
+    return "lox_time_sleep"
+  }
+  if name == "digest.sha256" {
+    return "lox_digest_sha256"
+  }
+  if name == "digest.sha256Bytes" {
+    return "lox_digest_sha256_bytes"
+  }
+  return ""
+}
+
+# `site: true` in the primitive table: the C symbol receives `(line, column)` at the end
+# so a panic points at the call paren, exactly like the tree-walk's `LoxRuntimeError`.
+fn hostTakesSite(name: String) -> Bool {
+  return name == "io.readUtf8" or
+    name == "fs.open" or
+    name == "fs.read" or
+    name == "fs.readBytes" or
+    name == "fs.write" or
+    name == "fs.close" or
+    name == "fs.rename" or
+    name == "fs.remove" or
+    name == "fs.mkdir" or
+    name == "fs.stat" or
+    name == "os.exit" or
+    name == "process.stdin" or
+    name == "process.stdout" or
+    name == "process.stderr" or
+    name == "process.wait" or
+    name == "process.kill" or
+    name == "process.close" or
+    name == "process.read" or
+    name == "process.write" or
+    name == "process.poll" or
+    name == "term.raw" or
+    name == "term.read" or
+    name == "time.sleep"
+}
+
+# `is_sandbox_denied` of the primitive table (ADR-0112/ADR-0128 §6): the ambient
+# filesystem, process and terminal capabilities. `io.write*`, `os.*`, `time.*` and
+# `digest.*` stay allowed; the whole list is policed by the table test.
+fn hostSandboxDenied(name: String) -> Bool {
+  return name == "io.readFile" or
+    name == "io.writeFile" or
+    name == "fs.exists" or
+    name == "fs.listDir" or
+    name == "fs.open" or
+    name == "fs.read" or
+    name == "fs.write" or
+    name == "fs.close" or
+    name == "fs.readBytes" or
+    name == "fs.rename" or
+    name == "fs.remove" or
+    name == "fs.mkdir" or
+    name == "fs.stat" or
+    name == "process.spawn" or
+    name == "process.stdin" or
+    name == "process.stdout" or
+    name == "process.stderr" or
+    name == "process.wait" or
+    name == "process.kill" or
+    name == "process.close" or
+    name == "process.read" or
+    name == "process.write" or
+    name == "process.poll" or
+    name == "term.size" or
+    name == "term.raw" or
+    name == "term.read"
+}
+
+# Emits the direct `lox_*` call with the THIR signature. The result keeps the THIR
+# return type: `Nil` is a statement, `Bool` compares the C `int32_t` with zero and a
+# pointer kind (String/Bytes/List/Tuple/optional) is a cast from `void *`.
+fn emitHostCall(name: String, node: Any, state: EmitState) -> CValue {
+  val symbol = hostSymbol(name)
+  val resultType = requireType(state, node)
+  if len(symbol) == 0 {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val params = builtinSignature(state, node)
+  val values = builtinArguments(state, node, nodeList(node, "arguments"), params)
+  if len(values) != len(params) {
+    return CValue(resultType, resultType.zero, false)
+  }
+  if state.sandbox and hostSandboxDenied(name) {
+    # The frozen lowering lowers the denial to `lox_panic` at the paren (same message,
+    # same site, catchable in `try`), so the binary matches tree and THIR.
+    poisonAt(state, parenSite(node), "R1000", "${name}() is not available in sandbox mode.")
+    return CValue(resultType, resultType.zero, false)
+  }
+  val site = parenSite(node)
+  var call = "${symbol}("
+  var first = true
+  for value in values {
+    if not first {
+      call = call + ", "
+    }
+    call = call + value.text
+    first = false
+  }
+  if hostTakesSite(name) {
+    if not first {
+      call = call + ", "
+    }
+    call = call + "${site.line}, ${site.column}"
+  }
+  call = call + ")"
+  if resultType.isNil {
+    emitLine(state, "${call};")
+    return CValue(nilType(), "0", false)
+  }
+  val value = newTemp(state, resultType)
+  if resultType.kind == "bool" {
+    emitLine(state, "${value} = ${call} != 0;")
+  } else {
+    emitLine(state, "${value} = (${resultType.cName})${call};")
+  }
+  return CValue(resultType, value, false)
+}

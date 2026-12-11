@@ -24,6 +24,7 @@ from emit_enums import emitEnumDecl, emitEnumNew, emitEnumVariantGet, emitVarian
 from emit_exceptions import bindHandlerException, classScopesUpto, handlerLayout, isSyntheticException, popCleanup, pushCleanup
 from emit_functions import arityMessage, buildRestList, callArgumentsText, callTypeText, captureTypes, copySpreadList, createFunction, declMutable, declVariadicElement, emitClosure, functionDeclParamTypes, functionParamTypes, functionSlot, hasVariadicParam, minArity, setCallSite
 from emit_generics import checkGenericBudget, genericClassSubst, genericKey, genericSubst, instantiateMetadata, mangleInstance, mergeTypeSubst, typeParamNames
+from emit_host import emitHostCall
 from emit_interfaces import effectiveInterfaces, emitInterfaceDecl, interfaceLayout, interfaceMethod
 from emit_statements import declareSlot, emitDestructurePattern, emitVar, reuseSlot, varSlot
 
@@ -3274,8 +3275,9 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
       if namespace == "math" {
         return emitMathCall(method, node, state)
       }
-      refuse(state.diagnostics, node)
-      return CValue(nilType(), "0", false)
+      # Host/std: chamada direta ao símbolo `lox_*` com a assinatura do THIR (S7b).
+      # Um nome fora da tabela de primitivas recusa com `E4001` no site.
+      return emitHostCall("${namespace}.${method}", node, state)
     }
   }
   val receiver = emitExpr(receiverNode, state)
@@ -3626,13 +3628,40 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
     return emitStr(node, arguments, state)
   }
   if name == "repr" {
-    # S4a cobre `repr` de Bytes (mesma forma de `str`); `repr` de String/instância
-    # continua fora do subset até S5.
+    # `repr` = `str`, exceto String (citada). `Any`/união passa por
+    # `lox_repr_from_any` (a tag decide, inclusive `nil` e String citada), e
+    # `String?` cita o presente e devolve `nil` no ausente — o mesmo contrato do
+    # lowering congelado (`lower_strings._repr`). S7b unbloqueou `std_test_any.lx`,
+    # que expôs a ausência do caso `Any` (o tree citava a String, o C não).
     if len(arguments) != 1 {
+      for argument in arguments {
+        val value = emitExpr(argument, state)
+        if not value.isVoid {
+          emitLine(state, "(void)(${value.text});")
+        }
+      }
       arityPanic(state, node, 1, len(arguments))
       return CValue(stringType(), "NULL", false)
     }
     val value = emitExpr(arguments[0], state)
+    if value.ty.isAny {
+      val name = newTemp(state, stringType())
+      emitLine(
+        state,
+        "${name} = (LoxStr *)lox_repr_from_any((${value.text}).tag, (${value.text}).payload);",
+      )
+      return CValue(stringType(), name, false)
+    }
+    if value.ty.optional and value.ty.kind == "string" {
+      val pointer = newTemp(state, value.ty)
+      val name = newTemp(state, stringType())
+      emitLine(state, "${pointer} = ${value.text};")
+      emitLine(
+        state,
+        "${name} = (${pointer} == NULL ? lox_str_nil() : (LoxStr *)lox_str_quote(${pointer}));",
+      )
+      return CValue(stringType(), name, false)
+    }
     if value.ty.kind == "string" {
       val name = newTemp(state, stringType())
       emitLine(state, "${name} = (LoxStr *)lox_str_quote(${value.text});")
@@ -3734,8 +3763,9 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
     )
     return CValue(resultType, value, false)
   }
-  refuse(state.diagnostics, node)
-  return CValue(nilType(), "0", false)
+  # `args()` é a primitiva `core` de host; o resto do namespace de host/std é
+  # despachado por `emitGetCall`. Um nome fora da tabela recusa com `E4001` no site.
+  return emitHostCall(name, node, state)
 }
 
 # `range(start, end, step)` é o builtin nativo; `a..b` é `TRange` e não passa aqui.

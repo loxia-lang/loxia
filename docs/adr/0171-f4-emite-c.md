@@ -850,6 +850,75 @@ exatamente o que esta decisão preserva.
      — S7a, não esta fatia. Sem sintaxe nova, sem THIR v2; a emenda de ABI é só a tag 14
      (runtime-only, sem struct/`LoxValue` novo e sem espelho em `lower_model.py`).
 
+- **2026-12-11 — S7b: host/std direto no C e unidades de runtime (#490).** A S7b
+  ([#490](https://github.com/loxia-lang/loxia/issues/490)) emite as chamadas de host/std
+  que o corpus e o `std/` já usam (`io`, `fs`, `term`, `time`, `os`, `process`, `args()` e
+  `digest`), sem sintaxe nova, sem THIR v2 e sem ABI nova. Decisões:
+  1. **Chamada direta com a assinatura do THIR.** `TCall(TGet(BUILTIN ns, m))` e o `core`
+     `args()` viram o símbolo `lox_*` da tabela única de
+     [`primitives.py`](../../loxia_core/execution/primitives.py), com parâmetros e retorno
+     do `callee.ty`/`node.ty` publicados pelo checker (I4). O mapeamento nome→símbolo, o
+     conjunto `site: true` e o conjunto negado pelo sandbox moram em
+     [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) e
+     [`tests/test_c_backend.py`](../../tests/test_c_backend.py) confere cada primitiva do
+     kernel contra a tabela (símbolo e par `(line, column)`); um nome fora da tabela é
+     `E4001` no site — nunca um `lox_*` inventado. `regex_engine.*` fica para a S7d.
+  2. **Ordem do tree e site do parêntese.** Os argumentos são avaliados na ordem do
+     fonte **antes** do `R1005` de aridade (o tree avalia a lista e só então chama), e as
+     primitivas `site: true` recebem `(line, column)` do **parêntese de fechamento**
+     (`expr.paren`), o mesmo ponto do `LoxRuntimeError`/`lox_panic`. Uma falha de host
+     dentro de `try` atravessa o `longjmp` e é `RuntimeError` no mesmo site; só `0` bytes
+     é EOF e `ENOENT`/`EISDIR`/`EACCES` mantêm a mensagem estável do kernel.
+  3. **Retorno do THIR, sem representação nova.** `Nil` é statement; `Bool` compara o
+     `int32_t` do kernel com zero; `String`/`Bytes`/`List`/`Tuple`/opcionais são o ponteiro
+     com o cast do `CType` (nil = `NULL`), então `io.readFile`/`fs.listDir`/`fs.stat`/
+     `term.size` não precisam de struct. O `repr` de `Any` passa a usar o
+     `lox_repr_from_any` que o lowering congelado já usava: a S7b desbloqueou
+     `std_test_any.lx` e a ausência do caso `Any` citava a String sem aspas (divergência
+     I1 de emissor, corrigida nesta fatia). Valores devolvidos pelo host são alocados no
+     heap coletado pelo próprio kernel, como antes.
+  4. **Sandbox é perfil de build, também no `--emit=c`.** O compilador aceita `--sandbox`
+     e baixa cada capacidade negada (`io.readFile`/`io.writeFile`, `fs.*`, `process.*`,
+     `term.*`) para `lox_panic` no parêntese com `R1000` e a mensagem do tree
+     (`<nome>() is not available in sandbox mode.`), capturável em `try`; o perfil entra
+     pelo novo `build --sandbox` (e pelo caminho legado) e é encaminhado ao compilador e ao
+     `Loxia.build`. Nenhum host silencioso: sob o perfil, a chamada emitida recusa em
+     runtime exatamente como o tree/THIR. `os.exit` sai imediatamente (como o lowering
+     congelado e o avaliador THIR) e **não** roda os `finally` ativos, enquanto o tree
+     desenrola o `SystemExit`; é a lacuna declarada da engine nativa, aberta na
+     [#499](https://github.com/loxia-lang/loxia/issues/499) e fora do protocolo desta fatia
+     (o C emitido não tem "exit pendente" através dos frames de `try`). As leituras de
+     host validam UTF-8 estrito como o tree onde o panic/saída tem site: `io.readFile`
+     devolve `nil` para bytes inválidos ou diretório (um diretório é erro, não arquivo
+     vazio), e `io.readUtf8`/`fs.read` fazem `R1000` no parêntese. `io.readLine`/
+     `io.readAll` continuam sem validar (o tree faz `R1000` no parêntese); corrigir exige
+     `site: true` na tabela, o que muda o `.c` emitido dos casos com `std/io.lx` — é a
+     lacuna declarada na [#500](https://github.com/loxia-lang/loxia/issues/500), com
+     fatia/medição própria.
+  5. **Unidades de runtime: só `regex.c` é condicional.** O “link por uso” do texto da
+     [#484](https://github.com/loxia-lang/loxia/issues/484) não vira mapa capacidade→unidade:
+     as unidades base (`core`, `objects`, `strings`, `containers`, `numeric`, `kernel`,
+     `term`, `proc`, `digest`, `bytes`) entram sempre, no harness (`runtime_sources(regex=False)`) e no
+     `build --emit=exe`; `regex.c` continua a única unidade condicional
+     (ADR-0126/ADR-0131) e o C gerado já inclui `kernel_gen.h` com as declarações. A
+     chave do cache de runtime hasheia todas as unidades e headers, então a decisão não
+     deixa “por uso” sem dono nem muda o cache.
+  6. **Medição e testes.** `make c-harness` (gcc e clang), `make test-backend`,
+     `make check-fast`, `CC=/bin/false` e o teste de tabela (símbolo, site e sandbox de
+     cada primitiva do kernel contra `primitives.py`) ficam verdes; `host_io.lx` é o caso
+     focado e entra em `k0`. A passada única do corpus (`SLICE=S7b`, commit `ba7be3d`)
+     registra **425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31,
+     0 divergências**: os 14 casos cujo primeiro `E4001` era host/std passam a emitir
+     (digest_local_shadow, kernel_io, native_edges, property_failure_trace,
+     std_contracts_pilot, std_contracts_property, std_framing, std_hash,
+     std_hash_bytes, std_hash_sha256, std_property, std_test, std_test_any and
+     std_test_hooks) e `host_io.lx` entra no total. (`std_cli`/`std_timex*` já emitiam
+     desde a S7c; a lista acima é o diff de digests de `dev` para a S7b.) Cobertura
+     monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
+     digest cobre os 312 emitidos; a correção de `io.readFile` vinda do converge é
+     runtime-only e não muda o `.c` emitido (o manifesto foi reemitido e comparado:
+     0/312 digests alterados), então a medição continua sendo a evidência da fatia.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

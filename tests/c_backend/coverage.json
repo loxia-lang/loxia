@@ -574,6 +574,22 @@
       "constructs_total": 31,
       "corpus_hash": "c039dbf87a86b3907b54a8b039f650992e5f5f23e4eaa654b9f3c4f674e51e3c",
       "notes": "S7c medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 113 casos de front-end que falham antes do compilador. Os casos que continuam fora do subset estão declarados na tabela de bloqueados, não contados como recusa acidental."
+    },
+    {
+      "date": "2026-12-11",
+      "slice": "S7b",
+      "measured": true,
+      "commit": "ba7be3d",
+      "cases_total": 442,
+      "cases_identical": 425,
+      "cases_emitted": 312,
+      "front_end": 113,
+      "refusals": 17,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "fb3be0b7c5603565b28786c3116e8b5dd949794c4c39b7aba22b553e8acce5c5",
+      "notes": "S7b medido: chamadas de host/std diretas no C (`emit_host.lx`) para `io` (readFile/readAll/readLine/readUtf8/write/writeErr/writeFile/flush), `fs` (exists, listDir, open/read/readBytes/write/close com `MAX_FS_HANDLES`, rename/remove/mkdir/stat), `term` (size/raw/read), `time` (now/sleep), `os` (exit 0..255 com flush, getenv), `process` (spawn, streams, wait, kill, close, read, write, poll), `args()` e `digest` (sha256/sha256Bytes). O símbolo `lox_*`, o conjunto `site: true` e o conjunto negado pelo sandbox espelham a tabela única (`primitives.py`) e o teste de tabela confere toda primitiva do kernel contra ela; a aridade é `R1005` no parêntese depois de avaliar os argumentos (ordem do tree) e as primitivas de site recebem o par do parêntese de fechamento. Erro de host dentro de `try` é `RuntimeError` no mesmo site, atravessando o `longjmp`; só 0 bytes é EOF. `build --sandbox` baixa as capacidades ambient para o mesmo `R1000` do tree/THIR. `kernel_io`, `native_edges`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing`, `digest_local_shadow` e os wrappers `std_property`/`std_contracts*` passam a emitir idênticos; `std_test_any` expôs o `repr(Any)` sem aspas (corrigido com `lox_repr_from_any`, o mesmo helper do lowering congelado). As unidades base entram sempre (`runtime_sources(regex=False)`); só `regex.c` é condicional (S7d), sem mapa capacidade→unidade. Medição: 425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 113 casos de front-end que falham antes do compilador."
     }
   ]
 }
