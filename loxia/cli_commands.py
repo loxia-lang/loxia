@@ -745,6 +745,10 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             engine_args.extend(("--diagnostics", "short"))
         if getattr(args, "debug", False):
             engine_args.append("--debug")
+        if getattr(args, "sandbox", False):
+            # Perfil `--sandbox` (ADR-0128 §6): o compilador C baixa a capacidade
+            # ambiental para `lox_panic` no parêntese, como o lowering congelado.
+            engine_args.append("--sandbox")
         handle, name = tempfile.mkstemp(prefix="lox-c-backend-", suffix=".c")
         os.close(handle)
         c_path = Path(name)
@@ -1328,6 +1332,7 @@ def run_build(lox: Loxia, args: argparse.Namespace) -> None:
         output=destination,
         stem=Path(args.script).stem,
         max_heap=args.max_heap,
+        sandbox=getattr(args, "sandbox", False),
     )
     sys.exit(0 if ok else 65)
 

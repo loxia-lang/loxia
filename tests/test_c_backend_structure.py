@@ -34,6 +34,7 @@ CYCLE = frozenset(
         "emit_enums",
         "emit_exceptions",
         "emit_functions",
+        "emit_host",
         "emit_interfaces",
         "emit_statements",
     }
@@ -55,6 +56,7 @@ MODULES = frozenset(
         "emit_exceptions",
         "emit_functions",
         "emit_generics",
+        "emit_host",
         "emit_interfaces",
         "emit_module",
         "emit_ops",

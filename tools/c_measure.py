@@ -365,6 +365,33 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "que falham antes do compilador. Funções/closures, `match`, genéricos/variádicos e "
             "`#388` continuam bloqueados nas fatias seguintes."
         )
+    if slice_name == "S7b":
+        return (
+            "S7b medido: chamadas de host/std diretas no C (`emit_host.lx`) para `io` "
+            "(readFile/readAll/readLine/readUtf8/write/writeErr/writeFile/flush), `fs` "
+            "(exists, listDir, open/read/readBytes/write/close com `MAX_FS_HANDLES`, "
+            "rename/remove/mkdir/stat), `term` (size/raw/read), `time` (now/sleep), `os` "
+            "(exit 0..255 com flush, getenv), `process` (spawn, streams, wait, kill, "
+            "close, read, write, poll), `args()` e `digest` (sha256/sha256Bytes). O "
+            "símbolo `lox_*`, o conjunto `site: true` e o conjunto negado pelo sandbox "
+            "espelham a tabela única (`primitives.py`) e o teste de tabela confere toda "
+            "primitiva do kernel contra ela; a aridade é `R1005` no parêntese depois de "
+            "avaliar os argumentos (ordem do tree) e as primitivas de site recebem o par "
+            "do parêntese de fechamento. Erro de host dentro de `try` é `RuntimeError` "
+            "no mesmo site, atravessando o `longjmp`; só 0 bytes é EOF. `build --sandbox` "
+            "baixa as capacidades ambient para o mesmo `R1000` do tree/THIR. `kernel_io`, "
+            "`native_edges`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing`, "
+            "`digest_local_shadow` e os wrappers `std_property`/`std_contracts*` passam a "
+            "emitir idênticos; `std_test_any` expôs o `repr(Any)` sem aspas (corrigido "
+            "com `lox_repr_from_any`, o mesmo helper do lowering congelado). As unidades "
+            "base entram sempre (`runtime_sources(regex=False)`); só `regex.c` é "
+            "condicional (S7d), sem mapa capacidade→unidade. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     return (
         f"{slice_name} medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao "
         "oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "

@@ -1,0 +1,17 @@
+# S7b: host/std observável (io, fs, digest, os, args) sem endereço, PID ou timestamp.
+print(io.readFile("tests/cases/host_io.lx") != nil)
+print(io.readFile("tests/cases/nao_existe.txt"))
+print(fs.exists("tests/cases/host_io.lx"))
+print((fs.listDir("tests/cases/bytes") ?? ["ausente"])[0])
+print(digest.sha256("abc"))
+print(os.getenv("LOXIA_NAO_EXISTE"))
+print(len(args()))
+io.write("")
+io.flush()
+# expect: true
+# expect: nil
+# expect: true
+# expect: bytes_any.lx
+# expect: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+# expect: nil
+# expect: 0

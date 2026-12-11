@@ -551,7 +551,9 @@ front-end diagnostics; runtime diagnostics are not colored in any engine — the
 the oracle for I1. `--sandbox` is a build profile in the native engine (the binary is
 compiled with the denied primitives replaced by the same `R1000`, and `sandbox=1` enters the
 cache key) and an argv profile in the THIR evaluator (it applies the profile before the
-primitive); the denial message and exit are the same as the tree-walk's. `--stdin` builds a
+primitive); the denial message and exit are the same as the tree-walk's. `build --sandbox`
+applies the same profile to `--emit=ll/obj/exe` and to the C artifact of `--emit=c`, whose
+lowered `lox_panic` points at the call paren (S7b). `--stdin` builds a
 native entry from the text, with `--file-name`/`<stdin>` as the display path. Without
 `llvmlite`/`libgc`/`cc` the AOT path and the THIR evaluator refuse with `E4004` and an
 install hint, and `--engine=tree` still runs; a **cache hit does not consult

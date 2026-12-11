@@ -132,6 +132,7 @@
     "tests/cases/global_redeclare_any_chain.lx": "3cf024849a561a51baa3516e02e1e2f5f29a898f29c75e3f4130afe37c4ff608",
     "tests/cases/global_redeclare_no_init.lx": "f6806260c13a7516fc0cba67e794d3f7d71174cc0816dfc66580ebb167226078",
     "tests/cases/global_redeclare_visible.lx": "6a74a3915496f2d02f9ed8e3ce9b7a846d973d0b5d6903b76938e6060f03fc14",
+    "tests/cases/host_io.lx": "f04fedc8bfdf40da1730d60a6fef87eb5bd3ec4e6c24aca6bf39b6e9156d6937",
     "tests/cases/if_else.lx": "08e6ddadb902f87fd73a0ff8f105546bddd085118e27c403b5527f0d0cf31508",
     "tests/cases/if_while_parens.lx": "f3d55d0f17c12a061be72d33580f93b3c901f770cb180511d46d1140decb62b6",
     "tests/cases/inheritance.lx": "70039de720c2cdd607b8b2da4ce81c9750425f5fa89476c891fa33c96e6a8c95",

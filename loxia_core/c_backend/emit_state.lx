@@ -488,6 +488,9 @@ class EmitState {
   # Thunk de bound method por `classe.método` (emitted once, como o lowering Python).
   val methodThunks: Map[String, Any]
   val debug: Bool
+  # Perfil `--sandbox` (ADR-0112/ADR-0128 §6): as capacidades ambient de host/std
+  # viram `lox_panic` no parêntese, como o lowering congelado e o tree.
+  val sandbox: Bool
   var loops: List[LoopLabels]
   # `try`s ativos (S6c): o `return`/`break`/`continue` desenrola a pilha inline.
   var cleanups: List[Cleanup]
@@ -516,6 +519,7 @@ class EmitState {
     module: CModule,
     decls: Map[Int, Any],
     debug: Bool,
+    sandbox: Bool,
     function: CFunction,
     sourcePath: String,
   ) {
@@ -560,6 +564,7 @@ class EmitState {
     this.currentLayout = nil
     this.methodThunks = {}
     this.debug = debug
+    this.sandbox = sandbox
     this.loops = []
     this.cleanups = []
     this.handlerException = ""

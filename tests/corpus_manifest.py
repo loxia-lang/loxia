@@ -324,6 +324,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/std_regex/limits.lx",
     ),
     "k0": (
+        "tests/cases/host_io.lx",
         "tests/cases/kernel_io.lx",
         "tests/cases/kernel_strings.lx",
         "tests/cases/kernel_strings_errors.lx",

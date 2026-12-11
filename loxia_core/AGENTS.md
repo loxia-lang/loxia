@@ -114,8 +114,10 @@ are leaves; `abi`/`c_type` sit above them; `c_model` (values/blocks/`goto` + ver
 `emit_builtins`/`emit_containers`/`emit_generics` cover their domains. Emission is
 mutually recursive (`emitExpr` → `emitCall` → `emitFunctionBody` → `emitStmt` →
 `emitExpr`), so `emit`/`emit_classes`/`emit_enums`/`emit_exceptions`/`emit_functions`/
-`emit_interfaces`/`emit_statements` form the **one declared cycle** (the THIR eval rule,
-ADR-0164/ADR-0165); types live outside it. `main` only wires the payload. The structure
+`emit_host`/`emit_interfaces`/`emit_statements` form the **one declared cycle** (the THIR
+eval rule, ADR-0164/ADR-0165); types live outside it. `emit_host` (S7b) is in the cycle
+because a host/std call coerces the arguments and evaluates them with `emitExpr`, but its
+`lox_*`/site/sandbox tables are data, not types. `main` only wires the payload. The structure
 test also enforces a line budget (`emit.lx` ≤ 4k, each `emit_*` ≤ 1.3k): a module over it
 is split, not enlarged. `abi_gen.lx` is **generated** by `tools/c_abi.py` from
 `runtime/lox_runtime.h` (`make c-abi`, included in `make regen`); never edit it by hand.
