@@ -9,7 +9,6 @@ from emit_support import emitLine, newBlock, newLabel, refuse
 from emit_coerce import optionalMissing, poisonAt
 from emit_ops import optionalPlainValue
 
-
 fn mathValue(value: CValue) -> String {
   if value.ty.kind == "float" {
     return value.text
@@ -17,11 +16,9 @@ fn mathValue(value: CValue) -> String {
   return "(double)(${value.text})"
 }
 
-
 fn arityPanic(state: EmitState, node: Any, expected: Int, got: Int) -> Nil {
   poisonAt(state, parenSite(node), "R1005", "Expected ${expected} arguments but got ${got}.")
 }
-
 
 fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
   if value.isVoid or value.ty.isNil {
@@ -100,4 +97,3 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
   }
   refuse(state.diagnostics, node)
 }
-

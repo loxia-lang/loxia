@@ -17,7 +17,6 @@ from emit_functions import bodyNeedsVolatile, declVariadicElement, emitClosure, 
 from emit_generics import genericSubst, mergeTypeSubst, sanitizeMangle
 from emit_interfaces import effectiveInterfaces, emitInterfaceBoundMethod, interfaceLayout, interfaceMethod
 
-
 # --- classes (S5a/S5b) -------------------------------------------------------
 
 fn classLayout(state: EmitState, name: String) -> ClassInfo? {
@@ -31,7 +30,6 @@ fn classLayout(state: EmitState, name: String) -> ClassInfo? {
   }
   return state.classes[name] as ClassInfo
 }
-
 
 # Classe visível no ponto de emissão: o escopo léxico mais interno vence (classe local),
 # depois a classe dona do corpo (`this`/`super`), e por fim a de topo.
@@ -53,7 +51,6 @@ fn visibleClassLayout(state: EmitState, name: String) -> ClassInfo? {
   return classLayout(state, name)
 }
 
-
 # Layout de um valor estático: a classe global de mesmo nome vence (o slot do lowering
 # Python é `_classes[name]`); a classe local só resolve quando não há global. `is`/`as`
 # usam o layout visível, porque o alvo é o objeto de classe em escopo.
@@ -64,7 +61,6 @@ fn valueLayout(state: EmitState, name: String) -> ClassInfo? {
   }
   return visibleClassLayout(state, name)
 }
-
 
 fn localClassTarget(state: EmitState, tyNode: Any) -> ClassInfo? {
   if kindOf(tyNode) != "class" {
@@ -80,7 +76,6 @@ fn localClassTarget(state: EmitState, tyNode: Any) -> ClassInfo? {
   }
   return layout
 }
-
 
 # `is L?`/`is (L | A)`: a identidade local continua sendo o descritor, então a união é
 # decomposta membro a membro; membro sem classe local usa o texto de tipo do runtime.
@@ -123,7 +118,6 @@ fn typeHasLocalClass(state: EmitState, ty: Any) -> Bool {
   return false
 }
 
-
 fn classField(layout: ClassInfo, name: String) -> FieldInfo? {
   for field in layout.fields {
     if field.name == name {
@@ -132,7 +126,6 @@ fn classField(layout: ClassInfo, name: String) -> FieldInfo? {
   }
   return nil
 }
-
 
 # Método visível: próprio primeiro, depois a cadeia de superclasses (override no mesmo
 # índice da vtable).
@@ -148,7 +141,6 @@ fn classMethod(layout: ClassInfo, name: String) -> MethodInfo? {
   return nil
 }
 
-
 fn classInit(layout: ClassInfo) -> MethodInfo? {
   if layout.initMethod == nil {
     return nil
@@ -156,17 +148,14 @@ fn classInit(layout: ClassInfo) -> MethodInfo? {
   return layout.initMethod as MethodInfo
 }
 
-
 # `is`/`as` e o nome C determinístico de um método; nunca depende de hash.
 fn methodCName(classId: Int, name: String) -> String {
   return "m${classId}_${sanitizeMangle(name)}"
 }
 
-
 fn classShadowRefused(state: EmitState, name: String) -> Bool {
   return state.classes.has(name) or state.localClassNames.has(name)
 }
-
 
 fn createMethodInfo(
   state: EmitState,
@@ -255,7 +244,6 @@ fn createMethodInfo(
   )
 }
 
-
 fn createCtorFunction(state: EmitState, name: String, id: Int, init: Any) -> CFunction {
   var paramsText = "void *env"
   if init != nil {
@@ -271,16 +259,13 @@ fn createCtorFunction(state: EmitState, name: String, id: Int, init: Any) -> CFu
   return cf
 }
 
-
 fn classFieldText(layout: ClassInfo, instance: String, field: FieldInfo) -> String {
   return "(((${layout.structName} *)(${instance}))->${field.member})"
 }
 
-
 fn classBitmapText(layout: ClassInfo, instance: String) -> String {
   return "(((${layout.structName} *)(${instance}))->bitmap)"
 }
-
 
 fn setFieldBit(state: EmitState, layout: ClassInfo, instance: String, field: FieldInfo) -> Nil {
   emitLine(
@@ -289,11 +274,9 @@ fn setFieldBit(state: EmitState, layout: ClassInfo, instance: String, field: Fie
   )
 }
 
-
 fn fieldBitSet(layout: ClassInfo, instance: String, field: FieldInfo) -> String {
   return "(${classBitmapText(layout, instance)} & (INT64_C(1) << ${field.index})) != 0"
 }
-
 
 # Descritor + vtable + itab + closure de `init` no bloco corrente. Devolve o temporário
 # do descritor; o chamador guarda no slot/global e registra. Classe normal e instância
@@ -435,7 +418,6 @@ fn emitClassDescriptor(state: EmitState, layout: ClassInfo) -> String {
   return descriptor
 }
 
-
 # Instância genérica (S5e): o descritor é construído por um getter `gcls<id>()` na
 # primeira construção e guardado na global; a ordem de execução do `main` não importa
 # (um site descoberto dentro de um corpo já em emissão chama o getter antes do uso).
@@ -494,7 +476,6 @@ fn emitGenericClassDescriptor(state: EmitState, layout: ClassInfo) -> Nil {
   state.volatileLocals = savedVolatile
 }
 
-
 # Valor de runtime do descritor de uma instância: chama o getter (idempotente) e devolve
 # o temporário. A construção usa esse descritor como `env` do ctor, como a referência.
 fn emitGenericClassValue(state: EmitState, layout: ClassInfo) -> String {
@@ -502,7 +483,6 @@ fn emitGenericClassValue(state: EmitState, layout: ClassInfo) -> String {
   emitLine(state, "${descriptor} = gdesc${layout.id}();")
   return descriptor
 }
-
 
 # `obj?.campo`: NULL não avalia o resto e devolve o zero do tipo opcional; um receptor
 # presente é desembrulhado e o acesso segue pelo caminho estrito.
@@ -546,7 +526,6 @@ fn emitInstanceGet(node: Any, receiver: CValue, state: EmitState) -> CValue {
   }
   return emitInstanceGetPlain(node, receiver, state)
 }
-
 
 # `TGet` de instância: campo (bitmap) antes de método (bound), como o tree.
 fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue {
@@ -638,7 +617,6 @@ fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue
   return CValue(nilType(), "0", false)
 }
 
-
 fn emitInstanceSet(node: Any, receiver: CValue, value: CValue, state: EmitState) -> CValue {
   val name = textField(field(node, "name"))
   val site = nameSite(node)
@@ -682,7 +660,6 @@ fn emitInstanceSet(node: Any, receiver: CValue, value: CValue, state: EmitState)
   return coerced
 }
 
-
 fn emitThis(node: Any, state: EmitState) -> CValue {
   val id = intField(field(field(node, "ref"), "decl"))
   if not hasSlot(state, id) {
@@ -695,7 +672,6 @@ fn emitThis(node: Any, state: EmitState) -> CValue {
   emitLine(state, "${value} = ${slotValue(slot)};")
   return CValue(slot.ty, value, false)
 }
-
 
 # Bound method: `env` de 2 ponteiros `{method_closure, instance}` e um thunk com a
 # assinatura `(void *env, params...)` que chama o método com o `this` corrente.
@@ -716,7 +692,6 @@ fn emitBoundMethod(
   return bindMethodClosure(state, layout, method, instance, closure)
 }
 
-
 # Fecha um bound method com a closure do método já carregada (vtable/dispatch direto ou
 # `super`): env de 2 ponteiros `{method_closure, instance}` e um thunk por método.
 fn bindMethodClosure(
@@ -728,7 +703,6 @@ fn bindMethodClosure(
 ) -> CValue {
   return bindClosure(state, methodThunk(state, layout, method), method, instance, closure)
 }
-
 
 fn bindClosure(
   state: EmitState,
@@ -755,7 +729,6 @@ fn bindClosure(
   emitLine(state, "(${bound})->signature = lox_fn_sig_cached(${cLiteral(method.info.signature)});")
   return CValue(fnTypeOf(len(method.params), false), bound, false, method.node)
 }
-
 
 # `super.m()`/`super.init(...)`: a implementação vem **direto** do descritor da base
 # (sem dispatch), com o `this` corrente. O site do método é o do tree para R1004.
@@ -827,7 +800,6 @@ fn emitSuper(node: Any, state: EmitState) -> CValue {
   return bindMethodClosure(state, base, method, instance.text, closure)
 }
 
-
 fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunction {
   return thunkFunction(
     state,
@@ -837,7 +809,6 @@ fn methodThunk(state: EmitState, layout: ClassInfo, method: MethodInfo) -> CFunc
     instanceType(layout.name),
   )
 }
-
 
 fn thunkFunction(
   state: EmitState,
@@ -913,13 +884,11 @@ fn thunkFunction(
   return thunk
 }
 
-
 fn localClassMatchText(state: EmitState, layout: ClassInfo, boxed: String) -> String {
   val descriptor = newTemp(state, classObjectType(layout.name))
   emitLine(state, "${descriptor} = ${slotValue(layout.binding)};")
   return "((${boxed}).tag == LOX_TAG_INSTANCE && *((void **)(intptr_t)(${boxed}).payload) == (void *)(${descriptor}))"
 }
-
 
 fn localClassMatchType(state: EmitState, ty: Any, boxed: String, node: Any) -> String {
   val kind = kindOf(ty)
@@ -953,7 +922,6 @@ fn localClassMatchType(state: EmitState, ty: Any, boxed: String, node: Any) -> S
   }
   return "lox_type_matches_str((${boxed}).tag, (${boxed}).payload, ${cLiteral(memberText ?? "")}) != 0"
 }
-
 
 # Layout de uma classe (topo ou local): prefixo base→derivada, vtable copiada com
 # override no mesmo índice, `init` efetivo e ctor com os parâmetros dele. `genericKey`
@@ -1080,7 +1048,6 @@ fn buildClassLayout(
   )
 }
 
-
 # Layout de uma instância de classe genérica (S5e): ativa a substituição dos parâmetros
 # de tipo e monta campos/métodos/`init`/vtable/ctor **por instância**. Registra o layout
 # antes de terminar para a recursão (`class No[T] { val prox: No[T]? }`) reusar a mesma
@@ -1134,7 +1101,6 @@ fn buildGenericClassLayout(state: EmitState, key: String) -> ClassInfo? {
   return layout
 }
 
-
 fn methodCallTypeText(ret: CType, params: List[CType]) -> String {
   var text = "${ret.cName} (*)(void *, void *"
   for param in params {
@@ -1142,4 +1108,3 @@ fn methodCallTypeText(ret: CType, params: List[CType]) -> String {
   }
   return text + ")"
 }
-

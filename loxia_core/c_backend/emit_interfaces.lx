@@ -13,7 +13,6 @@ from emit_containers import listHasString
 from emit_functions import captureTypes, emitClosure
 from emit_generics import sanitizeMangle
 
-
 # --- interfaces (S5d) ---------------------------------------------------------
 
 fn interfaceLayout(state: EmitState, name: String) -> InterfaceInfo? {
@@ -23,7 +22,6 @@ fn interfaceLayout(state: EmitState, name: String) -> InterfaceInfo? {
   return state.interfaces[name] as InterfaceInfo
 }
 
-
 fn interfaceMethod(info: InterfaceInfo, name: String) -> MethodInfo? {
   for method in info.methods {
     if method.name == name {
@@ -32,7 +30,6 @@ fn interfaceMethod(info: InterfaceInfo, name: String) -> MethodInfo? {
   }
   return nil
 }
-
 
 # Interfaces efetivas: próprias primeiro, depois as herdadas da base, sem duplicata
 # (a mesma regra de `ClassLayout.effective_interfaces` do lowering Python).
@@ -54,13 +51,11 @@ fn effectiveInterfaces(layout: ClassInfo) -> List[String] {
   return names
 }
 
-
 # Assinatura C de um método de interface: prefixo próprio (`i<id>_`) para nunca colidir
 # com `m<classe>_` de uma classe de mesmo id.
 fn interfaceMethodCName(interfaceId: Int, name: String) -> String {
   return "i${interfaceId}_${sanitizeMangle(name)}"
 }
-
 
 # Assinaturas dos métodos de interface: só depois dos ids das classes, porque o `fn_ty`
 # publicado pelo checker cita `C<id>`/`J<id>` no texto `K<...>`. A `CFunction` de cada
@@ -86,7 +81,6 @@ fn predeclareInterfaceMethods(state: EmitState) -> Nil {
     }
   }
 }
-
 
 # Defaults: uma closure por método **não-abstrato** (inclusive o default de corpo vazio
 # `fn m() {}`), emitida antes das statements de topo para uma classe declarada antes da
@@ -125,7 +119,6 @@ fn emitInterfaceDefaults(state: EmitState) -> Nil {
   }
 }
 
-
 # `TInterfaceDecl`: os ids, as assinaturas e as closures default já foram pré-emitidos;
 # a declaração não aloca nada em runtime (interface não é valor).
 fn emitInterfaceDecl(stmt: Any, state: EmitState) -> Nil {
@@ -135,7 +128,6 @@ fn emitInterfaceDecl(stmt: Any, state: EmitState) -> Nil {
     internal(state.diagnostics, "interface '${name}' was not predeclared")
   }
 }
-
 
 # Bound method de interface: a closure vem de `lox_interface_method` (itab da instância,
 # default quando a classe não sobrescreve) e o thunk de interface a chama com o `this`.
@@ -153,7 +145,6 @@ fn emitInterfaceBoundMethod(
   return bindClosure(state, interfaceThunk(state, info, method), method, instance, closure)
 }
 
-
 fn interfaceThunk(state: EmitState, info: InterfaceInfo, method: MethodInfo) -> CFunction {
   return thunkFunction(
     state,
@@ -163,4 +154,3 @@ fn interfaceThunk(state: EmitState, info: InterfaceInfo, method: MethodInfo) -> 
     interfaceType(info.name),
   )
 }
-

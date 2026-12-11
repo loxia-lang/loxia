@@ -3,6 +3,7 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 import std.strings as strings
+
 from c_model import terminate
 from c_type import CType, anyType, instanceType, intType, nilType
 from c_writer import cLiteral
@@ -14,7 +15,6 @@ from emit_types import mapCType
 fn hasSlot(state: EmitState, id: Int) -> Bool {
   return state.slots.has(id) or state.globals.has(id)
 }
-
 
 # --- representação, veracidade e coerções (S3/S4a) ----------------------------
 
@@ -58,7 +58,6 @@ fn scalarTag(kind: String) -> String {
   return "LOX_TAG_INT"
 }
 
-
 fn isPointerKind(kind: String) -> Bool {
   return kind == "string" or
     kind == "bytes" or
@@ -74,12 +73,10 @@ fn isPointerKind(kind: String) -> Bool {
     kind == "enum_object"
 }
 
-
 # `nil` de uma função é a sentinela (ou NULL, num slot `fn?`): não é `== NULL`.
 fn functionMissingText(text: String) -> String {
   return "(lox_function_is_nil(${text}) != 0)"
 }
-
 
 # Condição de "ausente" de um `T?`: NULL para ponteiro, `present` para struct.
 fn optionalMissing(value: CValue) -> String {
@@ -92,7 +89,6 @@ fn optionalMissing(value: CValue) -> String {
   return "(${value.text}).present == 0"
 }
 
-
 fn optionalPayload(value: CValue, target: CType) -> String {
   if isPointerKind(value.ty.kind) {
     return value.text
@@ -103,13 +99,11 @@ fn optionalPayload(value: CValue, target: CType) -> String {
   return "(${value.text}).value"
 }
 
-
 # A sentinela de função boxa como a tag nil (ADR-0147): um `Any` que a recebe não é
 # uma função "presente" com display nil.
 fn fnBoxText(text: String) -> String {
   return "(lox_function_is_nil(${text}) ? (LoxValue){LOX_TAG_NIL, INT64_C(0)} : (LoxValue){LOX_TAG_FUNCTION, (int64_t)(intptr_t)(${text})})"
 }
-
 
 # `T`/`T?`/`nil` -> `LoxValue` (o box dinâmico do runtime). Sempre uma expressão.
 fn boxText(value: CValue) -> String {
@@ -148,7 +142,6 @@ fn boxText(value: CValue) -> String {
   return "(LoxValue){LOX_TAG_INT, (int64_t)(${value.text})}"
 }
 
-
 fn someText(value: CValue, target: CType) -> String {
   if isPointerKind(target.kind) {
     return value.text
@@ -162,7 +155,6 @@ fn someText(value: CValue, target: CType) -> String {
   return "(LoxOptInt){1, (int64_t)(${value.text})}"
 }
 
-
 # Guarda o box numa variável: `lox_list_push`/`lox_map_set` recebem tag e payload
 # separados e repetir um literal composto avaliaria a expressão duas vezes.
 fn boxToTemp(value: CValue, state: EmitState) -> String {
@@ -170,7 +162,6 @@ fn boxToTemp(value: CValue, state: EmitState) -> String {
   emitLine(state, "${name} = ${boxText(value)};")
   return name
 }
-
 
 # `LoxValue` -> representação estática publicada pelo checker. O tag é confiado
 # (o checker garante o tipo); `nil` só aparece quando o alvo é opcional/`Any`.
@@ -205,7 +196,6 @@ fn unboxText(box: String, target: CType) -> String {
   return "(int64_t)((${box}).payload)"
 }
 
-
 fn unboxValue(boxed: CValue, target: CType, node: Any, state: EmitState) -> CValue {
   if target.isAny {
     return CValue(target, boxed.text, false)
@@ -219,16 +209,13 @@ fn unboxValue(boxed: CValue, target: CType, node: Any, state: EmitState) -> CVal
   return CValue(target, unboxText(boxed.text, target), false)
 }
 
-
 fn repackOptional(value: CValue) -> String {
   return "(LoxOptFloat){(${value.text}).present, (double)((${value.text}).value)}"
 }
 
-
 fn panicText(site: Site, code: String, message: String) -> String {
   return "lox_panic(${site.line}, ${site.column}, ${cLiteral(code)}, ${cLiteral(message)});"
 }
-
 
 # Emite o panic e segue num bloco inalcançável (o `unreachable` do LLVM).
 fn poisonAt(state: EmitState, site: Site, code: String, message: String) -> Nil {
@@ -237,7 +224,6 @@ fn poisonAt(state: EmitState, site: Site, code: String, message: String) -> Nil 
   terminate(state.current, "goto ${label};")
   newBlock(state, label)
 }
-
 
 fn unwrapValue(
   value: CValue,
@@ -256,7 +242,6 @@ fn unwrapValue(
   newBlock(state, ok)
   return CValue(target, optionalPayload(value, target), false, value.function)
 }
-
 
 fn truthy(value: CValue) -> String {
   if value.ty.isNil {
@@ -286,7 +271,6 @@ fn truthy(value: CValue) -> String {
   return "((void)(${value.text}), 1)"
 }
 
-
 # Condição de `if`/`while`/`and`/`or`: tira UM par de parênteses externos quando o valor
 # já é uma expressão parentética. Sem isso, `if ((a == b))` dispara
 # `-Wparentheses-equality` no clang (o gcc não avisa), e o C gerado não compila sob as
@@ -300,11 +284,9 @@ fn conditionExpression(text: String) -> String {
   return text
 }
 
-
 fn conditionText(value: CValue) -> String {
   return conditionExpression(truthy(value))
 }
-
 
 # Conversão de representação para um alvo publicado pelo checker. `optional` é o único
 # caso que abre bloco (unwrap checado); o resto é expressão.
@@ -438,13 +420,11 @@ fn coerce(
   return CValue(nilType(), "0", false)
 }
 
-
 fn isNumeric(ty: CType) -> Bool {
   # Por `kind`, não por `cName`: `T?` numérico (`LoxOptInt`) também é numérico na
   # promoção de igualdade/comparação depois do unwrap.
   return ty.kind == "int" or ty.kind == "float"
 }
-
 
 fn toFloat(value: CValue) -> String {
   if value.ty.cName == "int64_t" {
@@ -453,11 +433,9 @@ fn toFloat(value: CValue) -> String {
   return value.text
 }
 
-
 fn int64MinValue() -> Int {
   return -9223372036854775807 - 1
 }
-
 
 fn intLiteral(value: Int) -> String {
   if value == int64MinValue() {
@@ -469,7 +447,6 @@ fn intLiteral(value: Int) -> String {
   return "INT64_C(${value})"
 }
 
-
 fn floatLiteral(value: Float) -> String {
   val text = str(value)
   if strings.contains(text, ".") or strings.contains(text, "e") or strings.contains(text, "E") {
@@ -478,16 +455,13 @@ fn floatLiteral(value: Float) -> String {
   return text + ".0"
 }
 
-
 fn opLine(node: Any) -> Int {
   return opSite(node).line
 }
 
-
 fn opColumn(node: Any) -> Int {
   return opSite(node).column
 }
-
 
 # Tipo de armazenamento de um `TVarStmt` global. A anotação vence; sem ela, o
 # `storage_ty` do inicializador. `var x: T` sem inicializador vira `Any` com a flag
@@ -504,7 +478,6 @@ fn copiesUninitialized(state: EmitState, decl: Any, initializer: Any) -> Bool {
   }
   return slotOf(state, intField(source)).uninitializedAny
 }
-
 
 fn varTarget(state: EmitState, decl: Any, initializer: Any) -> CType? {
   var declared = mapCType(state, field(decl, "ty"))
@@ -523,4 +496,3 @@ fn varTarget(state: EmitState, decl: Any, initializer: Any) -> CType? {
   }
   return target
 }
-

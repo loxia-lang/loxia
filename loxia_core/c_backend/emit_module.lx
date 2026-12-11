@@ -19,7 +19,6 @@ from emit_functions import containsHandling
 from emit_interfaces import emitInterfaceDefaults, predeclareInterfaceMethods
 from emit_statements import declareSlot
 
-
 # `var` de topo são pré-declarados antes dos defaults de interface: um default que lê
 # um global já encontra o slot (antes disso o emissor caía em `E4002` interno). O slot
 # nasce no zero e só é preenchido na ordem das statements; a primeira declaração o
@@ -56,7 +55,6 @@ fn predeclareGlobals(state: EmitState, root: Map[String, Any]) -> Nil {
     state.pendingGlobals[id] = true
   }
 }
-
 
 fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> String {
   val module = CModule(abiAsserts())
@@ -156,7 +154,6 @@ fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> 
   return render(module)
 }
 
-
 # Entry `main -> Result` (ADR-0148): a função é chamada pela closure **original** da
 # declaração — o `main` C é outro símbolo — com a assinatura tipada publicada pelo THIR
 # (`fn.ret_ty`), nunca uma re-inferência. Um `Result.Err` de topo que não é o retorno do
@@ -215,7 +212,6 @@ fn emitEntryPoint(entry: Int, state: EmitState) -> Nil {
   terminate(state.current, "return 0;")
 }
 
-
 # Pré-declaração: `Result` (id 0) e `BytesError` (id -1) são embutidos e sempre existem;
 # os enums de usuário entram em ordem de fonte com id 1... (identidade determinística).
 # O enum de usuário genérico também ganha id: o runtime apaga os argumentos de tipo, então
@@ -266,7 +262,6 @@ fn predeclareEnums(state: EmitState, root: Map[String, Any]) -> Nil {
   }
 }
 
-
 # Pré-declaração das interfaces (S5d): id 1-based na ordem de fonte (a mesma do lowering
 # Python), nome de display e `nominalIds["J:Nome"]` para o texto de `is`/`as`/`fn`. A
 # interface não tem valor em runtime: o tipo apagado é o ponteiro da instância. As
@@ -304,7 +299,6 @@ fn predeclareInterfaces(state: EmitState, root: Map[String, Any]) -> Nil {
     nextId = nextId + 1
   }
 }
-
 
 fn predeclareSyntheticExceptions(state: EmitState) -> Nil {
   val fields = syntheticExceptionFields()
@@ -353,7 +347,6 @@ fn predeclareSyntheticExceptions(state: EmitState) -> Nil {
   state.classes["RuntimeError"] = runtimeError
   state.nominalIds["C:RuntimeError"] = syntheticRuntimeErrorId()
 }
-
 
 # Pré-declaração: ids e slots de **todas** as classes de topo primeiro (um método pode
 # citar uma classe declarada depois), depois o layout de cada uma em ordem de fonte —
@@ -411,7 +404,6 @@ fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
   discoverGenericClasses(state, root)
 }
 
-
 # Descoberta das instâncias de classe genérica publicadas pelo checker (`TModule.instances`):
 # só as que nomeiam uma classe genérica e cujos argumentos são concretos entram; uma
 # instanciação com `T` (dentro de um corpo genérico) não é uma instância. A ordem do
@@ -429,4 +421,3 @@ fn discoverGenericClasses(state: EmitState, root: Map[String, Any]) -> Nil {
     ensureGenericClassKey(state, name, args, nil)
   }
 }
-

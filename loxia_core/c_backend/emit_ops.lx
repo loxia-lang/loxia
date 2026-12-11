@@ -4,6 +4,7 @@
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 import std.strings as strings
 import std.utf8 as utf8
+
 from c_model import CString
 from c_type import CType, boolType, classObjectType, enumObjectType, enumType, floatType, instanceType, interfaceType, intType, nilType, plainType, stringType
 from c_writer import escapeCString
@@ -13,13 +14,11 @@ from emit_support import emitLine, internal, newTemp, refuse
 from emit_types import mapCType, requireType
 from emit_coerce import boxText, floatLiteral, functionMissingText, intLiteral, isNumeric, isPointerKind, toFloat
 
-
 # --- genéricos (S4c): monomorfização a partir da instanciação do checker ------
 
 fn int64MaxValue() -> Int {
   return 9223372036854775807
 }
-
 
 # --- match (S4b: literais/wildcard; S5c: variantes de enum) ------------------
 
@@ -46,7 +45,6 @@ fn literalCondition(value: Any, boxed: String, node: Any, state: EmitState) -> S
   return "(0)"
 }
 
-
 fn stringConstant(text: String, state: EmitState) -> CValue {
   val name = "s${state.strings}"
   state.strings = state.strings + 1
@@ -55,7 +53,6 @@ fn stringConstant(text: String, state: EmitState) -> CValue {
   )
   return CValue(stringType(), "&${name}", false)
 }
-
 
 fn emitConst(node: Any, state: EmitState) -> CValue {
   val ty = requireType(state, node)
@@ -93,7 +90,6 @@ fn emitConst(node: Any, state: EmitState) -> CValue {
   return CValue(nilType(), "0", false)
 }
 
-
 fn pointerStrText(kind: String, text: String) -> String {
   if kind == "string" {
     return text
@@ -127,7 +123,6 @@ fn pointerStrText(kind: String, text: String) -> String {
   }
   return "lox_str_nil()"
 }
-
 
 fn toStr(value: CValue) -> String {
   val ty = value.ty
@@ -164,7 +159,6 @@ fn toStr(value: CValue) -> String {
   }
   return "lox_str_nil()"
 }
-
 
 fn intBinary(
   operator: String,
@@ -281,7 +275,6 @@ fn intBinary(
   return CValue(nilType(), "0", false)
 }
 
-
 fn shiftValue(
   left: CValue,
   right: CValue,
@@ -294,7 +287,6 @@ fn shiftValue(
   emitLine(state, "${name} = lox_shift(${left.text}, ${right.text}, ${kind}, ${line}, ${column});")
   return CValue(intType(), name, false)
 }
-
 
 fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -> CValue {
   var cOperator = "<"
@@ -322,13 +314,11 @@ fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -
   return CValue(boolType(), "false", false)
 }
 
-
 # Igualdade de função é identidade da closure, normalizando a sentinela (que é nil) dos
 # dois lados: `fn?` pode guardar NULL ou a sentinela e o tree compara os dois como nil.
 fn fnIdentityText(left: String, right: String) -> String {
   return "((${left}) == (${right}) || (lox_function_is_nil(${left}) && lox_function_is_nil(${right})))"
 }
-
 
 fn pointerEqualText(kind: String, left: String, right: String) -> String {
   if kind == "string" {
@@ -360,7 +350,6 @@ fn pointerEqualText(kind: String, left: String, right: String) -> String {
   }
   return "false"
 }
-
 
 fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
   val leftKind = left.ty.kind
@@ -401,7 +390,6 @@ fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -
   return "( (void)(${left.text}), (void)(${right.text}), false )"
 }
 
-
 # `nil` é tag, ponteiro nulo ou `present == 0`; comparar com tipo sem representação de
 # nil é sempre `false` (I2: nada de coerção implícita).
 fn nilEqualityText(left: CValue, right: CValue) -> String {
@@ -428,13 +416,11 @@ fn nilEqualityText(left: CValue, right: CValue) -> String {
   return "(${other.text}).present == 0"
 }
 
-
 fn sameNominalPointer(left: CType, right: CType) -> Bool {
   val leftKind = left.kind == "instance" or left.kind == "interface"
   val rightKind = right.kind == "instance" or right.kind == "interface"
   return leftKind and rightKind
 }
-
 
 fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   if both {
@@ -485,7 +471,6 @@ fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
   return "((${optional.text}).present != 0 && ${optionalValue} == ${plainValue})"
 }
 
-
 fn equalityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
   if left.ty.isAny or right.ty.isAny {
     val boxedLeft = boxText(left)
@@ -504,7 +489,6 @@ fn equalityText(left: CValue, right: CValue, state: EmitState, node: Any) -> Str
   return plainEqualityText(left, right, state, node)
 }
 
-
 fn equality(operator: String, left: CValue, right: CValue, node: Any, state: EmitState) -> CValue {
   val equal = equalityText(left, right, state, node)
   if operator == "NOT_EQUAL" {
@@ -512,7 +496,6 @@ fn equality(operator: String, left: CValue, right: CValue, node: Any, state: Emi
   }
   return CValue(boolType(), equal, false)
 }
-
 
 fn operandMessage(operator: String) -> String {
   if operator == "PLUS" {
@@ -530,7 +513,6 @@ fn operandMessage(operator: String) -> String {
   return "Operands must be numbers."
 }
 
-
 fn requireRepresentation(state: EmitState, node: Any) -> CType {
   val stored = mapCType(state, field(node, "storage_ty"))
   if stored != nil {
@@ -538,7 +520,6 @@ fn requireRepresentation(state: EmitState, node: Any) -> CType {
   }
   return requireType(state, node)
 }
-
 
 # Payload de `T?` já sabido presente (ramo "some" do `??`), sem checar de novo.
 fn presentPayloadText(value: CValue, repr: CType) -> String {
@@ -553,7 +534,6 @@ fn presentPayloadText(value: CValue, repr: CType) -> String {
   }
   return "(${value.text}).value"
 }
-
 
 # Tipo cujo valor, quando não opcional, nunca é falso. Só `nil` e `false` são falsos, e
 # `Int`/`Float`/`String`/`Bytes`/containers não têm representação de `nil`/`false`.
@@ -571,7 +551,6 @@ fn alwaysTruthy(ty: CType) -> Bool {
     ty.kind == "range"
 }
 
-
 # Nó cujo tipo de armazenamento publicado é exatamente `Nil`.
 fn isNilFlow(node: Any) -> Bool {
   val ty = field(node, "storage_ty")
@@ -580,7 +559,6 @@ fn isNilFlow(node: Any) -> Bool {
   }
   return textField(field(ty, "name")) == "Nil"
 }
-
 
 # Leitura de um `Any` que o checker estreitou (`TVar ty=Float storage_ty=Any`). O tipo
 # estreito vem do checker; o payload é o do box (o tree também não recheca o fluxo).
@@ -599,7 +577,6 @@ fn anyPayloadText(value: CValue, repr: CType) -> String {
   }
   return "(${value.text}).payload"
 }
-
 
 # Tipo "presente" de um ponteiro nominal: a representação é o mesmo `void *`, mas o
 # `kind`/`nominal` precisam sobreviver ao print/str de um `T?` (instância, classe,
@@ -623,7 +600,6 @@ fn plainNominalType(ty: CType) -> CType? {
   return nil
 }
 
-
 fn optionalPlainValue(value: CValue) -> CValue {
   if isPointerKind(value.ty.kind) {
     val nominal = plainNominalType(value.ty)
@@ -641,7 +617,6 @@ fn optionalPlainValue(value: CValue) -> CValue {
   }
   return CValue(intType(), "(${value.text}).value", false)
 }
-
 
 fn canStr(value: CValue) -> Bool {
   if value.ty.isNil or value.ty.isAny or value.ty.optional {
@@ -662,4 +637,3 @@ fn canStr(value: CValue) -> Bool {
     value.ty.kind == "interface" or
     value.ty.kind == "enum"
 }
-

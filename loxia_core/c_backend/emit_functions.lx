@@ -13,7 +13,6 @@ from emit_coerce import boxToTemp, coerce, hasSlot
 from emit_ops import int64MaxValue
 from emit_statements import declareSlot
 
-
 # --- funções, closures e células (S4b) ---------------------------------------
 
 # Binding de função é reatribuível (o tree trata `fn f` como um global normal); os
@@ -21,7 +20,6 @@ from emit_statements import declareSlot
 fn declMutable(decl: Any) -> Bool {
   return boolField(field(decl, "mutable")) or textField(field(decl, "kind")) == "FUNCTION"
 }
-
 
 # Tipos das capturas na ordem canônica de `TFunction.captures`, resolvidos no escopo que
 # contém a declaração. O `env` guarda a célula (`void *`), não o valor.
@@ -37,7 +35,6 @@ fn captureTypes(state: EmitState, fnNode: Any) -> List[CType] {
   return result
 }
 
-
 fn minArity(fnNode: Any) -> Int {
   var minimum = 0
   for param in nodeList(fnNode, "params") {
@@ -48,7 +45,6 @@ fn minArity(fnNode: Any) -> Int {
   return minimum
 }
 
-
 fn maxArity(fnNode: Any) -> Int {
   for param in nodeList(fnNode, "params") {
     if boolField(field(param, "variadic")) {
@@ -58,7 +54,6 @@ fn maxArity(fnNode: Any) -> Int {
   return len(nodeList(fnNode, "params"))
 }
 
-
 fn hasVariadicParam(fnNode: Any) -> Bool {
   for param in nodeList(fnNode, "params") {
     if boolField(field(param, "variadic")) {
@@ -67,7 +62,6 @@ fn hasVariadicParam(fnNode: Any) -> Bool {
   }
   return false
 }
-
 
 # Elemento do variádico de uma `TFunction` (`TParam.ty` é o tipo declarado do resto).
 fn declVariadicElement(state: EmitState, fnNode: Any, node: Any) -> CType? {
@@ -83,7 +77,6 @@ fn declVariadicElement(state: EmitState, fnNode: Any, node: Any) -> CType? {
   }
   return nil
 }
-
 
 # Texto `K<min,variadic,n,params...,ret>` que o runtime entende: o `fn_ty` do checker já
 # traz os defaults em `min`; sem ele, monta dos parâmetros declarados.
@@ -120,7 +113,6 @@ fn functionSignature(state: EmitState, tyNode: Any, fnNode: Any, node: Any) -> S
   return text + ",${retPart ?? ""}>"
 }
 
-
 # Percorre o payload procurando `TTry`/`TRaise` sem descer em `TFunction` (o corpo de
 # uma função/lambda/método aninhado é outro `CFunction`, com o seu próprio `volatile`).
 fn containsHandling(node: Any) -> Bool {
@@ -151,7 +143,6 @@ fn containsHandling(node: Any) -> Bool {
   return false
 }
 
-
 fn bodyNeedsVolatile(fnNode: Any) -> Bool {
   for statement in nodeList(fnNode, "body") {
     if containsHandling(statement) {
@@ -161,7 +152,6 @@ fn bodyNeedsVolatile(fnNode: Any) -> Bool {
   return false
 }
 
-
 # Parâmetro de função que atravessa `longjmp`: o `volatile` qualifica o ponteiro
 # (`LoxStr * volatile p0`), nunca o pointee.
 fn volatileParam(cType: String, name: String, needsVolatile: Bool) -> String {
@@ -170,7 +160,6 @@ fn volatileParam(cType: String, name: String, needsVolatile: Bool) -> String {
   }
   return "${cType} ${name}"
 }
-
 
 # `name` vazio usa o contador determinístico; a instanciação genérica passa o nome
 # mangleado (mesmo tipo ⇒ mesmo símbolo C, `genericCases` garante uma emissão só).
@@ -239,7 +228,6 @@ fn createFunction(
   )
 }
 
-
 # `lox_alloc_closure` + env de células; os campos são os do header (nunca offset na mão).
 fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
   val captures = nodeList(fnNode, "captures")
@@ -275,7 +263,6 @@ fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
   return CValue(fnTypeOf(len(nodeList(fnNode, "params")), false), closure, false)
 }
 
-
 # Slot de uma função: um slot de topo pré-declarado é só preenchido; um local nasce
 # na declaração (célula quando algum aninhado captura o binding).
 fn functionSlot(
@@ -302,7 +289,6 @@ fn functionSlot(
   return slot
 }
 
-
 # Assinatura C de uma chamada indireta: o cast vem do `FnTy` estático (decisão 7 do
 # ADR-0171), nunca de um nome de função.
 fn callTypeText(ret: CType, params: List[CType]) -> String {
@@ -313,11 +299,9 @@ fn callTypeText(ret: CType, params: List[CType]) -> String {
   return text + ")"
 }
 
-
 fn functionParamTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
   return fnParamCTypes(state, tyNode, node)
 }
-
 
 # Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada). No
 # variádico o último parâmetro C é a `LoxList *` do resto, não o tipo do elemento.
@@ -337,7 +321,6 @@ fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CTyp
   return result
 }
 
-
 fn arityMessage(minimum: Int, maximum: Int, count: Int) -> String {
   if minimum == maximum {
     return "Expected ${minimum} arguments but got ${count}."
@@ -347,7 +330,6 @@ fn arityMessage(minimum: Int, maximum: Int, count: Int) -> String {
   }
   return "Expected ${minimum} to ${maximum} arguments but got ${count}."
 }
-
 
 fn setCallSite(state: EmitState, node: Any) -> Nil {
   val site = parenSite(node)
@@ -368,7 +350,6 @@ fn setCallSite(state: EmitState, node: Any) -> Nil {
   emitLine(state, "lox_call_column = ${column};")
 }
 
-
 fn callArgumentsText(values: List[CValue]) -> String {
   var text = ""
   for value in values {
@@ -376,7 +357,6 @@ fn callArgumentsText(values: List[CValue]) -> String {
   }
   return text
 }
-
 
 # Monta a `LoxList` do parâmetro variádico a partir dos argumentos extras, coagindo cada
 # um ao tipo do elemento (o tree guarda os argumentos como estão e a unificação já é
@@ -404,7 +384,6 @@ fn buildRestList(
   return CValue(listType(), list, false)
 }
 
-
 # O tree estende `arguments` com os elementos do spread e o parâmetro variádico recebe
 # uma `LoxList` **nova** (`LoxList(arguments[index:])`): mutar o resto dentro da função
 # não pode vazar para a lista do chamador. Copiar aqui preserva essa identidade.
@@ -430,4 +409,3 @@ fn copySpreadList(state: EmitState, rest: CValue, node: Any) -> CValue {
   newBlock(state, done)
   return CValue(listType(), target, false)
 }
-

@@ -10,7 +10,6 @@ from emit_state import CValue, EmitState, Slot
 from errors import Diagnostics, abortAt
 from payload import field, intField, siteOf
 
-
 # Orçamento de monomorfização (ADR-0063): teto determinístico por compilação.
 fn maxGenericInstances() -> Int {
   return 256

@@ -3,12 +3,12 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 import std.strings as strings
+
 from c_type import mapType
 from payload import field, intField, kindOf, nodeList, textField
 from emit_state import ClassInfo, EmitState, GenericClassInfo
 from emit_support import copyAnyMap, maxGenericInstances, maxGenericTypeDepth, maxMangledBytes, refuseWith
 from emit_types import resolveType, typeDepth
-
 
 # Nome C determinístico da instanciação: `g<FnId>_<tipos>`; o contador só desempata
 # colisões da sanitização, nunca a ordem de descoberta.
@@ -27,7 +27,6 @@ fn sanitizeMangle(text: String) -> String {
   return out
 }
 
-
 fn genericKey(fnNode: Any, typeTexts: List[String]) -> String {
   var key = "${intField(field(fnNode, "id"))}"
   for text in typeTexts {
@@ -35,7 +34,6 @@ fn genericKey(fnNode: Any, typeTexts: List[String]) -> String {
   }
   return key
 }
-
 
 fn mergeTypeSubst(outer: Map[String, Any], inner: Map[String, Any]) -> Map[String, Any] {
   val result = copyAnyMap(outer)
@@ -45,14 +43,12 @@ fn mergeTypeSubst(outer: Map[String, Any], inner: Map[String, Any]) -> Map[Strin
   return result
 }
 
-
 fn shallowCopyNode(value: Any) -> Any {
   if value is Map[String, Any] {
     return copyAnyMap(value as Map[String, Any])
   }
   return value
 }
-
 
 # Cópia de metadados da `TFunction` com os tipos já instanciados. O corpo continua o
 # original (os tipos são resolvidos em `mapType` com a substituição corrente), mas
@@ -64,7 +60,6 @@ fn fnTemplateOf(tyNode: Any) -> Any {
   }
   return tyNode
 }
-
 
 fn instantiateMetadata(fnNode: Any, templateTy: Any, subst: Map[String, Any]) -> Any {
   val copy = copyAnyMap(fnNode as Map[String, Any])
@@ -100,7 +95,6 @@ fn instantiateMetadata(fnNode: Any, templateTy: Any, subst: Map[String, Any]) ->
   return copy
 }
 
-
 fn typeParamNames(fnNode: Any, templateTy: Any) -> List[String] {
   val names: List[String] = []
   val declared = nodeList(fnNode, "type_params")
@@ -118,7 +112,6 @@ fn typeParamNames(fnNode: Any, templateTy: Any) -> List[String] {
   return names
 }
 
-
 fn genericSubst(names: List[String], typeArgs: List[Any]) -> Map[String, Any] {
   val subst: Map[String, Any] = {}
   var index = 0
@@ -128,7 +121,6 @@ fn genericSubst(names: List[String], typeArgs: List[Any]) -> Map[String, Any] {
   }
   return subst
 }
-
 
 fn mangleInstance(state: EmitState, fnNode: Any, typeTexts: List[String], node: Any) -> String {
   var name = "g${intField(field(fnNode, "id"))}"
@@ -149,7 +141,6 @@ fn mangleInstance(state: EmitState, fnNode: Any, typeTexts: List[String], node: 
   state.usedNames[name] = true
   return name
 }
-
 
 fn checkGenericBudget(state: EmitState, typeArgs: List[Any], node: Any) -> Bool {
   if state.genericCount >= maxGenericInstances() {
@@ -174,7 +165,6 @@ fn checkGenericBudget(state: EmitState, typeArgs: List[Any], node: Any) -> Bool 
   return true
 }
 
-
 # Substituição `parâmetro de tipo -> argumento` de uma instância, a mesma usada no
 # layout; os corpos dos métodos/ctor precisam dela ativa para `this.value`/`T` resolver.
 fn genericClassSubst(state: EmitState, layout: ClassInfo) -> Map[String, Any] {
@@ -189,4 +179,3 @@ fn genericClassSubst(state: EmitState, layout: ClassInfo) -> Map[String, Any] {
   }
   return genericSubst(names, info.typeArgs)
 }
-

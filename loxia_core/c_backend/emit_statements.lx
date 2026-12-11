@@ -11,7 +11,6 @@ from emit_types import isGenericCallable, mapCType
 from emit_coerce import hasSlot, panicText, poisonAt, unboxText, unboxValue, unwrapValue
 from emit_classes import classLayout
 
-
 # Reusa o storage de um slot global e atualiza a mutabilidade do binding corrente
 # (`var g; val g = 5` deixa de aceitar atribuição, como no tree). `Slot` é imutável,
 # então a troca é por um objeto novo no mapa de globais.
@@ -25,7 +24,6 @@ fn reuseSlot(existing: Slot, mutable: Bool) -> Slot {
     existing.uninitializedAny,
   )
 }
-
 
 fn varSlot(
   state: EmitState,
@@ -42,7 +40,6 @@ fn varSlot(
   }
   return declareSlot(state, target, id, mutable, isGlobal, cell, uninitializedAny)
 }
-
 
 fn declareSlot(
   state: EmitState,
@@ -73,7 +70,6 @@ fn declareSlot(
   state.slots[id] = localSlot
   return localSlot
 }
-
 
 fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: EmitState) -> Nil {
   val kind = kindOf(pattern)
@@ -122,7 +118,6 @@ fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: Em
   }
   refuse(state.diagnostics, pattern)
 }
-
 
 fn emitVar(node: Any, state: EmitState) -> CValue {
   if kindOf(field(node, "ty")) == "enum_object" {
@@ -265,4 +260,3 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   }
   return CValue(slot.ty, name, false, metadata)
 }
-

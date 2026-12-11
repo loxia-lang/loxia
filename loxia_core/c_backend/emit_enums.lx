@@ -11,7 +11,6 @@ from emit_types import aliasEnumType, aliasGenericClassType, mapCType, resolveTy
 from emit_coerce import intLiteral, unboxValue
 from emit_statements import declareSlot
 
-
 # --- enums (S5c) --------------------------------------------------------------
 
 fn enumLayout(state: EmitState, name: String) -> EnumInfo? {
@@ -21,7 +20,6 @@ fn enumLayout(state: EmitState, name: String) -> EnumInfo? {
   return state.enums[name] as EnumInfo
 }
 
-
 fn enumVariant(info: EnumInfo, name: String) -> EnumVariantInfo? {
   for variant in info.variants {
     if variant.name == name {
@@ -30,7 +28,6 @@ fn enumVariant(info: EnumInfo, name: String) -> EnumVariantInfo? {
   }
   return nil
 }
-
 
 # Tipo THIR do payload, com os parâmetros de tipo do enum substituídos pelo uso
 # (`Result[Int, String]` => `Ok` carrega `Int`). Um `TyVar` ainda não resolvido vira
@@ -43,7 +40,6 @@ fn enumHasTypeParam(info: EnumInfo, name: String) -> Bool {
   }
   return false
 }
-
 
 # O payload cita um parâmetro de tipo do enum que o uso não resolveu? A anotação do
 # payload chega como `class` (o parser não distingue `T` de um nome de classe), então a
@@ -100,7 +96,6 @@ fn enumPayloadUnresolved(info: EnumInfo, ty: Any, subst: Map[String, Any]) -> Bo
   return false
 }
 
-
 fn enumPayloadType(state: EmitState, info: EnumInfo, enumTy: Any, payloadTy: Any) -> CType {
   val subst = copyAnyMap(state.typeSubst)
   val args = nodeList(enumTy, "args")
@@ -132,7 +127,6 @@ fn enumPayloadType(state: EmitState, info: EnumInfo, enumTy: Any, payloadTy: Any
   return mapped as CType
 }
 
-
 fn enumVariantPayload(
   state: EmitState,
   info: EnumInfo,
@@ -146,14 +140,12 @@ fn enumVariantPayload(
   return result
 }
 
-
 # `Enum.Variante` com payload como *valor* é a mesma recusa do lowering Python
 # (`_enum_get`): o construtor só existe na chamada imediata.
 fn enumVariantValueNode(node: Any) -> Map[String, Any] {
   val site: Map[String, Any] = { "span": field(node, "name_span") }
   return site
 }
-
 
 fn emitEnumNew(state: EmitState, info: EnumInfo, variant: EnumVariantInfo, count: Int) -> String {
   val pointer = newTemp(state, enumType(info.name))
@@ -163,7 +155,6 @@ fn emitEnumNew(state: EmitState, info: EnumInfo, variant: EnumVariantInfo, count
   )
   return pointer
 }
-
 
 # `Enum.Variante` sem payload: constrói o valor no ponto do uso (o enum object não tem
 # representação em runtime, igual ao `_enum_decl` no-op do lowering Python).
@@ -188,7 +179,6 @@ fn emitEnumVariantGet(node: Any, state: EmitState) -> CValue {
   return CValue(enumType(info.name), pointer, false)
 }
 
-
 # `TEnumDecl`: o layout já foi pré-declarado; a declaração não aloca nada em runtime
 # (o enum object só existe como namespace estático de variantes).
 fn emitEnumDecl(stmt: Any, state: EmitState) -> Nil {
@@ -199,7 +189,6 @@ fn emitEnumDecl(stmt: Any, state: EmitState) -> Nil {
     internal(state.diagnostics, "enum '${name}' was not predeclared")
   }
 }
-
 
 # Padrão de variante: identidade do enum (id determinístico, seguro contra dois enums com
 # a mesma variante) + nome estável da variante. Estrito por tag: sem promoção, e um
@@ -212,7 +201,6 @@ fn variantCondition(info: EnumInfo, pattern: Any, boxed: String, state: EmitStat
   }
   return "((${boxed}).tag == LOX_TAG_ENUM && ((const LoxEnumValue *)(intptr_t)(${boxed}).payload)->enum_id == ${intLiteral(info.id)} && lox_enum_variant_index((const void *)(intptr_t)(${boxed}).payload, ${cLiteral((variant as EnumVariantInfo).name)}) != 0)"
 }
-
 
 # Bindings do payload no início do bloco do arm: slot (ou célula, quando um aninhado
 # captura) com o tipo do payload resolvido pelo uso. `Nil` não tem representação: fica um
@@ -257,4 +245,3 @@ fn emitVariantBindings(
     index = index + 1
   }
 }
-

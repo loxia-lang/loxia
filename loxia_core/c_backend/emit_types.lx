@@ -12,7 +12,6 @@ from emit_state import ClassInfo, EmitState, GenericClassInfo
 from emit_support import copyAnyMap, isTypeKind, maxGenericTypeDepth, maxGenericInstances, maxMangledBytes, refuse, refuseWith
 from payload import boolField, field, kindOf, nodeList, textField
 
-
 fn requireType(state: EmitState, node: Any) -> CType {
   val ty = mapCType(state, field(node, "ty"))
   if ty == nil {
@@ -690,4 +689,3 @@ fn syntheticExceptionId() -> Int {
 fn syntheticRuntimeErrorId() -> Int {
   return 901
 }
-

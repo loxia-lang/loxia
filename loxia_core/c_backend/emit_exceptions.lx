@@ -3,6 +3,7 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 import std.strings as strings
+
 from c_model import CFunction, CGlobal, terminate
 from c_type import CType, instanceType, stringType
 from payload import boolField, field, intField, textField
@@ -11,7 +12,6 @@ from emit_support import copyIntMap, declOf, emitLine, internal, newBlock, newLa
 from emit_types import syntheticExceptionId, syntheticRuntimeErrorId
 from emit_classes import classField, classFieldText, classLayout, emitClassDescriptor, setFieldBit, visibleClassLayout
 from emit_statements import declareSlot
-
 
 # --- exceções sintéticas (S6b) ----------------------------------------------
 #
@@ -23,15 +23,12 @@ from emit_statements import declareSlot
 # `_prepare_exception_classes` com os mesmos ids/campos; o emissor materializa o mesmo
 # contrato, antes das classes do usuário (uma subclasse pode herdar de `Exception`).
 
-
-
 fn isSyntheticException(layout: ClassInfo) -> Bool {
   # `decl == -1`: não existe `TClassDecl` para elas (as do usuário têm `DeclId` > 0).
   # O guarda evita que uma classe do usuário com id 900/901 caia no ctor sintético.
   return layout.decl == -1 and
     (layout.id == syntheticExceptionId() or layout.id == syntheticRuntimeErrorId())
 }
-
 
 # `site` nasce `""` (ADR-0120), como `FieldLayout` da referência. O inicializador é um
 # `TConst` porque uma subclasse do usuário reemite os inicializadores herdados no ctor.
@@ -44,7 +41,6 @@ fn syntheticExceptionSiteInitializer() -> Any {
   }
 }
 
-
 fn syntheticExceptionFields() -> List[FieldInfo] {
   val fields: List[FieldInfo] = []
   fields.push(FieldInfo("message", "f0", stringType(), false, 0, nil, 0, 0))
@@ -54,7 +50,6 @@ fn syntheticExceptionFields() -> List[FieldInfo] {
   return fields
 }
 
-
 fn syntheticStructText(id: Int, fields: List[FieldInfo]) -> String {
   var structFields = "void *klass; int64_t bitmap;"
   for item in fields {
@@ -62,7 +57,6 @@ fn syntheticStructText(id: Int, fields: List[FieldInfo]) -> String {
   }
   return "typedef struct { ${structFields} } LoxInst${id};"
 }
-
 
 # Slot global da classe sintética: os sintéticos não têm `DeclId`, então não entram no
 # mapa `globals`; o nome é determinístico (`g<contador>`), como o resto do módulo.
@@ -73,14 +67,12 @@ fn declareSyntheticClassSlot(state: EmitState, target: CType) -> Slot {
   return Slot(globalName, target, false, false, true)
 }
 
-
 # Ctor sintético de um `String` (nunca está na trace: a referência também não entra).
 fn createSyntheticCtorFunction(state: EmitState, name: String, id: Int) -> CFunction {
   val cf = CFunction("ctor${id}", instanceType(name), "void *env, void *p0", true)
   state.module.functions.push(cf)
   return cf
 }
-
 
 # Descritores + ctors, depois de `lox_init` e antes dos defaults/statements: qualquer
 # subclasse do usuário acha o descritor da base e `Exception("x")` no topo já registrou
@@ -101,7 +93,6 @@ fn emitSyntheticExceptions(state: EmitState) -> Nil {
     emitSyntheticCtorBody(state, layout)
   }
 }
-
 
 fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   val savedFunction = state.function
@@ -182,7 +173,6 @@ fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.volatileLocals = savedVolatile
 }
 
-
 # --- try/raise/finally (S6c) --------------------------------------------------
 #
 # O contrato é o lowering congelado (`lower_exceptions.py`): frame de `setjmp` no heap,
@@ -201,7 +191,6 @@ fn classScopesUpto(scopes: List[Map[String, Any]], depth: Int) -> List[Map[Strin
   return result
 }
 
-
 fn lastQualifiedSegment(name: String) -> String {
   var index = len(name) - 1
   while index >= 0 {
@@ -212,7 +201,6 @@ fn lastQualifiedSegment(name: String) -> String {
   }
   return name
 }
-
 
 # Descritor do tipo do handler: classe de topo/sintética, classe local visível ou o
 # último segmento de um nome qualificado (`mod$E`). `nil` vira `NULL` e o runtime casa
@@ -229,13 +217,11 @@ fn handlerLayout(state: EmitState, name: String) -> ClassInfo? {
   return visibleClassLayout(state, last)
 }
 
-
 fn pushCleanup(state: EmitState, frame: String, finallyBody: Any, scopesDepth: Int) -> Cleanup {
   val cleanup = Cleanup(frame, finallyBody, scopesDepth)
   state.cleanups.push(cleanup)
   return cleanup
 }
-
 
 fn popCleanup(state: EmitState, cleanup: Cleanup) -> Nil {
   if len(state.cleanups) == 0 {
@@ -245,7 +231,6 @@ fn popCleanup(state: EmitState, cleanup: Cleanup) -> Nil {
     state.cleanups.pop()
   }
 }
-
 
 # Liga o binding do handler: instância do usuário ou `RuntimeError` materializado para
 # um panic (`lox_panic` não tem instância). Um `raise;` reescreve o `site` do binding
@@ -319,4 +304,3 @@ fn bindHandlerException(
   }
   emitLine(state, slotStore(slot, instance))
 }
-

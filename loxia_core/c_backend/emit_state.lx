@@ -579,4 +579,3 @@ class EmitState {
     this.returnType = voidType()
   }
 }
-
