@@ -21,6 +21,8 @@ from tests.c_backend_harness import (
     DIFFERENTIAL,
     MANIFEST,
     Toolchain,
+    _channels,
+    _process_channels,
     classify,
     corpus_hash,
     emit,
@@ -28,6 +30,7 @@ from tests.c_backend_harness import (
     fixture_constructs,
     manifest,
     measure,
+    oracle,
 )
 from tests.corpus_manifest import COMPILE_ERRORS, NEGATIVE
 from tests.inprocess import run_cli
@@ -402,6 +405,33 @@ def test_erro_lowerable_emitido_pelo_emissor_continua_cobertura(toolchain: Toolc
 
     assert outcome.status == "identical", outcome.detail
     assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_kernel_strings_errors_emite_e_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """S7a: o caso novo não está no manifesto (a medição é da S7e), então o `emitted`
+    precisa ser pinado aqui; sem o `substr`/`join`/`fromCodePoint` ele vira recusa."""
+    outcome = classify(ROOT / "tests" / "cases" / "kernel_strings_errors.lx", toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_arity_de_builtin_avalia_argumentos_antes_do_r1005(
+    tmp_path: Path, toolchain: Toolchain
+) -> None:
+    """O `build` é gradual (ADR-0031): a aridade `lowerable` chega ao emissor. O tree
+    avalia o argumento antes do panic; o C tem de fazer o mesmo (aqui, R1002)."""
+    case = tmp_path / "builtin_arity.lx"
+    case.write_text("print(substr(1/0, 0))\n", encoding="utf-8")
+
+    built = emit(case)
+    assert built.returncode == 0, built.stderr
+    want = oracle(case)
+    got = toolchain.run(toolchain.build(built.stdout, "-O0"))
+
+    assert _process_channels(got) == _channels(want), (got, want)
 
 
 _DIGESTS: dict[str, str] | None = None

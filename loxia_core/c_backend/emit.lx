@@ -3564,9 +3564,10 @@ fn builtinSignature(state: EmitState, node: Any) -> List[CType] {
   return params
 }
 
-# Avalia e coage os argumentos pela assinatura acima. Aridade errada vira o panic
-# `R1005` do parêntese (o mesmo dos outros builtins) e a lista volta vazia: o caso é
-# inalcançável e o chamador só devolve o zero do tipo.
+# Avalia os argumentos na ordem do tree e só então checa aridade/coage. O tree avalia
+# a lista inteira antes do panic de aridade; o `build` é gradual (ADR-0031), então uma
+# aridade `lowerable` chega aqui e o C precisa do mesmo efeito/erro do argumento antes
+# do `R1005`. Valores avaliados e descartados levam `(void)` para o C estrito.
 fn builtinArguments(
   state: EmitState,
   node: Any,
@@ -3574,13 +3575,22 @@ fn builtinArguments(
   params: List[CType],
 ) -> List[CValue] {
   val values: List[CValue] = []
+  val raw: List[CValue] = []
+  for argument in arguments {
+    raw.push(emitExpr(argument, state))
+  }
   if len(arguments) != len(params) {
+    for value in raw {
+      if not value.isVoid {
+        emitLine(state, "(void)(${value.text});")
+      }
+    }
     arityPanic(state, node, len(params), len(arguments))
     return values
   }
   var index = 0
-  for argument in arguments {
-    values.push(coerce(emitExpr(argument, state), params[index], argument, state))
+  for value in raw {
+    values.push(coerce(value, params[index], arguments[index], state))
     index = index + 1
   }
   return values
