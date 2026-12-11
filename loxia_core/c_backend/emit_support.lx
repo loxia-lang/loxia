@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Helpers puros do emissor C: recusa, orçamento, slots, buffers e blocos.
+#
+# Folha do grafo de emissão (ADR-0171): só depende de `emit_state`, `c_model`,
+# `c_type`, `errors` e `payload`; nunca importa `emit` nem os domínios.
+from c_model import CBlock, CDecl, appendLine
+from c_type import CType, nilType
+from c_writer import escapeC
+from emit_state import CValue, EmitState, Slot
+from errors import Diagnostics, abortAt
+from payload import field, intField, siteOf
+
+# Orçamento de monomorfização (ADR-0063): teto determinístico por compilação.
+fn maxGenericInstances() -> Int {
+  return 256
+}
+
+fn maxGenericTypeDepth() -> Int {
+  return 8
+}
+
+fn maxMangledBytes() -> Int {
+  return 1024
+}
+
+fn refuse(diagnostics: Diagnostics, node: Any) -> Nil {
+  val site = siteOf(node)
+  abortAt(
+    diagnostics,
+    "E4001",
+    "not supported by the backend yet.",
+    site.file,
+    site.line,
+    site.column,
+  )
+}
+
+fn internal(diagnostics: Diagnostics, message: String) -> Nil {
+  abortAt(diagnostics, "E4002", "internal error: ${message}.", "", 0, 0)
+}
+
+# Recusa com mensagem própria (orçamento de monomorfização); o código continua `E4001`
+# porque o programa é check-limpo e o emissor apenas não o representa.
+fn refuseWith(state: EmitState, node: Any, message: String) -> Nil {
+  val site = siteOf(node)
+  abortAt(state.diagnostics, "E4001", message, site.file, site.line, site.column)
+}
+
+# --- substituição de tipos (S4c) ---------------------------------------------
+
+fn isTypeKind(kind: String) -> Bool {
+  return kind == "prim" or
+    kind == "var" or
+    kind == "list" or
+    kind == "map" or
+    kind == "tuple" or
+    kind == "class" or
+    kind == "enum" or
+    kind == "enum_object" or
+    kind == "class_object" or
+    kind == "interface" or
+    kind == "native_module" or
+    kind == "union" or
+    kind == "fn" or
+    kind == "generic_fn" or
+    kind == "native_fn"
+}
+
+fn copyAnyMap(map: Map[String, Any]) -> Map[String, Any] {
+  val result: Map[String, Any] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copyIntMap(map: Map[Int, Any]) -> Map[Int, Any] {
+  val result: Map[Int, Any] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copySlotMap(map: Map[Int, Slot]) -> Map[Int, Slot] {
+  val result: Map[Int, Slot] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn copyStringBoolMap(map: Map[String, Bool]) -> Map[String, Bool] {
+  val result: Map[String, Bool] = {}
+  for key in map.keys() {
+    result[key] = map[key]
+  }
+  return result
+}
+
+fn declOf(state: EmitState, id: Int) -> Any {
+  if state.decls.has(id) {
+    return state.decls[id]
+  }
+  internal(state.diagnostics, "reference to an unknown declaration")
+  return nil
+}
+
+fn slotOf(state: EmitState, id: Int) -> Slot {
+  if state.slots.has(id) {
+    return state.slots[id]
+  }
+  if state.globals.has(id) {
+    return state.globals[id]
+  }
+  internal(state.diagnostics, "use of an undeclared slot")
+  return Slot("?", nilType(), false, false, true)
+}
+
+# Nome C de uma célula/valor de slot: capturas vêm do `env`, o resto é um lvalue.
+fn slotValue(slot: Slot) -> String {
+  if slot.cell {
+    return "*(( ${slot.ty.cName} *)${slot.name})"
+  }
+  return slot.name
+}
+
+fn slotStore(slot: Slot, text: String) -> String {
+  return "${slotValue(slot)} = ${text};"
+}
+
+# O slot é lido (não só escrito): evita `-Wunused-but-set-variable` no slot C.
+fn markUsed(state: EmitState, slot: Slot) -> Nil {
+  if slot.direct {
+    state.used[slot.name] = true
+  }
+}
+
+# Metadados de chamada do slot (`nil` = não se sabe qual função ele guarda).
+fn slotFunction(state: EmitState, id: Int) -> Any {
+  if state.slotFunctions.has(id) {
+    return state.slotFunctions[id]
+  }
+  return nil
+}
+
+fn setSlotFunction(state: EmitState, id: Int, function: Any) -> Nil {
+  if function != nil {
+    state.slotFunctions[id] = function
+  } elif state.slotFunctions.has(id) {
+    state.slotFunctions.remove(id)
+  }
+}
+
+# Um ramo `nil` não tem metadados (só o não-nulo é chamável); duas funções só
+# compartilham metadados quando são a mesma função (`merge_callable_metadata`).
+fn sameFunction(left: Any, right: Any) -> Bool {
+  if left == nil or right == nil {
+    return false
+  }
+  return intField(field(left, "id")) == intField(field(right, "id"))
+}
+
+fn mergeFunction(left: CValue, right: CValue) -> Any {
+  if left.ty.isNil {
+    return right.function
+  }
+  if right.ty.isNil {
+    return left.function
+  }
+  if sameFunction(left.function, right.function) {
+    return left.function
+  }
+  return nil
+}
+
+fn emitLine(state: EmitState, text: String) -> Nil {
+  appendLine(state.current, text)
+}
+
+fn lineDirective(state: EmitState, node: Any) -> Nil {
+  val site = siteOf(node)
+  if site.line >= 1 {
+    emitLine(state, "#line ${site.line} \"${escapeC(site.file)}\"")
+  }
+}
+
+fn newLabel(state: EmitState) -> String {
+  val label = "L${state.labels}"
+  state.labels = state.labels + 1
+  return label
+}
+
+fn newBlock(state: EmitState, label: String) -> CBlock {
+  val block = CBlock(label)
+  state.function.blocks.push(block)
+  state.current = block
+  return block
+}
+
+fn newTemp(state: EmitState, ty: CType) -> String {
+  val name = "v${state.temps}"
+  state.temps = state.temps + 1
+  state.function.decls.push(CDecl(ty, name, state.volatileLocals))
+  return name
+}

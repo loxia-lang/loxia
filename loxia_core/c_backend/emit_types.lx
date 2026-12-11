@@ -1,0 +1,691 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Substituição e leitura de tipos do THIR (S4c/S5e).
+#
+# O emissor não infere tipo (I4): estas funções traduzem o `ty` publicado pelo
+# checker para `CType` e resolvem parâmetros genéricos. Dependem de `emit_support`
+# e de `emit_state`, nunca do núcleo de emissão.
+import std.utf8 as utf8
+
+from c_model import CGlobal
+from c_type import CType, cTypeOf, classObjectType, listType, nilType, typeName, typeTextIds
+from emit_state import ClassInfo, EmitState, GenericClassInfo
+from emit_support import copyAnyMap, isTypeKind, maxGenericTypeDepth, maxGenericInstances, maxMangledBytes, refuse, refuseWith
+from payload import boolField, field, kindOf, nodeList, textField
+
+fn requireType(state: EmitState, node: Any) -> CType {
+  val ty = mapCType(state, field(node, "ty"))
+  if ty == nil {
+    refuse(state.diagnostics, node)
+    return nilType()
+  }
+  return ty as CType
+}
+
+# Tipo THIR com os parâmetros de tipo do corpo genérico corrente substituídos. Só os
+# nós de tipo são tocados; o resto do payload nunca passa por aqui.
+fn resolveType(ty: Any, subst: Map[String, Any]) -> Any {
+  if len(subst) == 0 {
+    return ty
+  }
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if not isTypeKind(kind) {
+    return map
+  }
+  if kind == "var" {
+    val name = textField(field(map, "name"))
+    if subst.has(name) {
+      return subst[name]
+    }
+    return map
+  }
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      if subst.has(name) {
+        return subst[name]
+      }
+      return map
+    }
+    val copy = copyAnyMap(map)
+    val resolved: List[Any] = []
+    for arg in args {
+      resolved.push(resolveType(arg, subst))
+    }
+    copy["args"] = resolved
+    return copy
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = resolveType(field(map, "element"), subst)
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = resolveType(field(map, "key"), subst)
+    copy["value"] = resolveType(field(map, "value"), subst)
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(resolveType(item, subst))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(resolveType(member, subst))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(resolveType(param, subst))
+    }
+    copy["params"] = params
+    copy["ret"] = resolveType(field(map, "ret"), subst)
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = resolveType(field(map, "fn"), subst)
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(resolveType(arg, subst))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
+fn hasTypeVar(ty: Any) -> Bool {
+  if not (ty is Map[String, Any]) {
+    return false
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "var" {
+    return true
+  }
+  if kind == "list" {
+    return hasTypeVar(field(map, "element"))
+  }
+  if kind == "map" {
+    return hasTypeVar(field(map, "key")) or hasTypeVar(field(map, "value"))
+  }
+  if kind == "tuple" {
+    for item in nodeList(map, "items") {
+      if hasTypeVar(item) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "union" {
+    for member in nodeList(map, "members") {
+      if hasTypeVar(member) {
+        return true
+      }
+    }
+    return false
+  }
+  if kind == "fn" {
+    for param in nodeList(map, "params") {
+      if hasTypeVar(param) {
+        return true
+      }
+    }
+    return hasTypeVar(field(map, "ret"))
+  }
+  if kind == "generic_fn" {
+    return hasTypeVar(field(map, "fn"))
+  }
+  if kind == "class" or kind == "enum" {
+    for arg in nodeList(map, "args") {
+      if hasTypeVar(arg) {
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+# A anotação de um enum ou de uma interface chega como `class` no THIR (o parser não
+# distingue os nomes nominais); a representação publicada pelo uso já é `enum`/
+# `interface`. Reescreve o nó de tipo (recursivamente) quando o nome está registrado, sem
+# tocar em classes de verdade. Determinístico: só o objeto do tipo muda.
+fn aliasEnumType(state: EmitState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if state.enums.has(name) {
+      val copy = copyAnyMap(map)
+      copy["k"] = "enum"
+      return copy
+    }
+    if state.interfaces.has(name) {
+      val copy = copyAnyMap(map)
+      copy["k"] = "interface"
+      return copy
+    }
+    return map
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = aliasEnumType(state, field(map, "element"))
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = aliasEnumType(state, field(map, "key"))
+    copy["value"] = aliasEnumType(state, field(map, "value"))
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(aliasEnumType(state, item))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(aliasEnumType(state, member))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(aliasEnumType(state, param))
+    }
+    copy["params"] = params
+    copy["ret"] = aliasEnumType(state, field(map, "ret"))
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = aliasEnumType(state, field(map, "fn"))
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(aliasEnumType(state, arg))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
+# --- classes genéricas (S5e) -------------------------------------------------
+
+# Texto determinístico de um argumento de tipo na chave lógica da instância. O nome da
+# classe entra (não o `C<id>`) para o orçamento do ADR-0063 medir o mesmo mangle da
+# referência; `nil` = tipo ainda variável (sem instância concreta) ou fora do subset.
+# `FnTy` como argumento é recusa declarada (o `_concrete_class_type` congelado também
+# recusa): uma função como argumento não tem layout de instância.
+fn genericClassArgText(state: EmitState, ty: Any) -> String? {
+  val resolved = aliasEnumType(state, resolveType(ty, state.typeSubst))
+  if hasTypeVar(resolved) or not (resolved is Map[String, Any]) {
+    return nil
+  }
+  val map = resolved as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "prim" or kind == "range" {
+    return typeName(map)
+  }
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return name
+    }
+    if not state.genericClassNodes.has(name) {
+      return nil
+    }
+    return genericCompositeText(state, name, args)
+  }
+  if kind == "interface" {
+    return textField(field(map, "name"))
+  }
+  if kind == "enum" {
+    val name = textField(field(map, "name"))
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return name
+    }
+    return genericCompositeText(state, name, args)
+  }
+  if kind == "list" {
+    val part = genericClassArgText(state, field(map, "element"))
+    if part == nil {
+      return nil
+    }
+    return "List<${part ?? ""}>"
+  }
+  if kind == "map" {
+    val key = genericClassArgText(state, field(map, "key"))
+    val value = genericClassArgText(state, field(map, "value"))
+    if key == nil or value == nil {
+      return nil
+    }
+    return "Map<${key ?? ""},${value ?? ""}>"
+  }
+  if kind == "tuple" {
+    var text = "("
+    var index = 0
+    for item in nodeList(map, "items") {
+      val part = genericClassArgText(state, item)
+      if part == nil {
+        return nil
+      }
+      if index > 0 {
+        text = text + ","
+      }
+      text = text + (part ?? "")
+      index = index + 1
+    }
+    return text + ")"
+  }
+  if kind == "union" {
+    var text = ""
+    var index = 0
+    for member in nodeList(map, "members") {
+      val part = genericClassArgText(state, member)
+      if part == nil {
+        return nil
+      }
+      if index > 0 {
+        text = text + "|"
+      }
+      text = text + (part ?? "")
+      index = index + 1
+    }
+    return text
+  }
+  return nil
+}
+
+fn genericCompositeText(state: EmitState, name: String, args: List[Any]) -> String? {
+  var text = "${name}<"
+  var index = 0
+  for arg in args {
+    val part = genericClassArgText(state, arg)
+    if part == nil {
+      return nil
+    }
+    if index > 0 {
+      text = text + ","
+    }
+    text = text + (part ?? "")
+    index = index + 1
+  }
+  return text + ">"
+}
+
+# Chave lógica `Classe$tipo$tipo`: determinística, sem `$` nos textos de tipo (o `$`
+# não é identificador Loxia), então duas instanciações distintas nunca colidem.
+fn genericClassKeyText(state: EmitState, name: String, typeArgs: List[Any]) -> String? {
+  var text = name
+  for arg in typeArgs {
+    val part = genericClassArgText(state, arg)
+    if part == nil {
+      return nil
+    }
+    text = text + "$" + (part ?? "")
+  }
+  return text
+}
+
+# Orçamento do ADR-0063 (256 instâncias, profundidade 8, chave <= 1024 bytes), com o
+# site da declaração quando a descoberta veio de `TModule.instances` e o site do nó
+# quando veio de uma construção. Acima do teto é `E4001`, nunca C aproximado.
+fn genericClassBudgetOk(
+  state: EmitState,
+  name: String,
+  typeArgs: List[Any],
+  key: String,
+  node: Any,
+) -> Bool {
+  var site = node
+  if site == nil {
+    val klass = state.genericClassNodes[name]
+    site = { "span": field(klass, "span") }
+  }
+  if state.genericClassCount >= maxGenericInstances() {
+    refuseWith(
+      state,
+      site,
+      "Too many generic class instantiations (limit ${maxGenericInstances()}); simplify type arguments.",
+    )
+    return false
+  }
+  for arg in typeArgs {
+    if typeDepth(arg) > maxGenericTypeDepth() {
+      refuseWith(
+        state,
+        site,
+        "Generic type nesting is too deep (limit ${maxGenericTypeDepth()}); simplify type arguments.",
+      )
+      return false
+    }
+  }
+  if utf8.byteLen(key) > maxMangledBytes() {
+    refuseWith(
+      state,
+      site,
+      "Mangled generic name is too long (limit ${maxMangledBytes()} bytes); simplify type arguments.",
+    )
+    return false
+  }
+  return true
+}
+
+# Registra `(Classe, tipos)` e devolve a chave lógica. O id é determinístico (o próximo
+# `classCount`, como a classe local) e é ele que dá os símbolos C; o orçamento é gasto
+# uma vez por instância. `nil` = tipo ainda variável/não representável (o chamador
+# recusa com o site, nunca inventa uma instância).
+fn ensureGenericClassKey(
+  state: EmitState,
+  name: String,
+  typeArgs: List[Any],
+  node: Any,
+) -> String? {
+  if not state.genericClassNodes.has(name) or len(typeArgs) == 0 {
+    return nil
+  }
+  val key = genericClassKeyText(state, name, typeArgs)
+  if key == nil {
+    return nil
+  }
+  val logical = key ?? ""
+  if state.genericClassInfos.has(logical) {
+    return logical
+  }
+  if not genericClassBudgetOk(state, name, typeArgs, logical, node) {
+    return nil
+  }
+  state.genericClassCount = state.genericClassCount + 1
+  val id = nextClassId(state)
+  state.nominalIds["C:${logical}"] = id
+  val globalName = "gcls${id}"
+  state.genericClassInfos[logical] = GenericClassInfo(name, typeArgs, id, globalName)
+  state.module.globals.push(CGlobal(classObjectType(logical), globalName))
+  state.genericClassPending.push(logical)
+  return logical
+}
+
+# Reescreve `class Box[Int]` (e aninhados) para o nome lógico da instância, registrando
+# a instância. É o único ponto que transforma o tipo publicado pelo checker na chave; o
+# `mapCType`/`mapCTypeText` passam por aqui (I4: nada é re-inferido).
+fn aliasGenericClassType(state: EmitState, ty: Any) -> Any {
+  if not (ty is Map[String, Any]) {
+    return ty
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  if kind == "class" {
+    val name = textField(field(map, "name"))
+    if not state.genericClassNodes.has(name) {
+      return map
+    }
+    val args = nodeList(map, "args")
+    if len(args) == 0 {
+      return map
+    }
+    val key = ensureGenericClassKey(state, name, args, nil)
+    if key == nil {
+      return nil
+    }
+    val copy = copyAnyMap(map)
+    copy["name"] = key ?? ""
+    val noArgs: List[Any] = []
+    copy["args"] = noArgs
+    return copy
+  }
+  if kind == "list" {
+    val copy = copyAnyMap(map)
+    copy["element"] = aliasGenericClassType(state, field(map, "element"))
+    return copy
+  }
+  if kind == "map" {
+    val copy = copyAnyMap(map)
+    copy["key"] = aliasGenericClassType(state, field(map, "key"))
+    copy["value"] = aliasGenericClassType(state, field(map, "value"))
+    return copy
+  }
+  if kind == "tuple" {
+    val copy = copyAnyMap(map)
+    val items: List[Any] = []
+    for item in nodeList(map, "items") {
+      items.push(aliasGenericClassType(state, item))
+    }
+    copy["items"] = items
+    return copy
+  }
+  if kind == "union" {
+    val copy = copyAnyMap(map)
+    val members: List[Any] = []
+    for member in nodeList(map, "members") {
+      members.push(aliasGenericClassType(state, member))
+    }
+    copy["members"] = members
+    return copy
+  }
+  if kind == "fn" {
+    val copy = copyAnyMap(map)
+    val params: List[Any] = []
+    for param in nodeList(map, "params") {
+      params.push(aliasGenericClassType(state, param))
+    }
+    copy["params"] = params
+    copy["ret"] = aliasGenericClassType(state, field(map, "ret"))
+    return copy
+  }
+  if kind == "generic_fn" {
+    val copy = copyAnyMap(map)
+    copy["fn"] = aliasGenericClassType(state, field(map, "fn"))
+    return copy
+  }
+  if kind == "enum" {
+    val copy = copyAnyMap(map)
+    val args: List[Any] = []
+    for arg in nodeList(map, "args") {
+      args.push(aliasGenericClassType(state, arg))
+    }
+    copy["args"] = args
+    return copy
+  }
+  return map
+}
+
+# Mapeamento de tipo do emissor: aplica a substituição corrente, resolve a anotação de
+# enum, resolve a instância de classe genérica e então a representação publicada pelo
+# checker (I4). `nil` continua sendo "fora do subset".
+fn mapCType(state: EmitState, ty: Any) -> CType? {
+  return cTypeOf(
+    aliasGenericClassType(state, aliasEnumType(state, resolveType(ty, state.typeSubst))),
+  )
+}
+
+fn mapCTypeText(state: EmitState, ty: Any) -> String? {
+  return typeTextIds(
+    aliasGenericClassType(state, aliasEnumType(state, resolveType(ty, state.typeSubst))),
+    nominalTextMap(state),
+  )
+}
+
+fn mapCTypeName(state: EmitState, ty: Any) -> String {
+  return typeName(resolveType(ty, state.typeSubst))
+}
+
+fn isGenericCallable(state: EmitState, id: Int) -> Bool {
+  return state.topGenerics.has(id) or state.nestedCallables.has(id)
+}
+
+fn isGenericLambda(node: Any) -> Bool {
+  return kindOf(field(node, "storage_ty")) == "generic_fn"
+}
+
+# Tipos de um `FnTy` já resolvido: o último parâmetro de um variádico é o *elemento*;
+# a representação de chamada é `LoxList *`.
+fn fnParamCTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  val variadic = boolField(field(tyNode, "variadic"))
+  val params = nodeList(tyNode, "params")
+  var index = 0
+  for paramTy in params {
+    if variadic and index == len(params) - 1 {
+      result.push(listType())
+    } else {
+      val mapped = mapCType(state, paramTy)
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+      }
+      result.push(mapped as CType)
+    }
+    index = index + 1
+  }
+  return result
+}
+
+# Elemento do variádico (tipo declarado do parâmetro) ou `nil`.
+fn fnVariadicElement(state: EmitState, tyNode: Any, node: Any) -> CType? {
+  if not boolField(field(tyNode, "variadic")) {
+    return nil
+  }
+  val params = nodeList(tyNode, "params")
+  if len(params) == 0 {
+    return nil
+  }
+  val mapped = mapCType(state, params[len(params) - 1])
+  if mapped == nil {
+    refuse(state.diagnostics, node)
+    return nil
+  }
+  return mapped as CType
+}
+
+# Mapa `C:Nome`/`E:Nome`/`J:Nome` do ponto de emissão: ids globais mais as classes
+# locais visíveis (do mais externo ao mais interno, o interno sobrescreve).
+fn nominalTextMap(state: EmitState) -> Map[String, Any] {
+  val merged = copyAnyMap(state.nominalIds)
+  for scope in state.classScopes {
+    for key in scope.keys() {
+      val layout = scope[key] as ClassInfo
+      merged["C:${layout.name}"] = layout.id
+    }
+  }
+  for key in state.pendingNominal.keys() {
+    merged[key] = state.pendingNominal[key]
+  }
+  return merged
+}
+
+# Próximo id de classe do usuário (topo, local ou instância genérica). Os ids 900/901
+# são reservados pelas sintéticas: sem o salto, uma classe de usuário com id 900 casaria
+# `is Exception`, e `instance_display` leria a palavra 2 do struct como `message`.
+fn nextClassId(state: EmitState) -> Int {
+  var id = state.classCount + 1
+  while id == syntheticExceptionId() or id == syntheticRuntimeErrorId() {
+    id = id + 1
+  }
+  state.classCount = id
+  return id
+}
+
+fn typeDepth(ty: Any) -> Int {
+  if not (ty is Map[String, Any]) {
+    return 0
+  }
+  val map = ty as Map[String, Any]
+  val kind = kindOf(map)
+  var deepest = 0
+  if kind == "list" {
+    deepest = typeDepth(field(map, "element"))
+  } elif kind == "map" {
+    deepest = typeDepth(field(map, "key"))
+    val valueDepth = typeDepth(field(map, "value"))
+    if valueDepth > deepest {
+      deepest = valueDepth
+    }
+  } elif kind == "tuple" {
+    for item in nodeList(map, "items") {
+      val depth = typeDepth(item)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  } elif kind == "union" {
+    for member in nodeList(map, "members") {
+      val depth = typeDepth(member)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  } elif kind == "fn" {
+    for param in nodeList(map, "params") {
+      val depth = typeDepth(param)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+    val retDepth = typeDepth(field(map, "ret"))
+    if retDepth > deepest {
+      deepest = retDepth
+    }
+  } elif kind == "class" or kind == "enum" {
+    for arg in nodeList(map, "args") {
+      val depth = typeDepth(arg)
+      if depth > deepest {
+        deepest = depth
+      }
+    }
+  }
+  if kind == "prim" or kind == "var" or kind == "class_object" or kind == "enum_object" {
+    return deepest
+  }
+  if kind == "interface" or kind == "native_module" or kind == "native_fn" {
+    return deepest
+  }
+  return deepest + 1
+}
+
+fn syntheticExceptionId() -> Int {
+  return 900
+}
+
+fn syntheticRuntimeErrorId() -> Int {
+  return 901
+}

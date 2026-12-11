@@ -1,0 +1,306 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Exceções sintéticas, handlers, finally e cleanups.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+import std.strings as strings
+
+from c_model import CFunction, CGlobal, terminate
+from c_type import CType, instanceType, stringType
+from payload import boolField, field, intField, textField
+from emit_state import ClassInfo, Cleanup, EmitState, FieldInfo, Slot
+from emit_support import copyIntMap, declOf, emitLine, internal, newBlock, newLabel, newTemp, slotStore, slotValue
+from emit_types import syntheticExceptionId, syntheticRuntimeErrorId
+from emit_classes import classField, classFieldText, classLayout, emitClassDescriptor, setFieldBit, visibleClassLayout
+from emit_statements import declareSlot
+
+# --- exceções sintéticas (S6b) ----------------------------------------------
+#
+# `Exception`/`RuntimeError` não são `TClassDecl`: o THIR só as cita como `TVar` com
+# `Ref.storage == "BUILTIN"` e `decl: null`. O layout é **contrato do runtime**: id 900
+# (e 901), `klass`/`bitmap` e `message` na palavra 2 são lidos por
+# `runtime/strings.c::instance_display`; a cadeia de descritores é lida por
+# `runtime/core.c::lox_exception_matches`. O lowering congelado as cria em
+# `_prepare_exception_classes` com os mesmos ids/campos; o emissor materializa o mesmo
+# contrato, antes das classes do usuário (uma subclasse pode herdar de `Exception`).
+
+fn isSyntheticException(layout: ClassInfo) -> Bool {
+  # `decl == -1`: não existe `TClassDecl` para elas (as do usuário têm `DeclId` > 0).
+  # O guarda evita que uma classe do usuário com id 900/901 caia no ctor sintético.
+  return layout.decl == -1 and
+    (layout.id == syntheticExceptionId() or layout.id == syntheticRuntimeErrorId())
+}
+
+# `site` nasce `""` (ADR-0120), como `FieldLayout` da referência. O inicializador é um
+# `TConst` porque uma subclasse do usuário reemite os inicializadores herdados no ctor.
+fn syntheticExceptionSiteInitializer() -> Any {
+  return {
+    "k": "TConst",
+    "value": "",
+    "ty": { "k": "prim", "name": "String" },
+    "storage_ty": { "k": "prim", "name": "String" },
+  }
+}
+
+fn syntheticExceptionFields() -> List[FieldInfo] {
+  val fields: List[FieldInfo] = []
+  fields.push(FieldInfo("message", "f0", stringType(), false, 0, nil, 0, 0))
+  fields.push(
+    FieldInfo("site", "f1", stringType(), false, 1, syntheticExceptionSiteInitializer(), 0, 0),
+  )
+  return fields
+}
+
+fn syntheticStructText(id: Int, fields: List[FieldInfo]) -> String {
+  var structFields = "void *klass; int64_t bitmap;"
+  for item in fields {
+    structFields = structFields + " ${item.ty.cName} ${item.member};"
+  }
+  return "typedef struct { ${structFields} } LoxInst${id};"
+}
+
+# Slot global da classe sintética: os sintéticos não têm `DeclId`, então não entram no
+# mapa `globals`; o nome é determinístico (`g<contador>`), como o resto do módulo.
+fn declareSyntheticClassSlot(state: EmitState, target: CType) -> Slot {
+  val globalName = "g${state.globalsCount}"
+  state.globalsCount = state.globalsCount + 1
+  state.module.globals.push(CGlobal(target, globalName))
+  return Slot(globalName, target, false, false, true)
+}
+
+# Ctor sintético de um `String` (nunca está na trace: a referência também não entra).
+fn createSyntheticCtorFunction(state: EmitState, name: String, id: Int) -> CFunction {
+  val cf = CFunction("ctor${id}", instanceType(name), "void *env, void *p0", true)
+  state.module.functions.push(cf)
+  return cf
+}
+
+# Descritores + ctors, depois de `lox_init` e antes dos defaults/statements: qualquer
+# subclasse do usuário acha o descritor da base e `Exception("x")` no topo já registrou
+# os ids. `Exception` antes de `RuntimeError` (o descritor da segunda lê o slot da
+# primeira), na mesma ordem da referência.
+fn emitSyntheticExceptions(state: EmitState) -> Nil {
+  val names: List[String] = ["Exception", "RuntimeError"]
+  for name in names {
+    val found = classLayout(state, name)
+    if found == nil {
+      internal(state.diagnostics, "synthetic exception '${name}' was not predeclared")
+      return
+    }
+    val layout = found as ClassInfo
+    val descriptor = emitClassDescriptor(state, layout)
+    emitLine(state, "lox_register_class((void *)(${descriptor}));")
+    emitLine(state, slotStore(layout.binding, descriptor))
+    emitSyntheticCtorBody(state, layout)
+  }
+}
+
+fn emitSyntheticCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
+  val savedFunction = state.function
+  val savedCurrent = state.current
+  val savedSlots = state.slots
+  val savedUsed = state.used
+  val savedLocalNames = state.localNames
+  val savedLoops = state.loops
+  val savedLabels = state.labels
+  val savedTemps = state.temps
+  val savedLocals = state.locals
+  val savedReturnLabel = state.returnLabel
+  val savedReturnSlot = state.returnSlot
+  val savedReturnType = state.returnType
+  val savedInInit = state.inInit
+  val savedClass = state.currentClass
+  val savedLayout = state.currentLayout
+  val savedNested = state.nestedCallables
+  val savedCleanups = state.cleanups
+  val savedHandler = state.handlerException
+  val savedVolatile = state.volatileLocals
+
+  state.function = layout.ctor
+  state.current = layout.ctor.entry()
+  state.slots = {}
+  state.used = {}
+  state.localNames = []
+  state.loops = []
+  state.labels = 0
+  state.temps = 0
+  state.locals = 0
+  state.inInit = false
+  state.currentClass = layout.name
+  state.currentLayout = layout
+  state.nestedCallables = copyIntMap(state.nestedCallables)
+  state.cleanups = []
+  state.handlerException = ""
+  state.volatileLocals = false
+  layout.ctor.uses.push("env")
+
+  val message = classField(layout, "message")
+  val site = classField(layout, "site")
+  if message == nil or site == nil {
+    internal(state.diagnostics, "synthetic exception layout")
+  } else {
+    val instance = newTemp(state, instanceType(layout.name))
+    emitLine(state, "${instance} = lox_alloc_bytes(sizeof(${layout.structName}));")
+    emitLine(state, "(((${layout.structName} *)(${instance}))->klass) = env;")
+    emitLine(state, "(((${layout.structName} *)(${instance}))->bitmap) = INT64_C(0);")
+    emitLine(state, "${classFieldText(layout, instance, message as FieldInfo)} = (LoxStr *)(p0);")
+    setFieldBit(state, layout, instance, message as FieldInfo)
+    emitLine(
+      state,
+      "${classFieldText(layout, instance, site as FieldInfo)} = (LoxStr *)lox_exception_site(INT32_C(0), INT32_C(0));",
+    )
+    setFieldBit(state, layout, instance, site as FieldInfo)
+    terminate(state.current, "return ${instance};")
+  }
+
+  state.function = savedFunction
+  state.current = savedCurrent
+  state.slots = savedSlots
+  state.used = savedUsed
+  state.localNames = savedLocalNames
+  state.loops = savedLoops
+  state.labels = savedLabels
+  state.temps = savedTemps
+  state.locals = savedLocals
+  state.returnLabel = savedReturnLabel
+  state.returnSlot = savedReturnSlot
+  state.returnType = savedReturnType
+  state.inInit = savedInInit
+  state.currentClass = savedClass
+  state.currentLayout = savedLayout
+  state.nestedCallables = savedNested
+  state.cleanups = savedCleanups
+  state.handlerException = savedHandler
+  state.volatileLocals = savedVolatile
+}
+
+# --- try/raise/finally (S6c) --------------------------------------------------
+#
+# O contrato é o lowering congelado (`lower_exceptions.py`): frame de `setjmp` no heap,
+# `lox_try_pop` antes do dispatch/finally, binding tipado materializando `RuntimeError`
+# para panics, `finally` inline em todo caminho de saída e `raise;` reusando a exceção
+# corrente. O emissor C não tem SSA: cada caminho de `return`/`break`/`continue` emite
+# a sua cópia do `finally`, e os locais da função viram `volatile` (§volatile acima).
+
+fn classScopesUpto(scopes: List[Map[String, Any]], depth: Int) -> List[Map[String, Any]] {
+  val result: List[Map[String, Any]] = []
+  var index = 0
+  while index < depth and index < len(scopes) {
+    result.push(scopes[index])
+    index = index + 1
+  }
+  return result
+}
+
+fn lastQualifiedSegment(name: String) -> String {
+  var index = len(name) - 1
+  while index >= 0 {
+    if substr(name, index, index + 1) == "$" {
+      return substr(name, index + 1, len(name))
+    }
+    index = index - 1
+  }
+  return name
+}
+
+# Descritor do tipo do handler: classe de topo/sintética, classe local visível ou o
+# último segmento de um nome qualificado (`mod$E`). `nil` vira `NULL` e o runtime casa
+# pelo `type_name`, como a referência; nunca um slot inventado.
+fn handlerLayout(state: EmitState, name: String) -> ClassInfo? {
+  val direct = visibleClassLayout(state, name)
+  if direct != nil {
+    return direct
+  }
+  val last = lastQualifiedSegment(name)
+  if last == name {
+    return nil
+  }
+  return visibleClassLayout(state, last)
+}
+
+fn pushCleanup(state: EmitState, frame: String, finallyBody: Any, scopesDepth: Int) -> Cleanup {
+  val cleanup = Cleanup(frame, finallyBody, scopesDepth)
+  state.cleanups.push(cleanup)
+  return cleanup
+}
+
+fn popCleanup(state: EmitState, cleanup: Cleanup) -> Nil {
+  if len(state.cleanups) == 0 {
+    return
+  }
+  if state.cleanups[len(state.cleanups) - 1] == cleanup {
+    state.cleanups.pop()
+  }
+}
+
+# Liga o binding do handler: instância do usuário ou `RuntimeError` materializado para
+# um panic (`lox_panic` não tem instância). Um `raise;` reescreve o `site` do binding
+# (ADR-0120). O decl pode ser célula (capturado por lambda).
+fn bindHandlerException(
+  state: EmitState,
+  handler: Any,
+  layout: ClassInfo?,
+  exception: String,
+) -> Nil {
+  val declId = intField(field(handler, "decl"))
+  val decl = declOf(state, declId)
+  val name = textField(field(handler, "type_name"))
+  val ty = instanceType(name)
+  val slot = declareSlot(state, ty, declId, false, false, boolField(field(decl, "cell")))
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
+  val instance = newTemp(state, ty)
+  val raw = newTemp(state, ty)
+  emitLine(state, "${raw} = lox_exception_instance((const void *)(${exception}));")
+  val materialize = newLabel(state)
+  val bound = newLabel(state)
+  terminate(state.current, "if (${raw} == NULL) goto ${materialize}; goto ${bound};")
+  newBlock(state, materialize)
+  val text = newTemp(state, stringType())
+  emitLine(
+    state,
+    "${text} = lox_str_from_cstr(lox_exception_message((const void *)(${exception})));",
+  )
+  val runtimeLayout = classLayout(state, "RuntimeError")
+  if runtimeLayout == nil {
+    internal(state.diagnostics, "synthetic exception 'RuntimeError' was not predeclared")
+    return
+  }
+  val runtimeInfo = runtimeLayout as ClassInfo
+  val constructed = newTemp(state, ty)
+  emitLine(
+    state,
+    "${constructed} = ${runtimeInfo.ctor.name}((void *)(${slotValue(runtimeInfo.binding)}), (void *)(${text}));",
+  )
+  val siteField = classField(runtimeInfo, "site")
+  if siteField != nil {
+    emitLine(
+      state,
+      "${classFieldText(runtimeInfo, constructed, siteField as FieldInfo)} = (LoxStr *)lox_exception_site_at((const void *)(${exception}));",
+    )
+    setFieldBit(state, runtimeInfo, constructed, siteField as FieldInfo)
+  }
+  terminate(state.current, "goto ${bound};")
+  newBlock(state, bound)
+  emitLine(state, "${instance} = ${raw} != NULL ? ${raw} : ${constructed};")
+  if layout != nil {
+    val info = layout as ClassInfo
+    val handlerSite = classField(info, "site")
+    if handlerSite != nil {
+      val override = newTemp(state, stringType())
+      emitLine(
+        state,
+        "${override} = (LoxStr *)lox_exception_rethrow_site((const void *)(${exception}));",
+      )
+      val update = newLabel(state)
+      val after = newLabel(state)
+      terminate(state.current, "if (${override} == NULL) goto ${after}; goto ${update};")
+      newBlock(state, update)
+      emitLine(state, "${classFieldText(info, instance, handlerSite as FieldInfo)} = ${override};")
+      setFieldBit(state, info, instance, handlerSite as FieldInfo)
+      terminate(state.current, "goto ${after};")
+      newBlock(state, after)
+    }
+  }
+  emitLine(state, slotStore(slot, instance))
+}
