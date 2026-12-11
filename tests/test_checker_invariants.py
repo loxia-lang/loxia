@@ -195,11 +195,13 @@ def test_published_requires_both_maps() -> None:
         assert_published(expression, {expression: INT}, {})
 
 
-def test_list_literal_in_expected_position_is_the_516_gap() -> None:
+def test_list_and_map_literals_in_expected_position_are_published() -> None:
+    """#516: `_check` publica o literal mesmo sem passar por `_infer`."""
     checked = check(
         """
-        fn take(xs: List[Int]) -> Nil {}
-        take([1, 2]);
+        fn take(xs: List[Int], m: Map[String, Int]) -> Nil {}
+        take([1, 2], {"a": 1});
+        val inferred = [[1], [2, 3]];
         """
     )
     missing = missing_type_nodes(
@@ -207,5 +209,29 @@ def test_list_literal_in_expected_position_is_the_516_gap() -> None:
         checked.checker.types,
         checked.checker.storage_types,
     )
-    assert len(missing) == 1
-    assert isinstance(missing[0], ast_expr.ListLiteral)
+    assert missing == []
+    literals = [
+        expression
+        for expression in checked.checker.types
+        if isinstance(expression, (ast_expr.ListLiteral, ast_expr.MapLiteral))
+    ]
+    assert len(literals) == 5
+
+
+def test_missing_type_nodes_reports_a_forgotten_publication() -> None:
+    """Um `_check` que esquece de publicar é pego pela varredura, não pelo THIR."""
+    checked = check(
+        """
+        fn take(xs: List[Int]) -> Nil {}
+        take([1, 2]);
+        """
+    )
+    literal = next(
+        expression
+        for expression in checked.checker.types
+        if isinstance(expression, ast_expr.ListLiteral)
+    )
+    types = dict(checked.checker.types)
+    del types[literal]
+    missing = missing_type_nodes(checked.statements, types, checked.checker.storage_types)
+    assert missing == [literal]
