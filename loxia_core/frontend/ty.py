@@ -7,6 +7,7 @@ checker (inferência/checagem). O tree-walk continua dinâmico.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -218,25 +219,109 @@ def display(ty: Ty) -> str:
     return str(ty)
 
 
-def union(*types: Ty) -> Ty:
-    members: list[Ty] = []
-    for ty in types:
-        if ty is NEVER:
-            continue
-        candidates = ty.members if isinstance(ty, UnionTy) else (ty,)
+# Rank fixo por variante de `Ty`: a chave de ordenação nunca compara campos de
+# variantes diferentes (o rank vem primeiro) e não depende de `id()` nem da ordem
+# de criação, então é estável entre processos (I3).
+_PRIM_RANK: dict[str, int] = {
+    "Any": 0,
+    "Never": 1,
+    "<error>": 2,
+    "Bool": 3,
+    "Int": 4,
+    "Float": 5,
+    "String": 6,
+    "Bytes": 7,
+    "Range": 8,
+    "Nil": 9,
+}
 
-        for candidate in candidates:
+
+def _ty_sort_key(ty: Ty) -> tuple[object, ...]:
+    """Chave total e determinística para `Ty` (sem `id()` e sem o `token` do `ClassTy`)."""
+    if isinstance(ty, Prim):
+        return (0, _PRIM_RANK.get(ty.name, len(_PRIM_RANK)), ty.name)
+    if isinstance(ty, TyVar):
+        return (1, ty.name, ty.id)
+    if isinstance(ty, ListTy):
+        return (2, _ty_sort_key(ty.element))
+    if isinstance(ty, MapTy):
+        return (3, _ty_sort_key(ty.key), _ty_sort_key(ty.value))
+    if isinstance(ty, TupleTy):
+        return (4, tuple(_ty_sort_key(item) for item in ty.items))
+    if isinstance(ty, ClassTy):
+        # `token` é metadado do parser (LSP): não participa da ordenação.
+        return (5, ty.name, tuple(_ty_sort_key(arg) for arg in ty.args))
+    if isinstance(ty, EnumTy):
+        return (6, ty.name, tuple(_ty_sort_key(arg) for arg in ty.args))
+    if isinstance(ty, EnumObjectTy):
+        return (7, ty.name)
+    if isinstance(ty, ClassObjectTy):
+        return (8, ty.name)
+    if isinstance(ty, InterfaceTy):
+        return (9, ty.name)
+    if isinstance(ty, NativeModuleTy):
+        return (10, ty.name)
+    if isinstance(ty, NativeFnTy):
+        return (11, ty.name)
+    if isinstance(ty, FnTy):
+        return (
+            12,
+            tuple(_ty_sort_key(param) for param in ty.params),
+            _ty_sort_key(ty.ret),
+            ty.min_params,
+            ty.variadic,
+        )
+    if isinstance(ty, GenericFnTy):
+        return (
+            13,
+            ty.name,
+            tuple(_ty_sort_key(param) for param in ty.type_params),
+            _ty_sort_key(ty.fn),
+        )
+    if isinstance(ty, UnionTy):
+        # Defensivo: `union()` achata, mas um `UnionTy` externo ainda precisa de chave.
+        return (14, tuple(sorted(_ty_sort_key(member) for member in ty.members)))
+
+    raise TypeError(f"cannot order unsupported type {type(ty).__name__}")
+
+
+def _is_nil_prim(ty: Ty) -> bool:
+    return ty is NIL or (isinstance(ty, Prim) and ty.name == "Nil")
+
+
+def _union_sort_key(ty: Ty) -> tuple[object, ...]:
+    """`Nil` por último (o opcional se lê `T | Nil`, nunca `Nil | T`)."""
+    return (_is_nil_prim(ty), _ty_sort_key(ty))
+
+
+def _flatten_union(ty: Ty) -> Iterator[Ty]:
+    """Membros de `ty` sem os `UnionTy` aninhados e sem `Never` (identidade da união)."""
+    if isinstance(ty, UnionTy):
+        for member in ty.members:
+            yield from _flatten_union(member)
+    elif ty is not NEVER:
+        yield ty
+
+
+def union(*types: Ty) -> Ty:
+    """Forma canônica da união: achatada, sem duplicatas e ordenada.
+
+    É o único ponto de normalização; `_resolve_type`, `TypeOps.substitute` e
+    `TypeOps.intersect_types` passam por aqui.
+    """
+    members: dict[Ty, None] = {}
+    for ty in types:
+        for candidate in _flatten_union(ty):
             if candidate is ANY:
                 return ANY
-            if candidate not in members:
-                members.append(candidate)
+            members.setdefault(candidate, None)
 
     if not members:
         return NEVER
     if len(members) == 1:
-        return members[0]
+        return next(iter(members))
 
-    return UnionTy(tuple(members))
+    return UnionTy(tuple(sorted(members, key=_union_sort_key)))
 
 
 def is_nilable(ty: Ty) -> bool:

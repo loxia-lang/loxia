@@ -735,7 +735,10 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   `List[T]`, `Map[K, V]`, function types `fn(Int) -> Int`, unions `A | B` and `T?`
   (= `T | Nil`). `Int` is non-null. `List[T]` and `Map[K, V]` are invariant:
   `List[Int]` is not `List[Float]` or `List[Any]`; `Map[String, Int]` is not
-  `Map[String, Any]`.
+  `Map[String, Any]`. Uma união é canônica: membros achatados, sem duplicatas e numa
+  ordem total fixa com `Nil` por último, então `List[String | Int]` e
+  `List[Int | String]` são o mesmo tipo e a ordem da anotação não muda diagnóstico nem
+  `display`.
 - Type alias: `type UserId = Int` is **transparent** and non-generic; the name expands to the
   target in any annotation, `List`/`Map`, tuple, union, `T?`, function type, `is`/`as` and
   interface bound. Aliases are top-level, may reference later declarations and
