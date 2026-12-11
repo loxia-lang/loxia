@@ -482,21 +482,6 @@ fn typeName(ty: Any, display: Bool = false) -> String {
       if display {
         name = localTypeName(name)
       }
-      if display and (kind == "class" or kind == "enum") {
-        val args = nodeList(map, "args")
-        if len(args) > 0 {
-          var rendered = name + "["
-          var index = 0
-          for arg in args {
-            if index > 0 {
-              rendered = rendered + ", "
-            }
-            rendered = rendered + typeName(arg, display)
-            index = index + 1
-          }
-          return rendered + "]"
-        }
-      }
       return name
     }
     return kind
