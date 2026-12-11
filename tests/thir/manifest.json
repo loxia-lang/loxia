@@ -147,6 +147,7 @@
     "tests/cases/is_union_parens.lx": "ef2134a6fdfd9b2ad974685a9e24855ca94fca94e6e0ed284835dba5093abba1",
     "tests/cases/kernel_io.lx": "b4f34e8df731805ca11ddb7eb71e711eff91d2ec2abda71d300cebdc6651fd92",
     "tests/cases/kernel_strings.lx": "bb55d1983f395f2b3aa15c28d2c9b3aec159003120030c681c63eeb743cfb810",
+    "tests/cases/kernel_strings_errors.lx": "3ecf55dbfbf70acc86f537504a9eb3f7de2cd455ae4f38cbc4f3f614d6437d3e",
     "tests/cases/lambda_closures.lx": "16ed0bf4b318a3d505167298ca4e329838d58f30440effd5d794b6d7add3f125",
     "tests/cases/leading_operator_brackets.lx": "1d6ada31054216205961d03f6c3a4a38fba0c947c2ff37f9eb0c0c85ab4ea7a5",
     "tests/cases/list_cycle.lx": "caab6bcda21bc8edc7485c53a316f837b0b0a84b7369415e2d4a1525a987b4f3",

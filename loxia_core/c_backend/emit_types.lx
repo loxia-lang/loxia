@@ -546,8 +546,10 @@ fn mapCTypeText(state: EmitState, ty: Any) -> String? {
   )
 }
 
+# Texto da mensagem (`as` que falha): nome local e argumentos do tipo, como o
+# `tyDisplay` do avaliador — nunca o nome qualificado do módulo nem a chave do mangle.
 fn mapCTypeName(state: EmitState, ty: Any) -> String {
-  return typeName(resolveType(ty, state.typeSubst))
+  return typeName(resolveType(ty, state.typeSubst), true)
 }
 
 fn isGenericCallable(state: EmitState, id: Int) -> Bool {

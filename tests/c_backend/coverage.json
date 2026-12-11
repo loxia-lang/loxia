@@ -542,6 +542,22 @@
       "constructs_total": 31,
       "corpus_hash": "f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf",
       "notes": "S7-485 medido: correção da contagem de recusas (#485), antes das features da S7. Os 9 casos de `tests/cases/errors/` que o check estrito rejeita e que o `build` gradual (ADR-0031) manda ao emissor — onde o nó `<error>` vira `E4001` — passam a ser classificados como `front_end`, não como recusa declarada. O `E4001` continua sendo a falha do caminho C para a entrada inválida; a tabela de bloqueados não ganha linha porque não é lacuna de construto. Os 2 casos de aridade `lowerable` (`list_push_arity`, `range_arity`) continuam emitidos e idênticos; `cases_emitted` não muda. Medição: 388/439 idênticos = 275 emitidos + 113 de front-end, 51 recusas, 31/31, 0 divergências. cases_identical inclui os 113 casos que o front end estrito rejeita (antes: 104 front-end + 9 recusas). O manifesto de digest continua cobrindo todos os emitidos. S7a-S7e (host/std, campos chamáveis, módulos nativos como valor, regex e contratos de runtime/GC) vêm depois."
+    },
+    {
+      "date": "2026-12-11",
+      "slice": "S7a",
+      "measured": true,
+      "commit": "6742e33",
+      "cases_total": 440,
+      "cases_identical": 406,
+      "cases_emitted": 293,
+      "front_end": 113,
+      "refusals": 34,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "6a78279d004ba143329d40ec12a0ae8a70588bf5bce0a8aadb993c538258f7fa",
+      "notes": "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` (structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e `Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 113 casos de front-end que falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, containers, métodos de valor) ficam declarados como bloqueados, não como recusa acidental."
     }
   ]
 }
