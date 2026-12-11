@@ -309,10 +309,9 @@ void *lox_io_read_utf8(int64_t count, int32_t line, int32_t column) {
                              utf8_code_points(buffer.data, buffer.length));
 }
 
-/* `io.readFile`: whole file as a String, or NULL when `fopen` fails.
- *
- * NOTE: unlike the tree-walk, this path does not validate UTF-8; `code_points`
- * is a best-effort count. See `io.readUtf8` for the validating reader. */
+/* `io.readFile`: whole file as a String, or NULL when the read fails or the bytes
+ * are not valid UTF-8 (the oracle returns `nil` for both; a directory is an error,
+ * not an empty file). */
 void *lox_io_read_file(const void *pointer) {
     const LoxStr *path = pointer;
     char *path_copy = lox_alloc_atomic((size_t)path->byte_len + 1);
@@ -329,7 +328,12 @@ void *lox_io_read_file(const void *pointer) {
     while ((read = fread(chunk, 1, sizeof chunk, file)) > 0) {
         buffer_bytes(&buffer, chunk, read);
     }
+    int failed = ferror(file) != 0;
     fclose(file);
+    if (failed ||
+        !utf8_valid((const unsigned char *)buffer.data, buffer.length)) {
+        return NULL;
+    }
     return string_from_bytes(buffer.data, buffer.length,
                              utf8_code_points(buffer.data, buffer.length));
 }
@@ -356,7 +360,9 @@ int32_t lox_io_write_file(const void *path_pointer, const void *text_pointer) {
 
 /* `io.readLine`: one line, stripping LF and a trailing CR; NULL at immediate EOF.
  *
- * NOTE: no UTF-8 validation here (the tree-walk raises on invalid input). */
+ * NOTE: no UTF-8 validation here (the tree-walk raises on invalid input); declared
+ * gap in #500 because the panic needs `site: true` and the table change moves the
+ * digest of the cases that include the `std.io` wrappers. */
 void *lox_io_read_line(void) {
     LoxBuffer buffer;
     buffer_init(&buffer);
@@ -374,7 +380,8 @@ void *lox_io_read_line(void) {
                              utf8_code_points(buffer.data, buffer.length));
 }
 
-/* `io.readAll`: all remaining stdin. No UTF-8 validation on this path. */
+/* `io.readAll`: all remaining stdin. No UTF-8 validation on this path (declared gap
+ * in #500, same reason as `io.readLine`). */
 void *lox_io_read_all(void) {
     LoxBuffer buffer;
     buffer_init(&buffer);

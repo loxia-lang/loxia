@@ -1410,8 +1410,9 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
         assert f"{primitive.c_symbol}(" in result.stdout, primitive.lox
         line = next(item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item)
         if primitive.site:
-            # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
-            assert f", 1, {len(call)})" in line, (primitive.lox, line)
+            # `site: true` appenda (line, column) do parêntese de fechamento da chamada;
+            # numa primitiva sem parâmetros o par é o primeiro argumento do símbolo.
+            assert f"1, {len(call)})" in line, (primitive.lox, line)
         else:
             assert ", 1, " not in line, (primitive.lox, line)
 
@@ -1650,4 +1651,100 @@ def test_emit_c_repr_de_any_e_string_opcional_bate_com_o_tree(
         "print(repr(1))\n"
         'print(repr(Bytes.fromText("x")))\n'
         "print(repr([1, 2]))\n",
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_host_readfile_utf8_e_diretorio_bate_com_o_tree(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """S7b: `io.readFile` valida UTF-8 e trata diretório como erro, como o tree.
+
+    O C devolvia os bytes inválidos e tratava um diretório como arquivo vazio; o tree
+    devolve `nil` nos dois (só um arquivo vazio, válido, é `""`).
+    """
+    dirs = {}
+    for name in ("tree", "c"):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "bad.bin").write_bytes(b"\xff\xfe")
+        (directory / "empty.bin").write_bytes(b"")
+        dirs[name] = directory
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        'val dir = os.getenv("LOX_S7B_DIR") ?? "."\n'
+        'print(io.readFile(dir + "/bad.bin"))\n'
+        "print(io.readFile(dir))\n"
+        'print(io.readFile(dir + "/missing.bin"))\n'
+        'print(io.readFile(dir + "/empty.bin"))\n',
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    tree = run_cli("--engine=tree", str(program), env={_HOST_ENV: str(dirs["tree"])})
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = toolchain_run.run(generated, env={_HOST_ENV: str(dirs["c"])})
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process.* é POSIX")
+@pytest.mark.backend
+def test_emit_c_host_term_e_restantes_batem_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7b: `io.writeErr`, `term.*` e `process.kill` compilam e rodam como o tree."""
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        'io.writeErr("E")\n'
+        "print(term.size())\n"
+        "term.raw(false)\n"
+        "print(term.read(0, 4))\n"
+        'val p = process.spawn(["sh", "-c", "exit 0"])\n'
+        "print(process.wait(p))\n"
+        "print(process.kill(p))\n"
+        "process.close(p)\n"
+        "print(process.poll([], 0))\n",
+        encoding="utf-8",
+    )
+
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain_run = Toolchain(artifacts)
+    generated = toolchain_run.build(built.stdout, "-O0")
+    got = subprocess.run(
+        [str(generated)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+        check=False,
+    )
+    want = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", str(program)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+        check=False,
+    )
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        want.stdout,
+        want.stderr,
+        want.returncode,
     )
