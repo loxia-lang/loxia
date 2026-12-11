@@ -813,8 +813,13 @@ val label = name or "unnamed";  // String (truthy removes Nil)
 - Promotion is `Int → Float` only in checking; `Float → Int` will require an explicit cast.
 - Functions and methods with a **non-nil** return must return on all paths under
   `--check` (`Function 'f' must return Int on all paths.`); `return;` in that case is an error.
-  Nilable types, `Any`, `Never` and `<error>` are excluded. See
+  Nilable types, `Any` and `<error>` are excluded. See
   [ADR-0023](../adr/0023-soundness-do-checker.md).
+- `Never` stays an internal flow type, but the annotation surface is **raise-only**: a
+  function, method or lambda annotated `-> Never` must end every path in `raise`
+  (`Function 'boom' returns Never; every path must raise.`), and `return` (with or without a
+  value) is an error (`Function returning Never can't return.`). A diverging call is still
+  assignable to any type. See [ADR-0039](../adr/0039-decisoes-tipos-pendentes.md).
 - A call error identifies the argument: `Argument 2: Expected String, found Int.`
   Passing the class where an instance is expected is reported as
   `Expected an instance of Animal, found the class Animal.`

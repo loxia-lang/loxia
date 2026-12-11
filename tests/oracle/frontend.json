@@ -196,6 +196,9 @@
     "tests/cases/errors/negative_int_exponent.lx": "ca2ce4fcb6c79d711df7e716fb52427737a5c86b0580d63dfe88bd386a2c283d",
     "tests/cases/errors/nested_destructure_arity.lx": "91d6c6eb5aae61f198d14a9cd648ba551f36e9879ac1f786fd28f8eb5969f084",
     "tests/cases/errors/nested_destructure_non_tuple.lx": "b5b36ac294d4c9688de9b9441be63459a7bbf3412f21e717dbbf0d5474b29334",
+    "tests/cases/errors/never_fallthrough.lx": "d84e2eda53da4c122bf774b41902478b46957a3508f3bfb4d15979c13e503733",
+    "tests/cases/errors/never_return.lx": "f1d0cf805dc235d1f60bde052cf362a7e3c2c262a5939a443ef03ebd7c175cce",
+    "tests/cases/errors/never_return_value.lx": "932271673432ae6ac69713d82c5de2948971ab0afb28c51bd5ccd85a840cc462",
     "tests/cases/errors/not_callable.lx": "7814feb6947e1ebbec137c0dee7912734142089db6fd0d0e3a1c0a26493cb6b9",
     "tests/cases/errors/only_instances_have_fields.lx": "77c86eb13a2dabf389a3442c6d1eef5352ee4fec7288b4673684795c44b4361c",
     "tests/cases/errors/only_instances_have_properties.lx": "3db17980f7cbed4bf8056135b58c8a1b096ee8145419c4e128976248e5ff72a1",
@@ -328,6 +331,7 @@
     "tests/cases/native_edges.lx": "9856adea5ba956af827f84e4f210467698a03c4ba1b933abf0078460dc02bd81",
     "tests/cases/native_module_value.lx": "c5f5350fe6c9964d26d81fa297acad6378c8777d10f74aa4ce65ada008b8b3bf",
     "tests/cases/nested_destructure.lx": "d424451187beb0bbf463e531ac4184e76e7924024c94e6139f8fac99aa678f83",
+    "tests/cases/never_raise.lx": "9fce7d3b015d61617f9b3ddfab398ac98801e8a77cca9e4eeee4d3a790bbf355",
     "tests/cases/nil_aware.lx": "c801481ef1a9ef6e1b97bb3bffff24eaed3a5b694b2f8a9fe456863d062d464a",
     "tests/cases/nil_value.lx": "6de45bcd85c048f023c547a64138891d0a9665b06f40aee2b21a32d50c640455",
     "tests/cases/number_edges.lx": "a5a23f3d111a0fa8de82b5a6c0778a5199bef7d279c126e972ad596d6dfd00e6",
@@ -1756,6 +1760,112 @@
             "column": 10,
             "line": 2,
             "offset": 82
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/never_fallthrough.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 83
+          },
+          "file": "tests/cases/errors/never_fallthrough.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 79
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/never_return.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 81
+          },
+          "file": "tests/cases/errors/never_return.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 77
+          }
+        }
+      },
+      {
+        "code": "E3018",
+        "message": "Function returning Never can't return.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 3,
+            "offset": 103
+          },
+          "file": "tests/cases/errors/never_return.lx",
+          "start": {
+            "column": 3,
+            "line": 3,
+            "offset": 97
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/never_return_value.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 82
+          },
+          "file": "tests/cases/errors/never_return_value.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 78
+          }
+        }
+      },
+      {
+        "code": "E3018",
+        "message": "Function returning Never can't return.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 3,
+            "offset": 104
+          },
+          "file": "tests/cases/errors/never_return_value.lx",
+          "start": {
+            "column": 3,
+            "line": 3,
+            "offset": 98
           }
         }
       }
@@ -4899,6 +5009,112 @@
         }
       }
     ],
+    "tests/cases/errors/never_fallthrough.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 83
+          },
+          "file": "tests/cases/errors/never_fallthrough.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 79
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/never_return.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 81
+          },
+          "file": "tests/cases/errors/never_return.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 77
+          }
+        }
+      },
+      {
+        "code": "E3018",
+        "message": "Function returning Never can't return.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 3,
+            "offset": 103
+          },
+          "file": "tests/cases/errors/never_return.lx",
+          "start": {
+            "column": 3,
+            "line": 3,
+            "offset": 97
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/never_return_value.lx": [
+      {
+        "code": "E3018",
+        "message": "Function 'boom' returns Never; every path must raise.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 82
+          },
+          "file": "tests/cases/errors/never_return_value.lx",
+          "start": {
+            "column": 4,
+            "line": 2,
+            "offset": 78
+          }
+        }
+      },
+      {
+        "code": "E3018",
+        "message": "Function returning Never can't return.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 3,
+            "offset": 104
+          },
+          "file": "tests/cases/errors/never_return_value.lx",
+          "start": {
+            "column": 3,
+            "line": 3,
+            "offset": 98
+          }
+        }
+      }
+    ],
     "tests/cases/errors/not_callable.lx": [
       {
         "code": "E3006",
@@ -6229,6 +6445,9 @@
     "tests/cases/errors/negative_int_exponent.lx": "83808ef4e3a942b26f8582c57479b5ad8532683a0a400ed09bc5cff6dfb8054f",
     "tests/cases/errors/nested_destructure_arity.lx": "6ee6982c0c7aea8cfa6d090fc9f8ec6df0fb27ae5360bd5767865b26f00cabae",
     "tests/cases/errors/nested_destructure_non_tuple.lx": "e65dcbbbb3291e2ceb63e6c0c2aad6f0441f79fb4e8213bd1d0c6b80bffa1ee3",
+    "tests/cases/errors/never_fallthrough.lx": "8918e0240b28db4de3e752ba0da7641622c3994cd4466dd5b24e95821058af8e",
+    "tests/cases/errors/never_return.lx": "38651bbb05ef549869e6e8324e8d682887b7a83bac42c7553268fb84b5a75507",
+    "tests/cases/errors/never_return_value.lx": "8eab15cf46b7e7dad7389127cbb7bac0a3f86c816ee74ac9aac8893a745e0114",
     "tests/cases/errors/not_callable.lx": "25568fffd557dc4277a912e27fdb72ee17a01227d84be57225803c31f61721c8",
     "tests/cases/errors/only_instances_have_fields.lx": "7b86ea3a6c29e8636f046a4d0abe7aa8b5261bf54584baa768dfd1aedc986999",
     "tests/cases/errors/only_instances_have_properties.lx": "2a0382d2f23ebc72379d2d876704c8bc9abda812aaea8605c226d8752c4ef1c8",
@@ -6361,6 +6580,7 @@
     "tests/cases/native_edges.lx": "e4887e86a08f47291b5b4e4fca0cbcdce38af8ad5f8ee647723388cda8d0f1d1",
     "tests/cases/native_module_value.lx": "bd0d0a4a0681b6b7f7ff295142c36e7c472c1d817cbb291cbee9a331b465e637",
     "tests/cases/nested_destructure.lx": "7165e2654b8ed9b0886893490b5c3c9732dcdf48b72500dc5d169964343538d3",
+    "tests/cases/never_raise.lx": "3e52c4f98b7c256338fe03943e245632a5718b36dbc0ad8c9b3847fb3589f2af",
     "tests/cases/nil_aware.lx": "14cc9197b719c3f0239015c21c41c77ec409db11cc77df9ed487d0dbb139c5e1",
     "tests/cases/nil_value.lx": "1c367e85da90e2929650137ffd5c8a429afb9e930aec390752a8415a24ff782b",
     "tests/cases/number_edges.lx": "c3d5718f60a685578a9e5ece836eae97446e8609ddec8ab2e4dc93da9573d3d7",

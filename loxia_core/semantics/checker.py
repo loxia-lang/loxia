@@ -2916,36 +2916,44 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
             self._check_sequence(stmt.body)
 
-            if (
-                check_return_paths
-                and isinstance(stmt, Function)
-                and not is_init
-                and signature.ret not in (ANY, NEVER, ERROR)
-                and not is_nilable(signature.ret)
-                and not self._body_always_returns(stmt.body)
-            ):
+            if check_return_paths and isinstance(stmt, Function) and not is_init:
                 kind = (
                     "Method" if class_info is not None or interface_info is not None else "Function"
                 )
-                default = self._default_value(signature.ret)
-                fixes: tuple[Fix, ...] = ()
-                if default is not None and stmt.end is not None:
-                    span = span_of_token(stmt.end, self._reporter.file)
-                    at = Span(span.file, span.start, span.start)
-                    fixes = (
-                        Fix(
-                            Applicability.UNSAFE,
-                            f"Add 'return {default}' at the end.",
-                            (Edit(at, f"\n  return {default}\n"),),
-                        ),
+                if signature.ret is NEVER:
+                    # `Never` continua interno e útil: a chamada que diverge é atribuível
+                    # a qualquer tipo. A anotação é raise-only para o programa não passar
+                    # no check e cair no `nil` do oráculo (#513).
+                    if not self._body_always_raises(stmt.body):
+                        self._error(
+                            stmt.name,
+                            f"{kind} '{stmt.name.lexeme}' returns Never; every path must raise.",
+                            code=Code.RETURN_PATH,
+                        )
+                elif (
+                    signature.ret not in (ANY, ERROR)
+                    and not is_nilable(signature.ret)
+                    and not self._body_always_returns(stmt.body)
+                ):
+                    default = self._default_value(signature.ret)
+                    fixes: tuple[Fix, ...] = ()
+                    if default is not None and stmt.end is not None:
+                        span = span_of_token(stmt.end, self._reporter.file)
+                        at = Span(span.file, span.start, span.start)
+                        fixes = (
+                            Fix(
+                                Applicability.UNSAFE,
+                                f"Add 'return {default}' at the end.",
+                                (Edit(at, f"\n  return {default}\n"),),
+                            ),
+                        )
+                    self._error(
+                        stmt.name,
+                        f"{kind} '{stmt.name.lexeme}' must return "
+                        f"{display(signature.ret)} on all paths.",
+                        code=Code.RETURN_PATH,
+                        fixes=fixes,
                     )
-                self._error(
-                    stmt.name,
-                    f"{kind} '{stmt.name.lexeme}' must return "
-                    f"{display(signature.ret)} on all paths.",
-                    code=Code.RETURN_PATH,
-                    fixes=fixes,
-                )
 
             self._end_scope()
         finally:
@@ -3236,7 +3244,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         )
         all_paths_return = self._body_always_returns(expr.body)
         if declared_return is not None:
-            if (
+            if declared_return is NEVER:
+                if not self._body_always_raises(expr.body):
+                    self._error(
+                        expr.keyword,
+                        "Lambda returns Never; every path must raise.",
+                        code=Code.RETURN_PATH,
+                    )
+            elif (
                 not all_paths_return
                 and not is_nilable(declared_return)
                 and declared_return not in (ANY, NEVER)
@@ -3344,7 +3359,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         all_paths_return = self._body_always_returns(expr.body)
         if declared_return is not None:
-            if (
+            if declared_return is NEVER:
+                if not self._body_always_raises(expr.body):
+                    self._error(
+                        expr.keyword,
+                        "Lambda returns Never; every path must raise.",
+                        code=Code.RETURN_PATH,
+                    )
+            elif (
                 not all_paths_return
                 and not is_nilable(declared_return)
                 and declared_return not in (ANY, NEVER)
@@ -3699,6 +3721,36 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def _body_always_returns(self, body: list[Stmt], *, jumps: bool = False) -> bool:
         return any(self._always_returns(stmt, jumps=jumps) for stmt in body)
 
+    def _always_raises(self, stmt: Stmt) -> bool:
+        """O nó sempre termina em `raise`? (contrato da anotação `-> Never`, #513)
+
+        Espelha `_always_returns`, mas só `Raise` conta: `return`/`break`/`continue`
+        saem do bloco sem divergir e não satisfazem `Never`. Laços e `match` ficam de
+        fora por serem conservadores: um `while` pode não executar, e `match` é uma
+        expressão cujos braços não podem conter `raise` (só expressões).
+        """
+        if isinstance(stmt, Raise):
+            return True
+        if isinstance(stmt, Try):
+            if stmt.finally_body is not None and self._body_always_raises(stmt.finally_body):
+                return True
+            if not self._body_always_raises(stmt.body):
+                return False
+            return all(self._body_always_raises(clause.body) for clause in stmt.handlers)
+        if isinstance(stmt, Block):
+            return any(self._always_raises(inner) for inner in stmt.statements)
+        if isinstance(stmt, If):
+            return (
+                stmt.else_branch is not None
+                and self._always_raises(stmt.then_branch)
+                and self._always_raises(stmt.else_branch)
+            )
+
+        return False
+
+    def _body_always_raises(self, body: list[Stmt]) -> bool:
+        return any(self._always_raises(stmt) for stmt in body)
+
     def _terminates(self, stmt: Stmt) -> bool:
         """`break`/`continue`/`return`/`raise`: o bloco não cai para a próxima instrução."""
         return self._always_returns(stmt, jumps=True)
@@ -3842,6 +3894,23 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return
 
     def visit_return_stmt(self, stmt: Return) -> None:
+        if self._current_return is NEVER:
+            # `-> Never` é raise-only: nenhum `return` (com ou sem valor) diverge.
+            # Continua inferindo o valor para os mapas do THIR, mas sem um segundo
+            # erro de tipo para o mesmo `return` (#513).
+            if stmt.value is not None and not self._in_initializer:
+                actual = self._infer(stmt.value)
+                if self._return_collector is not None:
+                    self._return_collector.append(actual)
+            elif self._return_collector is not None:
+                self._return_collector.append(NIL)
+            self._error(
+                stmt.keyword,
+                "Function returning Never can't return.",
+                code=Code.RETURN_PATH,
+            )
+            return
+
         if stmt.value is None:
             if self._return_collector is not None:
                 self._return_collector.append(NIL)
