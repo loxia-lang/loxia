@@ -118,6 +118,9 @@ Only `nil` and `false` are falsy. `0`, `0.0`, `""`, lists and maps (including em
 - `true == 1` → `false` (a boolean is never a number);
 - strings compare by content; `Bytes` compares by content (O(n), identity short-circuit) and `b == s` is `false` (different types);
 - functions, classes and instances compare by **identity** (the same object);
+- native module values compare by module **name** (`digest == digest` → `true`,
+  `digest == io` → `false`); a method value (`val m = b.toHex`) compares by closure
+  **identity**, like any other function value;
 - `NaN != NaN` (IEEE); no literal produces `NaN` today.
 
 ### Number formatting
@@ -627,10 +630,13 @@ print(a is fn(Int) -> Int)   # false: `Any` takes two words, `Int` takes one
 `fn(I) -> Int` may be used as `fn(C) -> Int` (both pointers). With a statically known source
 the checker decides (`E3013` when incompatible); from `Any`/a union a mismatch is `R1011` in
 both engines. `if (x is fn(...))` narrows to the function type and the call uses the target
-signature. User functions, lambdas, methods, bound methods and interface defaults are
-supported; native values (already `E4001`, including an alias such as `val m = math` or
-`val d = digest`), generic functions and **class objects** are
-not: a class object is a nominal value, not a function value
+signature. User functions, lambdas, methods, bound methods, interface defaults, native module
+values (`val d = digest`) and `Bytes`/container method values (`val m = b.toHex`) are
+function values; `x is fn(D) -> R` is **false** for a native method value (its runtime
+signature is absent), matching the tree. Native module **members** as values
+(`val f = Bytes.fromText`, `val h = digest.sha256`) are native values: the frozen native
+backend still refuses them with `E4001` until G3. Generic functions and **class objects**
+are not: a class object is a nominal value, not a function value
 ([ADR-0150](../adr/0150-objeto-de-classe-nao-e-valor-de-funcao.md)). Optional function
 types `(fn(...))?` work for present values,
 including `a ?? f` when `a` is the optional left side ([ADR-0147](../adr/0147-valores-de-funcao-assinatura-runtime.md)).

@@ -13,3 +13,19 @@ print(hex == data.toHex)  # expect: false
 val concat = Bytes.fromText("bc").concat
 val both = concat(Bytes.fromText("d"))
 print(both) # expect: 0x626364
+
+val text = data.toText
+print(text())         # expect: Result.Ok("a")
+print(data.toText())  # expect: Result.Ok("a")
+
+val slice = data.slice
+try {
+  print(slice(0, 99))
+} except RuntimeError as e {
+  print(e.message)
+  print(e.site)
+}
+print(hex is fn() -> String)
+# expect: Bytes.slice() index out of bounds.
+# expect: tests/cases/bytes/bytes_method_value.lx:21:18
+# expect: false
