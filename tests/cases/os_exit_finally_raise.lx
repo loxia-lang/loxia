@@ -1,0 +1,11 @@
+# A `raise` inside the `finally` replaces the pending exit with the R1010.
+# expect runtime error: Unhandled exception: RuntimeError: boom
+fn f() -> Nil {
+  try {
+    os.exit(3)
+  } finally {
+    raise RuntimeError("boom")
+  }
+}
+
+f()

@@ -472,15 +472,14 @@ void *lox_fs_list_dir(const void *path_pointer) {
  * OS and environment
  * --------------------------------------------------------------------------- */
 
-/* `os.exit`: flushes both streams and exits; a code outside 0..255 is R1000. */
+/* `os.exit`: throws the reserved exit signal (#499) so active `finally` blocks
+ * unwind, then exits with the code when unhandled; a code outside 0..255 is R1000. */
 void lox_os_exit(int64_t code, int32_t line, int32_t column) {
     if (code < 0 || code > 255) {
         lox_panic(line, column, "R1000",
                   "os.exit() expects a code between 0 and 255.");
     }
-    fflush(stdout);
-    fflush(stderr);
-    exit((int)code);
+    lox_exit_request((int32_t)code);
 }
 
 /* `os.getenv`: NULL becomes nil; the value is copied into a LoxStr. */

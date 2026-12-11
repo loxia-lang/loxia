@@ -883,11 +883,14 @@ exatamente o que esta decisão preserva.
      (`<nome>() is not available in sandbox mode.`), capturável em `try`; o perfil entra
      pelo novo `build --sandbox` (e pelo caminho legado) e é encaminhado ao compilador e ao
      `Loxia.build`. Nenhum host silencioso: sob o perfil, a chamada emitida recusa em
-     runtime exatamente como o tree/THIR. `os.exit` sai imediatamente (como o lowering
-     congelado e o avaliador THIR) e **não** roda os `finally` ativos, enquanto o tree
-     desenrola o `SystemExit`; é a lacuna declarada da engine nativa, aberta na
-     [#499](https://github.com/loxia-lang/loxia/issues/499) e fora do protocolo desta fatia
-     (o C emitido não tem "exit pendente" através dos frames de `try`). As leituras de
+     runtime exatamente como o tree/THIR. `os.exit` deixou de sair no ponto da chamada: o
+     runtime lança um sinal reservado e não capturável (`E_EXIT`) pelo mesmo `longjmp` das
+     exceções, de modo que os `finally` ativos de todos os frames rodam antes da saída; um
+     `return`/`raise` no `finally` vence o exit, como o `SystemExit` do tree, e um `except
+     Exception` não o captura. O lowering congelado e o avaliador THIR (que levanta
+     `ExitSignal` e só chama o `os.exit` do host no entry) seguem o mesmo contrato; nenhuma
+     ABI muda — o código pendente vive num global do runtime, não no `LoxException`
+     ([#499](https://github.com/loxia-lang/loxia/issues/499)). As leituras de
      host validam UTF-8 estrito como o tree onde o panic/saída tem site: `io.readFile`
      devolve `nil` para bytes inválidos ou diretório (um diretório é erro, não arquivo
      vazio), e `io.readUtf8`/`fs.read` fazem `R1000` no parêntese. `io.readLine`/

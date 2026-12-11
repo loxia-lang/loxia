@@ -381,10 +381,12 @@ to compile.
   the paren with the tree's message. `io.readLine`/`io.readAll` still return the raw
   bytes on invalid UTF-8 (the tree panics at the paren); fixing it needs `site: true` in
   the table, which moves the emitted `.c` of the cases that include `std/io.lx` — declared
-  gap [#500](https://github.com/loxia-lang/loxia/issues/500). `os.exit` exits immediately and does not run an active
-  `finally`, matching the frozen lowering and the THIR evaluator; the tree unwinds
-  `SystemExit`, so this is the declared native-engine gap
-  ([#499](https://github.com/loxia-lang/loxia/issues/499)), not a C-emitter divergence. `--sandbox` (build profile, ADR-0128 §6) lowers a denied
+  gap [#500](https://github.com/loxia-lang/loxia/issues/500). `os.exit` throws a reserved,
+  uncatchable exit signal through the same `longjmp` path, so every active `finally` runs
+  (and a `return`/`raise` in a `finally` wins over the exit, like the tree's `SystemExit`);
+  the code is flushed and returned only at the top when unhandled. The frozen lowering and
+  the THIR evaluator (via `ExitSignal`) follow the same contract
+  ([#499](https://github.com/loxia-lang/loxia/issues/499)). `--sandbox` (build profile, ADR-0128 §6) lowers a denied
   capability to `lox_panic` at the paren with the tree's message and `R1000`; the
   `build --emit=c --sandbox` path forwards the profile to the compiler.
 - **Runtime units:** the base units (`core`, `objects`, `strings`, `containers`,

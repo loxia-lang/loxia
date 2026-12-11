@@ -62,6 +62,19 @@ class ContinueSignal(Exception) {
   }
 }
 
+# `os.exit` do programa avaliado (#499): desenrola os `finally` interpretados antes de
+# sair. O avaliador não pode chamar o `os.exit` do host no ponto da chamada: o
+# `SystemExit` do tree-walk atravessa os frames e roda os `finally`, e o host só pode
+# sair depois disso. Não é `RaiseSignal`: um `except` do programa nunca o vê.
+class ExitSignal(Exception) {
+  val code: Int
+
+  fn init(code: Int) {
+    this.message = ""
+    this.code = code
+  }
+}
+
 class ReturnSignal(Exception) {
   val value: Any
 

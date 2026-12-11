@@ -1,0 +1,12 @@
+# A `return` inside the `finally` wins over the pending exit; execution continues.
+# expect: after
+fn f() -> Nil {
+  try {
+    os.exit(3)
+  } finally {
+    return nil
+  }
+}
+
+f()
+print("after")

@@ -533,6 +533,9 @@ extern void lox_print_prefix_at (const char *file, int32_t line, int32_t column,
 extern void lox_throw_internal_at (const char *file, const char *code, void *instance, const char *type_name, const char *message, int32_t line, int32_t column, int64_t trace_depth);
 extern void lox_throw_internal (const char *code, void *instance, const char *type_name, const char *message, int32_t line, int32_t column);
 extern void lox_throw (void *instance, const char *type_name, const char *message, int32_t line, int32_t column);
+/* `os.exit` (#499): throws the reserved exit signal so active `finally` blocks run;
+ * exits with the code when unhandled. Never returns. */
+extern void lox_exit_request (int32_t code);
 extern void lox_rethrow (void *exception_pointer, int32_t line, int32_t column);
 extern void lox_raise_current (int32_t line, int32_t column);
 extern void lox_raise_value (void *pointer, int32_t line, int32_t column);

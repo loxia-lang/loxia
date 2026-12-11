@@ -14,6 +14,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`os.exit` roda os `finally` ativos nos três motores** ([#499](https://github.com/loxia-lang/loxia/issues/499)):
+  o runtime passou a lançar um sinal reservado e não capturável em vez de chamar
+  `exit()` no ponto da chamada; o desenrolar existente de `try` executa os `finally`
+  (um `return`/`raise` neles vence o exit, como no tree) e só o topo faz `fflush` +
+  `exit(code)`. O avaliador THIR levanta `ExitSignal` e só chama o `os.exit` do host
+  depois que os `finally` interpretados rodaram. `except Exception` não captura o exit;
+  sem ABI nova.
 - **Exceção não capturada sem `message` mostra `Name instance`** ([#480](https://github.com/loxia-lang/loxia/issues/480)):
   o diagnóstico de exceção não capturada (`R1010`) usava só o nome da classe quando o
   campo `message` não estava inicializado (`raise this` dentro de `init`), enquanto o

@@ -6,7 +6,7 @@
 import std.fs as fs
 
 from state import EvalState
-from errors import ReturnSignal, TraceFrame, gap
+from errors import ExitSignal, ReturnSignal, TraceFrame, gap
 from payload import asList, boolField, field, intField, kindOf, spanColumn
 from payload import spanFile, spanLine, textField
 from values import BoundMethod, Builtin, ClassValue, EnumValue, EnumVariant, ExceptionValue
@@ -825,7 +825,7 @@ fn callOs(state: EvalState, member: String, arguments: List[Any], span: Any) -> 
     if not (arguments[0] is Int) or (arguments[0] as Int) < 0 or (arguments[0] as Int) > 255 {
       state.fail("R1000", "os.exit() expects a code between 0 and 255.", span)
     }
-    os.exit(arguments[0] as Int)
+    raise ExitSignal(arguments[0] as Int)
     return nil
   }
   if member == "getenv" {
