@@ -18,6 +18,10 @@ from enum import Enum
 from loxia_core.frontend import expr as ast_expr
 from loxia_core.frontend import stmt as ast_stmt
 from loxia_core.frontend.ty import NEVER, Ty, union
+from loxia_core.semantics.invariants import (
+    assert_refinement_exits,
+    assert_refinement_join,
+)
 
 RefinementPath = tuple[tuple[str, object], ...]
 """Caminho relativo à raiz: segmentos de campo (`field`, nome) e índice literal."""
@@ -174,6 +178,8 @@ def join_states(left: RefinementState, right: RefinementState) -> RefinementStat
         merged = union(left_ty, right_ty)
         if merged is not NEVER:
             result[key] = merged
+    if __debug__:
+        assert_refinement_join(left, right, result)
     return result
 
 
@@ -184,6 +190,8 @@ def join_exits(*states: RefinementState) -> RefinementState:
     merged = dict(states[0])
     for state in states[1:]:
         merged = join_states(merged, state)
+    if __debug__:
+        assert_refinement_exits(states, merged)
     return merged
 
 
