@@ -392,6 +392,27 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
             f"{measurement.front_end} casos de front-end que falham antes do compilador."
         )
+    if slice_name == "S7d":
+        return (
+            "S7d medido: `regex_engine.*` e a unidade Rust no caminho C (`emit_host.lx`). "
+            "As quatro chamadas (`compile`, `find`, `groupNames`, `free`) entram no mesmo "
+            "despacho nomeado do S7b, com símbolo `lox_regex_engine_*`, `site: true` no "
+            "parêntese de fechamento e retorno do THIR; a detecção é o uso do namespace "
+            "global `BUILTIN`, nunca uma varredura de texto, então um programa sem regex "
+            "não emite o marker. O harness F4 inclui `regex` na chave e no diretório do "
+            "cache de runtime (`runtime-<opt>[-ubsan][-regex]`), compila `runtime/regex.c` "
+            "via `runtime_sources(regex=True)` e linka a staticlib Rust mais as libs "
+            "nativas antes de `-lgc -lm`, espelhando `driver._link`. Os três `std_regex/*` "
+            "de `t4` (`basic`, `errors`, `limits`) passam a emitir idênticos ao tree nos "
+            "três canais; `free` é idempotente e handle fechado é `R1000` no mesmo site, e "
+            "cada caso roda em processo separado. As unidades base continuam sempre "
+            "presentes; só `regex.c` é condicional, sem mapa capacidade→unidade. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     return (
         f"{slice_name} medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao "
         "oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "

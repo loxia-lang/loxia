@@ -919,6 +919,38 @@ exatamente o que esta decisão preserva.
      runtime-only e não muda o `.c` emitido (o manifesto foi reemitido e comparado:
      0/312 digests alterados), então a medição continua sendo a evidência da fatia.
 
+- **2026-12-11 — S7d: `regex_engine.*` e a unidade Rust no emissor C (#492).** A S7d
+  ([#492](https://github.com/loxia-lang/loxia/issues/492)) fecha o último construto de
+  capacidade da cadeia S7 no caminho C, sem sintaxe nova, THIR v2 ou ABI nova. Decisões:
+  1. **Quatro chamadas no mesmo despacho do S7b.** `regex_engine.compile(pattern, flags,
+     mode)`, `find(handle, subject, start)`, `groupNames(handle)` e `free(handle)` entram
+     em [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) (símbolo
+     `lox_regex_engine_*`, os quatro `site: true`), com aridade/`R1005` no parêntese depois
+     de avaliar os argumentos, mensagens de validação da tabela única e retorno do THIR
+     (`List[Int]`, `List[Int]?`, `List[String]`, `Nil`). `regex_engine` não é capacidade
+     negada pelo sandbox (ADR-0128), então não entra em `hostSandboxDenied`.
+  2. **Detecção pelo uso nomeado, nunca por texto.** O `TCall(TGet(TVar(BUILTIN
+     "regex_engine"), m))` só chega ao símbolo pelo `emitGetCall`/`emitHostCall`; um
+     programa sem o namespace não emite nenhum `lox_regex_engine_*`, não contém o marker e
+     não paga a unidade nem o archive. O teste de tabela confere as quatro entradas contra
+     `primitives.py` (símbolo, site e ausência de negação no sandbox).
+  3. **Link condicional espelhando o driver congelado.** O harness F4 acrescenta `regex`
+     à chave e ao diretório do cache de runtime (`runtime-<opt>[-ubsan][-regex]`), usa
+     `runtime_sources(regex=True)` (base + `regex.c`) e linka
+     `native_build.static_library()` (archive Rust + libs nativas) antes de `-lgc -lm`,
+     como `driver._link` já fazia. `build --emit=exe` continua usando a mesma regra; o
+     `build --emit=c` só emite texto, então a página
+     [`docs/tech/f4-emissor.md`](../tech/f4-emissor.md) documenta o link manual (unidades,
+     archive e libs). O cache de runtime hasheia as fontes/headers e, com regex, o
+     `lox_regex.h`/`Cargo.lock`, então a chave não colide entre builds com e sem o motor.
+  4. **Handles e determinismo (#239).** `free` é idempotente nos dois motores; handle
+     fechado/desconhecido vira `R1000` no parêntese, capturável em `try`. Cada caso do
+     corpus roda em processo separado (o binário C e o tree `# requires: rust` em
+     subprocesso), então nenhum handle atravessa casos; o teste focado repete a execução
+     no mesmo binário e compara os três canais. O orçamento do motor (10 MiB por programa,
+     `max_prog_size` 100.000, `delegate_dfa_size_limit` 2 MiB em `Mode.Full`) não muda:
+     `limits.lx` continua vendo `regex match limit exceeded.` como erro estável.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

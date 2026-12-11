@@ -1063,7 +1063,7 @@ def test_emit_c_entry_chama_a_declaracao_original_apos_reassign(
     )
 
 
-def _assert_c_matches_tree(tmp_path: Path, source: str) -> None:
+def _assert_c_matches_tree(tmp_path: Path, source: str, *, repeat: int = 1) -> None:
     """Emite o C, compila e compara os três canais com o tree-walk (I1)."""
     program = tmp_path / "prog.lx"
     program.write_text(source, encoding="utf-8")
@@ -1078,13 +1078,14 @@ def _assert_c_matches_tree(tmp_path: Path, source: str) -> None:
 
     toolchain_run = Toolchain(artifacts)
     generated = toolchain_run.build(result.stdout, "-O0")
-    got = toolchain_run.run(generated)
+    for _ in range(repeat):
+        got = toolchain_run.run(generated)
 
-    assert (got.stdout, got.stderr, got.returncode) == (
-        tree.stdout,
-        tree.stderr,
-        tree.returncode,
-    )
+        assert (got.stdout, got.stderr, got.returncode) == (
+            tree.stdout,
+            tree.stderr,
+            tree.returncode,
+        )
 
 
 @pytest.mark.backend
@@ -1396,9 +1397,10 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
 
     O teste é a guarda da tabela de `emit_host.lx`: um `c_symbol`/`site` novo em
     `primitives.py` sem a linha correspondente no emissor falha aqui, em vez de virar
-    `E4001` silencioso (ou um símbolo inventado). As 39 chamadas vão num programa só
-    (uma emissão normal e uma com `--sandbox`): o custo é o build do compilador, não 78
-    invocações — o que também mantém o caso abaixo do timeout do CI.
+    `E4001` silencioso (ou um símbolo inventado). As chamadas (as 39 do S7b mais as 4 de
+    `regex_engine.*` da S7d) vão num programa só (uma emissão normal e uma com
+    `--sandbox`): o custo é o build do compilador, não uma invocação por primitiva — o
+    que também mantém o caso abaixo do timeout do CI.
     """
     primitives = list(kernel_primitives())
     calls = []
@@ -1628,17 +1630,67 @@ def test_emit_c_sandbox_nega_as_capacidades_ambient(tmp_path: Path, toolchain: N
 
 
 @pytest.mark.backend
-def test_emit_c_regex_engine_continua_e4001(tmp_path: Path, toolchain: None) -> None:
-    """S7d: `regex_engine.*` fica fora do S7b; a recusa é `E4001` no site."""
-    program = tmp_path / "prog.lx"
-    program.write_text('regex_engine.compile("a", 0, 0)\n', encoding="utf-8")
+@pytest.mark.slow
+def test_emit_c_regex_engine_bate_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """S7d: as quatro chamadas de `regex_engine.*` batem nos três canais, sem vazar handle.
 
-    result = _cli("build", "--emit=c", str(program))
+    A execução é repetida no mesmo binário: o handle de `compile` é liberado por `free` e
+    a segunda execução (processo novo) tem de ver exatamente os mesmos bytes. Erro de
+    handle fechado é panic `R1000` no parêntese, capturado pelo `try` como no tree.
+    """
+    from loxia_core.native_build import cargo_binary
 
-    assert result.returncode == 65
-    assert result.stdout == ""
-    assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:1:1:" in result.stderr
+    if cargo_binary() is None:
+        pytest.skip("cargo não disponível")
+
+    _assert_c_matches_tree(
+        tmp_path,
+        'val compiled = regex_engine.compile("([A-Za-z]+) +([0-9]+)", 0, 0)\n'
+        "print(compiled)\n"
+        "val handle = compiled[1]\n"
+        'print(regex_engine.find(handle, "abc 42", 0))\n'
+        'print(regex_engine.find(handle, "nada", 0))\n'
+        "print(regex_engine.groupNames(handle))\n"
+        "regex_engine.free(handle)\n"
+        "regex_engine.free(handle)\n"
+        "try {\n"
+        '  regex_engine.find(handle, "abc 42", 0)\n'
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n",
+        repeat=2,
+    )
+
+
+@pytest.mark.backend
+def test_emit_c_regex_so_entra_no_build_quando_usado(tmp_path: Path, toolchain: None) -> None:
+    """S7d: a unidade `regex.c` e o archive Rust só entram quando o C emitido usa regex.
+
+    O diretório/key do cache separa builds com e sem o motor: sem essa separação, um
+    `runtime-O0` populado por um caso sem regex seria reusado por um caso com regex (ou
+    o contrário) e o link/execução mentiria sobre a capacidade.
+    """
+    from tests.c_backend_harness import Toolchain, emitted_uses_regex
+
+    plain = _cli("build", "--emit=c", str(_program(tmp_path)))
+    regex = tmp_path / "regex.lx"
+    regex.write_text('regex_engine.compile("a+", 0, 0)\n', encoding="utf-8")
+    with_regex = _cli("build", "--emit=c", str(regex))
+
+    assert plain.returncode == 0, plain.stderr
+    assert with_regex.returncode == 0, with_regex.stderr
+    assert not emitted_uses_regex(plain.stdout)
+    assert emitted_uses_regex(with_regex.stdout)
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    toolchain_run = Toolchain(artifacts)
+    base = toolchain_run.runtime_objects("-O0", False, regex=False)
+    extra = toolchain_run.runtime_objects("-O0", False, regex=True)
+
+    assert not any(object_.name == "regex.o" for object_ in base)
+    assert any(object_.name == "regex.o" for object_ in extra)
+    assert {object_.parent for object_ in base}.isdisjoint({object_.parent for object_ in extra})
 
 
 @pytest.mark.backend

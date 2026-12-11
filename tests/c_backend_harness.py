@@ -22,7 +22,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from loxia_core.native_build import compiler_binary
+from loxia_core.native_build import compiler_binary, static_library
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE
 from tests.inprocess import Result, run_cli
 from tests.runner import requirements
@@ -87,6 +87,19 @@ STRICT_FLAGS = (
 )
 BASE_FLAGS = ("-std=c11", "-I", str(RUNTIME_DIR))
 SANITIZE = ("-fsanitize=undefined", "-fno-sanitize-recover=undefined")
+
+# Símbolo que o despacho nomeado de `regex_engine.*` escreve no `.c` (S7d). Um programa
+# sem o namespace não contém o marker, então não paga `regex.c` nem o archive Rust.
+REGEX_SYMBOL_PREFIX = "lox_regex_engine_"
+
+
+def emitted_uses_regex(text: str) -> bool:
+    """`True` quando o C emitido usa a capacidade `regex_engine.*` (link condicional).
+
+    A decisão do produto é o uso nomeado no THIR; no harness o `.c` é a saída do emissor
+    depois desse despacho, e o prefixo dos quatro símbolos é a marca fiel dele.
+    """
+    return REGEX_SYMBOL_PREFIX in text
 
 
 @dataclass(frozen=True)
@@ -203,7 +216,7 @@ class Toolchain:
             raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
         self.cc: str = cc
         self.directory = directory
-        self._runtime: dict[tuple[str, bool], tuple[Path, ...]] = {}
+        self._runtime: dict[tuple[str, bool, bool], tuple[Path, ...]] = {}
 
     def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -215,18 +228,28 @@ class Toolchain:
             check=False,
         )
 
-    def runtime_objects(self, optimize: str, sanitize: bool) -> tuple[Path, ...]:
+    def runtime_objects(
+        self, optimize: str, sanitize: bool, *, regex: bool = False
+    ) -> tuple[Path, ...]:
+        """Unidades base e, só com `regex`, `regex.c`; a chave e o diretório separam os builds.
+
+        `regex` entra na chave e no nome do diretório: um build com o motor nunca reusa os
+        objetos (nem o diretório) de um build sem ele, então os dois caminhos não colidem.
+        """
         from loxia_core.backend import driver
 
-        key = (optimize, sanitize)
+        key = (optimize, sanitize, regex)
         cached = self._runtime.get(key)
         if cached is not None:
             return cached
-        target = self.directory / f"runtime-{optimize}{'-ubsan' if sanitize else ''}"
+        suffix = "-ubsan" if sanitize else ""
+        if regex:
+            suffix = suffix + "-regex"
+        target = self.directory / f"runtime-{optimize}{suffix}"
         target.mkdir(parents=True, exist_ok=True)
         flags = driver.runtime_flags()
         objects: list[Path] = []
-        for source in driver.runtime_sources(regex=False):
+        for source in driver.runtime_sources(regex=regex):
             object_ = target / f"{source.stem}.o"
             if not object_.exists():
                 command = [self.cc, *flags, optimize]
@@ -245,7 +268,17 @@ class Toolchain:
         source.write_text(text, encoding="utf-8")
         return self._run([self.cc, *STRICT_FLAGS, str(source)])
 
-    def build(self, text: str, optimize: str, *, sanitize: bool = False) -> Path:
+    def build(
+        self, text: str, optimize: str, *, sanitize: bool = False, regex: bool | None = None
+    ) -> Path:
+        """Compila e linka o `.c`; `regex=None` decide pelo símbolo emitido.
+
+        O emissor só escreve `lox_regex_engine_*` no despacho nomeado do THIR
+        (`emitGetCall` sobre o namespace global), então o texto emitido é o uso já
+        resolvido: sem o marker, a unidade e o archive do motor não entram no build.
+        """
+        if regex is None:
+            regex = emitted_uses_regex(text)
         source = self.directory / f"program{optimize}{'-ubsan' if sanitize else ''}.c"
         object_ = source.with_suffix(".o")
         binary = source.with_suffix("")
@@ -260,8 +293,11 @@ class Toolchain:
         link = [
             self.cc,
             str(object_),
-            *(str(item) for item in self.runtime_objects(optimize, sanitize)),
+            *(str(item) for item in self.runtime_objects(optimize, sanitize, regex=regex)),
         ]
+        if regex:
+            archive, native_libs = static_library()
+            link.extend((str(archive), *native_libs))
         link.extend(("-o", str(binary)))
         if sanitize:
             link.extend(SANITIZE)

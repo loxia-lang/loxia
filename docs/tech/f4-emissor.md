@@ -44,7 +44,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_types.lx`](../../loxia_core/c_backend/emit_types.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx) | **S5b**/S5c/**S5d** |
 | Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`emit_module.lx`](../../loxia_core/c_backend/emit_module.lx), [`emit_builtins.lx`](../../loxia_core/c_backend/emit_builtins.lx) | **S6** |
-| Host/std calls (`io`, `fs`, `term`, `time`, `os`, `process`, `args`, `digest`): direct `lox_*` symbol with the THIR signature, `R1005` at the paren after evaluating the arguments, `(line, column)` for `site: true` primitives and the sandbox denial as the tree's `R1000` | [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) | **S7b** |
+| Host/std calls (`io`, `fs`, `term`, `time`, `os`, `process`, `args`, `digest`) and `regex_engine.*`: direct `lox_*` symbol with the THIR signature, `R1005` at the paren after evaluating the arguments, `(line, column)` for `site: true` primitives and the sandbox denial as the tree's `R1000` | [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) | **S7b**/**S7d** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit_classes.lx`](../../loxia_core/c_backend/emit_classes.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx) | **S6b** |
 | Exception control flow (`TTry`/`TRaise`: heap `LoxTryFrame`, `_setjmp` on the buffer, pop before dispatch/finally, handler descriptor match, typed binding with `RuntimeError` materialization for panics, `finally` inline on every exit, `raise;` through the handler stack, catchable `R1000–R1016`, `volatile` locals/parameters across the `longjmp`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S6c** |
@@ -371,7 +371,9 @@ to compile.
   (`String`/`Bytes`/`List`/`Tuple`/optional) are a cast from `void *`, so `nil` stays
   `NULL`. `io.readFile`/`readAll`/`readLine`/`readUtf8`, `fs.*`, `term.*`, `time.*`,
   `os.exit`/`getenv`, `process.*`, `args()` and `digest.sha256`/`sha256Bytes` are
-  covered; `regex_engine.*` stays `E4001` (S7d). A host failure inside `try` is a
+  covered; `regex_engine.compile`/`find`/`groupNames`/`free` join in S7d with the same
+  named-dispatch rule (the namespace is a global `BUILTIN`, never a text scan), the tree's
+  arity/messages and a `(line, column)` at the closing paren. A host failure inside `try` is a
   catchable `RuntimeError` at the same site (the kernel panics through the same
   `lox_panic`/`longjmp` path). The reads validate strict UTF-8 like the tree where the
   failure has a site: `io.readFile` returns `nil` for invalid bytes or a directory (a
@@ -388,10 +390,16 @@ to compile.
 - **Runtime units:** the base units (`core`, `objects`, `strings`, `containers`,
   `numeric`, `kernel`, `term`, `proc`, `digest`, `bytes`) are **always** compiled and
   linked — the host emitter does not select units per capability. Only `regex.c` is
-  conditional (`regex_engine.*`, ADR-0126/ADR-0131) and it is built from the native crate.
-  The harness and `build --emit=exe` share `runtime_sources(regex=False)`/`RUNTIME_NAMES`;
-  the cache key hashes every unit and header, so this decision needs no capacity→unit map
-  (ADR-0171 amendment, S7b).
+  conditional (`regex_engine.*`, ADR-0126/ADR-0131); it is built from the native crate and
+  only enters the link when the named dispatch emitted one of its four symbols. The
+  harness keys its runtime-object cache by `(optimize, sanitize, regex)` and names the
+  directory `runtime-<opt>[-ubsan][-regex]`, so a build with the motor never reuses the
+  objects (or the directory) of a build without it; when `regex` is on it passes
+  `runtime_sources(regex=True)`, links the static archive plus the Rust native libs before
+  `-lgc -lm`, and `build` (`--emit=exe`, the frozen Python driver) does the same inside
+  `driver._link`. The cache key hashes every unit and header (and, with regex, the ABI
+  header and `Cargo.lock`), so this decision still needs no capacity→unit map
+  (ADR-0171 amendments, S7b/S7d).
 - **`and`/`or` with a never-falsy left:** an `Int`/`Float`/`String`/`Bytes`/container
   operand is always true, so `and` always returns the right side and the checker types
   the node as the right side; the emitter evaluates the left for its effects and returns
@@ -530,7 +538,6 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
-| `regex_engine.*` (no corpus case; `std_regex/*` use the native module) | the regex engine is S7d; it is a native-only capability with its own crate, not a host primitive |
 | `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner [#498](https://github.com/loxia-lang/loxia/issues/498)) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
 | `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
@@ -545,7 +552,10 @@ focused `callable_field.lx` to `LEVELS`. S7b closes the host/std cases: `kernel_
 `std_framing.lx`, `digest_local_shadow.lx`, `property_failure_trace.lx`, `std_test*`,
 the `std_property`/`std_contracts*` wrappers and `std_test_any.lx` are identical in the
 three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`/
-`std_timex*` had already emitted at S7c.)
+`std_timex*` had already emitted at S7c.) S7d closes the three `std_regex/*` cases of
+`t4`: `basic.lx`, `errors.lx` and `limits.lx` are identical in the three channels and the
+harness builds them with `regex.c` plus the Rust archive, never for a program that does not
+use the namespace.
 `bytes_method_value.lx` and `native_module_value.lx` stay in the corpus `PENDING` only
 because `run` still compiles with the frozen Python backend, which refuses a native module
 value and a value-method closure; promotion to `LEVELS` follows the G3 switch, not this
@@ -687,6 +697,14 @@ the prose lives here/ADR.
 ```bash
 uv run main.py build --emit=c prog.lx             # C11 no stdout
 uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
+# Link (the compiler emits text, not a binary): the base units are
+# runtime/{core,objects,strings,containers,numeric,kernel,term,proc,digest,bytes}.c.
+# A program that uses regex_engine.* also compiles runtime/regex.c and links the Rust
+# staticlib plus its native libs before -lgc -lm:
+#   cc prog.c runtime/*.c <liblox_regex.a> -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc \
+#      -lgc -lm -o prog
+# loxia_core.native_build.static_library() is the single source for the archive path and
+# the native libs; driver.runtime_sources(regex=True) lists the units.
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
