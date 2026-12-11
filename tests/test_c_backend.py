@@ -537,19 +537,290 @@ def test_emit_c_method_value_de_bytes_emite(tmp_path: Path, toolchain: None) -> 
 
 
 @pytest.mark.backend
-def test_emit_c_method_value_de_container_continua_recusado(
+def test_emit_c_method_value_de_container_bate_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """#498: method value de List/Map emite o thunk com a coerção do `TGet.ty`."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "val xs = [1, 2]\n"
+        "val push = xs.push\n"
+        "push(3)\n"
+        "print(xs)\n"
+        "val pop = xs.pop\n"
+        "print(pop())\n"
+        'val m = {"a": 1}\n'
+        "val get = m.get\n"
+        'print(get("a"))\n'
+        "val keys = m.keys\n"
+        "print(keys())\n",
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    assert "th_vm_list_push" in built.stdout
+    assert "th_vm_map_get" in built.stdout
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "site", "message"),
+    [
+        (
+            "val xs: List[Int] = []\nval g = xs.pop\ng()\n",
+            "prog.lx:2:12:",
+            "Can't pop from an empty list.",
+        ),
+        (
+            'val m: Map[String, Int] = {"a": 1}\nval g = m.remove\ng("z")\n',
+            "prog.lx:2:11:",
+            "Key not found in map.",
+        ),
+    ],
+)
+def test_emit_c_method_value_de_container_ancora_panic_no_binding(
+    tmp_path: Path, toolchain: None, source: str, site: str, message: str
+) -> None:
+    """`pop`/`remove` pelo valor: o panic aponta o token do binding, como o tree."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.returncode == 70
+    assert site in got.stderr
+    assert message in got.stderr
+
+
+_OS_EXIT_UNWIND_CASES = (
+    pytest.param(
+        "fn sai() -> Nil { os.exit(5) }\n"
+        'try { sai() } except Exception as e { print("caught") } finally { print("fin") }\n',
+        "fin\n",
+        5,
+        id="except-nao-captura",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "while i < 1 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { break }\n"
+        "}\n"
+        'print("after")\n',
+        "after\n",
+        0,
+        id="break-no-finally",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "var n = 0\n"
+        "while i < 2 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { continue }\n"
+        "  n = n + 1\n"
+        "}\n"
+        "print(n)\n",
+        "0\n",
+        0,
+        id="continue-no-finally",
+    ),
+    pytest.param(
+        'try { try { os.exit(3) } finally { os.exit(9) } } finally { print("outer") }\n',
+        "outer\n",
+        9,
+        id="exit-aninhado",
+    ),
+    pytest.param(
+        "try { os.exit(300) } except RuntimeError as e { print(e.message) }\n",
+        "os.exit() expects a code between 0 and 255.\n",
+        0,
+        id="codigo-invalido-capturado",
+    ),
+)
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(("source", "stdout", "code"), _OS_EXIT_UNWIND_CASES)
+def test_emit_c_os_exit_desenrola_e_nao_e_capturado(
+    tmp_path: Path, toolchain: None, source: str, stdout: str, code: int
+) -> None:
+    """#499: o C executa os `finally`/`break`/`continue` do exit como o tree."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert (got.stdout, got.returncode) == (stdout, code)
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_de_container_tipos_publicados(tmp_path: Path, toolchain: None) -> None:
+    """#498: `Float`/`Any`/`Int?` boxam e desboxam pela assinatura do `TGet.ty`."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "val xs: List[Float] = [1.5]\n"
+        "val push = xs.push\n"
+        "push(2.5)\n"
+        "print(xs)\n"
+        "val pop = xs.pop\n"
+        "print(pop())\n"
+        'val ys: List[Any] = [1, "x"]\n'
+        "val ypush = ys.push\n"
+        "ypush(true)\n"
+        "print(ys)\n"
+        "val ypop = ys.pop\n"
+        "print(ypop())\n"
+        "val zs: List[Int?] = [1, nil]\n"
+        "val zpop = zs.pop\n"
+        "print(zpop())\n"
+        "print(zpop())\n"
+        'val m: Map[String, Any] = {"a": 1, "b": "x"}\n'
+        "val get = m.get\n"
+        'print(get("a"))\n'
+        'print(get("b"))\n'
+        'print(get("z") ?? "nil")\n'
+        'val mf: Map[String, Float] = {"f": 1.5}\n'
+        'print(mf.get("f") ?? 0.0)\n'
+        "print(push is fn(Float) -> Nil)\n"
+        "print(xs.push is fn(Float) -> Nil)\n",
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    for optimize in ("-O0", "-O2"):
+        got = engine.run(engine.build(built.stdout, optimize))
+        assert (got.stdout, got.stderr, got.returncode) == (
+            tree.stdout,
+            tree.stderr,
+            tree.returncode,
+        ), optimize
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_de_container_mantem_receptor_vivo_no_gc(
     tmp_path: Path, toolchain: None
 ) -> None:
-    """Method value de List/Map é lacuna declarada: `E4001` com o site."""
+    """O `env` do bound native é varrido pelo GC: o receptor não pode morrer."""
+    from tests.c_backend_harness import Toolchain
+
     program = tmp_path / "prog.lx"
-    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
+    program.write_text(
+        "fn churn() -> Nil {\n"
+        "  var i = 0\n"
+        "  while i < 20000 {\n"
+        "    val l = [i]\n"
+        "    i = i + 1\n"
+        "  }\n"
+        "}\n"
+        "val xs = [7, 8]\n"
+        "val pop = xs.pop\n"
+        "churn()\n"
+        "print(pop())\n"
+        'val m = {"a": 1}\n'
+        "val get = m.get\n"
+        "churn()\n"
+        'print(get("a"))\n',
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
 
-    result = _cli("build", "--emit=c", str(program))
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
 
-    assert result.returncode == 65
-    assert result.stdout == ""
-    assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:2:9:" in result.stderr
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.stdout == "8\n1\n"
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("print(io.readLine())\n", "io.readLine"),
+        ("print(io.readAll())\n", "io.readAll"),
+    ],
+)
+def test_emit_c_io_reads_rejeitam_utf8_invalido(
+    tmp_path: Path, toolchain: None, source: str, name: str
+) -> None:
+    """#500: `site: true` em io.readLine/readAll; o panic é o R1000 do tree no par."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    payload = b"ab\xffcd\n"
+    tree = subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "--engine=tree", str(program)],
+        input=payload,
+        capture_output=True,
+        cwd=ROOT,
+        check=False,
+    )
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run_bytes(engine.build(built.stdout, "-O0"), payload)
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.returncode == 70
+    assert f"{name}() expects UTF-8 input.".encode() in got.stderr
 
 
 @pytest.mark.backend
@@ -1423,8 +1694,12 @@ def test_emit_c_host_e_std_emitem_o_simbolo_da_tabela_de_primitivas(tmp_path: Pa
             item for item in result.stdout.splitlines() if f"{primitive.c_symbol}(" in item
         )
         if primitive.site:
-            # `site: true` appenda (line, column) do parêntese de fechamento da chamada.
-            assert f", {line}, {len(call)})" in emitted, (primitive.lox, emitted)
+            # `site: true` appenda (line, column) do parêntese de fechamento da chamada;
+            # sem argumentos não existe a vírgula que separa os parâmetros.
+            site = f"{line}, {len(call)})"
+            if primitive.params:
+                site = f", {site}"
+            assert site in emitted, (primitive.lox, emitted)
         else:
             assert f", {line}, " not in emitted, (primitive.lox, emitted)
 

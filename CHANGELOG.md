@@ -14,6 +14,25 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Method values de `List`/`Map` no compilador C** ([#498](https://github.com/loxia-lang/loxia/issues/498)):
+  `val f = xs.push`/`xs.pop` e `m.get`/`has`/`remove`/`keys`/`values` deixam de ser
+  `E4001`: o emissor materializa o bound native no mesmo padrão de `Bytes` (env com o
+  receptor + thunk), boxando os parâmetros e desboxando o retorno com a coerção de
+  elemento publicada no `TGet.ty` (I4); `pop`/`remove` ancoram o panic no token do
+  binding, como o tree. O caso `container_method_values` entra no corpus em `PENDING`
+  (o `run` ainda usa o lowering Python congelado) e o C o verifica nos três canais.
+- **`io.readLine`/`io.readAll` validam UTF-8 estrito nos três motores** ([#500](https://github.com/loxia-lang/loxia/issues/500)):
+  o runtime C agora faz `R1000` no parêntese com a mensagem do tree em vez de devolver
+  os bytes inválidos; `site: true` na tabela move o `.c` emitido dos casos com
+  `std/io.lx` (digests remedidos em S7-followups). `--engine=native`, `--engine=thir` e
+  o C batem com o tree em stdin binário inválido.
+- **`os.exit` roda os `finally` ativos nos três motores** ([#499](https://github.com/loxia-lang/loxia/issues/499)):
+  o runtime passou a lançar um sinal reservado e não capturável em vez de chamar
+  `exit()` no ponto da chamada; o desenrolar existente de `try` executa os `finally`
+  (um `return`/`raise` neles vence o exit, como no tree) e só o topo faz `fflush` +
+  `exit(code)`. O avaliador THIR levanta `ExitSignal` e só chama o `os.exit` do host
+  depois que os `finally` interpretados rodaram. `except Exception` não captura o exit;
+  sem ABI nova.
 - **Exceção não capturada sem `message` mostra `Name instance`** ([#480](https://github.com/loxia-lang/loxia/issues/480)):
   o diagnóstico de exceção não capturada (`R1010`) usava só o nome da classe quando o
   campo `message` não estava inicializado (`raise this` dentro de `init`), enquanto o

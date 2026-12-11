@@ -150,8 +150,9 @@ case; do not change them silently.
 
 - `lox_str_from_range` always prints `..`, even for inclusive ranges; `lox_print_range`
   uses the correct `..=`. No differential case covers `str(..=)` yet.
-- `lox_io_read_file` and `lox_io_read_line` do not validate UTF-8, while the tree-walk
-  rejects invalid input. `io.readUtf8` is the validating reader.
+- `lox_io_read_file` returns `nil` for invalid UTF-8 (the tree-walk does the same);
+  `io.readUtf8`, `lox_io_read_line` and `lox_io_read_all` are the strict validating
+  readers (`R1000` at the call paren).
 - `lox_enum_variant` is unused; `match` compares variants by name through
   `lox_enum_variant_index`.
 - The type cache is keyed by string pointer identity, so it assumes the string is an

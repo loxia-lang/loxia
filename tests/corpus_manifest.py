@@ -328,6 +328,9 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/kernel_io.lx",
         "tests/cases/kernel_strings.lx",
         "tests/cases/kernel_strings_errors.lx",
+        "tests/cases/os_exit_finally.lx",
+        "tests/cases/os_exit_finally_raise.lx",
+        "tests/cases/os_exit_finally_return.lx",
     ),
     "l2": (
         "tests/cases/assignment.lx",
@@ -364,9 +367,12 @@ PENDING: dict[str, str] = {
     # Check-clean, mas o backend ainda recusa (exit 65). O nível é a expectativa,
     # não uma promessa: o teste diferencial só roda o que está em LEVELS.
     # `bytes_method_value`/`native_module_value` são emitidos pelo compilador C desde a
-    # S7c (o harness os conta como emitidos e idênticos), mas `run` ainda usa o backend
-    # Python congelado, que recusa os dois; a promoção para LEVELS espera o G3.
+    # S7c e `container_method_values` desde a S7-followups (o harness os conta como
+    # emitidos e idênticos), mas `run` ainda usa o backend Python congelado, que recusa
+    # os dois primeiros e recusa explicitamente o method value de List/Map (`E4001`);
+    # a promoção para LEVELS espera o G3.
     "tests/cases/bytes/bytes_method_value.lx": "l6",
+    "tests/cases/container_method_values.lx": "l6",
     "tests/cases/local_generic_class.lx": "l6",
     "tests/cases/generic_local_function_capture_outer.lx": "l6",
     "tests/cases/global_redeclare_retype.lx": "l2",

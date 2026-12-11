@@ -2004,6 +2004,98 @@ def test_io_read_utf8_nativo(tmp_path: Path) -> None:
 
 
 @pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("print(io.readLine())\n", "io.readLine"),
+        ("print(io.readAll())\n", "io.readAll"),
+    ],
+)
+def test_io_reads_rejeitam_utf8_invalido_nativo(tmp_path: Path, source: str, name: str) -> None:
+    """#500: stdin binário inválido é R1000 no parêntese nos três motores."""
+    path = _write(tmp_path, source)
+    result, binary = _build(path, tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    payload = b"ab\xffcd\n"
+    native = _run_bytes([str(binary)], payload)
+    interpreted = _run_bytes([sys.executable, str(ENTRYPOINT), "--engine=tree", str(path)], payload)
+    thir = _run_bytes([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)], payload)
+
+    expected = (interpreted.stdout, interpreted.stderr, interpreted.returncode)
+    assert (native.stdout, native.stderr, native.returncode) == expected
+    assert (thir.stdout, thir.stderr, thir.returncode) == expected
+    assert native.returncode == 70
+    assert f"{name}() expects UTF-8 input.".encode() in native.stderr
+
+
+_OS_EXIT_UNWIND_CASES = (
+    pytest.param(
+        "fn sai() -> Nil { os.exit(5) }\n"
+        'try { sai() } except Exception as e { print("caught") } finally { print("fin") }\n',
+        "fin\n",
+        5,
+        id="except-nao-captura",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "while i < 1 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { break }\n"
+        "}\n"
+        'print("after")\n',
+        "after\n",
+        0,
+        id="break-no-finally",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "var n = 0\n"
+        "while i < 2 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { continue }\n"
+        "  n = n + 1\n"
+        "}\n"
+        "print(n)\n",
+        "0\n",
+        0,
+        id="continue-no-finally",
+    ),
+    pytest.param(
+        'try { try { os.exit(3) } finally { os.exit(9) } } finally { print("outer") }\n',
+        "outer\n",
+        9,
+        id="exit-aninhado",
+    ),
+    pytest.param(
+        "try { os.exit(300) } except RuntimeError as e { print(e.message) }\n",
+        "os.exit() expects a code between 0 and 255.\n",
+        0,
+        id="codigo-invalido-capturado",
+    ),
+)
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(("source", "stdout", "code"), _OS_EXIT_UNWIND_CASES)
+def test_os_exit_desenrola_e_nao_e_capturado(
+    tmp_path: Path, source: str, stdout: str, code: int
+) -> None:
+    """#499: o exit pendente atravessa frames e `finally`; `except` nunca o vê."""
+    path = _write(tmp_path, source)
+    tree = _interpret(path)
+    assert (tree.stdout, tree.returncode) == (stdout, code), tree.stderr
+
+    result, binary = _build(path, tmp_path)
+    assert result.returncode == 0, result.stderr
+    native = _run([str(binary)])
+    assert (native.stdout, native.returncode) == (stdout, code), native.stderr
+
+    thir = _run([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)])
+    assert (thir.stdout, thir.returncode) == (stdout, code), thir.stderr
+
+
+@pytest.mark.backend
 def test_io_write_flush_antes_de_bloquear_no_stdin(tmp_path: Path) -> None:
     """Regressão do R1: `io.write` tem que chegar ao pipe antes do `readLine`.
 

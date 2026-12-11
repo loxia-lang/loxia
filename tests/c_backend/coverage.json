@@ -606,6 +606,22 @@
       "constructs_total": 31,
       "corpus_hash": "fb3be0b7c5603565b28786c3116e8b5dd949794c4c39b7aba22b553e8acce5c5",
       "notes": "S7d medido: `regex_engine.*` e a unidade Rust no caminho C (`emit_host.lx`). As quatro chamadas (`compile`, `find`, `groupNames`, `free`) entram no mesmo despacho nomeado do S7b, com símbolo `lox_regex_engine_*`, `site: true` no parêntese de fechamento e retorno do THIR; a detecção é o uso do namespace global `BUILTIN`, nunca uma varredura de texto, então um programa sem regex não emite o marker. O harness F4 inclui `regex` na chave e no diretório do cache de runtime (`runtime-<opt>[-ubsan][-regex]`), compila `runtime/regex.c` via `runtime_sources(regex=True)` e linka a staticlib Rust mais as libs nativas antes de `-lgc -lm`, espelhando `driver._link`. Os três `std_regex/*` de `t4` (`basic`, `errors`, `limits`) passam a emitir idênticos ao tree nos três canais; `free` é idempotente e handle fechado é `R1000` no mesmo site, e cada caso roda em processo separado. As unidades base continuam sempre presentes; só `regex.c` é condicional, sem mapa capacidade→unidade. Medição: 428/442 idênticos = 315 emitidos + 113 de front-end, 14 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 113 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-11",
+      "slice": "S7-followups",
+      "measured": true,
+      "commit": "da3ebdc",
+      "cases_total": 446,
+      "cases_identical": 432,
+      "cases_emitted": 319,
+      "front_end": 113,
+      "refusals": 14,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "657ac2eb187bce9c328a3b99f410e2a501844156f383437c4e4c86e7bc279686",
+      "notes": "S7-followups medido: as três lacunas declaradas no converge da S7b/S7c (#498/#499/#500) fecham juntas. #498 emite o method value de List/Map com a coerção do elemento publicada no `TGet.ty` (thunk por tipo/método/site, `pop`/`remove` com o panic no token do binding) e `container_method_values` entra `PENDING`; #499 troca o `exit()` do `lox_os_exit` por um sinal reservado e não capturável que desenrola os `finally` (runtime-only, sem digest novo); #500 põe `site: true` em `io.readLine`/`io.readAll`, valida UTF-8 no kernel e move o `.c` emitido dos casos com `std/io.lx`. Os três `os_exit_finally*` entram em `k0`. Cobertura monotônica: 315 → 319 emitidos, 14 recusas, total 446. Medição: 432/446 idênticos = 319 emitidos + 113 de front-end, 14 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 113 casos de front-end que falham antes do compilador."
     }
   ]
 }

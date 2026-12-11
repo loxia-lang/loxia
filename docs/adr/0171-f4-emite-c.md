@@ -883,18 +883,21 @@ exatamente o que esta decisão preserva.
      (`<nome>() is not available in sandbox mode.`), capturável em `try`; o perfil entra
      pelo novo `build --sandbox` (e pelo caminho legado) e é encaminhado ao compilador e ao
      `Loxia.build`. Nenhum host silencioso: sob o perfil, a chamada emitida recusa em
-     runtime exatamente como o tree/THIR. `os.exit` sai imediatamente (como o lowering
-     congelado e o avaliador THIR) e **não** roda os `finally` ativos, enquanto o tree
-     desenrola o `SystemExit`; é a lacuna declarada da engine nativa, aberta na
-     [#499](https://github.com/loxia-lang/loxia/issues/499) e fora do protocolo desta fatia
-     (o C emitido não tem "exit pendente" através dos frames de `try`). As leituras de
+     runtime exatamente como o tree/THIR. `os.exit` deixou de sair no ponto da chamada: o
+     runtime lança um sinal reservado e não capturável (`E_EXIT`) pelo mesmo `longjmp` das
+     exceções, de modo que os `finally` ativos de todos os frames rodam antes da saída; um
+     `return`/`raise` no `finally` vence o exit, como o `SystemExit` do tree, e um `except
+     Exception` não o captura. O lowering congelado e o avaliador THIR (que levanta
+     `ExitSignal` e só chama o `os.exit` do host no entry) seguem o mesmo contrato; nenhuma
+     ABI muda — o código pendente vive num global do runtime, não no `LoxException`
+     ([#499](https://github.com/loxia-lang/loxia/issues/499)). As leituras de
      host validam UTF-8 estrito como o tree onde o panic/saída tem site: `io.readFile`
      devolve `nil` para bytes inválidos ou diretório (um diretório é erro, não arquivo
-     vazio), e `io.readUtf8`/`fs.read` fazem `R1000` no parêntese. `io.readLine`/
-     `io.readAll` continuam sem validar (o tree faz `R1000` no parêntese); corrigir exige
-     `site: true` na tabela, o que muda o `.c` emitido dos casos com `std/io.lx` — é a
-     lacuna declarada na [#500](https://github.com/loxia-lang/loxia/issues/500), com
-     fatia/medição própria.
+     vazio), e `io.readUtf8`/`fs.read`/`io.readLine`/`io.readAll` fazem `R1000` no
+     parêntese. As duas leituras de stdin ganharam `site: true` na tabela, então o `.c`
+     emitido dos casos que incluem `std/io.lx` passa a mandar o par do parêntese — a
+     mudança de digest foi medida na fatia S7-followups
+     ([#500](https://github.com/loxia-lang/loxia/issues/500)).
   5. **Unidades de runtime: só `regex.c` é condicional.** O “link por uso” do texto da
      [#484](https://github.com/loxia-lang/loxia/issues/484) não vira mapa capacidade→unidade:
      as unidades base (`core`, `objects`, `strings`, `containers`, `numeric`, `kernel`,
@@ -957,6 +960,38 @@ exatamente o que esta decisão preserva.
      recusas 17 → 14. O manifesto cobre os 315 emitidos. `make c-harness` roda com gcc e
      clang; as três unidades de regex são as únicas condicionais e o resto das unidades
      base continua sempre presente.
+
+- **2026-12-11 — S7 follow-ups (#498/#499/#500).** Três lacunas declaradas no converge da
+  S7b/S7c fecham juntas, sem sintaxe nova, THIR v2 ou ABI nova. Decisões:
+  1. **Method value de List/Map (#498) usa o mesmo bound nativo de `Bytes`.** O emissor
+     materializa um thunk por `(tipo, método)` e por site quando o panic depende do
+     binding (como `slice`), com `env = {NULL, receptor}` numa célula varrida pelo GC. A
+     assinatura vem do `TGet.ty` publicado pelo checker (I4): o parâmetro é boxado com
+     `boxToTemp` e o `LoxValue` de retorno é desboxado com `unboxValue`, cobrindo `V?`,
+     `Float` e `Any`; um retorno `Nil` vira `void`, a mesma convenção do ABI de funções.
+     `pop`/`remove` ancoram o panic no token do método (o site do binding), como o tree.
+     Ficam fora: `val f = Bytes.fromText` (membro de módulo nativo como valor, `E4001`) e
+     a chamada de um method value com aridade diferente da publicada (o thunk não tem
+     defaults; `E4001`, como em `Bytes`). O caso `container_method_values.lx` entra no
+     corpus `PENDING` só por causa do `run` Python congelado, que recusa o method value
+     com `E4001` (a lacuna deixa de ser um panic `R1014` em runtime), e é pinado no
+     harness C.
+  2. **`os.exit` desenrola os `finally` (#499).** `lox_os_exit` lança um sinal reservado e
+     não capturável (`E_EXIT`) pelo mesmo `longjmp` das exceções; o desenrolar existente
+     executa os `finally` de todos os frames, `return`/`raise` neles vencem o exit e o
+     topo faz `fflush` + `exit(código)`. O código pendente vive num global do runtime (o
+     `LoxException` não muda) e o avaliador THIR levanta `ExitSignal`, chamando o
+     `os.exit` do host só no entry. `except Exception` não captura o exit.
+  3. **UTF-8 estrito nas leituras de stdin (#500).** `io.readLine`/`io.readAll` ganham
+     `site: true` na tabela única (o `kernel_gen.h` é regenerado), validam com
+     `utf8_valid` e fazem `lox_panic` `R1000` no parêntese com a mensagem do tree. O `.c`
+     emitido dos casos que incluem `std/io.lx` muda; o digest é remedido na fatia.
+  4. **Medição.** A passada `SLICE=S7-followups` (código em `da3ebdc`) registra
+     **432/446 idênticos = 319 emitidos + 113 de front-end, 14 recusas, 31/31, 0
+     divergências**; o total vai 442 → 446 (+3 `os_exit_finally*` em `k0` e
+     `container_method_values` `PENDING`) e `cases_emitted` 315 → 319. O manifesto cobre
+     os 319 emitidos, incluindo o caso novo; os digests dos casos com `std/io.lx` mudaram
+     com o `site: true` do #500.
 
 ## Referências
 

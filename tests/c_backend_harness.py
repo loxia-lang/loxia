@@ -348,6 +348,24 @@ class Toolchain:
             env=child_env,
         )
 
+    def run_bytes(
+        self, binary: Path, data: bytes, *, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Roda o binário com stdin bytes: o caso de UTF-8 inválido não passa por str."""
+        child_env = None
+        if env is not None:
+            child_env = dict(os.environ)
+            child_env.update(env)
+        return subprocess.run(
+            [str(binary)],
+            input=data,
+            capture_output=True,
+            cwd=ROOT,
+            timeout=120,
+            check=False,
+            env=child_env,
+        )
+
 
 def _channels(result: Result) -> tuple[str, str, int]:
     return (result.stdout, result.stderr, result.returncode)

@@ -418,6 +418,15 @@ def test_kernel_strings_errors_emite_e_bate_com_o_tree(toolchain: Toolchain) -> 
 
 
 @pytest.mark.c_harness
+def test_container_method_values_e_identico(toolchain: Toolchain) -> None:
+    """#498: o caso está PENDING para o `run` congelado, mas o C emite e bate."""
+    outcome = classify(ROOT / "tests" / "cases" / "container_method_values.lx", toolchain)
+
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_native_module_value_e_identico(toolchain: Toolchain) -> None:
     """S7c: o caso está PENDING para o `run` congelado, mas o C tem de emitir e bater."""
     outcome = classify(ROOT / "tests" / "cases" / "native_module_value.lx", toolchain)
@@ -540,11 +549,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S7d"
+    assert latest["slice"] == "S7-followups"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S7d" in latest["notes"]
+    assert "S7-followups" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -565,15 +574,15 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: method value de List/Map (S7c). Uma recusa não
-    # escreve C nem cai em herança/local de classe (S5b).
+    # Lacuna estável fora do subset: membro de módulo nativo como valor (S7c). Uma
+    # recusa não escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
-    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
+    program.write_text("val f = Bytes.fromText\n", encoding="utf-8")
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:2:9: error[E4001]" in result.stderr
+    assert "prog.lx:1:9: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

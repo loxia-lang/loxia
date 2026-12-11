@@ -477,6 +477,23 @@ void *lox_alloc_bytes(int64_t size) {
  * recorded on entry.
  * --------------------------------------------------------------------------- */
 
+/* #499: `os.exit` is a reserved, uncatchable exception. It unwinds the active
+ * `try` frames through the normal cleanup path, so every `finally` runs (and a
+ * `return`/`raise` inside a `finally` wins over the exit, like the tree-walk's
+ * `SystemExit`). `lox_exception_matches` rejects it for every user handler and
+ * the unhandled path exits with the pending code instead of printing. */
+#define LOX_EXIT_CODE "E_EXIT"
+#define LOX_EXIT_TYPE "$exit"
+
+static int32_t lox_exit_pending = 0;
+
+/* `os.exit`: records the code and throws the reserved exit exception. Never
+ * returns; the code survives `lox_rethrow` in the global, not in the frame. */
+void lox_exit_request(int32_t code) {
+    lox_exit_pending = code;
+    lox_throw_internal(LOX_EXIT_CODE, NULL, LOX_EXIT_TYPE, NULL, 0, 0);
+}
+
 /* Pushes a try frame and returns its address (the setjmp buffer base). */
 void *lox_try_push(void) {
     LoxTryFrame *frame = lox_alloc(sizeof(LoxTryFrame));
@@ -555,6 +572,10 @@ const char *lox_exception_message(const void *pointer) {
 int32_t lox_exception_matches(const void *pointer, const void *expected,
                               const char *type_name) {
     const LoxException *exception = pointer;
+    /* The reserved `os.exit` signal is never catchable, not even by `Exception`. */
+    if (exception->code != NULL && strcmp(exception->code, LOX_EXIT_CODE) == 0) {
+        return 0;
+    }
     if (exception->instance != NULL) {
         void *descriptor = *(void **)exception->instance;
         while (descriptor != NULL) {
@@ -675,6 +696,11 @@ static void lox_throw_at(const char *file, const char *code,
                          int32_t column, int64_t trace_depth, void *site) {
     LoxTryFrame *frame = lox_current_try;
     if (frame == NULL) {
+        if (code != NULL && strcmp(code, LOX_EXIT_CODE) == 0) {
+            fflush(stdout);
+            fflush(stderr);
+            exit((int)lox_exit_pending);
+        }
         fflush(stdout);
         if (code != NULL) {
             lox_diag_emit(file, line, column, code, message, trace_depth);

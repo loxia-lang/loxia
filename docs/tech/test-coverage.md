@@ -59,7 +59,7 @@ golden case and, for backend features, one case in the differential corpus
 | `t2` | 24 |
 | `t3` | 7 |
 | `t4` | 3 |
-| `k0` | 4 |
+| `k0` | 7 |
 | `l2` | 26 |
 
 A feature with `backend = false` is tree-walk-only by design (for example the

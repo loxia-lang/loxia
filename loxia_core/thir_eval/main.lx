@@ -13,7 +13,7 @@ import std.fs as fs
 import std.json as json
 
 from state import EvalState
-from errors import Diagnostics, RaiseSignal, ThirError, abort
+from errors import Diagnostics, ExitSignal, RaiseSignal, ThirError, abort
 from payload import asList, field, intField, textField
 from values import render
 from exec import run
@@ -129,6 +129,9 @@ fn start() -> Nil {
   state.diagnostics = diagnostics
   try {
     run(state)
+  } except ExitSignal as exiting {
+    # O `finally` do programa já rodou no desenrolar do sinal; só agora o host sai.
+    os.exit(exiting.code)
   } except RaiseSignal as raised {
     # O tree-walk congela o trace no throw e o imprime depois da mensagem; o sinal
     # carrega o mesmo snapshot (`state.snapshotTrace`).

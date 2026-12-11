@@ -1,0 +1,8 @@
+# `os.exit` unwinds the active `finally` before leaving, like the tree's `SystemExit`.
+# expect: finally
+# expect exit: 3
+try {
+  os.exit(3)
+} finally {
+  print("finally")
+}

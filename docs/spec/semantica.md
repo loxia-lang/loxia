@@ -582,7 +582,9 @@ start of the next line begins another statement. A `return` alone on the line re
 - OS kernel: `args()` returns `List[String]` with the arguments after the script/binary;
   `io.readFile(path)`, `io.write(text)`, `io.writeErr(text)`, `io.writeFile(path, text)`,
   `io.readLine()` and `os.getenv(name)` are ambient (input/FS); `os.exit(code)` exits
-  with 0..255; `time.now()`/`time.sleep(ms)` are ambient.
+  with 0..255 after unwinding the active `finally` blocks (it is not catchable by a Lox
+  `except`; a `return`/`raise` inside a `finally` wins over the exit); `time.now()`/
+  `time.sleep(ms)` are ambient.
 - `process.*` (POSIX, ambient): `spawn(argv) -> Int` starts without a shell (0 = failure);
   `stdin/stdout/stderr(handle) -> Int`; `wait(handle) -> Int` (negative = signal);
   `kill`/`close(handle)`; `read(handle, n) -> String?` (up to `n` bytes, always on a UTF-8
