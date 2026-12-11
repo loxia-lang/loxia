@@ -366,15 +366,11 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "`#388` continuam bloqueados nas fatias seguintes."
         )
     return (
-        "S3 medido: interpolação (`TInterp`), ternário (`TConditional`), optionais/união/`Any` "
-        "(structs `LoxOpt*` no C gerado e o `LoxValue` do runtime para uniões de escalares) e "
-        "`Bytes` pelo namespace estreito (`fromText`/`empty`, print/len/igualdade/`Bytes?`); "
-        "panics `R1009` com o site do tree. cases_emitted é o que o compilador emitiu e rodou "
-        "idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING "
-        f"aceitos) e cases_identical inclui os {measurement.front_end} casos de front-end que "
-        "falham antes do compilador. Casos S3 que também usam S4/S5 (funções, classes, "
-        "containers, métodos de valor) ficam declarados como bloqueados, não como recusa "
-        "acidental."
+        f"{slice_name} medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao "
+        "oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
+        f"cases_identical inclui os {measurement.front_end} casos de front-end que falham "
+        "antes do compilador. Os casos que continuam fora do subset estão declarados na tabela "
+        "de bloqueados, não contados como recusa acidental."
     )
 
 
