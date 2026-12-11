@@ -55,6 +55,23 @@ Every case lives in `LEVELS`, `PENDING` or `NEGATIVE` in `tests/corpus_manifest.
 - The generated status in `docs/spec/garantias.md` comes from the manifest; never copy
   numbers by hand.
 
+## Soundness ratchet
+
+`tests/checker_soundness_allow.toml` is the single allow-list of
+[`test_checker_sweep.py`](test_checker_sweep.py) ([ADR-0141](../docs/adr/0141-soundness-de-fluxo-do-checker.md),
+[`plano_checker.md`](../plano_checker.md) §8 CHK-HRD.2); nothing is inline in the test. The
+sweep visits every runtime-error golden whose `--check` is clean: an observed
+`R1000`/`R1001`/`R1005`/`R1006` must match an entry, and an entry whose case stopped failing
+is itself a failure (monotonicity). Each `[[allow]]` entry has exactly four keys — `case`
+(canonical repo-relative path of a file under `tests/cases/`), `code` (`Code` name, one of the
+four type-error codes), `issue` (positive int) and `reason` (non-empty) — and a duplicated
+`(case, code)` pair is rejected by the loader with `ValueError`.
+
+To add an entry: write the issue and the reason (value-dependent, or the tracked checker gap)
+in the same PR that needs the exception. When the bug or gap is fixed, remove the entry in
+that same PR; leaving it behind fails the sweep as resolved. Never delete an entry just to
+make the suite green — that is exactly the regression this ratchet exists to catch.
+
 ## THIR eval parity harness (ADR-0159)
 
 `tests/thir_eval_parity.py` is the canonical harness (CLI + `run_case`); `tests/test_thir_eval_parity.py`

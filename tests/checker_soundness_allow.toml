@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Soundness ratchet of the checker (ADR-0141; plano_checker.md §8 CHK-HRD.2).
+#
+# Each entry says: this golden case expects a runtime error, its `--check` is clean, and
+# the interpreter still reports a type error (R1000/R1001/R1005/R1006). That is tolerated
+# only when the error depends on the value, not on the type the checker promises.
+#
+# The sweep is monotonic: an entry that no longer fails must be removed in the same PR.
+# Never delete an entry just to make the suite green. Procedure: tests/AGENTS.md,
+# "Soundness ratchet". The schema is validated by tests/test_checker_sweep.py.
+
+[[allow]]
+case = "tests/cases/bytes/bytes_from_list_error_site.lx"
+code = "RUNTIME_ERROR"
+issue = 511
+reason = "value-dependent: Bytes.fromList rejects an out-of-range element only at run time (ADR-0141)"
+
+[[allow]]
+case = "tests/cases/errors/any_slot_index.lx"
+code = "RUNTIME_OPERANDS"
+issue = 388
+reason = "uninitialized List[Int] slot holds nil at run time; the dynamic index is R1006, not a checker promise (#388)"
+
+[[allow]]
+case = "tests/cases/errors/any_slot_index_set.lx"
+code = "RUNTIME_OPERANDS"
+issue = 388
+reason = "uninitialized List[Int] slot holds nil at run time; the dynamic index write is R1006, not a checker promise (#388)"
+
+[[allow]]
+case = "tests/cases/errors/any_slot_len.lx"
+code = "RUNTIME_ERROR"
+issue = 388
+reason = "uninitialized String slot holds nil at run time; dynamic len is R1000, not a checker promise (#388)"
+
+[[allow]]
+case = "tests/cases/errors/fn_uninitialized_call.lx"
+code = "RUNTIME_NOT_CALLABLE"
+issue = 388
+reason = "uninitialized fn(Int) -> Int slot holds nil at run time; the checker has no initialization analysis (#388)"
+
+[[allow]]
+case = "tests/cases/errors/negative_int_exponent.lx"
+code = "RUNTIME_OPERANDS"
+issue = 511
+reason = "value-dependent: the sign of the exponent is only known at run time (ADR-0141)"
+
+[[allow]]
+case = "tests/cases/errors/pow_invalid_domain.lx"
+code = "RUNTIME_OPERANDS"
+issue = 511
+reason = "value-dependent: 0.0 ** -1.0 is a domain error, not a type the checker can see (ADR-0141)"
+
+[[allow]]
+case = "tests/cases/errors/range_step_zero.lx"
+code = "RUNTIME_ERROR"
+issue = 511
+reason = "value-dependent: only a zero step is invalid; the checker does not track values (ADR-0141)"
+
+[[allow]]
+case = "tests/cases/errors/shift_count.lx"
+code = "RUNTIME_OPERANDS"
+issue = 511
+reason = "value-dependent: only counts outside 0..63 are invalid; the checker does not track values (ADR-0141)"
