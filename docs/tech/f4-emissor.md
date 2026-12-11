@@ -469,8 +469,8 @@ to compile.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
   classes and a generic class as a value (S5e);
   dynamic arithmetic on `Any`
-  (`lox_any_*`), List/Map method values, defaults in non-`init` methods,
-  `regex_engine.*` (S7d); generic functions that capture, generic lambdas used as values, and generic calls
+  (`lox_any_*`), List/Map method values, defaults in non-`init` methods;
+  generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
   `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes);
   class-object unions and mixed nominal+scalar/container unions. Local class inheritance
@@ -698,14 +698,16 @@ the prose lives here/ADR.
 ```bash
 uv run main.py build --emit=c prog.lx             # C11 no stdout
 uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
-# Link (the compiler emits text, not a binary): the base units are
-# runtime/{core,objects,strings,containers,numeric,kernel,term,proc,digest,bytes}.c.
-# A program that uses regex_engine.* also compiles runtime/regex.c and links the Rust
-# staticlib plus its native libs before -lgc -lm:
-#   cc prog.c runtime/*.c <liblox_regex.a> -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc \
-#      -lgc -lm -o prog
+# Link (the compiler emits text, not a binary). The base units are the 10 .c files in
+# runtime/ except regex.c; the emitted C includes "lox_runtime.h"/"kernel_gen.h", so pass
+# -I runtime. A program that uses regex_engine.* also compiles runtime/regex.c and links
+# the Rust staticlib plus its native libs before -lgc -lm:
+#   cc -std=c11 -I runtime prog.c runtime/core.c runtime/objects.c runtime/strings.c \
+#      runtime/containers.c runtime/numeric.c runtime/kernel.c runtime/term.c \
+#      runtime/proc.c runtime/digest.c runtime/bytes.c [runtime/regex.c \
+#      <liblox_regex.a> <native libs>] -lgc -lm -o prog
 # loxia_core.native_build.static_library() is the single source for the archive path and
-# the native libs; driver.runtime_sources(regex=True) lists the units.
+# the native libs; driver.runtime_sources(regex) lists the exact units for each build.
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)

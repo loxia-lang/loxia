@@ -1657,9 +1657,49 @@ def test_emit_c_regex_engine_bate_com_o_tree(tmp_path: Path, toolchain: None) ->
         '  regex_engine.find(handle, "abc 42", 0)\n'
         "} except RuntimeError as e {\n"
         "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        '  regex_engine.compile("a", -1, 0)\n'
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        '  regex_engine.compile("a", 0, 7)\n'
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        '  regex_engine.find(1, "a", -1)\n'
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        "  regex_engine.groupNames(0)\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        "  regex_engine.free(0)\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+        "try {\n"
+        "  regex_engine.free()\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
         "}\n",
         repeat=2,
     )
+
+
+def test_emit_c_regex_deteccao_do_harness_nao_casa_nome_de_arquivo() -> None:
+    """S7d: a detecção do harness exige a chamada real, não o nome do arquivo no `#line`."""
+    from tests.c_backend_harness import emitted_uses_regex
+
+    assert not emitted_uses_regex(
+        '#line 1 "lox_regex_engine_probe.lx"\nlox_init("lox_regex_engine_probe.lx", argc, argv);\n'
+    )
+    assert emitted_uses_regex("value = lox_regex_engine_compile(pattern, 0, 0, 1, 2);")
 
 
 @pytest.mark.backend

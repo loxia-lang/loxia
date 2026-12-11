@@ -88,18 +88,40 @@ STRICT_FLAGS = (
 BASE_FLAGS = ("-std=c11", "-I", str(RUNTIME_DIR))
 SANITIZE = ("-fsanitize=undefined", "-fno-sanitize-recover=undefined")
 
-# Símbolo que o despacho nomeado de `regex_engine.*` escreve no `.c` (S7d). Um programa
-# sem o namespace não contém o marker, então não paga `regex.c` nem o archive Rust.
-REGEX_SYMBOL_PREFIX = "lox_regex_engine_"
+# Chamada real que o despacho nomeado de `regex_engine.*` escreve no `.c` (S7d). O
+# casamento exige o parêntese: o nome do arquivo aparece em `lox_init("...")`/`#line` e
+# não é uso da capacidade (um build sem regex não pode pagar a unidade nem o archive).
+REGEX_CALL = re.compile(r"\blox_regex_engine_(?:compile|find|group_names|free)\s*\(")
 
 
 def emitted_uses_regex(text: str) -> bool:
-    """`True` quando o C emitido usa a capacidade `regex_engine.*` (link condicional).
+    """`True` quando o C emitido tem uma chamada real de `regex_engine.*`.
 
-    A decisão do produto é o uso nomeado no THIR; no harness o `.c` é a saída do emissor
-    depois desse despacho, e o prefixo dos quatro símbolos é a marca fiel dele.
+    O emissor só escreve esses símbolos no despacho nomeado do THIR; no harness esta é a
+    decisão de link para o `.c` já emitido. `classify()` usa antes a regra do produto
+    (`driver._uses_regex` no THIR) e cai aqui só quando o caso não passa no check estrito.
     """
-    return REGEX_SYMBOL_PREFIX in text
+    return REGEX_CALL.search(text) is not None
+
+
+def case_uses_regex(case: Path, emitted: str) -> bool:
+    """Uso nomeado de `regex_engine.*` no THIR do caso, a regra do produto.
+
+    O caso do corpus é classificado pelo `driver._uses_regex` (o mesmo de
+    `build --emit=exe`); os dois casos lowerable que o check estrito rejeita e o emissor
+    aceita caem no scan de chamadas do `.c`, que não confunde o nome do arquivo.
+    """
+    from loxia_core.backend.driver import _uses_regex
+
+    name = case.resolve().relative_to(ROOT).as_posix()
+    if name in COMPILE_ERRORS or name in NEGATIVE:
+        return emitted_uses_regex(emitted)
+    try:
+        from tests.thir_support import module_for_case
+
+        return _uses_regex(module_for_case(name))
+    except AssertionError:
+        return emitted_uses_regex(emitted)
 
 
 @dataclass(frozen=True)
@@ -271,11 +293,11 @@ class Toolchain:
     def build(
         self, text: str, optimize: str, *, sanitize: bool = False, regex: bool | None = None
     ) -> Path:
-        """Compila e linka o `.c`; `regex=None` decide pelo símbolo emitido.
+        """Compila e linka o `.c`; `regex=None` decide pela chamada emitida.
 
-        O emissor só escreve `lox_regex_engine_*` no despacho nomeado do THIR
-        (`emitGetCall` sobre o namespace global), então o texto emitido é o uso já
-        resolvido: sem o marker, a unidade e o archive do motor não entram no build.
+        `classify()` passa a decisão do THIR (`case_uses_regex`); chamadas avulsas usam o
+        scan de chamadas reais do `.c` (não o nome do arquivo). Sem uso, a unidade e o
+        archive do motor não entram no build.
         """
         if regex is None:
             regex = emitted_uses_regex(text)
@@ -344,6 +366,7 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
     built = emit(case)
     if digests is not None and built.returncode == 0:
         digests[name] = hashlib.sha256(built.stdout.encode("utf-8")).hexdigest()
+    uses_regex = built.returncode == 0 and case_uses_regex(case, built.stdout)
     want = oracle(case)
     if built.returncode != 0:
         clean = (
@@ -393,7 +416,7 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
         )
     for optimize, sanitize in (("-O0", False), ("-O2", False), ("-O2", True)):
         try:
-            binary = toolchain.build(built.stdout, optimize, sanitize=sanitize)
+            binary = toolchain.build(built.stdout, optimize, sanitize=sanitize, regex=uses_regex)
             result = toolchain.run(binary)
         except RuntimeError as error:
             return Outcome(name, "divergence", detail=str(error)[:800])

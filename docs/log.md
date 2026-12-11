@@ -3217,3 +3217,19 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   não muda.
 
 <!-- triaged: 1afeb39 -->
+
+## 2026-12-11 — converge S7d
+
+- `docs/tech/f4-emissor.md` — **updated**: remove a linha stale que ainda listava
+  `regex_engine.*` como `E4001` em **Out** e corrige o comando de link manual (`-I
+  runtime`, 10 unidades base explícitas e `runtime/regex.c` + archive/libs só com regex).
+- `tests/c_backend_harness.py` — **updated**: `classify()` decide o link pelo uso nomeado
+  no THIR (`driver._uses_regex`), com fallback para as chamadas reais do `.c`; o nome do
+  arquivo em `lox_init`/`#line` não conta mais como uso do motor.
+- `tests/test_c_backend.py` — **updated**: cobre flags/modo/start/handle/aridade inválidos
+  no teste focado e pina a detecção sem falso positivo por nome de arquivo.
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: o
+  converge não altera o `.c` emitido; a medição S7d no commit `1afeb39` continua a
+  evidência.
+
+<!-- triaged: 5b64ba1 -->
