@@ -3249,3 +3249,30 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   não mudam.
 
 <!-- triaged: c0d8435 -->
+
+## 2026-12-11 — S7-followups (#498/#499/#500)
+
+- `docs/decisoes.md` — **updated**: entrada da S7-followups (method value de List/Map, exit
+  pendente do `os.exit`, UTF-8 estrito nas leituras de stdin) com a medição única
+  432/446 = 319 emitidos + 113 front-end, 14 recusas, 31/31.
+- `docs/spec/semantica.md` — **updated**: `os.exit` desenrola os `finally` ativos antes de
+  sair e não é capturável por `except` (o tree já era o oráculo; os três motores agora
+  batem).
+- `docs/tech/f4-emissor.md` — **updated**: remove o method value de List/Map de **Out** e
+  da tabela de bloqueados, documenta o thunk e o panic no binding, e atualiza a tabela
+  para 446/319/14.
+- `docs/tech/test-coverage.md` — **no-change**: a matriz de features continua em 25; os
+  casos novos (`os_exit_finally*`, `container_method_values`) não introduzem marcador novo
+  e o arquivo regenerado é idêntico.
+- `docs/spec/erros.md` — **no-change**: nenhuma mensagem/código novo; `R1000` de
+  `io.readLine`/`io.readAll` já estava documentado em `semantica.md`.
+- `docs/stdlib/builtins.md` — **no-change**: `site: true` é detalhe interno do símbolo C;
+  as assinaturas documentadas de `io.readLine`/`io.readAll` não mudam.
+- `docs/tech/control-ir.md` — **no-change**: a recusa nova do lowering é despacho de tipo
+  em `lower_instances._get`, fora da IR de controle.
+- `docs/tech/mcp.md` — **no-change**: a flag `site` da tabela de primitivas não altera
+  ferramentas, envelopes ou o índice do MCP.
+- `docs/tech/thir.md` — **no-change**: o contrato THIR v1 não muda; só o snapshot ganhou
+  as entradas dos três casos novos.
+
+<!-- triaged: da3ebdc -->

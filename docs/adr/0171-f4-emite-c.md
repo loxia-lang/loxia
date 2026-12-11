@@ -986,9 +986,12 @@ exatamente o que esta decisão preserva.
      `site: true` na tabela única (o `kernel_gen.h` é regenerado), validam com
      `utf8_valid` e fazem `lox_panic` `R1000` no parêntese com a mensagem do tree. O `.c`
      emitido dos casos que incluem `std/io.lx` muda; o digest é remedido na fatia.
-  4. **Medição.** A passada `SLICE=S7-followups` (código no commit final) registra os
-     novos totais no ledger; o manifesto cobre todo caso emitido, incluindo o novo
-     `container_method_values.lx` `PENDING`.
+  4. **Medição.** A passada `SLICE=S7-followups` (código em `da3ebdc`) registra
+     **432/446 idênticos = 319 emitidos + 113 de front-end, 14 recusas, 31/31, 0
+     divergências**; o total vai 442 → 446 (+3 `os_exit_finally*` em `k0` e
+     `container_method_values` `PENDING`) e `cases_emitted` 315 → 319. O manifesto cobre
+     os 319 emitidos, incluindo o caso novo; os digests dos casos com `std/io.lx` mudaram
+     com o `site: true` do #500.
 
 ## Referências
 

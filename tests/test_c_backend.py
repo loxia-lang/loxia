@@ -615,6 +615,173 @@ def test_emit_c_method_value_de_container_ancora_panic_no_binding(
     assert message in got.stderr
 
 
+_OS_EXIT_UNWIND_CASES = (
+    pytest.param(
+        "fn sai() -> Nil { os.exit(5) }\n"
+        'try { sai() } except Exception as e { print("caught") } finally { print("fin") }\n',
+        "fin\n",
+        5,
+        id="except-nao-captura",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "while i < 1 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { break }\n"
+        "}\n"
+        'print("after")\n',
+        "after\n",
+        0,
+        id="break-no-finally",
+    ),
+    pytest.param(
+        "var i = 0\n"
+        "var n = 0\n"
+        "while i < 2 {\n"
+        "  i = i + 1\n"
+        "  try { os.exit(3) } finally { continue }\n"
+        "  n = n + 1\n"
+        "}\n"
+        "print(n)\n",
+        "0\n",
+        0,
+        id="continue-no-finally",
+    ),
+    pytest.param(
+        'try { try { os.exit(3) } finally { os.exit(9) } } finally { print("outer") }\n',
+        "outer\n",
+        9,
+        id="exit-aninhado",
+    ),
+    pytest.param(
+        "try { os.exit(300) } except RuntimeError as e { print(e.message) }\n",
+        "os.exit() expects a code between 0 and 255.\n",
+        0,
+        id="codigo-invalido-capturado",
+    ),
+)
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(("source", "stdout", "code"), _OS_EXIT_UNWIND_CASES)
+def test_emit_c_os_exit_desenrola_e_nao_e_capturado(
+    tmp_path: Path, toolchain: None, source: str, stdout: str, code: int
+) -> None:
+    """#499: o C executa os `finally`/`break`/`continue` do exit como o tree."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert (got.stdout, got.returncode) == (stdout, code)
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_de_container_tipos_publicados(tmp_path: Path, toolchain: None) -> None:
+    """#498: `Float`/`Any`/`Int?` boxam e desboxam pela assinatura do `TGet.ty`."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "val xs: List[Float] = [1.5]\n"
+        "val push = xs.push\n"
+        "push(2.5)\n"
+        "print(xs)\n"
+        "val pop = xs.pop\n"
+        "print(pop())\n"
+        'val ys: List[Any] = [1, "x"]\n'
+        "val ypush = ys.push\n"
+        "ypush(true)\n"
+        "print(ys)\n"
+        "val ypop = ys.pop\n"
+        "print(ypop())\n"
+        "val zs: List[Int?] = [1, nil]\n"
+        "val zpop = zs.pop\n"
+        "print(zpop())\n"
+        "print(zpop())\n"
+        'val m: Map[String, Any] = {"a": 1, "b": "x"}\n'
+        "val get = m.get\n"
+        'print(get("a"))\n'
+        'print(get("b"))\n'
+        'print(get("z") ?? "nil")\n'
+        'val mf: Map[String, Float] = {"f": 1.5}\n'
+        'print(mf.get("f") ?? 0.0)\n'
+        "print(push is fn(Float) -> Nil)\n"
+        "print(xs.push is fn(Float) -> Nil)\n",
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    for optimize in ("-O0", "-O2"):
+        got = engine.run(engine.build(built.stdout, optimize))
+        assert (got.stdout, got.stderr, got.returncode) == (
+            tree.stdout,
+            tree.stderr,
+            tree.returncode,
+        ), optimize
+
+
+@pytest.mark.backend
+def test_emit_c_method_value_de_container_mantem_receptor_vivo_no_gc(
+    tmp_path: Path, toolchain: None
+) -> None:
+    """O `env` do bound native é varrido pelo GC: o receptor não pode morrer."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(
+        "fn churn() -> Nil {\n"
+        "  var i = 0\n"
+        "  while i < 20000 {\n"
+        "    val l = [i]\n"
+        "    i = i + 1\n"
+        "  }\n"
+        "}\n"
+        "val xs = [7, 8]\n"
+        "val pop = xs.pop\n"
+        "churn()\n"
+        "print(pop())\n"
+        'val m = {"a": 1}\n'
+        "val get = m.get\n"
+        "churn()\n"
+        'print(get("a"))\n',
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.stdout == "8\n1\n"
+
+
 @pytest.mark.backend
 @pytest.mark.parametrize(
     ("source", "name"),

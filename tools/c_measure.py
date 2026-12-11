@@ -413,6 +413,24 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
             f"{measurement.front_end} casos de front-end que falham antes do compilador."
         )
+    if slice_name == "S7-followups":
+        return (
+            "S7-followups medido: as três lacunas declaradas no converge da S7b/S7c "
+            "(#498/#499/#500) fecham juntas. #498 emite o method value de List/Map com a "
+            "coerção do elemento publicada no `TGet.ty` (thunk por tipo/método/site, "
+            "`pop`/`remove` com o panic no token do binding) e `container_method_values` "
+            "entra `PENDING`; #499 troca o `exit()` do `lox_os_exit` por um sinal "
+            "reservado e não capturável que desenrola os `finally` (runtime-only, sem "
+            "digest novo); #500 põe `site: true` em `io.readLine`/`io.readAll`, valida "
+            "UTF-8 no kernel e move o `.c` emitido dos casos com `std/io.lx`. Os três "
+            "`os_exit_finally*` entram em `k0`. Cobertura monotônica: 315 → 319 emitidos, "
+            "14 recusas, total 446. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     return (
         f"{slice_name} medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao "
         "oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "
