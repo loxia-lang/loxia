@@ -229,6 +229,9 @@ jobs:
           enable-cache: true
       - name: Install Boehm GC and ${{ matrix.cc }}
         run: sudo apt-get update && sudo apt-get install -y libgc-dev ${{ matrix.cc }}
+      # S7d: the harness links the std_regex/* cases against the Rust staticlib.
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
       - run: uv sync --locked --all-groups --extra llvm
       - name: Cache the F4 compiler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -266,16 +269,10 @@ jobs:
       - name: Install Boehm GC and gcc
         run: sudo apt-get update && sudo apt-get install -y libgc-dev gcc
       # S7d: std_regex/* are emitted and linked, so the ledger pass needs the Rust
-      # staticlib. Install the pinned toolchain before the harness builds it.
+      # staticlib. Install the pinned toolchain before the harness builds it; the crate
+      # target lives under LOX_BUILD_CACHE/regex and rides the F4 compiler cache below.
       - name: Install Rust toolchain
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Cache the Rust crate build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: native/regex/target
-          key: rust-regex-${{ runner.os }}-${{ hashFiles('native/regex/Cargo.lock', 'native/regex/Cargo.toml', 'native/regex/src/**') }}
-          restore-keys: |
-            rust-regex-${{ runner.os }}-
       - run: uv sync --locked --all-groups --extra llvm
       - name: Cache the F4 compiler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

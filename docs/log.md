@@ -3230,10 +3230,10 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   loader/checker.
 - `tests/test_c_backend.py` — **updated**: cobre flags/modo/start/handle/aridade inválidos
   no teste focado e pina a detecção sem falso positivo por nome de arquivo.
-- `.github/workflows/ci.yml` — **updated**: o job `c-ledger` instala o toolchain Rust
-  pinado (e cacheia o crate), porque os `std_regex/*` agora são emitidos e o archive
-  estático entra no link da passada de medição; o timeout passa a 20 min para o pior caso
-  com cache frio.
+- `.github/workflows/ci.yml` — **updated**: os jobs `c-ledger` e `c-surface` instalam o
+  toolchain Rust pinado, porque os `std_regex/*` agora são emitidos e o archive estático
+  entra no link do harness e da passada de medição; o timeout do `c-ledger` passa a 20 min
+  para o pior caso com cache frio (o crate usa o `LOX_BUILD_CACHE`, já cacheado).
 - `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: o
   converge não altera o `.c` emitido; a medição S7d no commit `1afeb39` continua a
   evidência.
