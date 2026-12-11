@@ -545,16 +545,25 @@ S7b removes the host/std refusal, so the harness records them as emitted and ide
 
 ## Progress and verification
 
-Measured on 2026-12-10 (`make c-measure SLICE=S7-485`, ledger S7-485; the S6 entry is
+Measured on 2026-12-11 (`make c-measure SLICE=S7b`; the S7a/S7c/S7-485/S6 entries are
 kept as history):
 
 | Cases | Count |
 | --- | --- |
-| total | 439 |
-| identical (three channels) | 388 = **275 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
-| refusals (`E4001`) | 51 |
+| total | 442 |
+| identical (three channels) | 425 = **312 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
+| refusals (`E4001`) | 17 |
 | divergences | 0 |
 | constructs | 31/31 |
+
+S7b added `host_io.lx` and unblocked the 14 cases whose first `E4001` was host/std —
+`kernel_io`, `native_edges`, `std_hash`/`std_hash_bytes`/`std_hash_sha256`, `std_cli`,
+`std_timex`, `std_timex_invalid`, `std_framing`, `std_property`,
+`std_contracts_property`, `std_contracts_pilot` and `digest_local_shadow` — so
+`cases_emitted` goes 297 → 312, refusals 31 → 17 and the total 441 → 442. The 17
+declared refusals are 11 `LEVELS` (the six `errors/any_slot_*` of #388/#403/#413,
+`std_iter`/`user_iterator` of #462 and the three `std_regex/*` of S7d) plus 6 `PENDING`;
+the 113 front-end are the strict-check rejections.
 
 The S6 ledger recorded 379 = 275 + 104 and 60 refusals. Nine of those 60 are
 `tests/cases/errors/*` that the strict checker rejects and that `build --emit=c` refuses
@@ -569,11 +578,11 @@ native module as a value (`val d = digest`, 1:9, owner S7) and records 31/31; th
 hash is unchanged (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`), so
 the 275 emitted cases are the same as S6c and the digest manifest stays byte-identical.
 
-The emitter coverage is the **275 emitted** cases: **271 of the 314 differential cases
-(86.3%)** plus 4 other cases the emitter accepts (2 `PENDING` and 2 compile-error)
-(`275/439 = 62.6%` of the whole corpus). The 2 compile-error cases are the mirror of the
-S7-485 finding: `list_push_arity`/`range_arity` are lowerable arity errors that the emitter
-*can* represent, and their binary matches the tree at runtime; they stay counted as emitted
+The emitter coverage is the **312 emitted** cases: **306 of the 317 differential cases
+(96.5%)** plus 4 `PENDING` and 2 compile-error cases (`312/442 = 70.6%` of the whole
+corpus). The 2 compile-error cases are the mirror of the S7-485 finding:
+`list_push_arity`/`range_arity` are lowerable arity errors that the emitter *can*
+represent, and their binary matches the tree at runtime; they stay counted as emitted
 coverage (dropping them would trip the ledger's emitted monotonicity). S6c added 33 cases: the 26 whose first `E4001`
 was a `try`/`raise` (`exception_*`, `try_*`, `stack_*`, `entry_main_try`, `bytes_errors`,
 `char_code_at_bounds`, `break_finally`, `break_continue`, `finally_nested_fn`,

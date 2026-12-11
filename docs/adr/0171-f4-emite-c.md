@@ -895,8 +895,13 @@ exatamente o que esta decisão preserva.
   6. **Medição e testes.** `make c-harness` (gcc e clang), `make test-backend`,
      `make check-fast`, `CC=/bin/false` e o teste de tabela (símbolo, site e sandbox de
      cada primitiva do kernel contra `primitives.py`) ficam verdes; `host_io.lx` é o caso
-     focado e entra em `k0`. A passada única do corpus é `SLICE=S7b`, medida no commit de
-     código e registrada em [`tests/c_backend/coverage.json`](../../tests/c_backend/coverage.json).
+     focado e entra em `k0`. A passada única do corpus (`SLICE=S7b`, commit `ba7be3d`)
+     registra **425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31,
+     0 divergências**: os 14 casos cujo primeiro `E4001` era host/std passam a emitir
+     (`kernel_io`, `native_edges`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing`,
+     `std_property`/`std_contracts*` e `digest_local_shadow`) e `host_io.lx` entra no
+     total. Cobertura monotônica (297 → 312 emitidos; 31 → 17 recusas). O manifesto de
+     digest cobre os 312 emitidos.
 
 ## Referências
 

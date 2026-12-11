@@ -3152,3 +3152,37 @@ Intervalo: `c19edff..HEAD` (S7-485; código em `a47af35`, medição no commit de
 - `docs/tech/f4-emissor.md` — **updated**: mapa de módulos do emissor (`emit_state`,
   `emit_support`/`emit_types`/`emit_coerce`/`emit_ops`, domínios e `emit_module`) e o ciclo
   de imports declarado; cobertura e `.c` gerado inalterados (refactor).
+
+## 2026-12-11 — F4 S7b: host/std no emissor C (#490)
+
+Intervalo: `4da84f4..HEAD` (código em `ba7be3d`, medição no commit de código).
+
+- `docs/tech/f4-emissor.md` — **updated**: linha do emissor de host/std (`emit_host`),
+  bullets do subset (chamada direta com a assinatura do THIR, ordem/site do parêntese,
+  sandbox e unidades de runtime), tabela de bloqueados (S7b fecha
+  `kernel_io`/`native_edges`/`std_hash*`/`std_cli`/`std_timex*`/`std_framing`/
+  `std_property`/`std_contracts*`) e a medição 425/442 = 312 emitidos + 113 de front-end,
+  17 recusas.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S7b (tabela espelhada e teste,
+  ordem/site, retorno do THIR, sandbox no `--emit=c`, unidades base sempre presentes e
+  medição).
+- `docs/decisoes.md` — **updated**: linha da S7b.
+- `docs/spec/erros.md` — **updated**: `build --sandbox` como perfil de build do artefato
+  C/LLVM.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md` — **updated** (bloco gerado):
+  `k0` 3 → 4 e 316 → 317 casos com `host_io.lx`.
+- `docs/tech/thir.md` — **no-change**: o encaminhamento de `sandbox` em `Loxia.build` e o
+  novo `build --sandbox` não mudam o modelo nem a serialização do THIR;
+  `tests/thir/manifest.json` só ganhou o caso `host_io.lx`.
+- `docs/tech/mcp.md` — **no-change**: as tools MCP continuam chamando
+  `run --stdin --json --sandbox` (THIR); `build --sandbox` é outra superfície e o help do
+  `--sandbox` mudou de texto, não de contrato.
+- `docs/tech/test-report.md` — **no-change**: `loxia test` não ganhou flag nem mudou o
+  schema `test-report-v1`; a mudança em `cli_args.py` é o `--sandbox` do `build`.
+- `loxia/_spec/index.json` — **updated** (gerado): deslocamento de linhas de
+  `docs/spec/erros.md`.
+- `docs/roadmap.md`, `CHANGELOG.md` — **no-change**: a S7b já é a fatia prevista na cadeia
+  da [#484](https://github.com/loxia-lang/loxia/issues/484) e o comportamento da linguagem
+  não muda (host/std é ambient).
+
+<!-- triaged: 4da84f4 -->
