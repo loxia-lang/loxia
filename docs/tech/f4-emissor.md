@@ -426,7 +426,7 @@ to compile.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
   classes and a generic class as a value (S5e);
   dynamic arithmetic on `Any`
-  (`lox_any_*`), container/Bytes method values, defaults in non-`init` methods, host/std
+  (`lox_any_*`), List/Map method values, defaults in non-`init` methods, host/std
   (S7); generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
   `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes);
@@ -496,7 +496,7 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
 | `native_edges.lx` | now the first refusal is host/std (`io.readUtf8`/`time.sleep`/`os.exit`, S7); the `try` around it emits |
-| `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner S7c follow-up) |
+| `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner [#498](https://github.com/loxia-lang/loxia/issues/498)) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
 | `std/property.lx` via `std_property.lx`, `std_contracts_property.lx` | now the first refusal is `substr` (`std/strings.lx:38`, S7a); the `fn`-typed field call (`this.generate(random)`, 27:12) emits since S7c |
 | `std_contracts_pilot.lx` | now the first refusal is `fromCodePoint` (`std/convert.lx:99`, S7a); same `fn` field call emits |
