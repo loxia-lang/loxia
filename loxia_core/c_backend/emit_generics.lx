@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Monomorfização: chaves, instanciação, mangling e orçamento.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+import std.strings as strings
+from c_type import mapType
+from payload import field, intField, kindOf, nodeList, textField
+from emit_state import ClassInfo, EmitState, GenericClassInfo
+from emit_support import copyAnyMap, maxGenericInstances, maxGenericTypeDepth, maxMangledBytes, refuseWith
+from emit_types import resolveType, typeDepth
+
+
+# Nome C determinístico da instanciação: `g<FnId>_<tipos>`; o contador só desempata
+# colisões da sanitização, nunca a ordem de descoberta.
+fn sanitizeMangle(text: String) -> String {
+  var out = ""
+  var index = 0
+  while index < len(text) {
+    val ch = substr(text, index, index + 1)
+    if strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", ch) {
+      out = out + ch
+    } else {
+      out = out + "_"
+    }
+    index = index + 1
+  }
+  return out
+}
+
+
+fn genericKey(fnNode: Any, typeTexts: List[String]) -> String {
+  var key = "${intField(field(fnNode, "id"))}"
+  for text in typeTexts {
+    key = key + "|" + text
+  }
+  return key
+}
+
+
+fn mergeTypeSubst(outer: Map[String, Any], inner: Map[String, Any]) -> Map[String, Any] {
+  val result = copyAnyMap(outer)
+  for key in inner.keys() {
+    result[key] = inner[key]
+  }
+  return result
+}
+
+
+fn shallowCopyNode(value: Any) -> Any {
+  if value is Map[String, Any] {
+    return copyAnyMap(value as Map[String, Any])
+  }
+  return value
+}
+
+
+# Cópia de metadados da `TFunction` com os tipos já instanciados. O corpo continua o
+# original (os tipos são resolvidos em `mapType` com a substituição corrente), mas
+# params/ret precisam ser concretos para a assinatura C e o `is`/`as`.
+# FnTy de um `GenericFnTy` (lambda genérica) ou o próprio FnTy (lambda comum).
+fn fnTemplateOf(tyNode: Any) -> Any {
+  if kindOf(tyNode) == "generic_fn" {
+    return field(tyNode, "fn")
+  }
+  return tyNode
+}
+
+
+fn instantiateMetadata(fnNode: Any, templateTy: Any, subst: Map[String, Any]) -> Any {
+  val copy = copyAnyMap(fnNode as Map[String, Any])
+  val template = fnTemplateOf(templateTy)
+  var templateParams: List[Any] = []
+  if template != nil {
+    templateParams = nodeList(template, "params")
+  }
+  val params: List[Any] = []
+  var index = 0
+  for param in nodeList(fnNode, "params") {
+    var paramTy = field(param, "ty")
+    if paramTy == nil and index < len(templateParams) {
+      paramTy = templateParams[index]
+    }
+    val pcopy = shallowCopyNode(param)
+    if pcopy is Map[String, Any] {
+      val paramMap = pcopy as Map[String, Any]
+      paramMap["ty"] = resolveType(paramTy, subst)
+    }
+    params.push(pcopy)
+    index = index + 1
+  }
+  copy["params"] = params
+  var retTy = field(fnNode, "ret_ty")
+  if retTy == nil and template != nil {
+    retTy = field(template, "ret")
+  }
+  copy["ret_ty"] = resolveType(retTy, subst)
+  val noTypeParams: List[Any] = []
+  copy["type_params"] = noTypeParams
+  copy["fn_ty"] = nil
+  return copy
+}
+
+
+fn typeParamNames(fnNode: Any, templateTy: Any) -> List[String] {
+  val names: List[String] = []
+  val declared = nodeList(fnNode, "type_params")
+  if len(declared) > 0 {
+    for name in declared {
+      names.push(textField(name))
+    }
+    return names
+  }
+  if templateTy != nil {
+    for param in nodeList(templateTy, "type_params") {
+      names.push(textField(field(param, "name")))
+    }
+  }
+  return names
+}
+
+
+fn genericSubst(names: List[String], typeArgs: List[Any]) -> Map[String, Any] {
+  val subst: Map[String, Any] = {}
+  var index = 0
+  while index < len(names) {
+    subst[names[index]] = typeArgs[index]
+    index = index + 1
+  }
+  return subst
+}
+
+
+fn mangleInstance(state: EmitState, fnNode: Any, typeTexts: List[String], node: Any) -> String {
+  var name = "g${intField(field(fnNode, "id"))}"
+  for text in typeTexts {
+    name = name + "_" + sanitizeMangle(text)
+  }
+  if len(name) > maxMangledBytes() {
+    refuseWith(
+      state,
+      node,
+      "Mangled generic name is too long (limit ${maxMangledBytes()} bytes); simplify type arguments.",
+    )
+    return "g0"
+  }
+  if state.usedNames.has(name) {
+    name = name + "_${state.genericCount}"
+  }
+  state.usedNames[name] = true
+  return name
+}
+
+
+fn checkGenericBudget(state: EmitState, typeArgs: List[Any], node: Any) -> Bool {
+  if state.genericCount >= maxGenericInstances() {
+    refuseWith(
+      state,
+      node,
+      "Too many generic instantiations (limit ${maxGenericInstances()}); simplify type arguments.",
+    )
+    return false
+  }
+  for arg in typeArgs {
+    val depth = typeDepth(arg)
+    if depth > maxGenericTypeDepth() {
+      refuseWith(
+        state,
+        node,
+        "Generic type nesting is too deep (limit ${maxGenericTypeDepth()}); simplify type arguments.",
+      )
+      return false
+    }
+  }
+  return true
+}
+
+
+# Substituição `parâmetro de tipo -> argumento` de uma instância, a mesma usada no
+# layout; os corpos dos métodos/ctor precisam dela ativa para `this.value`/`T` resolver.
+fn genericClassSubst(state: EmitState, layout: ClassInfo) -> Map[String, Any] {
+  val info = state.genericClassInfos[layout.name] as GenericClassInfo
+  val found = state.genericClassNodes[info.name]
+  if found == nil {
+    return {}
+  }
+  val names: List[String] = []
+  for param in nodeList(found, "type_params") {
+    names.push(textField(param))
+  }
+  return genericSubst(names, info.typeArgs)
+}
+

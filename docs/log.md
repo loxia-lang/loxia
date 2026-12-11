@@ -3146,3 +3146,9 @@ Intervalo: `c19edff..HEAD` (S7-485; código em `a47af35`, medição no commit de
   mudou e as páginas de spec/stdlib não foram tocadas.
 
 <!-- triaged: c19edff -->
+
+## 2026-12-10 — split do emissor C por domínio
+
+- `docs/tech/f4-emissor.md` — **updated**: mapa de módulos do emissor (`emit_state`,
+  `emit_support`/`emit_types`/`emit_coerce`/`emit_ops`, domínios e `emit_module`) e o ciclo
+  de imports declarado; cobertura e `.c` gerado inalterados (refactor).

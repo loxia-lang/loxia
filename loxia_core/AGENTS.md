@@ -106,10 +106,18 @@ declared in
 [`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) and everything outside is
 `E4001` with the node site.
 
-The DAG (policed by `tests/test_c_backend_structure.py`): `payload` and `abi_gen` are
-leaves; `abi`/`c_type` sit above them; `c_model` (values/blocks/`goto` + verifier),
-`c_writer` (text, `#line`, literals, ABI asserts) and `emit` (THIR → model) follow; `main`
-only wires the payload. `abi_gen.lx` is **generated** by `tools/c_abi.py` from
+The composition (policed by `tests/test_c_backend_structure.py`): `payload` and `abi_gen`
+are leaves; `abi`/`c_type` sit above them; `c_model` (values/blocks/`goto` + verifier),
+`c_writer` (text, `#line`, literals, ABI asserts) and `emit_state` (the records and
+`EmitState`) follow. The emitter is split by domain: `emit_support`/`emit_types`/
+`emit_coerce`/`emit_ops` are the pure leaves; `emit_module` wires the payload and
+`emit_builtins`/`emit_containers`/`emit_generics` cover their domains. Emission is
+mutually recursive (`emitExpr` → `emitCall` → `emitFunctionBody` → `emitStmt` →
+`emitExpr`), so `emit`/`emit_classes`/`emit_enums`/`emit_exceptions`/`emit_functions`/
+`emit_interfaces`/`emit_statements` form the **one declared cycle** (the THIR eval rule,
+ADR-0164/ADR-0165); types live outside it. `main` only wires the payload. The structure
+test also enforces a line budget (`emit.lx` ≤ 4k, each `emit_*` ≤ 1.3k): a module over it
+is split, not enlarged. `abi_gen.lx` is **generated** by `tools/c_abi.py` from
 `runtime/lox_runtime.h` (`make c-abi`, included in `make regen`); never edit it by hand.
 The harness is `tests/c_backend_harness.py` (`make c-harness`, marker `c_harness`); the
 ledger is [`../tests/c_backend/coverage.json`](../tests/c_backend/coverage.json)

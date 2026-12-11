@@ -15,7 +15,7 @@ import std.json as json
 from abi import abiAsserts
 from c_model import CFunction, CModule, terminate, verify
 from c_type import intType
-from emit import emitModule
+from emit_module import emitModule
 from errors import Diagnostics, abort
 from payload import expandTypeAliases, field, intField, kindOf, textField
 

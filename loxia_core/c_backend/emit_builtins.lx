@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Builtins de valor: print/len/str/math/parse.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from c_model import terminate
+from payload import parenSite
+from emit_state import CValue, EmitState
+from emit_support import emitLine, newBlock, newLabel, refuse
+from emit_coerce import optionalMissing, poisonAt
+from emit_ops import optionalPlainValue
+
+
+fn mathValue(value: CValue) -> String {
+  if value.ty.kind == "float" {
+    return value.text
+  }
+  return "(double)(${value.text})"
+}
+
+
+fn arityPanic(state: EmitState, node: Any, expected: Int, got: Int) -> Nil {
+  poisonAt(state, parenSite(node), "R1005", "Expected ${expected} arguments but got ${got}.")
+}
+
+
+fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
+  if value.isVoid or value.ty.isNil {
+    emitLine(state, "lox_print_nil();")
+    return
+  }
+  if value.ty.isAny {
+    emitLine(state, "lox_print_any((${value.text}).tag, (${value.text}).payload);")
+    return
+  }
+  if value.ty.optional {
+    val someLabel = newLabel(state)
+    val nilLabel = newLabel(state)
+    val endLabel = newLabel(state)
+    terminate(state.current, "if (${optionalMissing(value)}) goto ${nilLabel}; goto ${someLabel};")
+    newBlock(state, someLabel)
+    emitPrintValue(optionalPlainValue(value), node, state)
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, nilLabel)
+    emitLine(state, "lox_print_nil();")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return
+  }
+  if value.ty.kind == "class" {
+    emitLine(state, "lox_print_str(((LoxClassDescRuntime *)(${value.text}))->name);")
+    return
+  }
+  if value.ty.kind == "instance" or value.ty.kind == "interface" {
+    emitLine(state, "lox_print_instance(${value.text});")
+    return
+  }
+  if value.ty.kind == "enum" {
+    emitLine(state, "lox_print_enum(${value.text});")
+    return
+  }
+  if value.ty.cName == "int64_t" {
+    emitLine(state, "lox_print_int(${value.text});")
+    return
+  }
+  if value.ty.cName == "double" {
+    emitLine(state, "lox_print_float(${value.text});")
+    return
+  }
+  if value.ty.cName == "bool" {
+    emitLine(state, "lox_print_bool((int32_t)(${value.text}));")
+    return
+  }
+  if value.ty.cName == "LoxStr *" {
+    emitLine(state, "lox_print_str(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxBytes *" {
+    emitLine(state, "lox_print_bytes(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxClosure *" {
+    emitLine(state, "lox_print_function(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxRange *" {
+    emitLine(state, "lox_print_range(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxList *" {
+    emitLine(state, "lox_print_list(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxMap *" {
+    emitLine(state, "lox_print_map(${value.text});")
+    return
+  }
+  if value.ty.cName == "LoxTuple *" {
+    emitLine(state, "lox_print_tuple(${value.text});")
+    return
+  }
+  refuse(state.diagnostics, node)
+}
+

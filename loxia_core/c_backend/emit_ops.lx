@@ -1,0 +1,665 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Operadores, igualdade, literais e conversão para texto do emissor C.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+import std.strings as strings
+import std.utf8 as utf8
+from c_model import CString
+from c_type import CType, boolType, classObjectType, enumObjectType, enumType, floatType, instanceType, interfaceType, intType, nilType, plainType, stringType
+from c_writer import escapeCString
+from payload import boolField, field, floatField, intField, kindOf, textField
+from emit_state import CValue, EmitState
+from emit_support import emitLine, internal, newTemp, refuse
+from emit_types import mapCType, requireType
+from emit_coerce import boxText, floatLiteral, functionMissingText, intLiteral, isNumeric, isPointerKind, toFloat
+
+
+# --- genéricos (S4c): monomorfização a partir da instanciação do checker ------
+
+fn int64MaxValue() -> Int {
+  return 9223372036854775807
+}
+
+
+# --- match (S4b: literais/wildcard; S5c: variantes de enum) ------------------
+
+# Comparação estrita pelo tag, como o tree (`literalMatches` não promove Int/Float).
+fn literalCondition(value: Any, boxed: String, node: Any, state: EmitState) -> String {
+  if value == nil {
+    return "((${boxed}).tag == LOX_TAG_NIL)"
+  }
+  if value is Bool {
+    var payload = "INT64_C(0)"
+    if value as Bool {
+      payload = "INT64_C(1)"
+    }
+    return "((${boxed}).tag == LOX_TAG_BOOL && (${boxed}).payload == ${payload})"
+  }
+  if value is Int {
+    return "((${boxed}).tag == LOX_TAG_INT && (${boxed}).payload == ${intLiteral(value as Int)})"
+  }
+  if value is String {
+    val literal = stringConstant(value as String, state)
+    return "((${boxed}).tag == LOX_TAG_STRING && lox_str_equal((LoxStr *)(intptr_t)(${boxed}).payload, ${literal.text}) != 0)"
+  }
+  refuse(state.diagnostics, node)
+  return "(0)"
+}
+
+
+fn stringConstant(text: String, state: EmitState) -> CValue {
+  val name = "s${state.strings}"
+  state.strings = state.strings + 1
+  state.module.strings.push(
+    CString(name, "${name}_data", escapeCString(text), utf8.byteLen(text), len(text)),
+  )
+  return CValue(stringType(), "&${name}", false)
+}
+
+
+fn emitConst(node: Any, state: EmitState) -> CValue {
+  val ty = requireType(state, node)
+  val value = field(node, "value")
+  if ty.isNil {
+    return CValue(ty, "0", false)
+  }
+  if ty.cName == "bool" {
+    var text = "false"
+    if boolField(value) {
+      text = "true"
+    }
+    return CValue(ty, text, false)
+  }
+  if ty.cName == "int64_t" {
+    return CValue(ty, intLiteral(intField(value)), false)
+  }
+  if ty.cName == "double" {
+    if value is Map[String, Any] {
+      val marker = textField(field(value, "non_finite_float"))
+      if marker == "inf" {
+        return CValue(ty, "INFINITY", false)
+      }
+      if marker == "-inf" {
+        return CValue(ty, "(-INFINITY)", false)
+      }
+      return CValue(ty, "NAN", false)
+    }
+    return CValue(ty, floatLiteral(floatField(value)), false)
+  }
+  if ty.cName == "LoxStr *" {
+    return stringConstant(textField(value), state)
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
+}
+
+
+fn pointerStrText(kind: String, text: String) -> String {
+  if kind == "string" {
+    return text
+  }
+  if kind == "bytes" {
+    return "lox_bytes_str(${text})"
+  }
+  if kind == "fn" {
+    return "lox_str_from_function(${text})"
+  }
+  if kind == "range" {
+    return "lox_str_from_range(${text})"
+  }
+  if kind == "list" {
+    return "lox_str_from_list(${text})"
+  }
+  if kind == "map" {
+    return "lox_str_from_map(${text})"
+  }
+  if kind == "tuple" {
+    return "lox_str_from_tuple(${text})"
+  }
+  if kind == "class" {
+    return "((LoxClassDescRuntime *)(${text}))->name"
+  }
+  if kind == "instance" or kind == "interface" {
+    return "lox_str_from_instance(${text})"
+  }
+  if kind == "enum" {
+    return "lox_str_from_enum(${text})"
+  }
+  return "lox_str_nil()"
+}
+
+
+fn toStr(value: CValue) -> String {
+  val ty = value.ty
+  if ty.isAny {
+    return "lox_str_from_any((${value.text}).tag, (${value.text}).payload)"
+  }
+  if ty.isNil {
+    return "lox_str_nil()"
+  }
+  if ty.optional {
+    if isPointerKind(ty.kind) {
+      return "((${value.text}) == NULL ? lox_str_nil() : ${pointerStrText(ty.kind, value.text)})"
+    }
+    var some = "lox_str_from_int((${value.text}).value)"
+    if ty.kind == "float" {
+      some = "lox_str_from_double((${value.text}).value)"
+    }
+    if ty.kind == "bool" {
+      some = "lox_str_from_bool((${value.text}).value)"
+    }
+    return "((${value.text}).present != 0 ? ${some} : lox_str_nil())"
+  }
+  if isPointerKind(ty.kind) {
+    return pointerStrText(ty.kind, value.text)
+  }
+  if ty.kind == "float" {
+    return "lox_str_from_double(${value.text})"
+  }
+  if ty.kind == "bool" {
+    return "lox_str_from_bool((int32_t)(${value.text}))"
+  }
+  if ty.kind == "int" {
+    return "lox_str_from_int(${value.text})"
+  }
+  return "lox_str_nil()"
+}
+
+
+fn intBinary(
+  operator: String,
+  left: CValue,
+  right: CValue,
+  line: Int,
+  column: Int,
+  debug: Bool,
+  state: EmitState,
+) -> CValue {
+  if operator == "PLUS" {
+    if debug {
+      val name = newTemp(state, intType())
+      emitLine(
+        state,
+        "${name} = lox_int_add_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
+      return CValue(intType(), name, false)
+    }
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) + (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "MINUS" {
+    if debug {
+      val name = newTemp(state, intType())
+      emitLine(
+        state,
+        "${name} = lox_int_sub_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
+      return CValue(intType(), name, false)
+    }
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) - (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "STAR" {
+    if debug {
+      val name = newTemp(state, intType())
+      emitLine(
+        state,
+        "${name} = lox_int_mul_checked(${left.text}, ${right.text}, ${line}, ${column});",
+      )
+      return CValue(intType(), name, false)
+    }
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) * (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "SLASH_SLASH" {
+    var helper = "lox_int_div"
+    if debug {
+      helper = "lox_int_div_checked"
+    }
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = ${helper}(${left.text}, ${right.text}, ${line}, ${column});")
+    return CValue(intType(), name, false)
+  }
+  if operator == "PERCENT" {
+    var helper = "lox_int_mod"
+    if debug {
+      helper = "lox_int_mod_checked"
+    }
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = ${helper}(${left.text}, ${right.text}, ${line}, ${column});")
+    return CValue(intType(), name, false)
+  }
+  if operator == "STAR_STAR" {
+    var helper = "lox_int_pow"
+    if debug {
+      helper = "lox_int_pow_checked"
+    }
+    val name = newTemp(state, intType())
+    emitLine(state, "${name} = ${helper}(${left.text}, ${right.text}, ${line}, ${column});")
+    return CValue(intType(), name, false)
+  }
+  if operator == "AMPERSAND" {
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) & (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "PIPE" {
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) | (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "CARET" {
+    return CValue(
+      intType(),
+      "(int64_t)((uint64_t)(${left.text}) ^ (uint64_t)(${right.text}))",
+      false,
+    )
+  }
+  if operator == "LESS_LESS" {
+    return shiftValue(left, right, 0, line, column, state)
+  }
+  if operator == "GREATER_GREATER" {
+    return shiftValue(left, right, 1, line, column, state)
+  }
+  if operator == "GREATER_GREATER_GREATER" {
+    return shiftValue(left, right, 2, line, column, state)
+  }
+  internal(state.diagnostics, "integer operator outside the declared subset")
+  return CValue(nilType(), "0", false)
+}
+
+
+fn shiftValue(
+  left: CValue,
+  right: CValue,
+  kind: Int,
+  line: Int,
+  column: Int,
+  state: EmitState,
+) -> CValue {
+  val name = newTemp(state, intType())
+  emitLine(state, "${name} = lox_shift(${left.text}, ${right.text}, ${kind}, ${line}, ${column});")
+  return CValue(intType(), name, false)
+}
+
+
+fn comparison(operator: String, left: CValue, right: CValue, state: EmitState) -> CValue {
+  var cOperator = "<"
+  if operator == "LESS_EQUAL" {
+    cOperator = "<="
+  } elif operator == "GREATER" {
+    cOperator = ">"
+  } elif operator == "GREATER_EQUAL" {
+    cOperator = ">="
+  }
+  if left.ty.cName == "int64_t" and right.ty.cName == "int64_t" {
+    return CValue(boolType(), "(${left.text} ${cOperator} ${right.text})", false)
+  }
+  if isNumeric(left.ty) and isNumeric(right.ty) {
+    return CValue(boolType(), "(${toFloat(left)} ${cOperator} ${toFloat(right)})", false)
+  }
+  if left.ty.cName == "LoxStr *" and right.ty.cName == "LoxStr *" {
+    return CValue(
+      boolType(),
+      "(lox_str_compare(${left.text}, ${right.text}) ${cOperator} 0)",
+      false,
+    )
+  }
+  internal(state.diagnostics, "comparison of non-comparable operands")
+  return CValue(boolType(), "false", false)
+}
+
+
+# Igualdade de função é identidade da closure, normalizando a sentinela (que é nil) dos
+# dois lados: `fn?` pode guardar NULL ou a sentinela e o tree compara os dois como nil.
+fn fnIdentityText(left: String, right: String) -> String {
+  return "((${left}) == (${right}) || (lox_function_is_nil(${left}) && lox_function_is_nil(${right})))"
+}
+
+
+fn pointerEqualText(kind: String, left: String, right: String) -> String {
+  if kind == "string" {
+    return "(lox_str_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "fn" {
+    return fnIdentityText(left, right)
+  }
+  if kind == "bytes" {
+    return "(lox_bytes_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "range" {
+    return "(lox_range_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "list" {
+    return "(lox_list_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "map" {
+    return "(lox_map_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "tuple" {
+    return "(lox_tuple_equal(${left}, ${right}) != 0)"
+  }
+  if kind == "instance" or kind == "class" or kind == "interface" {
+    return "(${left} == ${right})"
+  }
+  if kind == "enum" {
+    return "(lox_enum_equal(${left}, ${right}) != 0)"
+  }
+  return "false"
+}
+
+
+fn plainEqualityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
+  val leftKind = left.ty.kind
+  val rightKind = right.ty.kind
+  if leftKind == rightKind {
+    if leftKind == "string" or
+      leftKind == "bytes" or
+      leftKind == "range" or
+      leftKind == "list" or
+      leftKind == "map" or
+      leftKind == "tuple" or
+      leftKind == "instance" or
+      leftKind == "class" or
+      leftKind == "interface" or
+      leftKind == "enum" {
+      return pointerEqualText(leftKind, left.text, right.text)
+    }
+    if leftKind == "int" or leftKind == "float" or leftKind == "bool" {
+      return "(${left.text} == ${right.text})"
+    }
+    if leftKind == "fn" {
+      # Igualdade de função é identidade da closure (ADR-0046).
+      return fnIdentityText(left.text, right.text)
+    }
+    internal(state.diagnostics, "equality of an unsupported type")
+    return "false"
+  }
+  if isNumeric(left.ty) and isNumeric(right.ty) {
+    return "(${toFloat(left)} == ${toFloat(right)})"
+  }
+  # Instância, interface e classe são o mesmo ponteiro nominal: a igualdade é
+  # identidade, inclusive entre o ponteiro dinâmico de uma união e uma interface.
+  val leftNominal = leftKind == "instance" or leftKind == "interface" or leftKind == "class"
+  val rightNominal = rightKind == "instance" or rightKind == "interface" or rightKind == "class"
+  if leftNominal and rightNominal {
+    return "(${left.text} == ${right.text})"
+  }
+  return "( (void)(${left.text}), (void)(${right.text}), false )"
+}
+
+
+# `nil` é tag, ponteiro nulo ou `present == 0`; comparar com tipo sem representação de
+# nil é sempre `false` (I2: nada de coerção implícita).
+fn nilEqualityText(left: CValue, right: CValue) -> String {
+  if left.ty.isNil and right.ty.isNil {
+    return "true"
+  }
+  var other = right
+  if not left.ty.isNil {
+    other = left
+  }
+  if other.ty.isAny {
+    return "(${other.text}).tag == LOX_TAG_NIL"
+  }
+  if other.ty.kind == "fn" {
+    # A sentinela de função não inicializada é `nil`, como no tree.
+    return functionMissingText(other.text)
+  }
+  if not other.ty.optional {
+    return "( (void)(${left.text}), (void)(${right.text}), false )"
+  }
+  if isPointerKind(other.ty.kind) {
+    return "(${other.text}) == NULL"
+  }
+  return "(${other.text}).present == 0"
+}
+
+
+fn sameNominalPointer(left: CType, right: CType) -> Bool {
+  val leftKind = left.kind == "instance" or left.kind == "interface"
+  val rightKind = right.kind == "instance" or right.kind == "interface"
+  return leftKind and rightKind
+}
+
+
+fn optionalEqualityText(left: CValue, right: CValue, both: Bool) -> String {
+  if both {
+    if left.ty.kind != right.ty.kind and
+      not sameNominalPointer(left.ty, right.ty) and
+      not (isNumeric(left.ty) and isNumeric(right.ty)) {
+      return "( (void)(${left.text}), (void)(${right.text}), false )"
+    }
+    if left.ty.kind == "fn" {
+      return fnIdentityText(left.text, right.text)
+    }
+    if isPointerKind(left.ty.kind) {
+      val equal = pointerEqualText(left.ty.kind, left.text, right.text)
+      return "(${left.text} == ${right.text} || (${left.text} != NULL && ${right.text} != NULL && ${equal}))"
+    }
+    var leftValue = "(${left.text}).value"
+    var rightValue = "(${right.text}).value"
+    if isNumeric(left.ty) and isNumeric(right.ty) and left.ty.kind != right.ty.kind {
+      leftValue = "(double)(${leftValue})"
+      rightValue = "(double)(${rightValue})"
+    }
+    return "((${left.text}).present == (${right.text}).present && ((${left.text}).present == 0 || ${leftValue} == ${rightValue}))"
+  }
+  var optional = right
+  var plain = left
+  if left.ty.optional {
+    optional = left
+    plain = right
+  }
+  if optional.ty.kind != plain.ty.kind and
+    not sameNominalPointer(optional.ty, plain.ty) and
+    not (isNumeric(optional.ty) and isNumeric(plain.ty)) {
+    return "( (void)(${optional.text}), (void)(${plain.text}), false )"
+  }
+  if optional.ty.kind == "fn" {
+    return fnIdentityText(optional.text, plain.text)
+  }
+  if isPointerKind(optional.ty.kind) {
+    val equal = pointerEqualText(optional.ty.kind, optional.text, plain.text)
+    return "(${optional.text} != NULL && ${equal})"
+  }
+  var optionalValue = "(${optional.text}).value"
+  var plainValue = plain.text
+  if isNumeric(optional.ty) and isNumeric(plain.ty) and optional.ty.kind != plain.ty.kind {
+    optionalValue = "(double)(${optionalValue})"
+    plainValue = "(double)(${plainValue})"
+  }
+  return "((${optional.text}).present != 0 && ${optionalValue} == ${plainValue})"
+}
+
+
+fn equalityText(left: CValue, right: CValue, state: EmitState, node: Any) -> String {
+  if left.ty.isAny or right.ty.isAny {
+    val boxedLeft = boxText(left)
+    val boxedRight = boxText(right)
+    return "(lox_any_equal((${boxedLeft}).tag, (${boxedLeft}).payload, (${boxedRight}).tag, (${boxedRight}).payload) != 0)"
+  }
+  if left.ty.isNil or right.ty.isNil {
+    return nilEqualityText(left, right)
+  }
+  if left.ty.optional and right.ty.optional {
+    return optionalEqualityText(left, right, true)
+  }
+  if left.ty.optional or right.ty.optional {
+    return optionalEqualityText(left, right, false)
+  }
+  return plainEqualityText(left, right, state, node)
+}
+
+
+fn equality(operator: String, left: CValue, right: CValue, node: Any, state: EmitState) -> CValue {
+  val equal = equalityText(left, right, state, node)
+  if operator == "NOT_EQUAL" {
+    return CValue(boolType(), "!(${equal})", false)
+  }
+  return CValue(boolType(), equal, false)
+}
+
+
+fn operandMessage(operator: String) -> String {
+  if operator == "PLUS" {
+    return "Operands must be two numbers or two strings."
+  }
+  if operator == "SLASH_SLASH" or
+    operator == "AMPERSAND" or
+    operator == "PIPE" or
+    operator == "CARET" or
+    operator == "LESS_LESS" or
+    operator == "GREATER_GREATER" or
+    operator == "GREATER_GREATER_GREATER" {
+    return "Operands must be integers."
+  }
+  return "Operands must be numbers."
+}
+
+
+fn requireRepresentation(state: EmitState, node: Any) -> CType {
+  val stored = mapCType(state, field(node, "storage_ty"))
+  if stored != nil {
+    return stored as CType
+  }
+  return requireType(state, node)
+}
+
+
+# Payload de `T?` já sabido presente (ramo "some" do `??`), sem checar de novo.
+fn presentPayloadText(value: CValue, repr: CType) -> String {
+  if isPointerKind(value.ty.kind) {
+    return value.text
+  }
+  if repr.kind == "bool" {
+    return "((${value.text}).value != 0)"
+  }
+  if repr.kind == "float" and value.ty.kind == "int" {
+    return "(double)((${value.text}).value)"
+  }
+  return "(${value.text}).value"
+}
+
+
+# Tipo cujo valor, quando não opcional, nunca é falso. Só `nil` e `false` são falsos, e
+# `Int`/`Float`/`String`/`Bytes`/containers não têm representação de `nil`/`false`.
+fn alwaysTruthy(ty: CType) -> Bool {
+  if ty.optional or ty.isAny or ty.isNil or ty.kind == "bool" or ty.kind == "fn" {
+    return false
+  }
+  return ty.kind == "int" or
+    ty.kind == "float" or
+    ty.kind == "string" or
+    ty.kind == "bytes" or
+    ty.kind == "list" or
+    ty.kind == "map" or
+    ty.kind == "tuple" or
+    ty.kind == "range"
+}
+
+
+# Nó cujo tipo de armazenamento publicado é exatamente `Nil`.
+fn isNilFlow(node: Any) -> Bool {
+  val ty = field(node, "storage_ty")
+  if kindOf(ty) != "prim" {
+    return false
+  }
+  return textField(field(ty, "name")) == "Nil"
+}
+
+
+# Leitura de um `Any` que o checker estreitou (`TVar ty=Float storage_ty=Any`). O tipo
+# estreito vem do checker; o payload é o do box (o tree também não recheca o fluxo).
+fn anyPayloadText(value: CValue, repr: CType) -> String {
+  if repr.kind == "float" {
+    return "lox_double_from_bits((${value.text}).payload)"
+  }
+  if repr.kind == "bool" {
+    return "((${value.text}).payload != 0)"
+  }
+  if repr.kind == "string" {
+    return "((LoxStr *)(intptr_t)((${value.text}).payload))"
+  }
+  if repr.kind == "bytes" {
+    return "((LoxBytes *)(intptr_t)((${value.text}).payload))"
+  }
+  return "(${value.text}).payload"
+}
+
+
+# Tipo "presente" de um ponteiro nominal: a representação é o mesmo `void *`, mas o
+# `kind`/`nominal` precisam sobreviver ao print/str de um `T?` (instância, classe,
+# interface ou enum).
+fn plainNominalType(ty: CType) -> CType? {
+  if ty.kind == "instance" {
+    return instanceType(ty.nominal)
+  }
+  if ty.kind == "class" {
+    return classObjectType(ty.nominal)
+  }
+  if ty.kind == "interface" {
+    return interfaceType(ty.nominal)
+  }
+  if ty.kind == "enum" {
+    return enumType(ty.nominal)
+  }
+  if ty.kind == "enum_object" {
+    return enumObjectType(ty.nominal)
+  }
+  return nil
+}
+
+
+fn optionalPlainValue(value: CValue) -> CValue {
+  if isPointerKind(value.ty.kind) {
+    val nominal = plainNominalType(value.ty)
+    if nominal != nil {
+      return CValue(nominal as CType, value.text, false)
+    }
+    val plain = plainType(value.ty.kind)
+    return CValue(plain as CType, value.text, false)
+  }
+  if value.ty.kind == "bool" {
+    return CValue(boolType(), "((${value.text}).value != 0)", false)
+  }
+  if value.ty.kind == "float" {
+    return CValue(floatType(), "(${value.text}).value", false)
+  }
+  return CValue(intType(), "(${value.text}).value", false)
+}
+
+
+fn canStr(value: CValue) -> Bool {
+  if value.ty.isNil or value.ty.isAny or value.ty.optional {
+    return true
+  }
+  return value.ty.kind == "int" or
+    value.ty.kind == "float" or
+    value.ty.kind == "bool" or
+    value.ty.kind == "string" or
+    value.ty.kind == "bytes" or
+    value.ty.kind == "fn" or
+    value.ty.kind == "list" or
+    value.ty.kind == "map" or
+    value.ty.kind == "tuple" or
+    value.ty.kind == "range" or
+    value.ty.kind == "class" or
+    value.ty.kind == "instance" or
+    value.ty.kind == "interface" or
+    value.ty.kind == "enum"
+}
+

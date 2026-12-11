@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Interfaces, itab, defaults e dispatch.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from c_model import CFunction, CGlobal
+from c_type import fnType, interfaceType
+from payload import boolField, field, intField, textField
+from emit_state import ClassInfo, CValue, EmitState, InterfaceInfo, MethodInfo
+from emit_support import emitLine, internal, newTemp
+from emit import emitFunctionBody
+from emit_classes import bindClosure, createMethodInfo, thunkFunction
+from emit_containers import listHasString
+from emit_functions import captureTypes, emitClosure
+from emit_generics import sanitizeMangle
+
+
+# --- interfaces (S5d) ---------------------------------------------------------
+
+fn interfaceLayout(state: EmitState, name: String) -> InterfaceInfo? {
+  if not state.interfaces.has(name) {
+    return nil
+  }
+  return state.interfaces[name] as InterfaceInfo
+}
+
+
+fn interfaceMethod(info: InterfaceInfo, name: String) -> MethodInfo? {
+  for method in info.methods {
+    if method.name == name {
+      return method
+    }
+  }
+  return nil
+}
+
+
+# Interfaces efetivas: próprias primeiro, depois as herdadas da base, sem duplicata
+# (a mesma regra de `ClassLayout.effective_interfaces` do lowering Python).
+fn effectiveInterfaces(layout: ClassInfo) -> List[String] {
+  val names: List[String] = []
+  for name in layout.interfaces {
+    if not listHasString(names, name) {
+      names.push(name)
+    }
+  }
+  if layout.superLayout != nil {
+    val base = layout.superLayout as ClassInfo
+    for name in effectiveInterfaces(base) {
+      if not listHasString(names, name) {
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
+
+# Assinatura C de um método de interface: prefixo próprio (`i<id>_`) para nunca colidir
+# com `m<classe>_` de uma classe de mesmo id.
+fn interfaceMethodCName(interfaceId: Int, name: String) -> String {
+  return "i${interfaceId}_${sanitizeMangle(name)}"
+}
+
+
+# Assinaturas dos métodos de interface: só depois dos ids das classes, porque o `fn_ty`
+# publicado pelo checker cita `C<id>`/`J<id>` no texto `K<...>`. A `CFunction` de cada
+# default existe aqui; o corpo é emitido em `emitInterfaceDefaults`, antes das statements.
+fn predeclareInterfaceMethods(state: EmitState) -> Nil {
+  for name in state.interfaceOrder {
+    val info = state.interfaces[name] as InterfaceInfo
+    var index = 0
+    for methodNode in info.methodNodes {
+      val methodName = textField(field(methodNode, "name"))
+      val method = createMethodInfo(
+        state,
+        methodNode,
+        methodNode,
+        index,
+        info.id,
+        false,
+        interfaceMethodCName(info.id, methodName),
+        not boolField(field(methodNode, "abstract")),
+      )
+      info.methods.push(method)
+      index = index + 1
+    }
+  }
+}
+
+
+# Defaults: uma closure por método **não-abstrato** (inclusive o default de corpo vazio
+# `fn m() {}`), emitida antes das statements de topo para uma classe declarada antes da
+# interface já ter a closure no itab. `this` é a instância concreta (o checker só vê a
+# interface); chamar um método abstrato dentro do default despacha pelo itab da
+# implementação, nunca por uma chamada estática à interface. A closure vive numa global C
+# (raiz do GC), como o `g.iface.*` do lowering congelado.
+fn emitInterfaceDefaults(state: EmitState) -> Nil {
+  for name in state.interfaceOrder {
+    val info = state.interfaces[name] as InterfaceInfo
+    for method in info.methods {
+      if boolField(field(method.node, "abstract")) {
+        continue
+      }
+      val savedClass = state.currentClass
+      val savedLayout = state.currentLayout
+      state.currentClass = ""
+      state.currentLayout = nil
+      val cellTypes = captureTypes(state, method.node)
+      emitFunctionBody(
+        state,
+        method.node,
+        method.info,
+        cellTypes,
+        intField(field(method.node, "this_decl")),
+        interfaceType(name),
+      )
+      val closure = emitClosure(state, method.node, method.info)
+      val globalName = "gi${info.id}_${sanitizeMangle(method.name)}"
+      state.module.globals.push(CGlobal(fnType(), globalName))
+      emitLine(state, "${globalName} = ${closure.text};")
+      info.defaults[method.name] = globalName
+      state.currentClass = savedClass
+      state.currentLayout = savedLayout
+    }
+  }
+}
+
+
+# `TInterfaceDecl`: os ids, as assinaturas e as closures default já foram pré-emitidos;
+# a declaração não aloca nada em runtime (interface não é valor).
+fn emitInterfaceDecl(stmt: Any, state: EmitState) -> Nil {
+  val interfaceNode = field(stmt, "interface")
+  val name = textField(field(interfaceNode, "name"))
+  if interfaceLayout(state, name) == nil {
+    internal(state.diagnostics, "interface '${name}' was not predeclared")
+  }
+}
+
+
+# Bound method de interface: a closure vem de `lox_interface_method` (itab da instância,
+# default quando a classe não sobrescreve) e o thunk de interface a chama com o `this`.
+fn emitInterfaceBoundMethod(
+  state: EmitState,
+  info: InterfaceInfo,
+  method: MethodInfo,
+  instance: String,
+) -> CValue {
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = (LoxClosure *)lox_interface_method((void *)(${instance}), INT64_C(${info.id}), INT64_C(${method.index}));",
+  )
+  return bindClosure(state, interfaceThunk(state, info, method), method, instance, closure)
+}
+
+
+fn interfaceThunk(state: EmitState, info: InterfaceInfo, method: MethodInfo) -> CFunction {
+  return thunkFunction(
+    state,
+    "J${info.id}.${method.name}",
+    "thi${info.id}_${sanitizeMangle(method.name)}",
+    method,
+    interfaceType(info.name),
+  )
+}
+

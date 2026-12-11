@@ -1,0 +1,582 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Estado e registros de valor do emissor C (ADR-0171).
+#
+# Extraído de emit.lx para dar dono às classes que atravessam toda a emissão. Este
+# módulo é folha: só importa c_model/c_type/errors, nunca `emit`. A ordem das classes
+# é a mesma do arquivo original para o dump e o check estrito continuarem legíveis.
+from c_model import CBlock, CFunction, CModule
+from c_type import CType, voidType
+from errors import Diagnostics
+
+class CValue {
+  val ty: CType
+  val text: String
+  val isVoid: Bool
+  # `TFunction` quando o valor é exatamente uma função declarada conhecida: é o que
+  # permite completar defaults numa chamada indireta (mesmo `FunctionInfo` do phi do
+  # backend Python).
+  val function: Any
+  # `var x: Int` sem inicializador mora num slot `Any` e começa `nil`; a flag viaja
+  # com a leitura até `coerce`, que recusa uma posição tipada (a mesma lacuna
+  # declarada de `uninitialized_any` no lowering Python, #388/#403).
+  val uninitializedAny: Bool
+
+  fn init(
+    ty: CType,
+    text: String,
+    isVoid: Bool,
+    function: Any = nil,
+    uninitializedAny: Bool = false,
+  ) {
+    this.ty = ty
+    this.text = text
+    this.isVoid = isVoid
+    this.function = function
+    this.uninitializedAny = uninitializedAny
+  }
+}
+
+class Slot {
+  val name: String
+  val ty: CType
+  val mutable: Bool
+  # Slot em célula (ADR-0046): `name` guarda o `void *` da célula de 16 bytes, não o
+  # valor. A carga/descarga é `*((<ty> *)name)`.
+  val cell: Bool
+  # `name` é um lvalue C (local/global/parâmetro); uma captura é a expressão do `env`.
+  val direct: Bool
+  # Slot anotado que começou `nil` (`var x: Int`): a representação é `Any` e toda
+  # leitura é dinâmica; a flag impede que uma posição tipada desembale um `nil` que
+  # o tree deixa fluir (`uninitialized_any` no lowering Python, #388/#403). Mutável:
+  # `var b = a` copia a flag depois de avaliar o inicializador (o slot já existe para
+  # uma lambda recursiva se capturar).
+  var uninitializedAny: Bool
+
+  fn init(
+    name: String,
+    ty: CType,
+    mutable: Bool,
+    cell: Bool,
+    direct: Bool,
+    uninitializedAny: Bool = false,
+  ) {
+    this.name = name
+    this.ty = ty
+    this.mutable = mutable
+    this.cell = cell
+    this.direct = direct
+    this.uninitializedAny = uninitializedAny
+  }
+}
+
+class LoopLabels {
+  val continueLabel: String
+  val breakLabel: String
+  # Tamanho da pilha de `Cleanup` na entrada do laço: `break`/`continue` só rodam os
+  # `finally` abertos **dentro** do laço, como `LoopContext.cleanup_depth`.
+  val cleanupDepth: Int
+
+  fn init(continueLabel: String, breakLabel: String, cleanupDepth: Int) {
+    this.continueLabel = continueLabel
+    this.breakLabel = breakLabel
+    this.cleanupDepth = cleanupDepth
+  }
+}
+
+# Um `try` ativo para o `return`/`break`/`continue` desenrolar. `frame` vazio significa
+# que o frame já foi desempilhado no caminho (corpo do `except`/`finally`); `handler` é o
+# token de `lox_handler_push` e `finallyBody` o corpo léxico do `finally` (ou `nil`).
+# `emitting` evita reemitir o próprio `finally` quando um `return`/`break` nasce dentro
+# dele. Não há flag `unwound` como no lowering Python: aquela flag guarda a profundidade
+# do control IR do LLVM; no C cada caminho de saída emite o seu próprio `lox_try_pop`.
+class Cleanup {
+  val frame: String
+  val finallyBody: Any
+  val scopesDepth: Int
+  var emitting: Bool
+  var handler: String
+
+  fn init(frame: String, finallyBody: Any, scopesDepth: Int) {
+    this.frame = frame
+    this.finallyBody = finallyBody
+    this.scopesDepth = scopesDepth
+    this.emitting = false
+    this.handler = ""
+  }
+}
+
+# Metadados de uma função/lambda já criada como `CFunction`: a assinatura textual do
+# runtime (`K<...>`), a aridade da closure e o nome determinístico da trace.
+class FnInfo {
+  val cf: CFunction
+  val minArity: Int
+  val maxArity: Int
+  # Variádico: `max_arity` da closure é `INT64_MAX`, nunca o número de parâmetros.
+  val variadic: Bool
+  val signature: String
+  # Nome determinístico da trace (`lox_stack_enter`).
+  val display: String
+  # Texto impresso/`str` da closure (`<fn soma>` ou `<lambda>`).
+  val closureDisplay: String
+
+  fn init(
+    cf: CFunction,
+    minArity: Int,
+    maxArity: Int,
+    variadic: Bool,
+    signature: String,
+    display: String,
+    closureDisplay: String,
+  ) {
+    this.cf = cf
+    this.minArity = minArity
+    this.maxArity = maxArity
+    this.variadic = variadic
+    this.signature = signature
+    this.display = display
+    this.closureDisplay = closureDisplay
+  }
+}
+
+# Uma instanciação monomórfica já emitida (S4c). Fica no módulo para a recursão e a
+# chamada mútua reusarem o mesmo símbolo C em vez de reemitir o corpo.
+class GenericCase {
+  val fnNode: Any
+  val info: FnInfo
+  val params: List[CType]
+  val ret: CType
+  val minimum: Int
+  val variadic: Bool
+  val element: CType?
+  # Lambda genérica com capturas: a closure é montada no call site (o valor genérico
+  # não existe em runtime), então a chamada usa `closure->fn`/`closure->env`.
+  val closure: Bool
+
+  fn init(
+    fnNode: Any,
+    info: FnInfo,
+    params: List[CType],
+    ret: CType,
+    minimum: Int,
+    variadic: Bool,
+    element: CType?,
+    closure: Bool,
+  ) {
+    this.fnNode = fnNode
+    this.info = info
+    this.params = params
+    this.ret = ret
+    this.minimum = minimum
+    this.variadic = variadic
+    this.element = element
+    this.closure = closure
+  }
+}
+
+# Plano de argumentos de uma chamada. `ok = false` significa que um panic já foi
+# emitido no site (aridade/spread) e o chamador devolve o zero do tipo de retorno.
+class CallPlan {
+  val ok: Bool
+  val values: List[CValue]
+
+  fn init(ok: Bool, values: List[CValue]) {
+    this.ok = ok
+    this.values = values
+  }
+}
+
+# Campo de uma classe: `index` é o bit do bitmap (ordinal) e `member` é o nome do
+# membro no struct C gerado (`f0`, `f1`, ...), nunca o nome Lox (que pode colidir com
+# `klass`/`bitmap` ou com uma palavra-chave do C).
+class FieldInfo {
+  val name: String
+  val member: String
+  val ty: CType
+  val mutable: Bool
+  val index: Int
+  val initializer: Any
+  val line: Int
+  val column: Int
+
+  fn init(
+    name: String,
+    member: String,
+    ty: CType,
+    mutable: Bool,
+    index: Int,
+    initializer: Any,
+    line: Int,
+    column: Int,
+  ) {
+    this.name = name
+    this.member = member
+    this.ty = ty
+    this.mutable = mutable
+    this.index = index
+    this.initializer = initializer
+    this.line = line
+    this.column = column
+  }
+}
+
+# Método: `info` é a `CFunction`/assinatura; `index` é o slot da vtable (init não
+# entra na vtable). `params` é a representação C dos parâmetros do usuário (o
+# variádico termina em `LoxList *`), sem o `this`.
+class MethodInfo {
+  val name: String
+  val node: Any
+  val info: FnInfo
+  val index: Int
+  val params: List[CType]
+  val ret: CType
+  val minimum: Int
+  val variadic: Bool
+  val element: CType?
+  val isInit: Bool
+
+  fn init(
+    name: String,
+    node: Any,
+    info: FnInfo,
+    index: Int,
+    params: List[CType],
+    ret: CType,
+    minimum: Int,
+    variadic: Bool,
+    element: CType?,
+    isInit: Bool,
+  ) {
+    this.name = name
+    this.node = node
+    this.info = info
+    this.index = index
+    this.params = params
+    this.ret = ret
+    this.minimum = minimum
+    this.variadic = variadic
+    this.element = element
+    this.isInit = isInit
+  }
+}
+
+# Classe pré-declarada (topo) ou criada no statement (local): o layout decide o acesso a
+# campo, a vtable o dispatch e o binding o valor de classe (descritor). Descritor/vtable/
+# closures são construídos no statement da declaração, como o lowering Python (ADR-0048).
+# `fields` é a lista base→derivada (o prefixo da base é repetido no struct C); `methods`
+# são só os métodos próprios e `initMethod` é o `init` efetivo (próprio ou herdado).
+class ClassInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val structName: String
+  val decl: Int
+  val binding: Slot
+  val superLayout: Any
+  val fields: List[FieldInfo]
+  val methods: List[MethodInfo]
+  val ownInit: Any
+  val initMethod: Any
+  val ctor: CFunction
+  val vtableSize: Int
+  val declSpan: Any
+  val local: Bool
+  # Interfaces **próprias** do `implements` (S5d), na ordem da declaração. A tabela
+  # efetiva soma as herdadas da base sem duplicata (`effectiveInterfaces`).
+  val interfaces: List[String]
+
+  fn init(
+    name: String,
+    display: String,
+    id: Int,
+    structName: String,
+    decl: Int,
+    binding: Slot,
+    superLayout: Any,
+    fields: List[FieldInfo],
+    methods: List[MethodInfo],
+    ownInit: Any,
+    initMethod: Any,
+    ctor: CFunction,
+    vtableSize: Int,
+    declSpan: Any,
+    local: Bool,
+    interfaces: List[String],
+  ) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.structName = structName
+    this.decl = decl
+    this.binding = binding
+    this.superLayout = superLayout
+    this.fields = fields
+    this.methods = methods
+    this.ownInit = ownInit
+    this.initMethod = initMethod
+    this.ctor = ctor
+    this.vtableSize = vtableSize
+    this.declSpan = declSpan
+    this.local = local
+    this.interfaces = interfaces
+  }
+}
+
+# Variante de enum: nome estável + tipos THIR do payload (genéricos são apagados no
+# runtime: o payload é sempre um `LoxValue`).
+class EnumVariantInfo {
+  val name: String
+  val payload: List[Any]
+
+  fn init(name: String, payload: List[Any]) {
+    this.name = name
+    this.payload = payload
+  }
+}
+
+# Enum pré-declarado: id determinístico (usuário 1.. na ordem de declaração, `Result` 0,
+# `BytesError` -1), nome canônico (identidade) e nome de display (`Enum.Variante`).
+class EnumInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val typeParams: List[String]
+  val variants: List[EnumVariantInfo]
+
+  fn init(
+    name: String,
+    display: String,
+    id: Int,
+    typeParams: List[String],
+    variants: List[EnumVariantInfo],
+  ) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.typeParams = typeParams
+    this.variants = variants
+  }
+}
+
+# Interface pré-declarada (S5d): id 1.. na ordem de fonte, métodos na ordem da
+# interface e a closure default de cada método com corpo. A representação do valor é o
+# ponteiro de instância (tipo apagado): a interface não aloca nada em runtime. `defaults`
+# guarda o nome da global C da closure de cada default (emitida antes das statements de
+# topo, como o `_emit_interface_defaults` do lowering congelado).
+class InterfaceInfo {
+  val name: String
+  val display: String
+  val id: Int
+  val decl: Int
+  val methodNodes: List[Any]
+  val methods: List[MethodInfo]
+  val defaults: Map[String, String]
+  val span: Any
+
+  fn init(name: String, display: String, id: Int, decl: Int, methodNodes: List[Any], span: Any) {
+    this.name = name
+    this.display = display
+    this.id = id
+    this.decl = decl
+    this.methodNodes = methodNodes
+    this.methods = []
+    this.defaults = {}
+    this.span = span
+  }
+}
+
+# Instância de classe genérica (S5e): a chave lógica `(Classe, tipos)` é determinística e
+# só serve para deduplicar/nominal; os símbolos C usam o `id` (struct `LoxInst<id>`,
+# `ctor<id>`, `m<id>_<método>`, getter `gdesc<id>`), então não existe colisão de
+# sanitização. `global` é o slot global do descritor, preenchido pelo getter na primeira
+# construção (o descritor é um valor de runtime, não uma linha do `main`).
+class GenericClassInfo {
+  val name: String
+  val typeArgs: List[Any]
+  val id: Int
+  val global: String
+
+  fn init(name: String, typeArgs: List[Any], id: Int, global: String) {
+    this.name = name
+    this.typeArgs = typeArgs
+    this.id = id
+    this.global = global
+  }
+}
+
+class EmitState {
+  val diagnostics: Diagnostics
+  val module: CModule
+  val decls: Map[Int, Any]
+  # Bindings globais: módulo inteiro, visíveis de qualquer função.
+  val globals: Map[Int, Slot]
+  # `DeclId` da função -> `TFunction` já emitido (chamada direta conhece defaults).
+  val functions: Map[Int, Any]
+  # Entry `main -> Result`: `DeclId` da declaração e a closure **original**, guardada na
+  # declaração. A chamada do entry usa essa closure, nunca o slot global: o tree (como o
+  # `_call_entry` do lowering congelado) chama a função declarada mesmo depois de
+  # `main = outro` (o binding é reatribuível).
+  var entryId: Int
+  var entryClosure: String
+  # Funções genéricas de topo por `DeclId` (pré-declaradas, sem slot em runtime).
+  val topGenerics: Map[Int, Any]
+  # Genéricos locais visíveis no escopo corrente: `TFunction` (decl `fn`) ou `TLambda`
+  # (lambda genérica ligada a uma variável). Copiado/restaurado por corpo de função.
+  var nestedCallables: Map[Int, Any]
+  # Instanciações monomórficas já emitidas (`fn.id|tipos`) — worklist implícita.
+  val genericCases: Map[String, Any]
+  # Substituição de tipos do corpo genérico corrente (nome do parâmetro -> tipo THIR).
+  var typeSubst: Map[String, Any]
+  var genericCount: Int
+  var usedNames: Map[String, Bool]
+  var used: Map[String, Bool]
+  var localNames: List[String]
+  # `DeclId` -> `TFunction` que o binding guarda agora (metadados de chamada). Vive no
+  # módulo: um `DeclId` é único e um global é visível de qualquer função.
+  var slotFunctions: Map[Int, Any]
+  # `DeclId` já lido/escrito/capturado por código emitido. Uma redeclaração global que
+  # troca a representação só pode alocar um slot novo se o antigo nunca foi tocado (o
+  # tree tem binding único; código emitido continuaria lendo o slot antigo). #388.
+  val touchedSlots: Map[Int, Bool]
+  # `DeclId` de `var` global pré-declarado antes dos defaults de interface e ainda
+  # não executado. A declaração consome a entrada e trata o slot como fresco (aloca a
+  # célula, se for o caso); as seguintes voltam à regra normal de redeclaração.
+  val pendingGlobals: Map[Int, Bool]
+  # Classes de topo por nome (S5a) e por `DeclId` (classe local também). `nominalIds` é
+  # o mapa `C:Nome`/`E:Nome`/`J:Nome` -> id determinístico usado no texto de `is`/`as`.
+  val classes: Map[String, Any]
+  var classByDecl: Map[Int, Any]
+  # Classes genéricas (S5e), a única fonte é `TModule.instances` mais os sites
+  # `TCall.class_instance`/`storage_ty` já substituídos — o emissor não re-infere tipo
+  # (I4). `genericClassNodes` é a declaração por nome; `genericClassDecls` marca o
+  # `DeclId` (classe genérica como valor é `E4001`, nunca um slot inexistente);
+  # `genericClassInfos`/`genericClassLayouts`/`genericClassEmitted` são a chave lógica ->
+  # instância/layout/emitido e `genericClassPending` a worklist na ordem de descoberta.
+  val genericClassNodes: Map[String, Any]
+  val genericClassDecls: Map[Int, Any]
+  val genericClassInfos: Map[String, Any]
+  val genericClassLayouts: Map[String, Any]
+  val genericClassEmitted: Map[String, Bool]
+  val genericClassPending: List[String]
+  var genericClassCount: Int
+  var genericClassCursor: Int
+  # Enums (S5c) por nome canônico: `Result` (id 0) e `BytesError` (id -1) sempre, os de
+  # usuário pré-declarados em ordem de fonte com id 1... `nominalIds["E:Nome"]` dá o
+  # `E<id>` do texto de `is`/`as`.
+  val enums: Map[String, Any]
+  # Interfaces (S5d) por nome em ordem de fonte: id 1.., métodos na ordem da interface
+  # e defaults pré-emitidos. `nominalIds["J:Nome"]` dá o `J<id>` de `is`/`as`/`fn`.
+  val interfaces: Map[String, Any]
+  val interfaceOrder: List[String]
+  val nominalIds: Map[String, Any]
+  # Id provisório da classe local em construção: a assinatura do `init` cita o próprio
+  # `C<id>` antes de o escopo receber o layout pronto.
+  var pendingNominal: Map[String, Any]
+  # Nomes de classe já declarados localmente (mesmo fora de escopo): o lowering Python
+  # recusa uma classe local homônima com campos/métodos (`_classes[name]` é global).
+  var localClassNames: Map[String, Bool]
+  # Escopos léxicos de classes locais (nome -> `ClassInfo`), do mais externo ao mais
+  # interno. Um bloco/função empilha o seu; a resolução mais interna vence.
+  var classScopes: List[Map[String, Any]]
+  var classCount: Int
+  # Dentro de `init` uma escrita em campo `val` é permitida (uma vez); fora dele é
+  # R1009. Restaurado por corpo de função.
+  var inInit: Bool
+  # Nome da classe dona do corpo corrente (para `this`/layout).
+  var currentClass: String
+  # Layout da classe dona do corpo corrente (classe local não é achada só pelo nome).
+  var currentLayout: Any
+  # Thunk de bound method por `classe.método` (emitted once, como o lowering Python).
+  val methodThunks: Map[String, Any]
+  val debug: Bool
+  var loops: List[LoopLabels]
+  # `try`s ativos (S6c): o `return`/`break`/`continue` desenrola a pilha inline.
+  var cleanups: List[Cleanup]
+  # Ponteiro do `LoxException` do `except` corrente, para o `raise;` estático. Corpo de
+  # função aninhada zera e restaura (o `raise;` de lá usa a pilha dinâmica do runtime).
+  var handlerException: String
+  # `true` quando a função corrente contém `TTry`/`TRaise`: todo `CDecl` e parâmetro
+  # nasce `volatile` para atravessar o `longjmp` (C11 7.13.2.1).
+  var volatileLocals: Bool
+  val sourcePath: String
+  var current: CBlock
+  var function: CFunction
+  var slots: Map[Int, Slot]
+  var labels: Int
+  var temps: Int
+  var locals: Int
+  var globalsCount: Int
+  var functionCount: Int
+  var strings: Int
+  var returnLabel: String
+  var returnSlot: String
+  var returnType: CType
+
+  fn init(
+    diagnostics: Diagnostics,
+    module: CModule,
+    decls: Map[Int, Any],
+    debug: Bool,
+    function: CFunction,
+    sourcePath: String,
+  ) {
+    this.diagnostics = diagnostics
+    this.module = module
+    this.decls = decls
+    this.globals = {}
+    this.functions = {}
+    this.entryId = 0
+    this.entryClosure = ""
+    this.topGenerics = {}
+    this.nestedCallables = {}
+    this.genericCases = {}
+    this.typeSubst = {}
+    this.genericCount = 0
+    this.usedNames = {}
+    this.used = {}
+    this.localNames = []
+    this.slotFunctions = {}
+    this.touchedSlots = {}
+    this.pendingGlobals = {}
+    this.classes = {}
+    this.classByDecl = {}
+    this.genericClassNodes = {}
+    this.genericClassDecls = {}
+    this.genericClassInfos = {}
+    this.genericClassLayouts = {}
+    this.genericClassEmitted = {}
+    this.genericClassPending = []
+    this.genericClassCount = 0
+    this.genericClassCursor = 0
+    this.enums = {}
+    this.interfaces = {}
+    this.interfaceOrder = []
+    this.nominalIds = {}
+    this.pendingNominal = {}
+    this.localClassNames = {}
+    this.classScopes = []
+    this.classCount = 0
+    this.inInit = false
+    this.currentClass = ""
+    this.currentLayout = nil
+    this.methodThunks = {}
+    this.debug = debug
+    this.loops = []
+    this.cleanups = []
+    this.handlerException = ""
+    this.volatileLocals = false
+    this.sourcePath = sourcePath
+    this.current = function.entry()
+    this.function = function
+    this.slots = {}
+    this.labels = 0
+    this.temps = 0
+    this.locals = 0
+    this.globalsCount = 0
+    this.functionCount = 0
+    this.strings = 0
+    this.returnLabel = ""
+    this.returnSlot = ""
+    this.returnType = voidType()
+  }
+}
+

@@ -1,0 +1,268 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Slots e destructuring de statements.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from c_model import CDecl, CGlobal, terminate
+from c_type import CType, anyType, cellType, classObjectType, nilType, tupleType
+from payload import boolField, field, intField, kindOf, nodeList, siteOf, textField
+from emit_state import ClassInfo, CValue, EmitState, Slot
+from emit_support import declOf, emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotFunction, slotOf, slotStore, slotValue
+from emit_types import isGenericCallable, mapCType
+from emit_coerce import hasSlot, panicText, poisonAt, unboxText, unboxValue, unwrapValue
+from emit_classes import classLayout
+
+
+# Reusa o storage de um slot global e atualiza a mutabilidade do binding corrente
+# (`var g; val g = 5` deixa de aceitar atribuição, como no tree). `Slot` é imutável,
+# então a troca é por um objeto novo no mapa de globais.
+fn reuseSlot(existing: Slot, mutable: Bool) -> Slot {
+  return Slot(
+    existing.name,
+    existing.ty,
+    mutable,
+    existing.cell,
+    existing.direct,
+    existing.uninitializedAny,
+  )
+}
+
+
+fn varSlot(
+  state: EmitState,
+  target: CType,
+  id: Int,
+  mutable: Bool,
+  isGlobal: Bool,
+  cell: Bool,
+  uninitializedAny: Bool,
+  predeclared: Bool,
+) -> Slot {
+  if predeclared {
+    return slotOf(state, id)
+  }
+  return declareSlot(state, target, id, mutable, isGlobal, cell, uninitializedAny)
+}
+
+
+fn declareSlot(
+  state: EmitState,
+  target: CType,
+  id: Int,
+  mutable: Bool,
+  isGlobal: Bool,
+  cell: Bool,
+  uninitializedAny: Bool = false,
+) -> Slot {
+  var storage = target
+  if cell {
+    storage = cellType()
+  }
+  if isGlobal {
+    val globalName = "g${state.globalsCount}"
+    state.globalsCount = state.globalsCount + 1
+    state.module.globals.push(CGlobal(storage, globalName))
+    val globalSlot = Slot(globalName, target, mutable, cell, true, uninitializedAny)
+    state.globals[id] = globalSlot
+    return globalSlot
+  }
+  val localName = "l${state.locals}"
+  state.locals = state.locals + 1
+  state.function.decls.push(CDecl(storage, localName, state.volatileLocals))
+  state.localNames.push(localName)
+  val localSlot = Slot(localName, target, mutable, cell, true, uninitializedAny)
+  state.slots[id] = localSlot
+  return localSlot
+}
+
+
+fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: EmitState) -> Nil {
+  val kind = kindOf(pattern)
+  if kind == "TNamePattern" {
+    val id = intField(field(pattern, "decl"))
+    val decl = declOf(state, id)
+    var declared = mapCType(state, field(decl, "ty"))
+    if declared == nil {
+      if value.ty.isAny {
+        declared = anyType()
+      } else {
+        declared = value.ty
+      }
+    }
+    if declared == nil {
+      refuse(state.diagnostics, pattern)
+      return
+    }
+    val target = declared as CType
+    val cell = boolField(field(decl, "cell"))
+    val slot = declareSlot(state, target, id, boolField(field(decl, "mutable")), isGlobal, cell)
+    val unboxed = unboxValue(value, target, pattern, state)
+    if cell {
+      emitLine(state, "${slot.name} = lox_alloc_cell();")
+    }
+    emitLine(state, slotStore(slot, unboxed.text))
+    return
+  }
+  if kind == "TTuplePattern" {
+    var tuplePointer = value.text
+    if value.ty.isAny {
+      tuplePointer = unboxText(value.text, tupleType())
+    }
+    val site = siteOf(pattern)
+    var index = 0
+    for child in nodeList(pattern, "elements") {
+      val boxed = newTemp(state, anyType())
+      emitLine(
+        state,
+        "${boxed} = lox_tuple_get(${tuplePointer}, INT64_C(${index}), ${site.line}, ${site.column});",
+      )
+      emitDestructurePattern(child, CValue(anyType(), boxed, false), isGlobal, state)
+      index = index + 1
+    }
+    return
+  }
+  refuse(state.diagnostics, pattern)
+}
+
+
+fn emitVar(node: Any, state: EmitState) -> CValue {
+  if kindOf(field(node, "ty")) == "enum_object" {
+    # O enum object como valor (`val e = Cor`) é a mesma recusa declarada do lowering
+    # Python (`Enum object as value`); `Cor.Verde` continua resolvido pelo nome.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val ref = field(node, "ref")
+  val storage = textField(field(ref, "storage"))
+  if storage == "BUILTIN" {
+    # `Exception`/`RuntimeError` como valor: o descritor do slot sintético, criado por
+    # `predeclareSyntheticExceptions`. `print`/`len`/... continuam sem valor.
+    val builtin = textField(field(ref, "name"))
+    if builtin == "Exception" or builtin == "RuntimeError" {
+      val found = classLayout(state, builtin)
+      if found == nil {
+        internal(state.diagnostics, "synthetic exception '${builtin}' was not predeclared")
+        return CValue(nilType(), "0", false)
+      }
+      val layout = found as ClassInfo
+      return CValue(classObjectType(builtin), slotValue(layout.binding), false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if storage != "GLOBAL" and storage != "LOCAL" and storage != "CAPTURE" {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val id = intField(field(ref, "decl"))
+  if state.genericClassDecls.has(id) {
+    # Classe genérica como valor (`val c = Box`): o checker aceita no tree, mas não há
+    # descritor único em runtime e o lowering Python também recusa. Lacuna declarada,
+    # nunca um slot que não existe (E4002).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if isGenericCallable(state, id) {
+    # Função/lambda genérica como valor não existe em runtime: só a chamada direta a
+    # instancia. Lacuna declarada, nunca um slot que não foi criado (E4002).
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if not hasSlot(state, id) {
+    # Referência a uma função de topo ainda não declarada na ordem de emissão: o tree
+    # falha na leitura do nome (R1003), nunca com uma chamada. Um `decl` fora de
+    # `decls` é payload inválido (E4002), como antes.
+    if state.decls.has(id) and textField(field(state.decls[id], "kind")) == "FUNCTION" {
+      poisonAt(
+        state,
+        siteOf(node),
+        "R1003",
+        "Undefined variable '${textField(field(ref, "name"))}'.",
+      )
+      return CValue(nilType(), "0", false)
+    }
+    if state.decls.has(id) {
+      # Declaração real (var/destructuring) fora da ordem de emissão: recusa
+      # declarada com o site, nunca `E4002` interno.
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    internal(state.diagnostics, "use of an undeclared slot")
+  }
+  val slot = slotOf(state, id)
+  state.touchedSlots[id] = true
+  markUsed(state, slot)
+  if slot.uninitializedAny {
+    # `var x: Int` começou `nil`: toda leitura é dinâmica (`Any`), como o
+    # `uninitialized_any` do lowering Python. Estreitar aqui desembalaria o nil para o
+    # zero do tipo e `print`/truthiness/`match` divergiriam do tree.
+    val name = newTemp(state, anyType())
+    emitLine(state, "${name} = ${slotValue(slot)};")
+    return CValue(anyType(), name, false, slotFunction(state, id), true)
+  }
+  if slot.ty.isNil {
+    # `nil` não tem representação: nenhum temporário para ficar "set but unused". Um
+    # slot direto (parâmetro/local/global) ainda precisa de um uso real no C — `nil` num
+    # parâmetro sem `(void)p` é `-Werror=unused-parameter` (uma instância genérica com
+    # `T = Nil`).
+    if slot.direct {
+      emitLine(state, "(void)(${slot.name});")
+    }
+    return CValue(slot.ty, "0", false)
+  }
+  val name = newTemp(state, slot.ty)
+  emitLine(state, "${name} = ${slotValue(slot)};")
+  val metadata = slotFunction(state, id)
+  if slot.ty.kind == "class" and not slot.ty.optional {
+    # Slot de classe antes da declaração executar: o tree falha na leitura (R1003).
+    val bad = newLabel(state)
+    val ok = newLabel(state)
+    terminate(state.current, "if (${name} == NULL) goto ${bad}; goto ${ok};")
+    newBlock(state, bad)
+    emitLine(
+      state,
+      panicText(siteOf(node), "R1003", "Undefined variable '${textField(field(ref, "name"))}'."),
+    )
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+  }
+  if slot.ty.kind == "fn" and not slot.ty.optional {
+    # Global pré-declarado que ainda não executou: o tree falha na leitura (R1003),
+    # não na chamada. A sentinela (não-NULL) segue para o guard da chamada.
+    val bad = newLabel(state)
+    val ok = newLabel(state)
+    terminate(state.current, "if (${name} == NULL) goto ${bad}; goto ${ok};")
+    newBlock(state, bad)
+    emitLine(
+      state,
+      panicText(siteOf(node), "R1003", "Undefined variable '${textField(field(ref, "name"))}'."),
+    )
+    terminate(state.current, "goto ${ok};")
+    newBlock(state, ok)
+  }
+  # O `ty` do uso carrega o narrowing; o slot guarda o tipo de armazenamento. Quando
+  # o slot é `Any` e o uso foi estreitado (`x is (Int, String)`), o payload é
+  # reinterpretado no tipo de fluxo (o checker já garantiu o narrowing).
+  val flow = mapCType(state, field(node, "ty"))
+  if flow != nil and slot.ty.isAny and not slot.ty.sameAs(flow as CType) {
+    val narrowed = unboxValue(CValue(slot.ty, name, false), flow as CType, node, state)
+    return CValue(narrowed.ty, narrowed.text, false, metadata)
+  }
+  if flow != nil and
+    slot.ty.optional and
+    not (flow as CType).optional and
+    slot.ty.kind == (flow as CType).kind {
+    # O checker estreitou `T?` para `T` (fluxo): o payload é o valor, mas a checagem
+    # de nil continua no C (nunca dispara num programa check-limpo).
+    val narrowed = unwrapValue(
+      CValue(slot.ty, name, false),
+      flow as CType,
+      siteOf(node),
+      "R1000",
+      "Can't use nil value.",
+      state,
+    )
+    return CValue(narrowed.ty, narrowed.text, false, metadata)
+  }
+  return CValue(slot.ty, name, false, metadata)
+}
+

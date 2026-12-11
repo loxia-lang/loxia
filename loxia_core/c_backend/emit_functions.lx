@@ -1,0 +1,433 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Funções, assinaturas, closures, células, defaults e spread.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from c_model import CFunction, terminate
+from c_type import CType, anyType, cellType, fnType, fnTypeOf, intType, listType, voidType
+from c_writer import cLiteral
+from payload import boolField, field, intField, kindOf, nodeList, parenSite, textField
+from emit_state import CValue, EmitState, FnInfo, Slot
+from emit_support import emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotOf
+from emit_types import fnParamCTypes, mapCType, mapCTypeText
+from emit_coerce import boxToTemp, coerce, hasSlot
+from emit_ops import int64MaxValue
+from emit_statements import declareSlot
+
+
+# --- funções, closures e células (S4b) ---------------------------------------
+
+# Binding de função é reatribuível (o tree trata `fn f` como um global normal); os
+# demais slots seguem o `Decl.mutable`.
+fn declMutable(decl: Any) -> Bool {
+  return boolField(field(decl, "mutable")) or textField(field(decl, "kind")) == "FUNCTION"
+}
+
+
+# Tipos das capturas na ordem canônica de `TFunction.captures`, resolvidos no escopo que
+# contém a declaração. O `env` guarda a célula (`void *`), não o valor.
+fn captureTypes(state: EmitState, fnNode: Any) -> List[CType] {
+  val result: List[CType] = []
+  for capture in nodeList(fnNode, "captures") {
+    val slot = slotOf(state, intField(field(capture, "decl")))
+    if not slot.cell {
+      internal(state.diagnostics, "captured variable is not boxed")
+    }
+    result.push(slot.ty)
+  }
+  return result
+}
+
+
+fn minArity(fnNode: Any) -> Int {
+  var minimum = 0
+  for param in nodeList(fnNode, "params") {
+    if not boolField(field(param, "variadic")) and field(param, "default") == nil {
+      minimum = minimum + 1
+    }
+  }
+  return minimum
+}
+
+
+fn maxArity(fnNode: Any) -> Int {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      return int64MaxValue()
+    }
+  }
+  return len(nodeList(fnNode, "params"))
+}
+
+
+fn hasVariadicParam(fnNode: Any) -> Bool {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      return true
+    }
+  }
+  return false
+}
+
+
+# Elemento do variádico de uma `TFunction` (`TParam.ty` é o tipo declarado do resto).
+fn declVariadicElement(state: EmitState, fnNode: Any, node: Any) -> CType? {
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+        return nil
+      }
+      return mapped as CType
+    }
+  }
+  return nil
+}
+
+
+# Texto `K<min,variadic,n,params...,ret>` que o runtime entende: o `fn_ty` do checker já
+# traz os defaults em `min`; sem ele, monta dos parâmetros declarados.
+fn functionSignature(state: EmitState, tyNode: Any, fnNode: Any, node: Any) -> String {
+  val fromType = mapCTypeText(state, tyNode)
+  if fromType != nil {
+    return fromType ?? ""
+  }
+  val params = nodeList(fnNode, "params")
+  var variadic = false
+  for param in params {
+    if boolField(field(param, "variadic")) {
+      variadic = true
+    }
+  }
+  var text = "K<${minArity(fnNode)},"
+  if variadic {
+    text = text + "1,"
+  } else {
+    text = text + "0,"
+  }
+  text = text + "${len(params)}"
+  for param in params {
+    val part = mapCTypeText(state, field(param, "ty"))
+    if part == nil {
+      return ""
+    }
+    text = text + ",${part ?? ""}"
+  }
+  val retPart = mapCTypeText(state, field(fnNode, "ret_ty"))
+  if retPart == nil {
+    return ""
+  }
+  return text + ",${retPart ?? ""}>"
+}
+
+
+# Percorre o payload procurando `TTry`/`TRaise` sem descer em `TFunction` (o corpo de
+# uma função/lambda/método aninhado é outro `CFunction`, com o seu próprio `volatile`).
+fn containsHandling(node: Any) -> Bool {
+  if node is Map[String, Any] {
+    val map = node as Map[String, Any]
+    val kind = kindOf(node)
+    if kind == "TTry" or kind == "TRaise" {
+      return true
+    }
+    if kind == "TFunction" or kind == "TLambda" {
+      return false
+    }
+    for key in map.keys() {
+      if containsHandling(map[key]) {
+        return true
+      }
+    }
+    return false
+  }
+  if node is List[Any] {
+    for item in node as List[Any] {
+      if containsHandling(item) {
+        return true
+      }
+    }
+    return false
+  }
+  return false
+}
+
+
+fn bodyNeedsVolatile(fnNode: Any) -> Bool {
+  for statement in nodeList(fnNode, "body") {
+    if containsHandling(statement) {
+      return true
+    }
+  }
+  return false
+}
+
+
+# Parâmetro de função que atravessa `longjmp`: o `volatile` qualifica o ponteiro
+# (`LoxStr * volatile p0`), nunca o pointee.
+fn volatileParam(cType: String, name: String, needsVolatile: Bool) -> String {
+  if needsVolatile {
+    return "${cType} volatile ${name}"
+  }
+  return "${cType} ${name}"
+}
+
+
+# `name` vazio usa o contador determinístico; a instanciação genérica passa o nome
+# mangleado (mesmo tipo ⇒ mesmo símbolo C, `genericCases` garante uma emissão só).
+fn createFunction(
+  state: EmitState,
+  fnNode: Any,
+  node: Any,
+  tyNode: Any,
+  name: String = "",
+) -> FnInfo {
+  if boolField(field(fnNode, "is_method")) or
+    boolField(field(fnNode, "abstract")) or
+    field(fnNode, "this_decl") != nil {
+    refuse(state.diagnostics, node)
+  }
+  val retMapped = mapCType(state, field(fnNode, "ret_ty"))
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
+  val needsVolatile = bodyNeedsVolatile(fnNode)
+  var paramsText = volatileParam("void *", "env", needsVolatile)
+  var index = 0
+  for param in nodeList(fnNode, "params") {
+    var paramType = listType()
+    if not boolField(field(param, "variadic")) {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, param)
+      }
+      paramType = mapped as CType
+    }
+    paramsText = paramsText + ", ${volatileParam(paramType.cName, "p${index}", needsVolatile)}"
+    index = index + 1
+  }
+  var cname = name
+  if len(cname) == 0 {
+    cname = "fn${state.functionCount}"
+    state.functionCount = state.functionCount + 1
+  }
+  val cf = CFunction(cname, ret, paramsText, false, needsVolatile)
+  state.module.functions.push(cf)
+  var display = textField(field(fnNode, "display_name"))
+  if len(display) == 0 {
+    display = "<fn>"
+  }
+  val signature = functionSignature(state, tyNode, fnNode, node)
+  if len(signature) == 0 {
+    refuse(state.diagnostics, node)
+  }
+  var closureDisplay = "<lambda>"
+  if field(fnNode, "name") != nil {
+    closureDisplay = "<fn ${display}>"
+  }
+  return FnInfo(
+    cf,
+    minArity(fnNode),
+    maxArity(fnNode),
+    hasVariadicParam(fnNode),
+    signature,
+    display,
+    closureDisplay,
+  )
+}
+
+
+# `lox_alloc_closure` + env de células; os campos são os do header (nunca offset na mão).
+fn emitClosure(state: EmitState, fnNode: Any, info: FnInfo) -> CValue {
+  val captures = nodeList(fnNode, "captures")
+  var envText = "NULL"
+  if len(captures) > 0 {
+    val env = newTemp(state, cellType())
+    emitLine(state, "${env} = lox_alloc_env(INT64_C(${len(captures)}));")
+    var index = 0
+    for capture in captures {
+      val slot = slotOf(state, intField(field(capture, "decl")))
+      if not slot.cell {
+        internal(state.diagnostics, "captured variable is not boxed")
+      }
+      state.touchedSlots[intField(field(capture, "decl"))] = true
+      markUsed(state, slot)
+      emitLine(state, "((void **)${env})[${index}] = ${slot.name};")
+      index = index + 1
+    }
+    envText = env
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = (LoxClosure *)lox_alloc_closure();")
+  emitLine(state, "${closure}->fn = (void *)(&${info.cf.name});")
+  emitLine(state, "${closure}->env = ${envText};")
+  emitLine(state, "${closure}->display = ${cLiteral(info.closureDisplay)};")
+  emitLine(state, "${closure}->min_arity = INT64_C(${info.minArity});")
+  if info.variadic {
+    emitLine(state, "${closure}->max_arity = INT64_MAX;")
+  } else {
+    emitLine(state, "${closure}->max_arity = INT64_C(${info.maxArity});")
+  }
+  emitLine(state, "${closure}->signature = lox_fn_sig_cached(${cLiteral(info.signature)});")
+  return CValue(fnTypeOf(len(nodeList(fnNode, "params")), false), closure, false)
+}
+
+
+# Slot de uma função: um slot de topo pré-declarado é só preenchido; um local nasce
+# na declaração (célula quando algum aninhado captura o binding).
+fn functionSlot(
+  state: EmitState,
+  id: Int,
+  isGlobal: Bool,
+  cell: Bool,
+  arity: Int,
+  node: Any,
+) -> Slot {
+  if hasSlot(state, id) {
+    val existing = slotOf(state, id)
+    if existing.ty.kind != "fn" {
+      # Mesmo nome declarado como variável e como função: o backend Python recusa
+      # ("redefined as a non-function") e um slot `int64_t` com closure não compila.
+      refuse(state.diagnostics, node)
+    }
+    return existing
+  }
+  val slot = declareSlot(state, fnTypeOf(arity, false), id, true, isGlobal, cell)
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
+  return slot
+}
+
+
+# Assinatura C de uma chamada indireta: o cast vem do `FnTy` estático (decisão 7 do
+# ADR-0171), nunca de um nome de função.
+fn callTypeText(ret: CType, params: List[CType]) -> String {
+  var text = "${ret.cName} (*)(void *"
+  for param in params {
+    text = text + ", ${param.cName}"
+  }
+  return text + ")"
+}
+
+
+fn functionParamTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
+  return fnParamCTypes(state, tyNode, node)
+}
+
+
+# Tipos dos parâmetros de uma `TFunction` (cada `TParam.ty` é a anotação declarada). No
+# variádico o último parâmetro C é a `LoxList *` do resto, não o tipo do elemento.
+fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CType] {
+  val result: List[CType] = []
+  for param in nodeList(fnNode, "params") {
+    if boolField(field(param, "variadic")) {
+      result.push(listType())
+    } else {
+      val mapped = mapCType(state, field(param, "ty"))
+      if mapped == nil {
+        refuse(state.diagnostics, node)
+      }
+      result.push(mapped as CType)
+    }
+  }
+  return result
+}
+
+
+fn arityMessage(minimum: Int, maximum: Int, count: Int) -> String {
+  if minimum == maximum {
+    return "Expected ${minimum} arguments but got ${count}."
+  }
+  if count < minimum {
+    return "Expected at least ${minimum} arguments but got ${count}."
+  }
+  return "Expected ${minimum} to ${maximum} arguments but got ${count}."
+}
+
+
+fn setCallSite(state: EmitState, node: Any) -> Nil {
+  val site = parenSite(node)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var line = site.line
+  var column = site.column
+  if line < 1 {
+    line = 0
+    column = 0
+  } elif column < 1 {
+    column = 1
+  }
+  emitLine(state, "lox_call_file = ${cLiteral(file)};")
+  emitLine(state, "lox_call_line = ${line};")
+  emitLine(state, "lox_call_column = ${column};")
+}
+
+
+fn callArgumentsText(values: List[CValue]) -> String {
+  var text = ""
+  for value in values {
+    text = text + ", ${value.text}"
+  }
+  return text
+}
+
+
+# Monta a `LoxList` do parâmetro variádico a partir dos argumentos extras, coagindo cada
+# um ao tipo do elemento (o tree guarda os argumentos como estão e a unificação já é
+# estática; a coerção aqui é só de representação, como na chamada fixa).
+fn buildRestList(
+  state: EmitState,
+  values: List[CValue],
+  first: Int,
+  element: CType?,
+  node: Any,
+) -> CValue {
+  if element == nil {
+    internal(state.diagnostics, "variadic parameter without an element type")
+    return CValue(listType(), "NULL", false)
+  }
+  val list = newTemp(state, listType())
+  emitLine(state, "${list} = (LoxList *)lox_list_new();")
+  var index = first
+  while index < len(values) {
+    val coerced = coerce(values[index], element as CType, node, state)
+    val boxed = boxToTemp(coerced, state)
+    emitLine(state, "lox_list_push(${list}, (${boxed}).tag, (${boxed}).payload);")
+    index = index + 1
+  }
+  return CValue(listType(), list, false)
+}
+
+
+# O tree estende `arguments` com os elementos do spread e o parâmetro variádico recebe
+# uma `LoxList` **nova** (`LoxList(arguments[index:])`): mutar o resto dentro da função
+# não pode vazar para a lista do chamador. Copiar aqui preserva essa identidade.
+fn copySpreadList(state: EmitState, rest: CValue, node: Any) -> CValue {
+  val target = newTemp(state, listType())
+  emitLine(state, "${target} = (LoxList *)lox_list_new();")
+  val length = newTemp(state, intType())
+  emitLine(state, "${length} = lox_list_len(${rest.text});")
+  val index = newTemp(state, intType())
+  emitLine(state, "${index} = INT64_C(0);")
+  val loop = newLabel(state)
+  val body = newLabel(state)
+  val done = newLabel(state)
+  terminate(state.current, "goto ${loop};")
+  newBlock(state, loop)
+  terminate(state.current, "if (${index} < ${length}) goto ${body}; goto ${done};")
+  newBlock(state, body)
+  val item = newTemp(state, anyType())
+  emitLine(state, "${item} = lox_list_value_at((LoxList *)${rest.text}, ${index});")
+  emitLine(state, "lox_list_push(${target}, (${item}).tag, (${item}).payload);")
+  emitLine(state, "${index} = ${index} + INT64_C(1);")
+  terminate(state.current, "goto ${loop};")
+  newBlock(state, done)
+  return CValue(listType(), target, false)
+}
+

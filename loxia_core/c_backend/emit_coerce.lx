@@ -1,0 +1,526 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Representação, veracidade, coerções e literais do emissor C.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+import std.strings as strings
+from c_model import terminate
+from c_type import CType, anyType, instanceType, intType, nilType
+from c_writer import cLiteral
+from payload import Site, field, intField, kindOf, opSite, siteOf
+from emit_state import CValue, EmitState
+from emit_support import emitLine, newBlock, newLabel, newTemp, refuse, slotOf
+from emit_types import mapCType
+
+fn hasSlot(state: EmitState, id: Int) -> Bool {
+  return state.slots.has(id) or state.globals.has(id)
+}
+
+
+# --- representação, veracidade e coerções (S3/S4a) ----------------------------
+
+fn scalarTag(kind: String) -> String {
+  if kind == "float" {
+    return "LOX_TAG_FLOAT"
+  }
+  if kind == "bool" {
+    return "LOX_TAG_BOOL"
+  }
+  if kind == "string" {
+    return "LOX_TAG_STRING"
+  }
+  if kind == "bytes" {
+    return "LOX_TAG_BYTES"
+  }
+  if kind == "fn" {
+    return "LOX_TAG_FUNCTION"
+  }
+  if kind == "range" {
+    return "LOX_TAG_RANGE"
+  }
+  if kind == "list" {
+    return "LOX_TAG_LIST"
+  }
+  if kind == "map" {
+    return "LOX_TAG_MAP"
+  }
+  if kind == "tuple" {
+    return "LOX_TAG_TUPLE"
+  }
+  if kind == "class" {
+    return "LOX_TAG_CLASS"
+  }
+  if kind == "instance" or kind == "interface" {
+    return "LOX_TAG_INSTANCE"
+  }
+  if kind == "enum" {
+    return "LOX_TAG_ENUM"
+  }
+  return "LOX_TAG_INT"
+}
+
+
+fn isPointerKind(kind: String) -> Bool {
+  return kind == "string" or
+    kind == "bytes" or
+    kind == "fn" or
+    kind == "list" or
+    kind == "map" or
+    kind == "tuple" or
+    kind == "range" or
+    kind == "class" or
+    kind == "instance" or
+    kind == "interface" or
+    kind == "enum" or
+    kind == "enum_object"
+}
+
+
+# `nil` de uma função é a sentinela (ou NULL, num slot `fn?`): não é `== NULL`.
+fn functionMissingText(text: String) -> String {
+  return "(lox_function_is_nil(${text}) != 0)"
+}
+
+
+# Condição de "ausente" de um `T?`: NULL para ponteiro, `present` para struct.
+fn optionalMissing(value: CValue) -> String {
+  if value.ty.kind == "fn" {
+    return functionMissingText(value.text)
+  }
+  if isPointerKind(value.ty.kind) {
+    return "(${value.text}) == NULL"
+  }
+  return "(${value.text}).present == 0"
+}
+
+
+fn optionalPayload(value: CValue, target: CType) -> String {
+  if isPointerKind(value.ty.kind) {
+    return value.text
+  }
+  if target.kind == "bool" {
+    return "((${value.text}).value != 0)"
+  }
+  return "(${value.text}).value"
+}
+
+
+# A sentinela de função boxa como a tag nil (ADR-0147): um `Any` que a recebe não é
+# uma função "presente" com display nil.
+fn fnBoxText(text: String) -> String {
+  return "(lox_function_is_nil(${text}) ? (LoxValue){LOX_TAG_NIL, INT64_C(0)} : (LoxValue){LOX_TAG_FUNCTION, (int64_t)(intptr_t)(${text})})"
+}
+
+
+# `T`/`T?`/`nil` -> `LoxValue` (o box dinâmico do runtime). Sempre uma expressão.
+fn boxText(value: CValue) -> String {
+  val ty = value.ty
+  if ty.isAny {
+    return value.text
+  }
+  if ty.isNil {
+    return "(LoxValue){LOX_TAG_NIL, INT64_C(0)}"
+  }
+  if ty.optional {
+    if ty.kind == "fn" {
+      return fnBoxText(value.text)
+    }
+    if isPointerKind(ty.kind) {
+      return "(LoxValue){ ((${value.text}) == NULL ? LOX_TAG_NIL : ${scalarTag(ty.kind)}), (int64_t)(intptr_t)(${value.text}) }"
+    }
+    var payload = "(${value.text}).present != 0 ? (int64_t)((${value.text}).value) : INT64_C(0)"
+    if ty.kind == "float" {
+      payload = "(${value.text}).present != 0 ? lox_bits_from_double((${value.text}).value) : INT64_C(0)"
+    }
+    return "(LoxValue){ ((${value.text}).present != 0 ? ${scalarTag(ty.kind)} : LOX_TAG_NIL), ${payload} }"
+  }
+  if ty.kind == "float" {
+    return "(LoxValue){LOX_TAG_FLOAT, lox_bits_from_double(${value.text})}"
+  }
+  if ty.kind == "bool" {
+    return "(LoxValue){LOX_TAG_BOOL, (${value.text}) ? INT64_C(1) : INT64_C(0)}"
+  }
+  if ty.kind == "fn" {
+    return fnBoxText(value.text)
+  }
+  if isPointerKind(ty.kind) {
+    return "(LoxValue){${scalarTag(ty.kind)}, (int64_t)(intptr_t)(${value.text})}"
+  }
+  return "(LoxValue){LOX_TAG_INT, (int64_t)(${value.text})}"
+}
+
+
+fn someText(value: CValue, target: CType) -> String {
+  if isPointerKind(target.kind) {
+    return value.text
+  }
+  if target.kind == "float" {
+    return "(LoxOptFloat){1, (double)(${value.text})}"
+  }
+  if target.kind == "bool" {
+    return "(LoxOptBool){1, (${value.text}) ? 1 : 0}"
+  }
+  return "(LoxOptInt){1, (int64_t)(${value.text})}"
+}
+
+
+# Guarda o box numa variável: `lox_list_push`/`lox_map_set` recebem tag e payload
+# separados e repetir um literal composto avaliaria a expressão duas vezes.
+fn boxToTemp(value: CValue, state: EmitState) -> String {
+  val name = newTemp(state, anyType())
+  emitLine(state, "${name} = ${boxText(value)};")
+  return name
+}
+
+
+# `LoxValue` -> representação estática publicada pelo checker. O tag é confiado
+# (o checker garante o tipo); `nil` só aparece quando o alvo é opcional/`Any`.
+fn unboxText(box: String, target: CType) -> String {
+  if target.isAny {
+    return box
+  }
+  if target.isNil {
+    return "0"
+  }
+  if target.optional {
+    if isPointerKind(target.kind) {
+      return "((${box}).tag == LOX_TAG_NIL ? NULL : (${target.cName})(intptr_t)(${box}).payload)"
+    }
+    if target.kind == "float" {
+      return "(LoxOptFloat){ (${box}).tag != LOX_TAG_NIL, (${box}).tag == LOX_TAG_FLOAT ? lox_double_from_bits((${box}).payload) : (double)((${box}).payload) }"
+    }
+    if target.kind == "bool" {
+      return "(LoxOptBool){ (${box}).tag != LOX_TAG_NIL, (int32_t)((${box}).payload != 0) }"
+    }
+    return "(LoxOptInt){ (${box}).tag != LOX_TAG_NIL, (int64_t)((${box}).payload) }"
+  }
+  if isPointerKind(target.kind) {
+    return "(${target.cName})(intptr_t)((${box}).payload)"
+  }
+  if target.kind == "float" {
+    return "((${box}).tag == LOX_TAG_FLOAT ? lox_double_from_bits((${box}).payload) : (double)((${box}).payload))"
+  }
+  if target.kind == "bool" {
+    return "((${box}).payload != 0)"
+  }
+  return "(int64_t)((${box}).payload)"
+}
+
+
+fn unboxValue(boxed: CValue, target: CType, node: Any, state: EmitState) -> CValue {
+  if target.isAny {
+    return CValue(target, boxed.text, false)
+  }
+  if target.isNil {
+    # `nil` não tem representação: o box ainda precisa ser "usado" para as flags
+    # estritas não acusarem `set but not used` no temporário.
+    emitLine(state, "(void)(${boxed.text});")
+    return CValue(target, "0", false)
+  }
+  return CValue(target, unboxText(boxed.text, target), false)
+}
+
+
+fn repackOptional(value: CValue) -> String {
+  return "(LoxOptFloat){(${value.text}).present, (double)((${value.text}).value)}"
+}
+
+
+fn panicText(site: Site, code: String, message: String) -> String {
+  return "lox_panic(${site.line}, ${site.column}, ${cLiteral(code)}, ${cLiteral(message)});"
+}
+
+
+# Emite o panic e segue num bloco inalcançável (o `unreachable` do LLVM).
+fn poisonAt(state: EmitState, site: Site, code: String, message: String) -> Nil {
+  emitLine(state, panicText(site, code, message))
+  val label = newLabel(state)
+  terminate(state.current, "goto ${label};")
+  newBlock(state, label)
+}
+
+
+fn unwrapValue(
+  value: CValue,
+  target: CType,
+  site: Site,
+  code: String,
+  message: String,
+  state: EmitState,
+) -> CValue {
+  val ok = newLabel(state)
+  val missing = newLabel(state)
+  terminate(state.current, "if (${optionalMissing(value)}) goto ${missing}; goto ${ok};")
+  newBlock(state, missing)
+  emitLine(state, panicText(site, code, message))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  return CValue(target, optionalPayload(value, target), false, value.function)
+}
+
+
+fn truthy(value: CValue) -> String {
+  if value.ty.isNil {
+    return "0"
+  }
+  if value.ty.isAny {
+    return "((${value.text}).tag != LOX_TAG_NIL && !((${value.text}).tag == LOX_TAG_BOOL && (${value.text}).payload == 0))"
+  }
+  if value.ty.kind == "fn" {
+    # A sentinela de função não inicializada é nil, logo falsy (ADR-0046).
+    return "(lox_function_is_nil(${value.text}) == 0)"
+  }
+  if value.ty.optional {
+    if isPointerKind(value.ty.kind) {
+      return "(${value.text}) != NULL"
+    }
+    if value.ty.kind == "bool" {
+      return "((${value.text}).present != 0 && (${value.text}).value != 0)"
+    }
+    return "(${value.text}).present != 0"
+  }
+  if value.ty.cName == "bool" {
+    return value.text
+  }
+  # Só `nil` e `false` são falsos: um Int/Float/String/Bytes é sempre verdadeiro. O
+  # `(void)` usa o valor (sem ele, `-Wunused-but-set-variable` pega o temporário).
+  return "((void)(${value.text}), 1)"
+}
+
+
+# Condição de `if`/`while`/`and`/`or`: tira UM par de parênteses externos quando o valor
+# já é uma expressão parentética. Sem isso, `if ((a == b))` dispara
+# `-Wparentheses-equality` no clang (o gcc não avisa), e o C gerado não compila sob as
+# flags estritas.
+fn conditionExpression(text: String) -> String {
+  if len(text) >= 2 and
+    substr(text, 0, 1) == "(" and
+    substr(text, len(text) - 1, len(text)) == ")" {
+    return substr(text, 1, len(text) - 1)
+  }
+  return text
+}
+
+
+fn conditionText(value: CValue) -> String {
+  return conditionExpression(truthy(value))
+}
+
+
+# Conversão de representação para um alvo publicado pelo checker. `optional` é o único
+# caso que abre bloco (unwrap checado); o resto é expressão.
+fn coerce(
+  value: CValue,
+  target: CType,
+  node: Any,
+  state: EmitState,
+  variance: Bool = true,
+) -> CValue {
+  if value.uninitializedAny and not target.isAny and not target.optional {
+    # O tree deixa o `nil` de `var g: Int` fluir para argumento/retorno tipado; o
+    # binário não tem representação para isso (a posição é tipada). Recusa declarada,
+    # a mesma de `uninitialized_any` no lowering Python (#403/#413, #388).
+    refuse(state.diagnostics, node)
+    return value
+  }
+  if variance and
+    value.ty.kind == "fn" and
+    target.kind == "fn" and
+    value.ty.fnArity > 0 and
+    target.fnArity > 0 and
+    value.ty.fnArity != target.fnArity {
+    # `fn(Int, Int = 1)` convertido para `fn(Int)` num argumento/retorno apagaria o
+    # default: a chamada indireta chamaria a função C com um argumento a menos (UB). A
+    # conversão é legal para o checker, então é recusa declarada (E4001) — nunca ABI
+    # errada. A anotação de `var`/`val` não converte em runtime (L2), então ali o flag é
+    # falso e o valor guarda a assinatura real (os metadados preenchem o default).
+    refuse(state.diagnostics, node)
+    return value
+  }
+  if value.ty.sameAs(target) {
+    return value
+  }
+  if target.isNil {
+    if value.ty.isNil {
+      return value
+    }
+    if value.isVoid {
+      # Uma chamada que não devolve valor (`print`) é `Nil` na linguagem. O resultado
+      # descartado de um `match` cujo braço é `print(...)` coagia void→Nil e recusava um
+      # programa check-limpo (#456); a chamada já foi emitida como statement e não há
+      # valor para carregar.
+      return CValue(target, "0", false)
+    }
+    refuse(state.diagnostics, node)
+    return value
+  }
+  if target.isAny {
+    return CValue(target, boxText(value), false)
+  }
+  if value.ty.isAny {
+    # `Any` -> tipo estreito é `is`/`as` (S4), não coerção implícita.
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  # União de instâncias/interface é um ponteiro dinâmico (`instanceType("")`): o
+  # layout só volta a existir após a coerção para uma interface ou um `is`/`as`.
+  if target.kind == "instance" and
+    target.nominal == "" and
+    (value.ty.kind == "instance" or value.ty.kind == "interface") and
+    (target.optional or not value.ty.optional) {
+    return CValue(target, value.text, false, value.function)
+  }
+  # Interface é tipo apagado (ADR-0080/0146): o checker só permite instância de classe
+  # que implementa, então a conversão é o mesmo ponteiro, sem box/wrapper.
+  if target.kind == "interface" and not target.optional and value.ty.kind == "instance" {
+    return CValue(target, value.text, false, value.function)
+  }
+  if target.optional {
+    if value.ty.isNil {
+      return CValue(target, target.zero, false)
+    }
+    if value.ty.optional {
+      if value.ty.kind == target.kind {
+        return CValue(target, value.text, false, value.function)
+      }
+      if target.kind == "interface" and value.ty.kind == "instance" {
+        return CValue(target, value.text, false, value.function)
+      }
+      if value.ty.kind == "int" and target.kind == "float" {
+        return CValue(target, repackOptional(value), false)
+      }
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+    if value.ty.kind == target.kind {
+      return CValue(target, someText(value, target), false, value.function)
+    }
+    if target.kind == "interface" and value.ty.kind == "instance" {
+      return CValue(target, someText(value, target), false, value.function)
+    }
+    if value.ty.kind == "int" and target.kind == "float" {
+      return CValue(target, "(LoxOptFloat){1, (double)(${value.text})}", false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.optional {
+    if value.ty.kind == target.kind {
+      return unwrapValue(value, target, siteOf(node), "R1000", "Can't use nil value.", state)
+    }
+    if target.kind == "interface" and value.ty.kind == "instance" {
+      return unwrapValue(value, target, siteOf(node), "R1000", "Can't use nil value.", state)
+    }
+    if value.ty.kind == "int" and target.kind == "float" {
+      val unwrapped = unwrapValue(
+        value,
+        intType(),
+        siteOf(node),
+        "R1000",
+        "Can't use nil value.",
+        state,
+      )
+      return CValue(target, "(double)(${unwrapped.text})", false)
+    }
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.isNil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if value.ty.kind == "int" and target.kind == "float" {
+    return CValue(target, "(double)(${value.text})", false)
+  }
+  if value.ty.kind == target.kind {
+    return value
+  }
+  refuse(state.diagnostics, node)
+  return CValue(nilType(), "0", false)
+}
+
+
+fn isNumeric(ty: CType) -> Bool {
+  # Por `kind`, não por `cName`: `T?` numérico (`LoxOptInt`) também é numérico na
+  # promoção de igualdade/comparação depois do unwrap.
+  return ty.kind == "int" or ty.kind == "float"
+}
+
+
+fn toFloat(value: CValue) -> String {
+  if value.ty.cName == "int64_t" {
+    return "(double)(${value.text})"
+  }
+  return value.text
+}
+
+
+fn int64MinValue() -> Int {
+  return -9223372036854775807 - 1
+}
+
+
+fn intLiteral(value: Int) -> String {
+  if value == int64MinValue() {
+    return "INT64_MIN"
+  }
+  if value < 0 {
+    return "(-INT64_C(${0 - value}))"
+  }
+  return "INT64_C(${value})"
+}
+
+
+fn floatLiteral(value: Float) -> String {
+  val text = str(value)
+  if strings.contains(text, ".") or strings.contains(text, "e") or strings.contains(text, "E") {
+    return text
+  }
+  return text + ".0"
+}
+
+
+fn opLine(node: Any) -> Int {
+  return opSite(node).line
+}
+
+
+fn opColumn(node: Any) -> Int {
+  return opSite(node).column
+}
+
+
+# Tipo de armazenamento de um `TVarStmt` global. A anotação vence; sem ela, o
+# `storage_ty` do inicializador. `var x: T` sem inicializador vira `Any` com a flag
+# (#388), e `var b = a` copia a flag do slot de `a` (o `TVar` publicado não a carrega).
+# `var b = a` sem anotação copia o slot `Any` que pode estar nil: o `storage_ty` do
+# `TVar` publicado pelo checker é o tipo estático (`Int`), que não carrega a flag.
+fn copiesUninitialized(state: EmitState, decl: Any, initializer: Any) -> Bool {
+  if initializer == nil or field(decl, "ty") != nil or kindOf(initializer) != "TVar" {
+    return false
+  }
+  val source = field(field(initializer, "ref"), "decl")
+  if source == nil or not hasSlot(state, intField(source)) {
+    return false
+  }
+  return slotOf(state, intField(source)).uninitializedAny
+}
+
+
+fn varTarget(state: EmitState, decl: Any, initializer: Any) -> CType? {
+  var declared = mapCType(state, field(decl, "ty"))
+  if declared == nil and initializer != nil {
+    declared = mapCType(state, field(initializer, "storage_ty"))
+  }
+  if declared == nil {
+    return nil
+  }
+  var target = declared as CType
+  if initializer == nil and not (target.optional or target.isAny or target.kind == "fn") {
+    return anyType()
+  }
+  if copiesUninitialized(state, decl, initializer) {
+    return anyType()
+  }
+  return target
+}
+

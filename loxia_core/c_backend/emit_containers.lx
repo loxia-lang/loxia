@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Iteração e elementos de containers.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from c_model import terminate
+from c_type import CType, anyType, intType, plainType, stringType
+from payload import Site, field, kindOf, nodeList, opSite, textField
+from emit_state import CValue, EmitState, Slot
+from emit_support import emitLine, newBlock, newLabel, refuse
+from emit_types import mapCType
+from emit_coerce import panicText, unwrapValue
+
+
+# `for-in` com variável capturada: cada iteração precisa de uma célula nova, senão
+# todas as closures veriam o último valor (ADR-0046, `for_in_capture`).
+fn beginIteration(state: EmitState, slot: Slot) -> Nil {
+  if slot.cell {
+    emitLine(state, "${slot.name} = lox_alloc_cell();")
+  }
+}
+
+
+# Containers are always boxed in S4: the runtime `LoxList` owns `LoxValue`
+# elements, so the literal does not need the inferred element type (which the THIR
+# leaves `None` on nested literals) and nested lists work unchanged.
+fn iterationGuard(
+  pointer: String,
+  version: String,
+  getter: String,
+  message: String,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val bad = newLabel(state)
+  val ok = newLabel(state)
+  terminate(state.current, "if (${getter}(${pointer}) != ${version}) goto ${bad}; goto ${ok};")
+  newBlock(state, bad)
+  emitLine(state, panicText(site, "R1012", message))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+}
+
+
+# O `DeclId` do `for-in` não carrega o tipo do elemento no THIR; ele vem do tipo do
+# iterável (ou do primeiro elemento de um literal). O emissor não infere semântica:
+# só lê o que o checker publicou.
+fn forElementType(node: Any, state: EmitState) -> CType? {
+  val ty = field(node, "ty")
+  if ty != nil {
+    val kind = kindOf(ty)
+    if kind == "list" {
+      return mapCType(state, field(ty, "element"))
+    }
+    if kind == "map" {
+      return mapCType(state, field(ty, "key"))
+    }
+    if kind == "tuple" {
+      return anyType()
+    }
+    if kind == "prim" {
+      val name = textField(field(ty, "name"))
+      if name == "Range" {
+        return intType()
+      }
+      if name == "String" {
+        return stringType()
+      }
+      if name == "Bytes" {
+        return intType()
+      }
+    }
+  }
+  val kind = kindOf(node)
+  if kind == "TRange" {
+    return intType()
+  }
+  if kind == "TTuple" {
+    return anyType()
+  }
+  if kind == "TList" {
+    for item in nodeList(node, "items") {
+      val itemTy = field(item, "ty")
+      if itemTy != nil {
+        val mapped = mapCType(state, itemTy)
+        if mapped != nil {
+          return mapped as CType
+        }
+      }
+    }
+    return anyType()
+  }
+  if kind == "TMap" {
+    for entry in nodeList(node, "entries") {
+      val pair = entry as List[Any]
+      if len(pair) == 2 {
+        val keyTy = field(pair[0], "ty")
+        if keyTy != nil {
+          return mapCType(state, keyTy)
+        }
+      }
+    }
+    return anyType()
+  }
+  return nil
+}
+
+
+fn unwrapIfOptional(value: CValue, message: String, node: Any, state: EmitState) -> CValue {
+  if not value.ty.optional {
+    return value
+  }
+  val plain = plainType(value.ty.kind)
+  if plain == nil {
+    refuse(state.diagnostics, node)
+    return value
+  }
+  return unwrapValue(value, plain as CType, opSite(node), "R1006", message, state)
+}
+
+
+# Namespace nativo `Bytes` lido como valor (`Bytes.fromText`/`Bytes.empty`). O caminho é
+# estreito de propósito: `TGet` genérico e métodos de valor continuam S4/S5 (`E4001`).
+fn isBytesNamespace(callee: Any) -> Bool {
+  if kindOf(callee) != "TGet" {
+    return false
+  }
+  val receiver = field(callee, "receiver")
+  if kindOf(receiver) != "TVar" {
+    return false
+  }
+  val ref = field(receiver, "ref")
+  return textField(field(ref, "storage")) == "BUILTIN" and textField(field(ref, "name")) == "Bytes"
+}
+
+
+fn listHasString(items: List[String], value: String) -> Bool {
+  for item in items {
+    if item == value {
+      return true
+    }
+  }
+  return false
+}
+

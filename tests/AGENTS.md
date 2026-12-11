@@ -119,6 +119,10 @@ CI job. `classify()` captures the digest in the same emission the measurement al
 so the ledger does not re-emit the corpus. The digest manifest is
 `tests/c_backend/manifest.json` and the measured ledger entry is written by
 `make c-measure`, never by hand.
+`tests/test_c_backend_structure.py` guards the composition: the compiler is split by
+domain, the only import cycle is the declared `CYCLE` (functions, never types), the pure
+helpers form a DAG outside it, and `emit.lx`/each `emit_*` have a line budget. A new module
+goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update.
 
 **Local F4 loop (do not duplicate the corpus pass):** run `make c-check` (ledger schema +
 monotonicity + manifest, ~1 s, no compiler) on every PR, and `make c-harness` (gcc and

@@ -1,0 +1,432 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Orquestração do módulo: pré-declarações, entry e descoberta de instâncias.
+#
+# Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
+from abi import abiAsserts
+from c_model import CFunction, CModule, terminate, verify
+from c_type import CType, classObjectType, fnType, functionSlotType, intType
+from c_writer import cLiteral, escapeC, render
+from errors import Diagnostics
+from payload import boolField, field, intField, kindOf, nodeList, siteOf, textField
+from emit_state import ClassInfo, EmitState, EnumInfo, EnumVariantInfo, InterfaceInfo
+from emit_support import declOf, emitLine, internal, newBlock, newLabel, newTemp, refuse
+from emit_types import ensureGenericClassKey, mapCType, nextClassId, syntheticExceptionId, syntheticRuntimeErrorId
+from emit_coerce import copiesUninitialized, varTarget
+from emit import drainGenericClasses, emitStmt
+from emit_classes import buildClassLayout, classLayout
+from emit_exceptions import createSyntheticCtorFunction, declareSyntheticClassSlot, emitSyntheticExceptions, syntheticExceptionFields, syntheticStructText
+from emit_functions import containsHandling
+from emit_interfaces import emitInterfaceDefaults, predeclareInterfaceMethods
+from emit_statements import declareSlot
+
+
+# `var` de topo são pré-declarados antes dos defaults de interface: um default que lê
+# um global já encontra o slot (antes disso o emissor caía em `E4002` interno). O slot
+# nasce no zero e só é preenchido na ordem das statements; a primeira declaração o
+# consome como fresco (`pendingGlobals`), então a redeclaração continua normal.
+fn predeclareGlobals(state: EmitState, root: Map[String, Any]) -> Nil {
+  val seen: Map[Int, Bool] = {}
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TVarStmt" {
+      continue
+    }
+    val id = intField(field(statement, "decl"))
+    if seen.has(id) {
+      continue
+    }
+    seen[id] = true
+    val decl = declOf(state, id)
+    val initializer = field(statement, "initializer")
+    val target = varTarget(state, decl, initializer)
+    if target == nil {
+      # O caminho normal recusa no inicializador/anotação, com o site mais útil.
+      continue
+    }
+    val uninitialized = (target as CType).isAny and
+      (initializer == nil or copiesUninitialized(state, decl, initializer))
+    declareSlot(
+      state,
+      target as CType,
+      id,
+      boolField(field(statement, "mutable")),
+      true,
+      boolField(field(decl, "cell")),
+      uninitialized,
+    )
+    state.pendingGlobals[id] = true
+  }
+}
+
+
+fn emitModule(root: Map[String, Any], debug: Bool, diagnostics: Diagnostics) -> String {
+  val module = CModule(abiAsserts())
+  val decls: Map[Int, Any] = {}
+  for decl in nodeList(root, "decls") {
+    decls[intField(field(decl, "id"))] = decl
+  }
+  val main = CFunction("main", intType(), "int argc, char **argv")
+  module.functions.push(main)
+  val source = textField(field(root, "source_path"))
+  val state = EmitState(diagnostics, module, decls, debug, main, source)
+  # `try`/`raise` de topo também protegem o `main` C: um `longjmp` pode retornar ao
+  # `_setjmp` depois que um temporário local já foi escrito.
+  for statement in nodeList(root, "statements") {
+    if containsHandling(statement) {
+      state.volatileLocals = true
+    }
+  }
+  # `root.entry` é o `main -> Result` do arquivo de entrada; `nil` em módulo/REPL e em
+  # `main -> Nil`. A declaração é registrada antes das statements para a closure original
+  # ser guardada no ponto em que o `TFnDecl` executa.
+  val entry = field(root, "entry")
+  if entry != nil {
+    state.entryId = intField(entry)
+  }
+  # As funções de topo são pré-declaradas (o checker faz o mesmo): uma chamada direta
+  # anterior à declaração já conhece defaults/aridade, e um corpo pode referenciar outra
+  # função de topo declarada depois dele. O slot global nasce NULL (R1003 na leitura,
+  # como no tree) e só é preenchido quando a declaração executa.
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) == "TFnDecl" {
+      val fnNode = field(statement, "fn")
+      val id = intField(field(fnNode, "id"))
+      if len(nodeList(fnNode, "type_params")) > 0 {
+        # Genérica não existe em runtime: só a instanciação vira símbolo C.
+        state.topGenerics[id] = fnNode
+      } else {
+        state.functions[id] = fnNode
+        declareSlot(state, functionSlotType(len(nodeList(fnNode, "params"))), id, true, true, false)
+      }
+    }
+  }
+  # Classes de topo antes de qualquer corpo: ids/`C<id>` e o slot global da classe
+  # precisam existir quando uma função declarada antes da classe é emitida. Enums antes
+  # disso: o id/`E<id>` e os payloads são citados por assinaturas e corpos. Interfaces
+  # entram entre os dois: o `J<id>` é citado por `implements` e por `fn`/`is`/`as`; as
+  # assinaturas dos métodos esperam os ids das classes.
+  predeclareEnums(state, root)
+  predeclareInterfaces(state, root)
+  # `Exception`/`RuntimeError` antes das classes do usuário: uma subclasse precisa do
+  # layout da base para herdar o prefixo de campos e o descritor.
+  predeclareSyntheticExceptions(state)
+  predeclareClasses(state, root)
+  predeclareInterfaceMethods(state)
+  # `var` de topo antes dos defaults: um default que lê um global encontra o slot
+  # (era `E4002` interno); o valor só é gravado na ordem das statements.
+  predeclareGlobals(state, root)
+  emitLine(state, "lox_init(\"${escapeC(source)}\", argc, argv);")
+  # Descritores sintéticos logo depois do `lox_init` e antes dos defaults/statements:
+  # `Exception`/`RuntimeError` já estão registradas quando qualquer corpo constrói uma
+  # instância ou herda de `Exception` (a mesma ordem do lowering Python).
+  emitSyntheticExceptions(state)
+  # Defaults de interface antes das statements: uma classe declarada antes da interface
+  # já monta o itab com a closure default (a mesma ordem do lowering Python).
+  emitInterfaceDefaults(state)
+  # Instâncias de classe genérica descobertas em `TModule.instances`: layout + getter
+  # + métodos/ctor antes das statements (o getter é idempotente, então um site
+  # on-demand posterior reusa o mesmo descritor).
+  drainGenericClasses(state)
+  for statement in nodeList(root, "statements") {
+    if not state.current.terminated {
+      emitStmt(statement, state, true)
+    }
+  }
+  # `main -> Result` (ADR-0148) roda depois de **todas** as statements de topo, inclusive
+  # as declaradas depois dele.
+  if entry != nil and not state.current.terminated {
+    emitEntryPoint(intField(entry), state)
+  }
+  if not state.current.terminated {
+    terminate(state.current, "return 0;")
+  }
+  # Uma instância registrada por um tipo mapeado (campo/assinatura) e nunca construída
+  # ainda precisa das definições; o dreno final não emite statement nenhum no `main`.
+  drainGenericClasses(state)
+  # Locais nunca lidos: o preâmbulo usa o slot para o C compilar sob as flags estritas.
+  # Só slots locais (`localNames`), nunca os temporários: eles são sempre usados e um
+  # `(void)vN` só mudaria o digest.
+  for localName in state.localNames {
+    if not state.used.has(localName) {
+      main.uses.push(localName)
+    }
+  }
+  if not verify(module) {
+    internal(diagnostics, "the C model failed verification")
+  }
+  return render(module)
+}
+
+
+# Entry `main -> Result` (ADR-0148): a função é chamada pela closure **original** da
+# declaração — o `main` C é outro símbolo — com a assinatura tipada publicada pelo THIR
+# (`fn.ret_ty`), nunca uma re-inferência. Um `Result.Err` de topo que não é o retorno do
+# `main` não conta; só o valor devolvido decide. `Ok` cai no `return 0` do `main` C.
+fn emitEntryPoint(entry: Int, state: EmitState) -> Nil {
+  if not state.functions.has(entry) {
+    internal(state.diagnostics, "entry function was not declared")
+    return
+  }
+  if len(state.entryClosure) == 0 {
+    internal(state.diagnostics, "entry function was not emitted")
+    return
+  }
+  val fnNode = state.functions[entry]
+  val retTy = mapCType(state, field(fnNode, "ret_ty"))
+  if retTy == nil {
+    refuse(state.diagnostics, fnNode)
+    return
+  }
+  val ret = retTy as CType
+  val decl = declOf(state, entry)
+  val site = siteOf(decl)
+  var file = site.file
+  if len(file) == 0 {
+    file = state.sourcePath
+  }
+  var column = site.column
+  if column < 1 {
+    column = 1
+  }
+  # O call site da ativação do entry é o span da declaração, como em `_call_entry`
+  # do lowering congelado; `lox_stack_enter` do `main` grava esse par na trace.
+  emitLine(state, "lox_call_file = ${cLiteral(file)};")
+  emitLine(state, "lox_call_line = ${site.line};")
+  emitLine(state, "lox_call_column = ${column};")
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = ${state.entryClosure};")
+  val target = "${ret.cName} (*)(void *)"
+  val result = newTemp(state, ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((LoxClosure *)(${closure}))->fn)(((LoxClosure *)(${closure}))->env);",
+  )
+  val failed = newTemp(state, intType())
+  emitLine(
+    state,
+    "${failed} = lox_enum_variant_index((const void *)(${result}), ${cLiteral("Err")});",
+  )
+  val errorLabel = newLabel(state)
+  val okLabel = newLabel(state)
+  terminate(state.current, "if (${failed} != 0) goto ${errorLabel}; goto ${okLabel};")
+  newBlock(state, errorLabel)
+  emitLine(state, "lox_unhandled_result((const void *)(${result}));")
+  terminate(state.current, "return 70;")
+  newBlock(state, okLabel)
+  terminate(state.current, "return 0;")
+}
+
+
+# Pré-declaração: `Result` (id 0) e `BytesError` (id -1) são embutidos e sempre existem;
+# os enums de usuário entram em ordem de fonte com id 1... (identidade determinística).
+# O enum de usuário genérico também ganha id: o runtime apaga os argumentos de tipo, então
+# todas as instanciações compartilham a mesma identidade, como o `key` do tree.
+fn predeclareEnums(state: EmitState, root: Map[String, Any]) -> Nil {
+  val okPayload: List[Any] = [{ "k": "var", "name": "T", "id": -1, "bounds": [] }]
+  val errPayload: List[Any] = [{ "k": "var", "name": "E", "id": -2, "bounds": [] }]
+  val resultVariants: List[EnumVariantInfo] = [
+    EnumVariantInfo("Ok", okPayload),
+    EnumVariantInfo("Err", errPayload),
+  ]
+  val result = EnumInfo("Result", "Result", 0, ["T", "E"], resultVariants)
+  state.enums["Result"] = result
+  state.nominalIds["E:Result"] = 0
+  val stringTy: List[Any] = [{ "k": "prim", "name": "String" }]
+  val bytesErrorVariants: List[EnumVariantInfo] = [
+    EnumVariantInfo("InvalidHex", stringTy),
+    EnumVariantInfo("InvalidBase64", stringTy),
+    EnumVariantInfo("InvalidUtf8", stringTy),
+  ]
+  val bytesError = EnumInfo("BytesError", "BytesError", -1, [], bytesErrorVariants)
+  state.enums["BytesError"] = bytesError
+  state.nominalIds["E:BytesError"] = -1
+  var nextId = 1
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TEnumDecl" {
+      continue
+    }
+    val enumNode = field(statement, "enum")
+    val name = textField(field(enumNode, "name"))
+    val variants: List[EnumVariantInfo] = []
+    for variantNode in nodeList(enumNode, "variants") {
+      variants.push(
+        EnumVariantInfo(textField(field(variantNode, "name")), nodeList(variantNode, "payload")),
+      )
+    }
+    val typeParams: List[String] = []
+    for param in nodeList(enumNode, "type_params") {
+      typeParams.push(textField(param))
+    }
+    var display = textField(field(enumNode, "display_name"))
+    if len(display) == 0 {
+      display = name
+    }
+    state.enums[name] = EnumInfo(name, display, nextId, typeParams, variants)
+    state.nominalIds["E:${name}"] = nextId
+    nextId = nextId + 1
+  }
+}
+
+
+# Pré-declaração das interfaces (S5d): id 1-based na ordem de fonte (a mesma do lowering
+# Python), nome de display e `nominalIds["J:Nome"]` para o texto de `is`/`as`/`fn`. A
+# interface não tem valor em runtime: o tipo apagado é o ponteiro da instância. As
+# assinaturas só são montadas depois das classes (`predeclareInterfaceMethods`), porque o
+# `fn_ty`/`K<...>` cita os `C<id>` das classes, inclusive as declaradas depois.
+fn predeclareInterfaces(state: EmitState, root: Map[String, Any]) -> Nil {
+  var nextId = 1
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TInterfaceDecl" {
+      continue
+    }
+    val interfaceNode = field(statement, "interface")
+    val name = textField(field(interfaceNode, "name"))
+    if state.interfaces.has(name) {
+      internal(state.diagnostics, "interface '${name}' declared twice")
+    }
+    var display = textField(field(interfaceNode, "display_name"))
+    if len(display) == 0 {
+      display = name
+    }
+    val methodNodes: List[Any] = []
+    for methodNode in nodeList(interfaceNode, "methods") {
+      methodNodes.push(methodNode)
+    }
+    state.interfaces[name] = InterfaceInfo(
+      name,
+      display,
+      nextId,
+      intField(field(interfaceNode, "decl")),
+      methodNodes,
+      field(interfaceNode, "span"),
+    )
+    state.nominalIds["J:${name}"] = nextId
+    state.interfaceOrder.push(name)
+    nextId = nextId + 1
+  }
+}
+
+
+fn predeclareSyntheticExceptions(state: EmitState) -> Nil {
+  val fields = syntheticExceptionFields()
+  state.module.types.push(syntheticStructText(syntheticExceptionId(), fields))
+  state.module.types.push(syntheticStructText(syntheticRuntimeErrorId(), fields))
+  val exceptionSlot = declareSyntheticClassSlot(state, classObjectType("Exception"))
+  val exception = ClassInfo(
+    "Exception",
+    "Exception",
+    syntheticExceptionId(),
+    "LoxInst${syntheticExceptionId()}",
+    -1,
+    exceptionSlot,
+    nil,
+    fields,
+    [],
+    nil,
+    nil,
+    createSyntheticCtorFunction(state, "Exception", syntheticExceptionId()),
+    0,
+    nil,
+    false,
+    [],
+  )
+  state.classes["Exception"] = exception
+  state.nominalIds["C:Exception"] = syntheticExceptionId()
+  val runtimeErrorSlot = declareSyntheticClassSlot(state, classObjectType("RuntimeError"))
+  val runtimeError = ClassInfo(
+    "RuntimeError",
+    "RuntimeError",
+    syntheticRuntimeErrorId(),
+    "LoxInst${syntheticRuntimeErrorId()}",
+    -1,
+    runtimeErrorSlot,
+    exception,
+    fields,
+    [],
+    nil,
+    nil,
+    createSyntheticCtorFunction(state, "RuntimeError", syntheticRuntimeErrorId()),
+    0,
+    nil,
+    false,
+    [],
+  )
+  state.classes["RuntimeError"] = runtimeError
+  state.nominalIds["C:RuntimeError"] = syntheticRuntimeErrorId()
+}
+
+
+# Pré-declaração: ids e slots de **todas** as classes de topo primeiro (um método pode
+# citar uma classe declarada depois), depois o layout de cada uma em ordem de fonte —
+# a superclasse precisa já ter layout (mesma regra do lowering Python).
+fn predeclareClasses(state: EmitState, root: Map[String, Any]) -> Nil {
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TClassDecl" {
+      continue
+    }
+    val klass = field(statement, "klass")
+    val name = textField(field(klass, "name"))
+    val decl = intField(field(klass, "decl"))
+    if len(nodeList(klass, "type_params")) > 0 {
+      # Classe genérica não existe como valor em runtime: só as instâncias concretas
+      # ganham layout/descritor. O `DeclId` marca a recusa de "classe genérica como
+      # valor" (E4001) e nenhum slot global é criado para ela.
+      state.genericClassNodes[name] = klass
+      state.genericClassDecls[decl] = true
+      continue
+    }
+    if not state.globals.has(decl) {
+      declareSlot(state, classObjectType(name), decl, false, true, false)
+    }
+    val id = nextClassId(state)
+    state.nominalIds["C:${name}"] = id
+  }
+  for statement in nodeList(root, "statements") {
+    if kindOf(statement) != "TClassDecl" {
+      continue
+    }
+    val klass = field(statement, "klass")
+    val name = textField(field(klass, "name"))
+    if len(nodeList(klass, "type_params")) > 0 {
+      continue
+    }
+    if state.classes.has(name) {
+      internal(state.diagnostics, "class '${name}' declared twice")
+    }
+    var superLayout: Any = nil
+    if field(klass, "superclass") != nil {
+      val superName = textField(field(klass, "superclass"))
+      val found = classLayout(state, superName)
+      if found == nil {
+        val site: Map[String, Any] = { "span": field(klass, "superclass_span") }
+        refuse(state.diagnostics, site)
+      }
+      superLayout = found
+    }
+    val id = intField(state.nominalIds["C:${name}"])
+    val binding = state.globals[intField(field(klass, "decl"))]
+    val layout = buildClassLayout(state, klass, id, binding, superLayout, false)
+    state.classes[name] = layout
+    state.classByDecl[layout.decl] = layout
+  }
+  discoverGenericClasses(state, root)
+}
+
+
+# Descoberta das instâncias de classe genérica publicadas pelo checker (`TModule.instances`):
+# só as que nomeiam uma classe genérica e cujos argumentos são concretos entram; uma
+# instanciação com `T` (dentro de um corpo genérico) não é uma instância. A ordem do
+# `instances` é canônica (nome, display dos argumentos) — nunca hash.
+fn discoverGenericClasses(state: EmitState, root: Map[String, Any]) -> Nil {
+  for instance in nodeList(root, "instances") {
+    val name = textField(field(instance, "name"))
+    if not state.genericClassNodes.has(name) {
+      continue
+    }
+    val args = nodeList(instance, "type_args")
+    if len(args) == 0 {
+      continue
+    }
+    ensureGenericClassKey(state, name, args, nil)
+  }
+}
+
