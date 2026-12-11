@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -65,6 +65,8 @@ help:
 	@echo "make thir-parity               alias histórico de thir-eval"
 	@echo "make oracle                    confere o snapshot de AST/formatter/diagnósticos"
 	@echo "make oracle-update             regrava tests/oracle/frontend.json"
+	@echo "make check-snapshot            alias de `make oracle` (snapshot do --check)"
+	@echo "make check-snapshot-update     alias de `make oracle-update`"
 	@echo "make coverage                  mede cobertura Python (sem gate; não roda backend)"
 	@echo "make coverage-ratchet          mede e falha abaixo dos pisos por arquivo"
 	@echo "make coverage-update           sobe os pisos até a cobertura medida"
@@ -214,6 +216,12 @@ oracle:
 
 oracle-update:
 	uv run python tools/oracle_snapshot.py --update
+
+check-snapshot:
+	@$(MAKE) --no-print-directory oracle
+
+check-snapshot-update:
+	@$(MAKE) --no-print-directory oracle-update
 
 case:
 	uv run python -m tests.runner

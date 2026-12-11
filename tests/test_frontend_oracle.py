@@ -1,18 +1,20 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Congela o oráculo do front-end (ADR-0129).
+"""Congela o oráculo do front-end (ADR-0129) e do `--check` (issue #509).
 
-Três superfícies sobre o corpus (`std/`, `tests/cases/`, `examples/`):
+Quatro superfícies sobre o corpus (`std/`, `tests/cases/`, `examples/`):
 
 - AST JSON em arquivo único (hash canônico);
 - bytes do `format_source` (formatter Python é a referência);
-- diagnósticos estruturados dos casos de erro (fase/código/severidade/span).
+- diagnósticos estruturados dos casos de erro (fase/código/severidade/span/mensagem/notas);
+- diagnósticos da fase checker de todo o corpus, gerados por `--check` (sem executar).
 
-Atualizar o manifesto é uma decisão: `make oracle-update`. Um diff inesperado aqui é
-mudança de oráculo, não flake.
+Atualizar o manifesto é uma decisão: `make oracle-update` (ou `make check-snapshot-update`).
+Um diff inesperado aqui é mudança de oráculo, não flake.
 """
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 from contextlib import redirect_stderr
@@ -26,12 +28,32 @@ from loxia.formatter import format_source
 from tests.corpus_manifest import COMPILE_ERRORS
 from tools.oracle_snapshot import (
     MANIFEST,
+    _checker_diagnostics,
     _diagnostics,
     build_manifest,
     corpus_files,
     error_cases,
     load_manifest,
+    manifest_text,
 )
+from tools.oracle_snapshot import (
+    check as oracle_check,
+)
+
+ROOT = MANIFEST.parents[2]
+
+# Casos que o `--check` (fase checker) precisa continuar diagnosticando. A lista exata é
+# congelada pelo manifesto; o teste guarda uma âncora para o conjunto não esvaziar em
+# silêncio quando o contexto de módulo mudar.
+KNOWN_CHECKER_DIAGNOSTIC_FILES = (
+    "tests/cases/errors/any_call.lx",
+    "tests/cases/errors/arity.lx",
+    "tests/cases/errors/field_unknown.lx",
+    "tests/cases/errors/not_callable.lx",
+    "tests/cases/errors/type_mismatch_add.lx",
+    "tests/cases/errors/undefined_variable.lx",
+)
+MIN_CHECKER_DIAGNOSTIC_FILES = 60
 
 
 @pytest.fixture(scope="module")
@@ -82,6 +104,91 @@ def test_diagnostics_snapshot(manifest: dict[str, object]) -> None:
             assert item["phase"]
             assert item["severity"] == "error"
             assert item["span"] is not None
+            assert item["message"], f"{path}: diagnostic without message"
+            assert isinstance(item["notes"], list), f"{path}: notes is not a list"
+
+
+def test_checker_diagnostics_snapshot(manifest: dict[str, object]) -> None:
+    section = cast(dict[str, list[dict[str, object]]], _section(manifest, "checker_diagnostics"))
+    assert section, "checker diagnostics snapshot is empty"
+    corpus = {path.relative_to(ROOT).as_posix() for path in corpus_files()}
+    assert set(section) <= corpus
+
+    items_all = [item for items in section.values() for item in items]
+    assert any(item["notes"] for item in items_all), "checker snapshot has no notes at all"
+    for path, items in section.items():
+        assert items, f"{path}: empty checker diagnostic snapshot"
+        for item in items:
+            assert item["phase"] == "checker", path
+            assert item["code"], path
+            assert item["severity"] in {"error", "warning"}, path
+            assert item["span"] is not None, path
+            assert item["message"], f"{path}: diagnostic without message"
+            assert isinstance(item["notes"], list), f"{path}: notes is not a list"
+
+
+def test_checker_diagnostics_cover_known_corpus(manifest: dict[str, object]) -> None:
+    section = cast(dict[str, list[dict[str, object]]], _section(manifest, "checker_diagnostics"))
+    known = set(KNOWN_CHECKER_DIAGNOSTIC_FILES)
+
+    assert known <= set(section)
+    assert len(section) >= MIN_CHECKER_DIAGNOSTIC_FILES
+
+
+def test_std_is_checked_in_module_context(manifest: dict[str, object]) -> None:
+    """`std/bytes.lx` é módulo: não pode vazar `E3014`/`E3006` do contexto de entrada."""
+    section = cast(dict[str, list[dict[str, object]]], _section(manifest, "checker_diagnostics"))
+    codes = {cast(str, item["code"]) for item in section.get("std/bytes.lx", [])}
+    assert "E3014" not in codes
+    assert "E3006" not in codes
+
+    direct = _checker_diagnostics(ROOT / "std" / "bytes.lx")
+    assert not {cast(str, item["code"]) for item in direct} & {"E3014", "E3006"}
+
+
+def test_two_builds_are_identical(manifest: dict[str, object]) -> None:
+    rebuilt = build_manifest()
+
+    assert rebuilt == manifest
+    assert manifest_text(rebuilt) == manifest_text(manifest)
+
+
+def test_mutated_checker_diagnostic_fails_check(manifest: dict[str, object]) -> None:
+    mutated = copy.deepcopy(manifest)
+    section = cast(dict[str, list[dict[str, object]]], mutated["checker_diagnostics"])
+    first = section[KNOWN_CHECKER_DIAGNOSTIC_FILES[0]][0]
+    first["message"] = "mutated message"
+
+    problems = oracle_check(mutated)
+
+    assert problems
+    assert any("checker_diagnostics" in line for line in problems)
+
+
+def test_mutated_runtime_diagnostic_message_fails_check(manifest: dict[str, object]) -> None:
+    mutated = copy.deepcopy(manifest)
+    section = cast(dict[str, list[dict[str, object]]], mutated["diagnostics"])
+    path = sorted(section)[0]
+    section[path][0]["message"] = "mutated message"
+
+    problems = oracle_check(mutated)
+
+    assert problems
+    assert any("diagnostics" in line and "checker_diagnostics" not in line for line in problems)
+
+
+def test_checker_diagnostics_are_cwd_independent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = ROOT / "tests" / "cases" / "errors" / "any_call.lx"
+
+    items = _checker_diagnostics(path)
+
+    assert items
+    for item in items:
+        span = cast(dict[str, object], item["span"])
+        assert span["file"] == "tests/cases/errors/any_call.lx"
 
 
 def test_parse_error_set_is_declared(manifest: dict[str, object]) -> None:
