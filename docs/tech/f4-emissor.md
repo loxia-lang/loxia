@@ -150,10 +150,13 @@ to compile.
   `Float.parse`, `math.*`. `math.min`/`max`/`clamp` keep `Int` exact when every argument
   is `Int` (no `double` round-trip, which loses precision above 2^53). `TGet` as a value
   is a bound method on a class instance (S5a) and a bound native closure for **Bytes**
-  methods (S7c, `bytes_method_value`); a native module as a value is the stable module
+  methods (S7c, `bytes_method_value`) and **List/Map** methods (#498,
+  `container_method_values`); a native module as a value is the stable module
   name with the fixed display `<native module NAME>` (S7c, `native_module_value`).
-  List/Map method values and native-module members as values are declared `E4001`; host
-  namespaces (`io`, `fs`, `term`) are S7.
+  The List/Map thunk boxes each parameter with the `TGet.ty` element type and unboxes
+  the returned `LoxValue` with the same published type (I4), and `pop`/`remove` anchor
+  their panic at the method token (the binding site, as the tree does); native-module
+  members as values remain declared `E4001`; host namespaces (`io`, `fs`, `term`) are S7.
 - **Callable fields:** `TCall(TGet(this, campo))` with a `fn`-typed field reads the field
   once (bitmap/`R1004` at the name) and calls the stored closure through the `TGet.ty`
   signature published by the checker, with the call paren site — no dynamic dispatch and
@@ -470,7 +473,7 @@ to compile.
 - **Out:** inheritance from a local class or from a generic class (S5e), local generic
   classes and a generic class as a value (S5e);
   dynamic arithmetic on `Any`
-  (`lox_any_*`), List/Map method values, defaults in non-`init` methods;
+  (`lox_any_*`), defaults in non-`init` methods;
   generic functions that capture, generic lambdas used as values, and generic calls
   whose type argument is still a type variable; `for-in` over a user iterable (`iter()`/
   `next()` — the declared `for-in` subset is Range/List/Map/Tuple/String/Bytes);
@@ -539,7 +542,6 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
 | `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
 | `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
-| `val f = xs.push` / `val f = m.get` (no corpus case) | List/Map method value: the indirect call needs the element coercion published by the checker; declared `E4001` (owner [#498](https://github.com/loxia-lang/loxia/issues/498)) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
 | `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
 
@@ -549,7 +551,9 @@ the declaration); the Python lowering refuses it too, so it stays a declared gap
 
 S7c closes `bytes_method_value.lx`, `native_module_value.lx` and `std_collections.lx` in
 the C emitter (the harness counts them as emitted and identical to the tree), and adds the
-focused `callable_field.lx` to `LEVELS`. S7b closes the host/std cases: `kernel_io.lx`, `native_edges.lx`, `std_hash*`,
+focused `callable_field.lx` to `LEVELS`. #498 closes `container_method_values.lx`: the
+List/Map method value emits a bound native thunk with the element coercion from the
+`TGet.ty`, and the case stays `PENDING` only for the frozen Python `run`. S7b closes the host/std cases: `kernel_io.lx`, `native_edges.lx`, `std_hash*`,
 `std_framing.lx`, `digest_local_shadow.lx`, `property_failure_trace.lx`, `std_test*`,
 the `std_property`/`std_contracts*` wrappers and `std_test_any.lx` are identical in the
 three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`/
@@ -557,10 +561,11 @@ three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`
 `t4`: `basic.lx`, `errors.lx` and `limits.lx` are identical in the three channels and the
 harness builds them with `regex.c` plus the Rust archive, never for a program that does not
 use the namespace.
-`bytes_method_value.lx` and `native_module_value.lx` stay in the corpus `PENDING` only
-because `run` still compiles with the frozen Python backend, which refuses a native module
-value and a value-method closure; promotion to `LEVELS` follows the G3 switch, not this
-slice (the harness already polices their three channels). `std_property`/
+`bytes_method_value.lx`, `native_module_value.lx` and `container_method_values.lx` stay
+in the corpus `PENDING` only because `run` still compiles with the frozen Python backend,
+which refuses a native module value and a value-method closure (and refuses a List/Map
+method value with the same `E4001`); promotion to `LEVELS` follows the G3 switch, not this slice (the
+harness already polices their three channels). `std_property`/
 `std_contracts*` are no longer blocked: S7a merged (`substr`/`join`/`fromCodePoint`) and
 S7b removes the host/std refusal, so the harness records them as emitted and identical.
 

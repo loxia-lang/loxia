@@ -961,6 +961,35 @@ exatamente o que esta decisão preserva.
      clang; as três unidades de regex são as únicas condicionais e o resto das unidades
      base continua sempre presente.
 
+- **2026-12-11 — S7 follow-ups (#498/#499/#500).** Três lacunas declaradas no converge da
+  S7b/S7c fecham juntas, sem sintaxe nova, THIR v2 ou ABI nova. Decisões:
+  1. **Method value de List/Map (#498) usa o mesmo bound nativo de `Bytes`.** O emissor
+     materializa um thunk por `(tipo, método)` e por site quando o panic depende do
+     binding (como `slice`), com `env = {NULL, receptor}` numa célula varrida pelo GC. A
+     assinatura vem do `TGet.ty` publicado pelo checker (I4): o parâmetro é boxado com
+     `boxToTemp` e o `LoxValue` de retorno é desboxado com `unboxValue`, cobrindo `V?`,
+     `Float` e `Any`; um retorno `Nil` vira `void`, a mesma convenção do ABI de funções.
+     `pop`/`remove` ancoram o panic no token do método (o site do binding), como o tree.
+     Ficam fora: `val f = Bytes.fromText` (membro de módulo nativo como valor, `E4001`) e
+     a chamada de um method value com aridade diferente da publicada (o thunk não tem
+     defaults; `E4001`, como em `Bytes`). O caso `container_method_values.lx` entra no
+     corpus `PENDING` só por causa do `run` Python congelado, que recusa o method value
+     com `E4001` (a lacuna deixa de ser um panic `R1014` em runtime), e é pinado no
+     harness C.
+  2. **`os.exit` desenrola os `finally` (#499).** `lox_os_exit` lança um sinal reservado e
+     não capturável (`E_EXIT`) pelo mesmo `longjmp` das exceções; o desenrolar existente
+     executa os `finally` de todos os frames, `return`/`raise` neles vencem o exit e o
+     topo faz `fflush` + `exit(código)`. O código pendente vive num global do runtime (o
+     `LoxException` não muda) e o avaliador THIR levanta `ExitSignal`, chamando o
+     `os.exit` do host só no entry. `except Exception` não captura o exit.
+  3. **UTF-8 estrito nas leituras de stdin (#500).** `io.readLine`/`io.readAll` ganham
+     `site: true` na tabela única (o `kernel_gen.h` é regenerado), validam com
+     `utf8_valid` e fazem `lox_panic` `R1000` no parêntese com a mensagem do tree. O `.c`
+     emitido dos casos que incluem `std/io.lx` muda; o digest é remedido na fatia.
+  4. **Medição.** A passada `SLICE=S7-followups` (código no commit final) registra os
+     novos totais no ledger; o manifesto cobre todo caso emitido, incluindo o novo
+     `container_method_values.lx` `PENDING`.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

@@ -14,6 +14,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Method values de `List`/`Map` no compilador C** ([#498](https://github.com/loxia-lang/loxia/issues/498)):
+  `val f = xs.push`/`xs.pop` e `m.get`/`has`/`remove`/`keys`/`values` deixam de ser
+  `E4001`: o emissor materializa o bound native no mesmo padrão de `Bytes` (env com o
+  receptor + thunk), boxando os parâmetros e desboxando o retorno com a coerção de
+  elemento publicada no `TGet.ty` (I4); `pop`/`remove` ancoram o panic no token do
+  binding, como o tree. O caso `container_method_values` entra no corpus em `PENDING`
+  (o `run` ainda usa o lowering Python congelado) e o C o verifica nos três canais.
 - **`io.readLine`/`io.readAll` validam UTF-8 estrito nos três motores** ([#500](https://github.com/loxia-lang/loxia/issues/500)):
   o runtime C agora faz `R1000` no parêntese com a mensagem do tree em vez de devolver
   os bytes inválidos; `site: true` na tabela move o `.c` emitido dos casos com

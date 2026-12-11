@@ -537,10 +537,9 @@ fn emitInstanceGetPlain(node: Any, receiver: CValue, state: EmitState) -> CValue
     return emitValueMethod(node, receiver, state)
   }
   if receiver.ty.kind == "list" or receiver.ty.kind == "map" {
-    # Method value de List/Map é lacuna declarada (E4001): a chamada indireta exige a
-    # coerção do elemento publicado pelo checker e o corpus não a pede ainda.
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+    # Method value de List/Map (#498): thunk com a coerção do elemento publicada
+    # no `TGet.ty`.
+    return emitValueMethod(node, receiver, state)
   }
   if receiver.ty.kind == "native_module" {
     # Membro de módulo nativo como valor (`val f = Bytes.fromText`): fora do escopo do

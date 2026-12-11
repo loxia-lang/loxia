@@ -3,12 +3,12 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 from c_model import CFunction, terminate
-from c_type import CType, cellType, fnType, fnTypeOf, nilType
+from c_type import CType, anyType, cellType, fnType, fnTypeOf, nilType, voidType
 from c_writer import cLiteral
 from payload import Site, boolField, field, nameSite, nodeList, parenSite, textField
 from emit_state import CValue, EmitState
 from emit_support import emitLine, newBlock, newLabel, newTemp, refuse
-from emit_coerce import optionalMissing, poisonAt
+from emit_coerce import boxToTemp, optionalMissing, poisonAt, unboxValue
 from emit_ops import optionalPlainValue
 from emit_types import mapCType
 
@@ -105,15 +105,105 @@ fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
   refuse(state.diagnostics, node)
 }
 
-# --- method value de valor nativo (S7c) ---------------------------------------
+# --- method value de valor nativo (S7c + follow-up #498) ----------------------------------
 #
 # `val hex = data.toHex; print(hex())` materializa o mesmo bound method do ADR-0048:
 # `env = {NULL, receptor}` (uma célula varrida pelo GC, então o receptor continua
 # alcançável) + um thunk com a assinatura publicada pelo checker. O display é o
 # `<native fn>` do tree e `signature` fica NULL, o que reproduz o `is fn(...)` falso
-# do tree; a igualdade é a identidade da closure. `List`/`Map` continuam lacuna
-# declarada (E4001) — a chamada pelo thunk exige a coerção do elemento publicado, e
-# nada de C aproximado entra sem o caso do corpus.
+# do tree; a igualdade é a identidade da closure. `List`/`Map` (#498) usam a
+# coerção do elemento publicada no `TGet.ty`: o parâmetro é boxado com `boxToTemp` e
+# o `LoxValue` de retorno é desboxado com `unboxValue`, sem tipo re-inferido (I4).
+
+# Assinatura do method value de container: o `TGet.ty` publicado pelo checker é a
+# única fonte (I4). Fora destes (tipo, método, params, retorno) a resposta é `E4001`,
+# nunca um thunk com ABI errada.
+fn containerValueMethodSupported(
+  kind: String,
+  method: String,
+  params: List[CType],
+  ret: CType,
+) -> Bool {
+  if kind == "list" {
+    if method == "push" {
+      return len(params) == 1 and ret.isVoid
+    }
+    if method == "pop" {
+      return len(params) == 0 and not ret.isVoid
+    }
+    return false
+  }
+  if kind == "map" {
+    if method == "get" or method == "remove" or method == "has" {
+      return len(params) == 1 and not ret.isVoid
+    }
+    if method == "keys" or method == "values" {
+      return len(params) == 0 and not ret.isVoid
+    }
+  }
+  return false
+}
+
+# Corpo do thunk de List/Map: o receptor vem do `env` e os parâmetros `p0..` já são
+# tipados. `pop`/`get`/`remove` recebem o site do binding (o tree ancora o panic no
+# token do método, não no parêntese da chamada indireta).
+fn emitContainerMethodBody(
+  state: EmitState,
+  kind: String,
+  method: String,
+  params: List[CType],
+  ret: CType,
+  site: Site,
+) -> Nil {
+  val receiver = "((void **)(env))[1]"
+  if kind == "list" {
+    if method == "push" {
+      val boxed = boxToTemp(CValue(params[0], "p0", false), state)
+      emitLine(state, "lox_list_push(${receiver}, ${boxed}.tag, ${boxed}.payload);")
+      terminate(state.current, "return;")
+      return
+    }
+    if method == "pop" {
+      val boxed = newTemp(state, anyType())
+      emitLine(state, "${boxed} = lox_list_pop(${receiver}, ${site.line}, ${site.column});")
+      val value = unboxValue(CValue(anyType(), boxed, false), ret, nil, state)
+      terminate(state.current, "return ${value.text};")
+      return
+    }
+  }
+  if kind == "map" {
+    if method == "keys" or method == "values" {
+      var function = "lox_map_keys"
+      if method == "values" {
+        function = "lox_map_values"
+      }
+      terminate(state.current, "return (${ret.cName})${function}(${receiver});")
+      return
+    }
+    val key = boxToTemp(CValue(params[0], "p0", false), state)
+    if method == "has" {
+      val has = newTemp(state, ret)
+      emitLine(
+        state,
+        "${has} = lox_map_has(${receiver}, ${key}.tag, ${key}.payload, ${site.line}, ${site.column}) != 0;",
+      )
+      terminate(state.current, "return ${has};")
+      return
+    }
+    var function = "lox_map_get"
+    if method == "remove" {
+      function = "lox_map_remove"
+    }
+    val boxed = newTemp(state, anyType())
+    emitLine(
+      state,
+      "${boxed} = ${function}(${receiver}, ${key}.tag, ${key}.payload, ${site.line}, ${site.column});",
+    )
+    val value = unboxValue(CValue(anyType(), boxed, false), ret, nil, state)
+    terminate(state.current, "return ${value.text};")
+    return
+  }
+}
 
 # Expressão C do corpo do thunk, ou a string vazia quando a assinatura publicada não
 # casa com a chamada de runtime (recusa declarada, nunca ABI errada).
@@ -178,11 +268,12 @@ fn valueMethodThunk(
   ret: CType,
   call: String,
   site: Site,
+  container: Bool,
 ) -> CFunction {
-  # `slice` ancora o panic no site do binding, então cada site tem o seu thunk; os
-  # demais métodos têm um thunk só por tipo/método.
+  # `slice` e os métodos de container que levam site ancoram o panic no binding; cada
+  # site tem o seu thunk. Os demais métodos têm um thunk só por tipo/método.
   var suffix = ""
-  if method == "slice" {
+  if method == "slice" or container {
     suffix = "_${site.line}_${site.column}"
   }
   val key = "${kind}.${method}${suffix}"
@@ -214,7 +305,9 @@ fn valueMethodThunk(
   state.returnLabel = ""
   state.returnSlot = ""
   state.returnType = ret
-  if ret.isVoid {
+  if container {
+    emitContainerMethodBody(state, kind, method, params, ret, site)
+  } elif ret.isVoid {
     emitLine(state, "${call};")
     terminate(state.current, "return;")
   } else {
@@ -279,13 +372,27 @@ fn emitValueMethod(node: Any, receiver: CValue, state: EmitState) -> CValue {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
-  val ret = retMapped as CType
-  val site = nameSite(node)
-  val call = valueMethodCall(receiver.ty.kind, method, "((void **)(env))[1]", params, ret, site)
-  if len(call) == 0 {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
+  # `Nil` é `void` no ABI das funções (mesma regra de `emitFunctionValue`), para o
+  # thunk e a chamada indireta concordarem no retorno.
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
   }
-  val thunk = valueMethodThunk(state, receiver.ty.kind, method, params, ret, call, site)
+  val site = nameSite(node)
+  val container = receiver.ty.kind == "list" or receiver.ty.kind == "map"
+  var call = ""
+  if container {
+    if not containerValueMethodSupported(receiver.ty.kind, method, params, ret) {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+  } else {
+    call = valueMethodCall(receiver.ty.kind, method, "((void **)(env))[1]", params, ret, site)
+    if len(call) == 0 {
+      refuse(state.diagnostics, node)
+      return CValue(nilType(), "0", false)
+    }
+  }
+  val thunk = valueMethodThunk(state, receiver.ty.kind, method, params, ret, call, site, container)
   return bindNativeMethod(state, receiver, params, thunk)
 }

@@ -208,6 +208,12 @@ class InstanceLowering(LoweringBase):
         )
         if obj.ty is ValueType.BYTES:
             return cast("Value", self._bytes_method_value(expr))
+        if obj.ty is ValueType.LIST or obj.ty is ValueType.MAP:
+            # Method value de container: o lowering congelado não materializa a
+            # coerção do elemento. Recusa declarada `E4001` em vez do panic R1014
+            # do `_get_instance` (o C emite desde a #498; o `run` ainda usa este
+            # backend até o G3).
+            raise _unsupported("List/Map method value", self._line(expr.name_span))
         if expr.optional:
             if obj.ty is ValueType.NIL:
                 return self._zero_desc(self._expr_type_desc(expr, self._line(expr.name_span)))

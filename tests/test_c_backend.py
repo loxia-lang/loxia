@@ -537,19 +537,82 @@ def test_emit_c_method_value_de_bytes_emite(tmp_path: Path, toolchain: None) -> 
 
 
 @pytest.mark.backend
-def test_emit_c_method_value_de_container_continua_recusado(
-    tmp_path: Path, toolchain: None
-) -> None:
-    """Method value de List/Map é lacuna declarada: `E4001` com o site."""
+def test_emit_c_method_value_de_container_bate_com_o_tree(tmp_path: Path, toolchain: None) -> None:
+    """#498: method value de List/Map emite o thunk com a coerção do `TGet.ty`."""
+    from tests.c_backend_harness import Toolchain
+
     program = tmp_path / "prog.lx"
-    program.write_text("val xs = [1]\nval f = xs.push\n", encoding="utf-8")
+    program.write_text(
+        "val xs = [1, 2]\n"
+        "val push = xs.push\n"
+        "push(3)\n"
+        "print(xs)\n"
+        "val pop = xs.pop\n"
+        "print(pop())\n"
+        'val m = {"a": 1}\n'
+        "val get = m.get\n"
+        'print(get("a"))\n'
+        "val keys = m.keys\n"
+        "print(keys())\n",
+        encoding="utf-8",
+    )
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+    assert "th_vm_list_push" in built.stdout
+    assert "th_vm_map_get" in built.stdout
 
-    result = _cli("build", "--emit=c", str(program))
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
 
-    assert result.returncode == 65
-    assert result.stdout == ""
-    assert "error[E4001]: not supported by the backend yet." in result.stderr
-    assert "prog.lx:2:9:" in result.stderr
+
+@pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "site", "message"),
+    [
+        (
+            "val xs: List[Int] = []\nval g = xs.pop\ng()\n",
+            "prog.lx:2:12:",
+            "Can't pop from an empty list.",
+        ),
+        (
+            'val m: Map[String, Int] = {"a": 1}\nval g = m.remove\ng("z")\n',
+            "prog.lx:2:11:",
+            "Key not found in map.",
+        ),
+    ],
+)
+def test_emit_c_method_value_de_container_ancora_panic_no_binding(
+    tmp_path: Path, toolchain: None, source: str, site: str, message: str
+) -> None:
+    """`pop`/`remove` pelo valor: o panic aponta o token do binding, como o tree."""
+    from tests.c_backend_harness import Toolchain
+
+    program = tmp_path / "prog.lx"
+    program.write_text(source, encoding="utf-8")
+    built = _cli("build", "--emit=c", str(program))
+    assert built.returncode == 0, built.stderr
+
+    tree = run_cli("--engine=tree", str(program))
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    engine = Toolchain(artifacts)
+    got = engine.run(engine.build(built.stdout, "-O0"))
+    assert (got.stdout, got.stderr, got.returncode) == (
+        tree.stdout,
+        tree.stderr,
+        tree.returncode,
+    )
+    assert got.returncode == 70
+    assert site in got.stderr
+    assert message in got.stderr
 
 
 @pytest.mark.backend

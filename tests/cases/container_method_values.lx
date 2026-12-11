@@ -1,0 +1,42 @@
+# `List`/`Map` method values: bound native closures with the element coercion
+# published by the checker (`push`/`pop`, `get`/`has`/`keys`/`values`/`remove`).
+# expect: [1, 2, 3]
+# expect: 3
+# expect: [1, 2]
+# expect: 1
+# expect: 0
+# expect: true
+# expect: false
+# expect: ["a", "b"]
+# expect: [1, 2]
+# expect: 1
+# expect: {"b": 2}
+# expect: <native fn>
+# expect: true
+# expect: false
+val xs = [1, 2]
+val push = xs.push
+push(3)
+print(xs)
+val pop = xs.pop
+print(pop())
+print(xs)
+
+val m = { "a": 1, "b": 2 }
+val get = m.get
+print(get("a"))
+print(get("missing") ?? 0)
+val has = m.has
+print(has("a"))
+print(has("z"))
+val keys = m.keys
+print(keys())
+val values = m.values
+print(values())
+val remove = m.remove
+print(remove("a"))
+print(m)
+
+print(push)
+print(push == push)
+print(xs.push == xs.push)
