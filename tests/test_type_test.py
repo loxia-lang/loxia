@@ -20,13 +20,18 @@ from loxia_core.frontend.ty import (
     NIL,
     RANGE,
     STRING,
+    ClassObjectTy,
     ClassTy,
     EnumTy,
     FnTy,
+    GenericFnTy,
     InterfaceTy,
     ListTy,
     MapTy,
+    NativeFnTy,
+    NativeModuleTy,
     TupleTy,
+    TyVar,
     UnionTy,
 )
 
@@ -45,6 +50,7 @@ def test_rep_code_covers_scalars_pointers_and_unions() -> None:
         MapTy(STRING, INT),
         TupleTy((INT,)),
         ClassTy("C"),
+        ClassObjectTy("C"),
         InterfaceTy("I"),
         EnumTy("E"),
         FnTy((INT,), INT, 1),
@@ -63,7 +69,23 @@ def test_same_rep_compares_scalars_optionals_and_pointers() -> None:
     assert same_rep(UnionTy((INT, NIL)), UnionTy((INT, NIL)))
     assert not same_rep(UnionTy((INT, NIL)), UnionTy((FLOAT, NIL)))
     assert same_rep(UnionTy((STRING, NIL)), UnionTy((ListTy(INT), NIL)))
+    assert same_rep(ClassObjectTy("C"), ClassTy("C"))
+    assert not same_rep(ClassObjectTy("C"), ANY)
     assert not same_rep(ANY, INT)
+
+
+def test_compile_time_only_types_have_no_runtime_rep() -> None:
+    """`NativeFnTy`/`NativeModuleTy`/`GenericFnTy` never reach runtime.
+
+    They are not runtime values, so they get no pointer code of their own; they stay
+    at the `Any` fallback (0). `ClassObjectTy`, by contrast, is a class *value* and is
+    pointer code 5.
+    """
+    variable = TyVar("T", 1)
+    generic = GenericFnTy("id", (variable,), FnTy((variable,), variable, 1))
+    assert _rep_code(NativeFnTy("len")) == 0
+    assert _rep_code(NativeModuleTy("math")) == 0
+    assert _rep_code(generic) == 0
 
 
 def test_same_rep_function_signatures_are_abi_compatible() -> None:

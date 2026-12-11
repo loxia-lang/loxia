@@ -31,6 +31,7 @@ from loxia_core.frontend.ty import (
     NIL,
     RANGE,
     STRING,
+    ClassObjectTy,
     ClassTy,
     EnumTy,
     FnTy,
@@ -188,8 +189,8 @@ def test_class_superclass_variable_is_the_only_exemption() -> None:
 
 # Códigos de representação de máquina (ADR-0147), o agrupamento que o backend usa em
 # `lower_model.ValueType`/`_llvm_type`: escalares têm código próprio; nil é 4; todo
-# tipo de ponteiro (String/Bytes/Range/List/Map/Tuple/classe/interface/enum/fn) é 5;
-# `T?` escalar soma 100; união sem forma de máquina única e `Any` são 0.
+# tipo de ponteiro (String/Bytes/Range/List/Map/Tuple/classe/objeto-classe/interface/
+# enum/fn) é 5; `T?` escalar soma 100; união sem forma de máquina única e `Any` são 0.
 REP_CASES: tuple[tuple[Ty, int, str], ...] = (
     (INT, 1, "int"),
     (FLOAT, 2, "float"),
@@ -202,6 +203,7 @@ REP_CASES: tuple[tuple[Ty, int, str], ...] = (
     (MapTy(STRING, INT), 5, "map"),
     (TupleTy((INT, STRING)), 5, "tuple"),
     (ClassTy("C"), 5, "class"),
+    (ClassObjectTy("C"), 5, "class-object"),
     (InterfaceTy("I"), 5, "interface"),
     (EnumTy("E"), 5, "enum"),
     (FnTy((INT,), INT, 1), 5, "fn"),
