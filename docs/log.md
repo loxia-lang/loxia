@@ -3186,3 +3186,66 @@ Intervalo: `4da84f4..HEAD` (código em `ba7be3d`, medição no commit de código
   não muda (host/std é ambient).
 
 <!-- triaged: 4da84f4 -->
+
+## 2026-12-11 — F4 S7d: regex no emissor C (#492)
+
+Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código).
+
+- `docs/tech/f4-emissor.md` — **updated**: linha de host/std com `regex_engine.*`,
+  detecção pelo uso nomeado do THIR, unidades de runtime (chave/diretório e link
+  condicional do `regex.c` + archive Rust), remoção da linha de bloqueio de
+  `regex_engine.*`, fechamento dos três `std_regex/*` e comando de link manual; medição
+  428/442 = 315 emitidos + 113 de front-end, 14 recusas.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S7d (quatro chamadas no despacho do
+  S7b, detecção, link condicional, handles/#239 e medição).
+- `docs/decisoes.md` — **updated**: linha da S7d.
+- `docs/spec/erros.md` — **no-change**: as mensagens de regex (`regex_engine.* expects`,
+  `regex match limit exceeded.`, `regex handle is closed or unknown.`) já são `R1000` do
+  runtime e o bloco gerado de códigos não mudou.
+- `docs/spec/garantias.md` — **no-change**: o bloco gerado foi reescrito sem diff; nenhum
+  caso do corpus foi adicionado e `t4` continua com 3 casos.
+- `docs/tech/mcp.md` — **no-change**: o MCP continua chamando `run --stdin --json`; a S7d
+  é o emissor C, não a superfície das tools.
+- `docs/tech/test-report.md` — **no-change**: `loxia test`/schema `test-report-v1` não
+  foram tocados.
+- `docs/tech/thir.md` — **no-change**: nenhum nó, serialização ou `tests/thir/manifest.json`
+  mudou; `regex_engine.*` já era representado no THIR.
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **updated**: entrada
+  S7d (428/442, 315 emitidos, 14 recusas, 31/31, 0 divergências) e 315 digests.
+- `docs/roadmap.md`, `CHANGELOG.md` — **no-change**: a S7d já é a fatia prevista na cadeia
+  da [#484](https://github.com/loxia-lang/loxia/issues/484) e o comportamento da linguagem
+  não muda.
+
+<!-- triaged: 1afeb39 -->
+
+## 2026-12-11 — converge S7d
+
+- `docs/tech/f4-emissor.md` — **updated**: remove a linha stale que ainda listava
+  `regex_engine.*` como `E4001` em **Out** e corrige o comando de link manual (`-I
+  runtime`, 10 unidades base explícitas e `runtime/regex.c` + archive/libs só com regex).
+- `tests/c_backend_harness.py` — **updated**: `classify()` decide o link pelo uso nomeado
+  no THIR (`driver._uses_regex`), com fallback para as chamadas reais do `.c`; o nome do
+  arquivo em `lox_init`/`#line` não conta mais como uso do motor. O THIR só é construído
+  quando o `.c` tem uma chamada candidata, então o caminho negativo não paga a passada de
+  loader/checker.
+- `tests/test_c_backend.py` — **updated**: cobre flags/modo/start/handle/aridade inválidos
+  no teste focado e pina a detecção sem falso positivo por nome de arquivo.
+- `.github/workflows/ci.yml` — **updated**: os jobs `c-ledger` e `c-surface` instalam o
+  toolchain Rust pinado, porque os `std_regex/*` agora são emitidos e o archive estático
+  entra no link do harness e da passada de medição; o timeout do `c-ledger` passa a 20 min
+  para o pior caso com cache frio (o crate usa o `LOX_BUILD_CACHE`, já cacheado).
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` — **no-change**: o
+  converge não altera o `.c` emitido; a medição S7d no commit `1afeb39` continua a
+  evidência.
+
+<!-- triaged: 5b64ba1 -->
+
+## 2026-12-11 — triagem pós-converge S7d
+
+- `docs/tech/f4-emissor.md` — **no-change**: o texto do harness/c-ledger já foi atualizado
+  no converge; os commits seguintes só ajustaram o timeout e a detecção.
+- `docs/tech/python-coverage.md` — **no-change**: o `ci.yml` ganhou a instalação do Rust
+  nos jobs `c-surface`/`c-ledger`; o contrato de cobertura Python e o `coverage-ratchet`
+  não mudam.
+
+<!-- triaged: c0d8435 -->

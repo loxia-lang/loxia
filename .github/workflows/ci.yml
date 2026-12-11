@@ -229,6 +229,9 @@ jobs:
           enable-cache: true
       - name: Install Boehm GC and ${{ matrix.cc }}
         run: sudo apt-get update && sudo apt-get install -y libgc-dev ${{ matrix.cc }}
+      # S7d: the harness links the std_regex/* cases against the Rust staticlib.
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
       - run: uv sync --locked --all-groups --extra llvm
       - name: Cache the F4 compiler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -254,8 +257,10 @@ jobs:
     name: C ledger
     # A medição e o manifesto não dependem do compilador; rodam uma vez, em vez de quatro
     # (a matriz `c-surface` fica com o diferencial, que é o que ela de fato policia).
+    # S7d: o corpus emite os std_regex/* e linka o archive Rust, então o job também
+    # paga o crate; 20 min cobre o pior caso com cache frio.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -263,6 +268,11 @@ jobs:
           enable-cache: true
       - name: Install Boehm GC and gcc
         run: sudo apt-get update && sudo apt-get install -y libgc-dev gcc
+      # S7d: std_regex/* are emitted and linked, so the ledger pass needs the Rust
+      # staticlib. Install the pinned toolchain before the harness builds it; the crate
+      # target lives under LOX_BUILD_CACHE/regex and rides the F4 compiler cache below.
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
       - run: uv sync --locked --all-groups --extra llvm
       - name: Cache the F4 compiler
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

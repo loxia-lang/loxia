@@ -590,6 +590,22 @@
       "constructs_total": 31,
       "corpus_hash": "fb3be0b7c5603565b28786c3116e8b5dd949794c4c39b7aba22b553e8acce5c5",
       "notes": "S7b medido: chamadas de host/std diretas no C (`emit_host.lx`) para `io` (readFile/readAll/readLine/readUtf8/write/writeErr/writeFile/flush), `fs` (exists, listDir, open/read/readBytes/write/close com `MAX_FS_HANDLES`, rename/remove/mkdir/stat), `term` (size/raw/read), `time` (now/sleep), `os` (exit 0..255 com flush, getenv), `process` (spawn, streams, wait, kill, close, read, write, poll), `args()` e `digest` (sha256/sha256Bytes). O símbolo `lox_*`, o conjunto `site: true` e o conjunto negado pelo sandbox espelham a tabela única (`primitives.py`) e o teste de tabela confere toda primitiva do kernel contra ela; a aridade é `R1005` no parêntese depois de avaliar os argumentos (ordem do tree) e as primitivas de site recebem o par do parêntese de fechamento. Erro de host dentro de `try` é `RuntimeError` no mesmo site, atravessando o `longjmp`; só 0 bytes é EOF. `build --sandbox` baixa as capacidades ambient para o mesmo `R1000` do tree/THIR. `kernel_io`, `native_edges`, `std_hash*`, `std_cli`, `std_timex*`, `std_framing`, `digest_local_shadow` e os wrappers `std_property`/`std_contracts*` passam a emitir idênticos; `std_test_any` expôs o `repr(Any)` sem aspas (corrigido com `lox_repr_from_any`, o mesmo helper do lowering congelado). As unidades base entram sempre (`runtime_sources(regex=False)`); só `regex.c` é condicional (S7d), sem mapa capacidade→unidade. Medição: 425/442 idênticos = 312 emitidos + 113 de front-end, 17 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 113 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-11",
+      "slice": "S7d",
+      "measured": true,
+      "commit": "1afeb39",
+      "cases_total": 442,
+      "cases_identical": 428,
+      "cases_emitted": 315,
+      "front_end": 113,
+      "refusals": 14,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "fb3be0b7c5603565b28786c3116e8b5dd949794c4c39b7aba22b553e8acce5c5",
+      "notes": "S7d medido: `regex_engine.*` e a unidade Rust no caminho C (`emit_host.lx`). As quatro chamadas (`compile`, `find`, `groupNames`, `free`) entram no mesmo despacho nomeado do S7b, com símbolo `lox_regex_engine_*`, `site: true` no parêntese de fechamento e retorno do THIR; a detecção é o uso do namespace global `BUILTIN`, nunca uma varredura de texto, então um programa sem regex não emite o marker. O harness F4 inclui `regex` na chave e no diretório do cache de runtime (`runtime-<opt>[-ubsan][-regex]`), compila `runtime/regex.c` via `runtime_sources(regex=True)` e linka a staticlib Rust mais as libs nativas antes de `-lgc -lm`, espelhando `driver._link`. Os três `std_regex/*` de `t4` (`basic`, `errors`, `limits`) passam a emitir idênticos ao tree nos três canais; `free` é idempotente e handle fechado é `R1000` no mesmo site, e cada caso roda em processo separado. As unidades base continuam sempre presentes; só `regex.c` é condicional, sem mapa capacidade→unidade. Medição: 428/442 idênticos = 315 emitidos + 113 de front-end, 14 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 113 casos de front-end que falham antes do compilador."
     }
   ]
 }
