@@ -456,68 +456,12 @@
     "tests/cases/variadic_core.lx": "4d6b0185d69bf8f6a3f44492382e52e8476571a4dd8eeb8bc0b848553b5ac2d2",
     "tests/cases/while.lx": "774369ad247285d1aebf14322514bc8ddec2ab0bae56e5a59673f45678b68c37"
   },
-  "diagnostics": {
-    "tests/cases/bang_removed.lx": [
-      {
-        "code": "E0001",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 2,
-            "offset": 89
-          },
-          "file": "tests/cases/bang_removed.lx",
-          "start": {
-            "column": 7,
-            "line": 2,
-            "offset": 88
-          }
-        }
-      }
-    ],
-    "tests/cases/division_comment_hint.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 3,
-            "line": 1,
-            "offset": 2
-          },
-          "file": "tests/cases/division_comment_hint.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      },
-      {
-        "code": "E0001",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 11
-          },
-          "file": "tests/cases/division_comment_hint.lx",
-          "start": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          }
-        }
-      }
-    ],
+  "checker_diagnostics": {
     "tests/cases/errors/any_call.lx": [
       {
         "code": "E3025",
+        "message": "Can't call a value of type `Any`; cast it with `as` first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -538,6 +482,8 @@
     "tests/cases/errors/any_field_member.lx": [
       {
         "code": "E3025",
+        "message": "Can't access a member of `Any`; narrow it with `is` or cast it with `as` first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -558,6 +504,8 @@
     "tests/cases/errors/any_index.lx": [
       {
         "code": "E3025",
+        "message": "Can't index a value of type `Any`; cast it with `as` first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -575,29 +523,11 @@
         }
       }
     ],
-    "tests/cases/errors/any_interface_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 7,
-            "offset": 149
-          },
-          "file": "tests/cases/errors/any_interface_cast.lx",
-          "start": {
-            "column": 9,
-            "line": 7,
-            "offset": 147
-          }
-        }
-      }
-    ],
     "tests/cases/errors/any_member.lx": [
       {
         "code": "E3025",
+        "message": "Can't access a member of `Any`; narrow it with `is` or cast it with `as` first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -618,6 +548,11 @@
     "tests/cases/errors/any_narrowing_lost.lx": [
       {
         "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `p.nome` (line 17)",
+          "the refinement of `p.nome` (was `String`) was dropped by the call on line 16; re-narrow with `is`/`as` or bind it to a local: `val v = p.nome as String`"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -638,6 +573,8 @@
     "tests/cases/errors/any_set.lx": [
       {
         "code": "E3025",
+        "message": "Can't assign a field on `Any`; cast the receiver with `as` first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -655,129 +592,11 @@
         }
       }
     ],
-    "tests/cases/errors/any_slot_for.lx": [
-      {
-        "code": "R1012",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 4,
-            "offset": 137
-          },
-          "file": "tests/cases/errors/any_slot_for.lx",
-          "start": {
-            "column": 5,
-            "line": 4,
-            "offset": 136
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/any_slot_index.lx": [
-      {
-        "code": "R1006",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 4,
-            "offset": 139
-          },
-          "file": "tests/cases/errors/any_slot_index.lx",
-          "start": {
-            "column": 9,
-            "line": 4,
-            "offset": 138
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/any_slot_index_set.lx": [
-      {
-        "code": "R1006",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 4,
-            "offset": 145
-          },
-          "file": "tests/cases/errors/any_slot_index_set.lx",
-          "start": {
-            "column": 3,
-            "line": 4,
-            "offset": 144
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/any_slot_len.lx": [
-      {
-        "code": "R1000",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 5,
-            "offset": 197
-          },
-          "file": "tests/cases/errors/any_slot_len.lx",
-          "start": {
-            "column": 12,
-            "line": 5,
-            "offset": 196
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/any_slot_match_enum.lx": [
-      {
-        "code": "R1014",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 6,
-            "offset": 150
-          },
-          "file": "tests/cases/errors/any_slot_match_enum.lx",
-          "start": {
-            "column": 1,
-            "line": 6,
-            "offset": 145
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/any_slot_method.lx": [
-      {
-        "code": "R1014",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 10,
-            "offset": 199
-          },
-          "file": "tests/cases/errors/any_slot_method.lx",
-          "start": {
-            "column": 9,
-            "line": 10,
-            "offset": 198
-          }
-        }
-      }
-    ],
     "tests/cases/errors/arity.lx": [
       {
         "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -796,6 +615,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -814,6 +635,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -832,6 +655,8 @@
       },
       {
         "code": "E3002",
+        "message": "Expected 2 arguments but got 1.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -852,6 +677,8 @@
     "tests/cases/errors/arity_default_max.lx": [
       {
         "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -870,6 +697,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -888,6 +717,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -906,6 +737,8 @@
       },
       {
         "code": "E3002",
+        "message": "Expected 1 to 2 arguments but got 3.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -926,6 +759,8 @@
     "tests/cases/errors/arity_default_min.lx": [
       {
         "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -944,6 +779,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -962,6 +799,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -980,6 +819,8 @@
       },
       {
         "code": "E3002",
+        "message": "Expected at least 1 arguments but got 0.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -997,49 +838,11 @@
         }
       }
     ],
-    "tests/cases/errors/assign_val_global.lx": [
-      {
-        "code": "R1009",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 2,
-            "line": 2,
-            "offset": 11
-          },
-          "file": "tests/cases/errors/assign_val_global.lx",
-          "start": {
-            "column": 1,
-            "line": 2,
-            "offset": 10
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/assign_val_local.lx": [
-      {
-        "code": "E2002",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 3,
-            "offset": 17
-          },
-          "file": "tests/cases/errors/assign_val_local.lx",
-          "start": {
-            "column": 3,
-            "line": 3,
-            "offset": 16
-          }
-        }
-      }
-    ],
     "tests/cases/errors/bitwise_type.lx": [
       {
         "code": "E3007",
+        "message": "Operands must be integers.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1057,49 +860,13 @@
         }
       }
     ],
-    "tests/cases/errors/break_in_lambda.lx": [
-      {
-        "code": "E2010",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 3,
-            "offset": 42
-          },
-          "file": "tests/cases/errors/break_in_lambda.lx",
-          "start": {
-            "column": 5,
-            "line": 3,
-            "offset": 37
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/break_outside_loop.lx": [
-      {
-        "code": "E2010",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 1,
-            "offset": 5
-          },
-          "file": "tests/cases/errors/break_outside_loop.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      }
-    ],
     "tests/cases/errors/break_post_loop.lx": [
       {
         "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `x` (line 5)"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1120,6 +887,8 @@
     "tests/cases/errors/builtin_redeclare.lx": [
       {
         "code": "E3004",
+        "message": "Function 'len' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1138,6 +907,8 @@
       },
       {
         "code": "E3014",
+        "message": "Can't redefine builtin 'len'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1156,6 +927,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'x' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1173,29 +946,13 @@
         }
       }
     ],
-    "tests/cases/errors/class_inherit_self.lx": [
-      {
-        "code": "E2006",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 14,
-            "line": 1,
-            "offset": 13
-          },
-          "file": "tests/cases/errors/class_inherit_self.lx",
-          "start": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          }
-        }
-      }
-    ],
     "tests/cases/errors/class_object_from_any.lx": [
       {
         "code": "E3001",
+        "message": "Expected the class object C, found `Any`.",
+        "notes": [
+          "the value comes from `a` (line 8)"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1216,6 +973,10 @@
     "tests/cases/errors/class_object_in_fn_map.lx": [
       {
         "code": "E3001",
+        "message": "Expected a function fn(Int) -> Shape, found the class Circle. Class objects aren't function values; drop the annotation or wrap the construction in a function.",
+        "notes": [
+          "the value comes from `Circle` (line 16)"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1236,6 +997,10 @@
     "tests/cases/errors/class_object_to_fn.lx": [
       {
         "code": "E3001",
+        "message": "Expected a function fn() -> Animal, found the class Animal. Class objects aren't function values; drop the annotation or wrap the construction in a function.",
+        "notes": [
+          "the value comes from `Animal` (line 6)"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1253,109 +1018,11 @@
         }
       }
     ],
-    "tests/cases/errors/continue_outside_loop.lx": [
-      {
-        "code": "E2010",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          },
-          "file": "tests/cases/errors/continue_outside_loop.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/default_not_constant.lx": [
-      {
-        "code": "E1004",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          },
-          "file": "tests/cases/errors/default_not_constant.lx",
-          "start": {
-            "column": 6,
-            "line": 1,
-            "offset": 5
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/division_by_zero.lx": [
-      {
-        "code": "R1002",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          },
-          "file": "tests/cases/errors/division_by_zero.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/division_by_zero_int.lx": [
-      {
-        "code": "R1002",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/division_by_zero_int.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/division_float_by_zero.lx": [
-      {
-        "code": "R1002",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 12,
-            "line": 1,
-            "offset": 11
-          },
-          "file": "tests/cases/errors/division_float_by_zero.lx",
-          "start": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          }
-        }
-      }
-    ],
     "tests/cases/errors/duplicate_class_function.lx": [
       {
         "code": "E3027",
+        "message": "Declaration 'C' is declared more than once.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1376,6 +1043,8 @@
     "tests/cases/errors/duplicate_function.lx": [
       {
         "code": "E3027",
+        "message": "Declaration 'f' is declared more than once.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1393,49 +1062,11 @@
         }
       }
     ],
-    "tests/cases/errors/duplicate_parameter.lx": [
-      {
-        "code": "E2001",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          },
-          "file": "tests/cases/errors/duplicate_parameter.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/elif_without_if.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 5,
-            "line": 1,
-            "offset": 4
-          },
-          "file": "tests/cases/errors/elif_without_if.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      }
-    ],
     "tests/cases/errors/entry_main_duplicate.lx": [
       {
         "code": "E3027",
+        "message": "Declaration 'main' is declared more than once.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1456,6 +1087,8 @@
     "tests/cases/errors/entry_main_error_type.lx": [
       {
         "code": "E3026",
+        "message": "Entry point 'main' must return Result[T, String], found Result[Int, Int].",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1476,6 +1109,8 @@
     "tests/cases/errors/entry_main_generic.lx": [
       {
         "code": "E3026",
+        "message": "Entry point 'main' must not be generic.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1496,6 +1131,8 @@
     "tests/cases/errors/entry_main_params.lx": [
       {
         "code": "E3026",
+        "message": "Entry point 'main' must take no parameters.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1513,29 +1150,11 @@
         }
       }
     ],
-    "tests/cases/errors/exception_field_redeclare.lx": [
-      {
-        "code": "E2007",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 14,
-            "line": 5,
-            "offset": 283
-          },
-          "file": "tests/cases/errors/exception_field_redeclare.lx",
-          "start": {
-            "column": 7,
-            "line": 5,
-            "offset": 276
-          }
-        }
-      }
-    ],
     "tests/cases/errors/field_immutable.lx": [
       {
         "code": "E3017",
+        "message": "Can't assign to immutable field 'x'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1553,69 +1172,11 @@
         }
       }
     ],
-    "tests/cases/errors/field_inherit_redeclare.lx": [
-      {
-        "code": "E2007",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 6,
-            "offset": 41
-          },
-          "file": "tests/cases/errors/field_inherit_redeclare.lx",
-          "start": {
-            "column": 7,
-            "line": 6,
-            "offset": 40
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/field_initializer_not_constant.lx": [
-      {
-        "code": "E1004",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 2,
-            "offset": 17
-          },
-          "file": "tests/cases/errors/field_initializer_not_constant.lx",
-          "start": {
-            "column": 7,
-            "line": 2,
-            "offset": 16
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/field_redeclare.lx": [
-      {
-        "code": "E2007",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 3,
-            "offset": 25
-          },
-          "file": "tests/cases/errors/field_redeclare.lx",
-          "start": {
-            "column": 7,
-            "line": 3,
-            "offset": 24
-          }
-        }
-      }
-    ],
     "tests/cases/errors/field_uninitialized.lx": [
       {
         "code": "E3004",
+        "message": "Field 'x' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1634,6 +1195,8 @@
       },
       {
         "code": "E3016",
+        "message": "Field 'x' must be initialized.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1654,6 +1217,8 @@
     "tests/cases/errors/field_unknown.lx": [
       {
         "code": "E3003",
+        "message": "Undefined field 'y'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1671,245 +1236,11 @@
         }
       }
     ],
-    "tests/cases/errors/field_val_outside_init.lx": [
-      {
-        "code": "E2009",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 9,
-            "offset": 77
-          },
-          "file": "tests/cases/errors/field_val_outside_init.lx",
-          "start": {
-            "column": 10,
-            "line": 9,
-            "offset": 76
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_any_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 2,
-            "offset": 25
-          },
-          "file": "tests/cases/errors/fn_any_cast.lx",
-          "start": {
-            "column": 9,
-            "line": 2,
-            "offset": 23
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_defaults_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 12,
-            "line": 6,
-            "offset": 102
-          },
-          "file": "tests/cases/errors/fn_defaults_cast.lx",
-          "start": {
-            "column": 10,
-            "line": 6,
-            "offset": 100
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_defaults_optional_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 12,
-            "line": 9,
-            "offset": 187
-          },
-          "file": "tests/cases/errors/fn_defaults_optional_cast.lx",
-          "start": {
-            "column": 10,
-            "line": 9,
-            "offset": 185
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_optional_cast_nil.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 5,
-            "offset": 117
-          },
-          "file": "tests/cases/errors/fn_optional_cast_nil.lx",
-          "start": {
-            "column": 9,
-            "line": 5,
-            "offset": 115
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_signature_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 12,
-            "line": 6,
-            "offset": 76
-          },
-          "file": "tests/cases/errors/fn_signature_cast.lx",
-          "start": {
-            "column": 10,
-            "line": 6,
-            "offset": 74
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_uninitialized_call.lx": [
-      {
-        "code": "R1001",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 3,
-            "offset": 102
-          },
-          "file": "tests/cases/errors/fn_uninitialized_call.lx",
-          "start": {
-            "column": 10,
-            "line": 3,
-            "offset": 101
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/fn_uninitialized_cast.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 3,
-            "offset": 98
-          },
-          "file": "tests/cases/errors/fn_uninitialized_cast.lx",
-          "start": {
-            "column": 9,
-            "line": 3,
-            "offset": 96
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/for_c_style_removed.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 1,
-            "offset": 5
-          },
-          "file": "tests/cases/errors/for_c_style_removed.lx",
-          "start": {
-            "column": 5,
-            "line": 1,
-            "offset": 4
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 34,
-            "line": 1,
-            "offset": 33
-          },
-          "file": "tests/cases/errors/for_c_style_removed.lx",
-          "start": {
-            "column": 33,
-            "line": 1,
-            "offset": 32
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 2,
-            "line": 3,
-            "offset": 48
-          },
-          "file": "tests/cases/errors/for_c_style_removed.lx",
-          "start": {
-            "column": 1,
-            "line": 3,
-            "offset": 47
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/for_in_immutable.lx": [
-      {
-        "code": "E2002",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 2,
-            "offset": 19
-          },
-          "file": "tests/cases/errors/for_in_immutable.lx",
-          "start": {
-            "column": 3,
-            "line": 2,
-            "offset": 18
-          }
-        }
-      }
-    ],
     "tests/cases/errors/for_in_not_iterable.lx": [
       {
         "code": "E3010",
+        "message": "Can only iterate over a range, a list, a map or a string.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -1927,67 +1258,11 @@
         }
       }
     ],
-    "tests/cases/errors/function_without_body.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          },
-          "file": "tests/cases/errors/function_without_body.lx",
-          "start": {
-            "column": 8,
-            "line": 1,
-            "offset": 7
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/if_empty_condition.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 2,
-            "offset": 92
-          },
-          "file": "tests/cases/errors/if_empty_condition.lx",
-          "start": {
-            "column": 5,
-            "line": 2,
-            "offset": 91
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 2,
-            "line": 4,
-            "offset": 113
-          },
-          "file": "tests/cases/errors/if_empty_condition.lx",
-          "start": {
-            "column": 1,
-            "line": 4,
-            "offset": 112
-          }
-        }
-      }
-    ],
     "tests/cases/errors/initializer_arity.lx": [
       {
         "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2006,6 +1281,8 @@
       },
       {
         "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2023,49 +1300,11 @@
         }
       }
     ],
-    "tests/cases/errors/initializer_return_value.lx": [
-      {
-        "code": "E2003",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 3,
-            "offset": 36
-          },
-          "file": "tests/cases/errors/initializer_return_value.lx",
-          "start": {
-            "column": 5,
-            "line": 3,
-            "offset": 30
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/int_overflow.lx": [
-      {
-        "code": "E0004",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 26,
-            "line": 1,
-            "offset": 25
-          },
-          "file": "tests/cases/errors/int_overflow.lx",
-          "start": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          }
-        }
-      }
-    ],
     "tests/cases/errors/intdiv_type.lx": [
       {
         "code": "E3007",
+        "message": "Operands must be integers.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2086,6 +1325,8 @@
     "tests/cases/errors/interface_cast_static.lx": [
       {
         "code": "E3013",
+        "message": "Can't cast Other to Named.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2103,29 +1344,11 @@
         }
       }
     ],
-    "tests/cases/errors/interpolation_empty.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/interpolation_empty.lx",
-          "start": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          }
-        }
-      }
-    ],
     "tests/cases/errors/interpolation_undefined.lx": [
       {
         "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2143,205 +1366,11 @@
         }
       }
     ],
-    "tests/cases/errors/interpolation_unterminated.lx": [
-      {
-        "code": "E0006",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 1,
-            "line": 3,
-            "offset": 59
-          },
-          "file": "tests/cases/errors/interpolation_unterminated.lx",
-          "start": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          }
-        }
-      },
-      {
-        "code": "E0002",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 15,
-            "line": 1,
-            "offset": 14
-          },
-          "file": "tests/cases/errors/interpolation_unterminated.lx",
-          "start": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 1,
-            "line": 3,
-            "offset": 59
-          },
-          "file": "tests/cases/errors/interpolation_unterminated.lx",
-          "start": {
-            "column": 1,
-            "line": 3,
-            "offset": 59
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/invalid_assignment.lx": [
-      {
-        "code": "E1002",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 1,
-            "offset": 3
-          },
-          "file": "tests/cases/errors/invalid_assignment.lx",
-          "start": {
-            "column": 3,
-            "line": 1,
-            "offset": 2
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/invalid_number.lx": [
-      {
-        "code": "E0004",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/invalid_number.lx",
-          "start": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/invalid_unicode_escape.lx": [
-      {
-        "code": "E0007",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 18,
-            "line": 1,
-            "offset": 17
-          },
-          "file": "tests/cases/errors/invalid_unicode_escape.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/list_bare_type.lx": [
-      {
-        "code": "E1005",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          },
-          "file": "tests/cases/errors/list_bare_type.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/list_index_assign_bounds.lx": [
-      {
-        "code": "R1007",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 2,
-            "offset": 27
-          },
-          "file": "tests/cases/errors/list_index_assign_bounds.lx",
-          "start": {
-            "column": 3,
-            "line": 2,
-            "offset": 26
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/list_index_bounds.lx": [
-      {
-        "code": "R1007",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 2,
-            "offset": 33
-          },
-          "file": "tests/cases/errors/list_index_bounds.lx",
-          "start": {
-            "column": 9,
-            "line": 2,
-            "offset": 32
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/list_index_negative.lx": [
-      {
-        "code": "R1007",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 2,
-            "offset": 33
-          },
-          "file": "tests/cases/errors/list_index_negative.lx",
-          "start": {
-            "column": 9,
-            "line": 2,
-            "offset": 32
-          }
-        }
-      }
-    ],
     "tests/cases/errors/list_index_type.lx": [
       {
         "code": "E3008",
+        "message": "List index must be an integer, found String.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2362,6 +1391,8 @@
     "tests/cases/errors/list_len_type.lx": [
       {
         "code": "E3007",
+        "message": "Expected a string, a list or a map, found Int.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2379,49 +1410,11 @@
         }
       }
     ],
-    "tests/cases/errors/list_lowercase_type.lx": [
-      {
-        "code": "E1005",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          },
-          "file": "tests/cases/errors/list_lowercase_type.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/list_mutate_iterating.lx": [
-      {
-        "code": "R1012",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 2,
-            "offset": 32
-          },
-          "file": "tests/cases/errors/list_mutate_iterating.lx",
-          "start": {
-            "column": 5,
-            "line": 2,
-            "offset": 31
-          }
-        }
-      }
-    ],
     "tests/cases/errors/list_not_indexable.lx": [
       {
         "code": "E3008",
+        "message": "Only lists and maps can be indexed.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2439,29 +1432,11 @@
         }
       }
     ],
-    "tests/cases/errors/list_pop_empty.lx": [
-      {
-        "code": "R1007",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 2,
-            "offset": 35
-          },
-          "file": "tests/cases/errors/list_pop_empty.lx",
-          "start": {
-            "column": 10,
-            "line": 2,
-            "offset": 32
-          }
-        }
-      }
-    ],
     "tests/cases/errors/list_push_arity.lx": [
       {
         "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2482,6 +1457,8 @@
     "tests/cases/errors/list_unknown_method.lx": [
       {
         "code": "E3003",
+        "message": "Undefined property 'foo'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2499,49 +1476,11 @@
         }
       }
     ],
-    "tests/cases/errors/map_duplicate_key.lx": [
-      {
-        "code": "R1014",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 1,
-            "offset": 7
-          },
-          "file": "tests/cases/errors/map_duplicate_key.lx",
-          "start": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/map_iteration_mutation.lx": [
-      {
-        "code": "R1012",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 2,
-            "offset": 24
-          },
-          "file": "tests/cases/errors/map_iteration_mutation.lx",
-          "start": {
-            "column": 5,
-            "line": 2,
-            "offset": 23
-          }
-        }
-      }
-    ],
     "tests/cases/errors/map_key_type.lx": [
       {
         "code": "E3001",
+        "message": "Expected String, found Float.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2559,29 +1498,11 @@
         }
       }
     ],
-    "tests/cases/errors/map_literal_key_type.lx": [
-      {
-        "code": "R1014",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 1,
-            "offset": 7
-          },
-          "file": "tests/cases/errors/map_literal_key_type.lx",
-          "start": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          }
-        }
-      }
-    ],
     "tests/cases/errors/map_literal_key_variable.lx": [
       {
         "code": "E3003",
+        "message": "Undefined variable 'foo'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2599,49 +1520,13 @@
         }
       }
     ],
-    "tests/cases/errors/map_missing_key.lx": [
-      {
-        "code": "R1008",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 9,
-            "line": 2,
-            "offset": 27
-          },
-          "file": "tests/cases/errors/map_missing_key.lx",
-          "start": {
-            "column": 8,
-            "line": 2,
-            "offset": 26
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/map_remove_missing.lx": [
-      {
-        "code": "R1008",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 15,
-            "line": 2,
-            "offset": 33
-          },
-          "file": "tests/cases/errors/map_remove_missing.lx",
-          "start": {
-            "column": 9,
-            "line": 2,
-            "offset": 27
-          }
-        }
-      }
-    ],
     "tests/cases/errors/match_arm_leak.lx": [
       {
         "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `x` (line 7)"
+        ],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2662,6 +1547,8 @@
     "tests/cases/errors/match_invalid_scrutinee.lx": [
       {
         "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2679,29 +1566,11 @@
         }
       }
     ],
-    "tests/cases/errors/match_literal_float.lx": [
-      {
-        "code": "E1007",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 22,
-            "line": 1,
-            "offset": 21
-          },
-          "file": "tests/cases/errors/match_literal_float.lx",
-          "start": {
-            "column": 19,
-            "line": 1,
-            "offset": 18
-          }
-        }
-      }
-    ],
     "tests/cases/errors/method_arity.lx": [
       {
         "code": "E3004",
+        "message": "Function 'bar' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2720,6 +1589,8 @@
       },
       {
         "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2738,6 +1609,8 @@
       },
       {
         "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2755,49 +1628,11 @@
         }
       }
     ],
-    "tests/cases/errors/missing_semicolon.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 15,
-            "line": 1,
-            "offset": 14
-          },
-          "file": "tests/cases/errors/missing_semicolon.lx",
-          "start": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/modulo_by_zero.lx": [
-      {
-        "code": "R1002",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 1,
-            "offset": 9
-          },
-          "file": "tests/cases/errors/modulo_by_zero.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
     "tests/cases/errors/modulo_type.lx": [
       {
         "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2818,6 +1653,8 @@
     "tests/cases/errors/native_module_redeclare_fn.lx": [
       {
         "code": "E3014",
+        "message": "Can't redefine builtin 'term'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2838,6 +1675,8 @@
     "tests/cases/errors/native_module_redeclare_val.lx": [
       {
         "code": "E3014",
+        "message": "Can't redefine builtin 'digest'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2858,6 +1697,8 @@
     "tests/cases/errors/native_module_redeclare_var.lx": [
       {
         "code": "E3014",
+        "message": "Can't redefine builtin 'process'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2875,29 +1716,11 @@
         }
       }
     ],
-    "tests/cases/errors/negative_int_exponent.lx": [
-      {
-        "code": "R1006",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/negative_int_exponent.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
     "tests/cases/errors/nested_destructure_arity.lx": [
       {
         "code": "E3002",
+        "message": "Destructuring expects 2 values, found 3.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2918,6 +1741,8 @@
     "tests/cases/errors/nested_destructure_non_tuple.lx": [
       {
         "code": "E3001",
+        "message": "Can only destructure tuples, found Int.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2938,6 +1763,8 @@
     "tests/cases/errors/not_callable.lx": [
       {
         "code": "E3006",
+        "message": "Can only call functions and classes.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2958,6 +1785,8 @@
     "tests/cases/errors/only_instances_have_fields.lx": [
       {
         "code": "E3001",
+        "message": "Only instances have fields.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2978,6 +1807,8 @@
     "tests/cases/errors/only_instances_have_properties.lx": [
       {
         "code": "E3001",
+        "message": "Only instances have properties.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -2995,49 +1826,11 @@
         }
       }
     ],
-    "tests/cases/errors/optional_assignment.lx": [
-      {
-        "code": "E1002",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 7,
-            "line": 2,
-            "offset": 19
-          },
-          "file": "tests/cases/errors/optional_assignment.lx",
-          "start": {
-            "column": 6,
-            "line": 2,
-            "offset": 18
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/optional_class_cast_nil.lx": [
-      {
-        "code": "R1011",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 5,
-            "offset": 102
-          },
-          "file": "tests/cases/errors/optional_class_cast_nil.lx",
-          "start": {
-            "column": 9,
-            "line": 5,
-            "offset": 100
-          }
-        }
-      }
-    ],
     "tests/cases/errors/optional_not_instance.lx": [
       {
         "code": "E3001",
+        "message": "Only instances have properties.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3055,89 +1848,11 @@
         }
       }
     ],
-    "tests/cases/errors/param_immutable.lx": [
-      {
-        "code": "E2002",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 4,
-            "line": 2,
-            "offset": 13
-          },
-          "file": "tests/cases/errors/param_immutable.lx",
-          "start": {
-            "column": 3,
-            "line": 2,
-            "offset": 12
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/parameter_redeclaration.lx": [
-      {
-        "code": "E2001",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 2,
-            "offset": 21
-          },
-          "file": "tests/cases/errors/parameter_redeclaration.lx",
-          "start": {
-            "column": 7,
-            "line": 2,
-            "offset": 20
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/pow_invalid_domain.lx": [
-      {
-        "code": "R1006",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          },
-          "file": "tests/cases/errors/pow_invalid_domain.lx",
-          "start": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/pow_overflow.lx": [
-      {
-        "code": "R1014",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 15,
-            "line": 1,
-            "offset": 14
-          },
-          "file": "tests/cases/errors/pow_overflow.lx",
-          "start": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          }
-        }
-      }
-    ],
     "tests/cases/errors/range_args_type.lx": [
       {
         "code": "E3001",
+        "message": "Argument 2: Expected Int, found Float.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3158,6 +1873,8 @@
     "tests/cases/errors/range_arity.lx": [
       {
         "code": "E3002",
+        "message": "Expected 3 arguments but got 2.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3178,6 +1895,8 @@
     "tests/cases/errors/range_bounds.lx": [
       {
         "code": "E3007",
+        "message": "Range bounds must be integers.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3195,69 +1914,11 @@
         }
       }
     ],
-    "tests/cases/errors/range_step_zero.lx": [
-      {
-        "code": "R1000",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 25,
-            "line": 1,
-            "offset": 24
-          },
-          "file": "tests/cases/errors/range_step_zero.lx",
-          "start": {
-            "column": 24,
-            "line": 1,
-            "offset": 23
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/redeclaration.lx": [
-      {
-        "code": "E2001",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 8,
-            "line": 3,
-            "offset": 21
-          },
-          "file": "tests/cases/errors/redeclaration.lx",
-          "start": {
-            "column": 7,
-            "line": 3,
-            "offset": 20
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/required_after_optional.lx": [
-      {
-        "code": "E1004",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 14,
-            "line": 1,
-            "offset": 13
-          },
-          "file": "tests/cases/errors/required_after_optional.lx",
-          "start": {
-            "column": 13,
-            "line": 1,
-            "offset": 12
-          }
-        }
-      }
-    ],
     "tests/cases/errors/result_match_arm_type.lx": [
       {
         "code": "E3001",
+        "message": "Expected Int, found String.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3275,87 +1936,11 @@
         }
       }
     ],
-    "tests/cases/errors/return_same_line.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 24,
-            "line": 1,
-            "offset": 23
-          },
-          "file": "tests/cases/errors/return_same_line.lx",
-          "start": {
-            "column": 19,
-            "line": 1,
-            "offset": 18
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 1,
-            "line": 3,
-            "offset": 76
-          },
-          "file": "tests/cases/errors/return_same_line.lx",
-          "start": {
-            "column": 1,
-            "line": 3,
-            "offset": 76
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/self_initializer.lx": [
-      {
-        "code": "E2008",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 12,
-            "line": 2,
-            "offset": 13
-          },
-          "file": "tests/cases/errors/self_initializer.lx",
-          "start": {
-            "column": 11,
-            "line": 2,
-            "offset": 12
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/shift_count.lx": [
-      {
-        "code": "R1006",
-        "phase": "runtime",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/shift_count.lx",
-          "start": {
-            "column": 9,
-            "line": 1,
-            "offset": 8
-          }
-        }
-      }
-    ],
     "tests/cases/errors/spread_fill.lx": [
       {
         "code": "E3002",
+        "message": "Spread arguments only fill the variadic parameter; pass the fixed parameters explicitly.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3376,6 +1961,8 @@
     "tests/cases/errors/spread_non_variadic.lx": [
       {
         "code": "E3002",
+        "message": "Spread arguments are only supported for variadic functions.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3393,67 +1980,11 @@
         }
       }
     ],
-    "tests/cases/errors/string_newline.lx": [
-      {
-        "code": "E0002",
-        "phase": "lexer",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 9,
-            "line": 2,
-            "offset": 80
-          },
-          "file": "tests/cases/errors/string_newline.lx",
-          "start": {
-            "column": 7,
-            "line": 2,
-            "offset": 78
-          }
-        }
-      },
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 1,
-            "line": 5,
-            "offset": 143
-          },
-          "file": "tests/cases/errors/string_newline.lx",
-          "start": {
-            "column": 1,
-            "line": 5,
-            "offset": 143
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/super_outside_class.lx": [
-      {
-        "code": "E2005",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 6,
-            "line": 1,
-            "offset": 5
-          },
-          "file": "tests/cases/errors/super_outside_class.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      }
-    ],
     "tests/cases/errors/super_undefined_method.lx": [
       {
         "code": "E3004",
+        "message": "Function 'method' needs a return type annotation.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3472,6 +2003,8 @@
       },
       {
         "code": "E3003",
+        "message": "Undefined property 'nope'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3489,29 +2022,11 @@
         }
       }
     ],
-    "tests/cases/errors/super_without_superclass.lx": [
-      {
-        "code": "E2005",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 10,
-            "line": 3,
-            "offset": 37
-          },
-          "file": "tests/cases/errors/super_without_superclass.lx",
-          "start": {
-            "column": 5,
-            "line": 3,
-            "offset": 32
-          }
-        }
-      }
-    ],
     "tests/cases/errors/superclass_not_class.lx": [
       {
         "code": "E3005",
+        "message": "Unknown superclass 'Foo'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3529,69 +2044,11 @@
         }
       }
     ],
-    "tests/cases/errors/ternary_missing_else.lx": [
-      {
-        "code": "E1001",
-        "phase": "parser",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 19,
-            "line": 1,
-            "offset": 18
-          },
-          "file": "tests/cases/errors/ternary_missing_else.lx",
-          "start": {
-            "column": 18,
-            "line": 1,
-            "offset": 17
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/this_outside_class.lx": [
-      {
-        "code": "E2004",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 11,
-            "line": 1,
-            "offset": 10
-          },
-          "file": "tests/cases/errors/this_outside_class.lx",
-          "start": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          }
-        }
-      }
-    ],
-    "tests/cases/errors/top_level_return.lx": [
-      {
-        "code": "E2003",
-        "phase": "resolver",
-        "severity": "error",
-        "span": {
-          "end": {
-            "column": 7,
-            "line": 1,
-            "offset": 6
-          },
-          "file": "tests/cases/errors/top_level_return.lx",
-          "start": {
-            "column": 1,
-            "line": 1,
-            "offset": 0
-          }
-        }
-      }
-    ],
     "tests/cases/errors/type_mismatch_add.lx": [
       {
         "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3612,6 +2069,8 @@
     "tests/cases/errors/unary_not_number.lx": [
       {
         "code": "E3007",
+        "message": "Operand must be a number.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3632,6 +2091,8 @@
     "tests/cases/errors/undefined_assignment.lx": [
       {
         "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3652,6 +2113,8 @@
     "tests/cases/errors/undefined_property.lx": [
       {
         "code": "E3003",
+        "message": "Undefined property 'bar'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3672,6 +2135,3583 @@
     "tests/cases/errors/undefined_variable.lx": [
       {
         "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 16,
+            "line": 1,
+            "offset": 15
+          },
+          "file": "tests/cases/errors/undefined_variable.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ]
+  },
+  "diagnostics": {
+    "tests/cases/bang_removed.lx": [
+      {
+        "code": "E0001",
+        "message": "Unexpected character: ! (use 'not' for negation).",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 89
+          },
+          "file": "tests/cases/bang_removed.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 88
+          }
+        }
+      }
+    ],
+    "tests/cases/division_comment_hint.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect expression; '//' is integer division, and comments start with '#'.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 3,
+            "line": 1,
+            "offset": 2
+          },
+          "file": "tests/cases/division_comment_hint.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      },
+      {
+        "code": "E0001",
+        "message": "Unexpected character: á",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 11
+          },
+          "file": "tests/cases/division_comment_hint.lx",
+          "start": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_call.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't call a value of type `Any`; cast it with `as` first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 3,
+            "offset": 68
+          },
+          "file": "tests/cases/errors/any_call.lx",
+          "start": {
+            "column": 9,
+            "line": 3,
+            "offset": 67
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_field_member.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't access a member of `Any`; narrow it with `is` or cast it with `as` first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 7,
+            "offset": 96
+          },
+          "file": "tests/cases/errors/any_field_member.lx",
+          "start": {
+            "column": 11,
+            "line": 7,
+            "offset": 95
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_index.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't index a value of type `Any`; cast it with `as` first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 3,
+            "offset": 63
+          },
+          "file": "tests/cases/errors/any_index.lx",
+          "start": {
+            "column": 8,
+            "line": 3,
+            "offset": 62
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_interface_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to Named.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 7,
+            "offset": 149
+          },
+          "file": "tests/cases/errors/any_interface_cast.lx",
+          "start": {
+            "column": 9,
+            "line": 7,
+            "offset": 147
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_member.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't access a member of `Any`; narrow it with `is` or cast it with `as` first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 9,
+            "offset": 120
+          },
+          "file": "tests/cases/errors/any_member.lx",
+          "start": {
+            "column": 9,
+            "line": 9,
+            "offset": 119
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_narrowing_lost.lx": [
+      {
+        "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `p.nome` (line 17)",
+          "the refinement of `p.nome` (was `String`) was dropped by the call on line 16; re-narrow with `is`/`as` or bind it to a local: `val v = p.nome as String`"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 20,
+            "line": 17,
+            "offset": 268
+          },
+          "file": "tests/cases/errors/any_narrowing_lost.lx",
+          "start": {
+            "column": 19,
+            "line": 17,
+            "offset": 267
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_set.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't assign a field on `Any`; cast the receiver with `as` first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 7,
+            "offset": 97
+          },
+          "file": "tests/cases/errors/any_set.lx",
+          "start": {
+            "column": 3,
+            "line": 7,
+            "offset": 96
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_for.lx": [
+      {
+        "code": "R1012",
+        "message": "Can only iterate over a range, a list, a map or a string.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 4,
+            "offset": 137
+          },
+          "file": "tests/cases/errors/any_slot_for.lx",
+          "start": {
+            "column": 5,
+            "line": 4,
+            "offset": 136
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index.lx": [
+      {
+        "code": "R1006",
+        "message": "Only lists and maps can be indexed.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 4,
+            "offset": 139
+          },
+          "file": "tests/cases/errors/any_slot_index.lx",
+          "start": {
+            "column": 9,
+            "line": 4,
+            "offset": 138
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index_set.lx": [
+      {
+        "code": "R1006",
+        "message": "Only lists and maps can be indexed.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 4,
+            "offset": 145
+          },
+          "file": "tests/cases/errors/any_slot_index_set.lx",
+          "start": {
+            "column": 3,
+            "line": 4,
+            "offset": 144
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_len.lx": [
+      {
+        "code": "R1000",
+        "message": "len() expects a string, a list or a map.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 5,
+            "offset": 197
+          },
+          "file": "tests/cases/errors/any_slot_len.lx",
+          "start": {
+            "column": 12,
+            "line": 5,
+            "offset": 196
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_match_enum.lx": [
+      {
+        "code": "R1014",
+        "message": "match requires an enum value.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 6,
+            "offset": 150
+          },
+          "file": "tests/cases/errors/any_slot_match_enum.lx",
+          "start": {
+            "column": 1,
+            "line": 6,
+            "offset": 145
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_method.lx": [
+      {
+        "code": "R1014",
+        "message": "Only instances have properties.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 10,
+            "offset": 199
+          },
+          "file": "tests/cases/errors/any_slot_method.lx",
+          "start": {
+            "column": 9,
+            "line": 10,
+            "offset": 198
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/arity.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/arity.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/arity.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/arity.lx",
+          "start": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          }
+        }
+      },
+      {
+        "code": "E3002",
+        "message": "Expected 2 arguments but got 1.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 5,
+            "offset": 41
+          },
+          "file": "tests/cases/errors/arity.lx",
+          "start": {
+            "column": 7,
+            "line": 5,
+            "offset": 40
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/arity_default_max.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/arity_default_max.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/arity_default_max.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/arity_default_max.lx",
+          "start": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          }
+        }
+      },
+      {
+        "code": "E3002",
+        "message": "Expected 1 to 2 arguments but got 3.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 20,
+            "line": 5,
+            "offset": 58
+          },
+          "file": "tests/cases/errors/arity_default_max.lx",
+          "start": {
+            "column": 19,
+            "line": 5,
+            "offset": 57
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/arity_default_min.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'soma' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/arity_default_min.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/arity_default_min.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'b' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/arity_default_min.lx",
+          "start": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          }
+        }
+      },
+      {
+        "code": "E3002",
+        "message": "Expected at least 1 arguments but got 0.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 5,
+            "offset": 51
+          },
+          "file": "tests/cases/errors/arity_default_min.lx",
+          "start": {
+            "column": 12,
+            "line": 5,
+            "offset": 50
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/assign_val_global.lx": [
+      {
+        "code": "R1009",
+        "message": "'x' is immutable; declare it with 'var' to allow assignment.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 2,
+            "line": 2,
+            "offset": 11
+          },
+          "file": "tests/cases/errors/assign_val_global.lx",
+          "start": {
+            "column": 1,
+            "line": 2,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/assign_val_local.lx": [
+      {
+        "code": "E2002",
+        "message": "'x' is immutable; declare it with 'var' to allow assignment.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 3,
+            "offset": 17
+          },
+          "file": "tests/cases/errors/assign_val_local.lx",
+          "start": {
+            "column": 3,
+            "line": 3,
+            "offset": 16
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/bitwise_type.lx": [
+      {
+        "code": "E3007",
+        "message": "Operands must be integers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          },
+          "file": "tests/cases/errors/bitwise_type.lx",
+          "start": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/break_in_lambda.lx": [
+      {
+        "code": "E2010",
+        "message": "Can't use 'break' outside of a loop.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 3,
+            "offset": 42
+          },
+          "file": "tests/cases/errors/break_in_lambda.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 37
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/break_outside_loop.lx": [
+      {
+        "code": "E2010",
+        "message": "Can't use 'break' outside of a loop.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 1,
+            "offset": 5
+          },
+          "file": "tests/cases/errors/break_outside_loop.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/break_post_loop.lx": [
+      {
+        "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `x` (line 5)"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 5,
+            "offset": 60
+          },
+          "file": "tests/cases/errors/break_post_loop.lx",
+          "start": {
+            "column": 12,
+            "line": 5,
+            "offset": 59
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/builtin_redeclare.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'len' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          },
+          "file": "tests/cases/errors/builtin_redeclare.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      },
+      {
+        "code": "E3014",
+        "message": "Can't redefine builtin 'len'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          },
+          "file": "tests/cases/errors/builtin_redeclare.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'x' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          },
+          "file": "tests/cases/errors/builtin_redeclare.lx",
+          "start": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/class_inherit_self.lx": [
+      {
+        "code": "E2006",
+        "message": "A class can't inherit from itself.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 1,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/class_inherit_self.lx",
+          "start": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/class_object_from_any.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected the class object C, found `Any`.",
+        "notes": [
+          "the value comes from `a` (line 8)"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 2,
+            "line": 8,
+            "offset": 138
+          },
+          "file": "tests/cases/errors/class_object_from_any.lx",
+          "start": {
+            "column": 1,
+            "line": 8,
+            "offset": 137
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/class_object_in_fn_map.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected a function fn(Int) -> Shape, found the class Circle. Class objects aren't function values; drop the annotation or wrap the construction in a function.",
+        "notes": [
+          "the value comes from `Circle` (line 16)"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 43,
+            "line": 16,
+            "offset": 318
+          },
+          "file": "tests/cases/errors/class_object_in_fn_map.lx",
+          "start": {
+            "column": 42,
+            "line": 16,
+            "offset": 317
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/class_object_to_fn.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected a function fn() -> Animal, found the class Animal. Class objects aren't function values; drop the annotation or wrap the construction in a function.",
+        "notes": [
+          "the value comes from `Animal` (line 6)"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 6,
+            "offset": 130
+          },
+          "file": "tests/cases/errors/class_object_to_fn.lx",
+          "start": {
+            "column": 5,
+            "line": 6,
+            "offset": 129
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/continue_outside_loop.lx": [
+      {
+        "code": "E2010",
+        "message": "Can't use 'continue' outside of a loop.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          },
+          "file": "tests/cases/errors/continue_outside_loop.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/default_not_constant.lx": [
+      {
+        "code": "E1004",
+        "message": "Default value must be a constant.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          },
+          "file": "tests/cases/errors/default_not_constant.lx",
+          "start": {
+            "column": 6,
+            "line": 1,
+            "offset": 5
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/division_by_zero.lx": [
+      {
+        "code": "R1002",
+        "message": "Division by zero not allowed",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/division_by_zero.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/division_by_zero_int.lx": [
+      {
+        "code": "R1002",
+        "message": "Division by zero not allowed",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/division_by_zero_int.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/division_float_by_zero.lx": [
+      {
+        "code": "R1002",
+        "message": "Division by zero not allowed",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          },
+          "file": "tests/cases/errors/division_float_by_zero.lx",
+          "start": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/duplicate_class_function.lx": [
+      {
+        "code": "E3027",
+        "message": "Declaration 'C' is declared more than once.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 5,
+            "line": 3,
+            "offset": 16
+          },
+          "file": "tests/cases/errors/duplicate_class_function.lx",
+          "start": {
+            "column": 4,
+            "line": 3,
+            "offset": 15
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/duplicate_function.lx": [
+      {
+        "code": "E3027",
+        "message": "Declaration 'f' is declared more than once.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 5,
+            "line": 5,
+            "offset": 34
+          },
+          "file": "tests/cases/errors/duplicate_function.lx",
+          "start": {
+            "column": 4,
+            "line": 5,
+            "offset": 33
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/duplicate_parameter.lx": [
+      {
+        "code": "E2001",
+        "message": "Already a variable with this name in this scope.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/duplicate_parameter.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/elif_without_if.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 5,
+            "line": 1,
+            "offset": 4
+          },
+          "file": "tests/cases/errors/elif_without_if.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/entry_main_duplicate.lx": [
+      {
+        "code": "E3027",
+        "message": "Declaration 'main' is declared more than once.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 5,
+            "offset": 67
+          },
+          "file": "tests/cases/errors/entry_main_duplicate.lx",
+          "start": {
+            "column": 4,
+            "line": 5,
+            "offset": 63
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/entry_main_error_type.lx": [
+      {
+        "code": "E3026",
+        "message": "Entry point 'main' must return Result[T, String], found Result[Int, Int].",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/entry_main_error_type.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/entry_main_generic.lx": [
+      {
+        "code": "E3026",
+        "message": "Entry point 'main' must not be generic.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/entry_main_generic.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/entry_main_params.lx": [
+      {
+        "code": "E3026",
+        "message": "Entry point 'main' must take no parameters.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/entry_main_params.lx",
+          "start": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/exception_field_redeclare.lx": [
+      {
+        "code": "E2007",
+        "message": "Field 'message' already declared.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 5,
+            "offset": 283
+          },
+          "file": "tests/cases/errors/exception_field_redeclare.lx",
+          "start": {
+            "column": 7,
+            "line": 5,
+            "offset": 276
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_immutable.lx": [
+      {
+        "code": "E3017",
+        "message": "Can't assign to immutable field 'x'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 6,
+            "offset": 40
+          },
+          "file": "tests/cases/errors/field_immutable.lx",
+          "start": {
+            "column": 3,
+            "line": 6,
+            "offset": 39
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_inherit_redeclare.lx": [
+      {
+        "code": "E2007",
+        "message": "Field 'x' already declared.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 6,
+            "offset": 41
+          },
+          "file": "tests/cases/errors/field_inherit_redeclare.lx",
+          "start": {
+            "column": 7,
+            "line": 6,
+            "offset": 40
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_initializer_not_constant.lx": [
+      {
+        "code": "E1004",
+        "message": "Field initializer must be a constant.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 17
+          },
+          "file": "tests/cases/errors/field_initializer_not_constant.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 16
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_redeclare.lx": [
+      {
+        "code": "E2007",
+        "message": "Field 'x' already declared.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 3,
+            "offset": 25
+          },
+          "file": "tests/cases/errors/field_redeclare.lx",
+          "start": {
+            "column": 7,
+            "line": 3,
+            "offset": 24
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_uninitialized.lx": [
+      {
+        "code": "E3004",
+        "message": "Field 'x' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 17
+          },
+          "file": "tests/cases/errors/field_uninitialized.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 16
+          }
+        }
+      },
+      {
+        "code": "E3016",
+        "message": "Field 'x' must be initialized.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 17
+          },
+          "file": "tests/cases/errors/field_uninitialized.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 16
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_unknown.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined field 'y'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 4,
+            "offset": 27
+          },
+          "file": "tests/cases/errors/field_unknown.lx",
+          "start": {
+            "column": 3,
+            "line": 4,
+            "offset": 26
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/field_val_outside_init.lx": [
+      {
+        "code": "E2009",
+        "message": "Can't assign to immutable field 'x'.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 9,
+            "offset": 77
+          },
+          "file": "tests/cases/errors/field_val_outside_init.lx",
+          "start": {
+            "column": 10,
+            "line": 9,
+            "offset": 76
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_any_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 2,
+            "offset": 25
+          },
+          "file": "tests/cases/errors/fn_any_cast.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 23
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_defaults_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 6,
+            "offset": 102
+          },
+          "file": "tests/cases/errors/fn_defaults_cast.lx",
+          "start": {
+            "column": 10,
+            "line": 6,
+            "offset": 100
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_defaults_optional_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 9,
+            "offset": 187
+          },
+          "file": "tests/cases/errors/fn_defaults_optional_cast.lx",
+          "start": {
+            "column": 10,
+            "line": 9,
+            "offset": 185
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_optional_cast_nil.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 5,
+            "offset": 117
+          },
+          "file": "tests/cases/errors/fn_optional_cast_nil.lx",
+          "start": {
+            "column": 9,
+            "line": 5,
+            "offset": 115
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_signature_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 6,
+            "offset": 76
+          },
+          "file": "tests/cases/errors/fn_signature_cast.lx",
+          "start": {
+            "column": 10,
+            "line": 6,
+            "offset": 74
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_uninitialized_call.lx": [
+      {
+        "code": "R1001",
+        "message": "Can only call functions and classes.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 102
+          },
+          "file": "tests/cases/errors/fn_uninitialized_call.lx",
+          "start": {
+            "column": 10,
+            "line": 3,
+            "offset": 101
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_uninitialized_cast.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to fn(Int) -> Int.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 98
+          },
+          "file": "tests/cases/errors/fn_uninitialized_cast.lx",
+          "start": {
+            "column": 9,
+            "line": 3,
+            "offset": 96
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/for_c_style_removed.lx": [
+      {
+        "code": "E1001",
+        "message": "C-style 'for' was removed; use `for x in range(n)` or a `while` loop.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 1,
+            "offset": 5
+          },
+          "file": "tests/cases/errors/for_c_style_removed.lx",
+          "start": {
+            "column": 5,
+            "line": 1,
+            "offset": 4
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect ';' after expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 34,
+            "line": 1,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/for_c_style_removed.lx",
+          "start": {
+            "column": 33,
+            "line": 1,
+            "offset": 32
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 2,
+            "line": 3,
+            "offset": 48
+          },
+          "file": "tests/cases/errors/for_c_style_removed.lx",
+          "start": {
+            "column": 1,
+            "line": 3,
+            "offset": 47
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/for_in_immutable.lx": [
+      {
+        "code": "E2002",
+        "message": "'i' is immutable; declare it with 'var' to allow assignment.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 19
+          },
+          "file": "tests/cases/errors/for_in_immutable.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 18
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/for_in_not_iterable.lx": [
+      {
+        "code": "E3010",
+        "message": "Can only iterate over a range, a list, a map or a string.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 1,
+            "offset": 5
+          },
+          "file": "tests/cases/errors/for_in_not_iterable.lx",
+          "start": {
+            "column": 5,
+            "line": 1,
+            "offset": 4
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/function_without_body.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect '{' before function body.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/function_without_body.lx",
+          "start": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/if_empty_condition.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 2,
+            "offset": 92
+          },
+          "file": "tests/cases/errors/if_empty_condition.lx",
+          "start": {
+            "column": 5,
+            "line": 2,
+            "offset": 91
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 2,
+            "line": 4,
+            "offset": 113
+          },
+          "file": "tests/cases/errors/if_empty_condition.lx",
+          "start": {
+            "column": 1,
+            "line": 4,
+            "offset": 112
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/initializer_arity.lx": [
+      {
+        "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 2,
+            "offset": 23
+          },
+          "file": "tests/cases/errors/initializer_arity.lx",
+          "start": {
+            "column": 11,
+            "line": 2,
+            "offset": 22
+          }
+        }
+      },
+      {
+        "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 5,
+            "offset": 36
+          },
+          "file": "tests/cases/errors/initializer_arity.lx",
+          "start": {
+            "column": 5,
+            "line": 5,
+            "offset": 35
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/initializer_return_value.lx": [
+      {
+        "code": "E2003",
+        "message": "Can't return a value from an initializer.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 36
+          },
+          "file": "tests/cases/errors/initializer_return_value.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 30
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/int_overflow.lx": [
+      {
+        "code": "E0004",
+        "message": "Too large integer literal.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 26,
+            "line": 1,
+            "offset": 25
+          },
+          "file": "tests/cases/errors/int_overflow.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/intdiv_type.lx": [
+      {
+        "code": "E3007",
+        "message": "Operands must be integers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/intdiv_type.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/interface_cast_static.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast Other to Named.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 9,
+            "offset": 156
+          },
+          "file": "tests/cases/errors/interface_cast_static.lx",
+          "start": {
+            "column": 9,
+            "line": 9,
+            "offset": 154
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/interpolation_empty.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/interpolation_empty.lx",
+          "start": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/interpolation_undefined.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 21,
+            "line": 1,
+            "offset": 20
+          },
+          "file": "tests/cases/errors/interpolation_undefined.lx",
+          "start": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/interpolation_unterminated.lx": [
+      {
+        "code": "E0006",
+        "message": "Unterminated interpolation.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 1,
+            "line": 3,
+            "offset": 59
+          },
+          "file": "tests/cases/errors/interpolation_unterminated.lx",
+          "start": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          }
+        }
+      },
+      {
+        "code": "E0002",
+        "message": "Unterminated string; multiline strings use '\"\"\"'.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 1,
+            "offset": 14
+          },
+          "file": "tests/cases/errors/interpolation_unterminated.lx",
+          "start": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 1,
+            "line": 3,
+            "offset": 59
+          },
+          "file": "tests/cases/errors/interpolation_unterminated.lx",
+          "start": {
+            "column": 1,
+            "line": 3,
+            "offset": 59
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/invalid_assignment.lx": [
+      {
+        "code": "E1002",
+        "message": "Invalid assignment target.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 1,
+            "offset": 3
+          },
+          "file": "tests/cases/errors/invalid_assignment.lx",
+          "start": {
+            "column": 3,
+            "line": 1,
+            "offset": 2
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/invalid_number.lx": [
+      {
+        "code": "E0004",
+        "message": "Invalid number literal.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/invalid_number.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/invalid_unicode_escape.lx": [
+      {
+        "code": "E0007",
+        "message": "Invalid Unicode escape.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 18,
+            "line": 1,
+            "offset": 17
+          },
+          "file": "tests/cases/errors/invalid_unicode_escape.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_bare_type.lx": [
+      {
+        "code": "E1005",
+        "message": "List expects 1 type argument(s), got 0.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/list_bare_type.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_index_assign_bounds.lx": [
+      {
+        "code": "R1007",
+        "message": "List index 1 out of bounds for length 1.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 27
+          },
+          "file": "tests/cases/errors/list_index_assign_bounds.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 26
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_index_bounds.lx": [
+      {
+        "code": "R1007",
+        "message": "List index 1 out of bounds for length 1.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 2,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/list_index_bounds.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_index_negative.lx": [
+      {
+        "code": "R1007",
+        "message": "List index -1 out of bounds for length 1.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 2,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/list_index_negative.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_index_type.lx": [
+      {
+        "code": "E3008",
+        "message": "List index must be an integer, found String.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 2,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/list_index_type.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_len_type.lx": [
+      {
+        "code": "E3007",
+        "message": "Expected a string, a list or a map, found Int.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/list_len_type.lx",
+          "start": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_lowercase_type.lx": [
+      {
+        "code": "E1005",
+        "message": "Unknown generic type 'list'. Did you mean 'List'?",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/list_lowercase_type.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_mutate_iterating.lx": [
+      {
+        "code": "R1012",
+        "message": "Can't modify a list while iterating over it.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 2,
+            "offset": 32
+          },
+          "file": "tests/cases/errors/list_mutate_iterating.lx",
+          "start": {
+            "column": 5,
+            "line": 2,
+            "offset": 31
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_not_indexable.lx": [
+      {
+        "code": "E3008",
+        "message": "Only lists and maps can be indexed.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          },
+          "file": "tests/cases/errors/list_not_indexable.lx",
+          "start": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_pop_empty.lx": [
+      {
+        "code": "R1007",
+        "message": "Can't pop from an empty list.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 2,
+            "offset": 35
+          },
+          "file": "tests/cases/errors/list_pop_empty.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_push_arity.lx": [
+      {
+        "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 2,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/list_push_arity.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/list_unknown_method.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined property 'foo'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 2,
+            "offset": 36
+          },
+          "file": "tests/cases/errors/list_unknown_method.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 33
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_duplicate_key.lx": [
+      {
+        "code": "R1014",
+        "message": "Duplicate key in map literal.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/map_duplicate_key.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_iteration_mutation.lx": [
+      {
+        "code": "R1012",
+        "message": "Can't modify a map while iterating over it.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 2,
+            "offset": 24
+          },
+          "file": "tests/cases/errors/map_iteration_mutation.lx",
+          "start": {
+            "column": 5,
+            "line": 2,
+            "offset": 23
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_key_type.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected String, found Float.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 2,
+            "offset": 27
+          },
+          "file": "tests/cases/errors/map_key_type.lx",
+          "start": {
+            "column": 8,
+            "line": 2,
+            "offset": 26
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_literal_key_type.lx": [
+      {
+        "code": "R1014",
+        "message": "Map keys must be strings, integers or booleans.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/map_literal_key_type.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_literal_key_variable.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined variable 'foo'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 1,
+            "offset": 11
+          },
+          "file": "tests/cases/errors/map_literal_key_variable.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_missing_key.lx": [
+      {
+        "code": "R1008",
+        "message": "Key not found in map.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 2,
+            "offset": 27
+          },
+          "file": "tests/cases/errors/map_missing_key.lx",
+          "start": {
+            "column": 8,
+            "line": 2,
+            "offset": 26
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/map_remove_missing.lx": [
+      {
+        "code": "R1008",
+        "message": "Key not found in map.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 2,
+            "offset": 33
+          },
+          "file": "tests/cases/errors/map_remove_missing.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 27
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_arm_leak.lx": [
+      {
+        "code": "E3007",
+        "message": "Expected a string, a list or a map, found String | Nil.",
+        "notes": [
+          "the value comes from `x` (line 7)"
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 7,
+            "offset": 91
+          },
+          "file": "tests/cases/errors/match_arm_leak.lx",
+          "start": {
+            "column": 12,
+            "line": 7,
+            "offset": 90
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_invalid_scrutinee.lx": [
+      {
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 14
+          },
+          "file": "tests/cases/errors/match_invalid_scrutinee.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 9
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_literal_float.lx": [
+      {
+        "code": "E1007",
+        "message": "Float patterns are not supported; use Int, String, Bool or nil.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 22,
+            "line": 1,
+            "offset": 21
+          },
+          "file": "tests/cases/errors/match_literal_float.lx",
+          "start": {
+            "column": 19,
+            "line": 1,
+            "offset": 18
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/method_arity.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'bar' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 2,
+            "offset": 20
+          },
+          "file": "tests/cases/errors/method_arity.lx",
+          "start": {
+            "column": 6,
+            "line": 2,
+            "offset": 17
+          }
+        }
+      },
+      {
+        "code": "E3004",
+        "message": "Parameter 'a' needs a type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 2,
+            "offset": 22
+          },
+          "file": "tests/cases/errors/method_arity.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 21
+          }
+        }
+      },
+      {
+        "code": "E3002",
+        "message": "Expected 1 arguments but got 0.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 5,
+            "offset": 41
+          },
+          "file": "tests/cases/errors/method_arity.lx",
+          "start": {
+            "column": 11,
+            "line": 5,
+            "offset": 40
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/missing_semicolon.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect ';' after expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 1,
+            "offset": 14
+          },
+          "file": "tests/cases/errors/missing_semicolon.lx",
+          "start": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/modulo_by_zero.lx": [
+      {
+        "code": "R1002",
+        "message": "Modulo by zero not allowed",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/modulo_by_zero.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/modulo_type.lx": [
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/modulo_type.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/native_module_redeclare_fn.lx": [
+      {
+        "code": "E3014",
+        "message": "Can't redefine builtin 'term'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 3,
+            "offset": 129
+          },
+          "file": "tests/cases/errors/native_module_redeclare_fn.lx",
+          "start": {
+            "column": 4,
+            "line": 3,
+            "offset": 125
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/native_module_redeclare_val.lx": [
+      {
+        "code": "E3014",
+        "message": "Can't redefine builtin 'digest'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 150
+          },
+          "file": "tests/cases/errors/native_module_redeclare_val.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 144
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/native_module_redeclare_var.lx": [
+      {
+        "code": "E3014",
+        "message": "Can't redefine builtin 'process'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 3,
+            "offset": 137
+          },
+          "file": "tests/cases/errors/native_module_redeclare_var.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 130
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/negative_int_exponent.lx": [
+      {
+        "code": "R1006",
+        "message": "Negative exponent not allowed for integer power.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/negative_int_exponent.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/nested_destructure_arity.lx": [
+      {
+        "code": "E3002",
+        "message": "Destructuring expects 2 values, found 3.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 2,
+            "offset": 70
+          },
+          "file": "tests/cases/errors/nested_destructure_arity.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 69
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/nested_destructure_non_tuple.lx": [
+      {
+        "code": "E3001",
+        "message": "Can only destructure tuples, found Int.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 2,
+            "offset": 83
+          },
+          "file": "tests/cases/errors/nested_destructure_non_tuple.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 82
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/not_callable.lx": [
+      {
+        "code": "E3006",
+        "message": "Can only call functions and classes.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/not_callable.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/only_instances_have_fields.lx": [
+      {
+        "code": "E3001",
+        "message": "Only instances have fields.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/only_instances_have_fields.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/only_instances_have_properties.lx": [
+      {
+        "code": "E3001",
+        "message": "Only instances have properties.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 2,
+            "offset": 19
+          },
+          "file": "tests/cases/errors/only_instances_have_properties.lx",
+          "start": {
+            "column": 9,
+            "line": 2,
+            "offset": 18
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/optional_assignment.lx": [
+      {
+        "code": "E1002",
+        "message": "Can't assign through optional chaining.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 2,
+            "offset": 19
+          },
+          "file": "tests/cases/errors/optional_assignment.lx",
+          "start": {
+            "column": 6,
+            "line": 2,
+            "offset": 18
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/optional_class_cast_nil.lx": [
+      {
+        "code": "R1011",
+        "message": "Can't cast value to C.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 5,
+            "offset": 102
+          },
+          "file": "tests/cases/errors/optional_class_cast_nil.lx",
+          "start": {
+            "column": 9,
+            "line": 5,
+            "offset": 100
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/optional_not_instance.lx": [
+      {
+        "code": "E3001",
+        "message": "Only instances have properties.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/optional_not_instance.lx",
+          "start": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/param_immutable.lx": [
+      {
+        "code": "E2002",
+        "message": "'x' is immutable; declare it with 'var' to allow assignment.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/param_immutable.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/parameter_redeclaration.lx": [
+      {
+        "code": "E2001",
+        "message": "Already a variable with this name in this scope.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 2,
+            "offset": 21
+          },
+          "file": "tests/cases/errors/parameter_redeclaration.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 20
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/pow_invalid_domain.lx": [
+      {
+        "code": "R1006",
+        "message": "Invalid exponentiation.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          },
+          "file": "tests/cases/errors/pow_invalid_domain.lx",
+          "start": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/pow_overflow.lx": [
+      {
+        "code": "R1014",
+        "message": "Exponentiation overflow.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 1,
+            "offset": 14
+          },
+          "file": "tests/cases/errors/pow_overflow.lx",
+          "start": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/range_args_type.lx": [
+      {
+        "code": "E3001",
+        "message": "Argument 2: Expected Int, found Float.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 27,
+            "line": 1,
+            "offset": 26
+          },
+          "file": "tests/cases/errors/range_args_type.lx",
+          "start": {
+            "column": 26,
+            "line": 1,
+            "offset": 25
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/range_arity.lx": [
+      {
+        "code": "E3002",
+        "message": "Expected 3 arguments but got 2.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 19,
+            "line": 1,
+            "offset": 18
+          },
+          "file": "tests/cases/errors/range_arity.lx",
+          "start": {
+            "column": 18,
+            "line": 1,
+            "offset": 17
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/range_bounds.lx": [
+      {
+        "code": "E3007",
+        "message": "Range bounds must be integers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/range_bounds.lx",
+          "start": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/range_step_zero.lx": [
+      {
+        "code": "R1000",
+        "message": "range() step can't be zero.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 25,
+            "line": 1,
+            "offset": 24
+          },
+          "file": "tests/cases/errors/range_step_zero.lx",
+          "start": {
+            "column": 24,
+            "line": 1,
+            "offset": 23
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/redeclaration.lx": [
+      {
+        "code": "E2001",
+        "message": "Already a variable with this name in this scope.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 3,
+            "offset": 21
+          },
+          "file": "tests/cases/errors/redeclaration.lx",
+          "start": {
+            "column": 7,
+            "line": 3,
+            "offset": 20
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/required_after_optional.lx": [
+      {
+        "code": "E1004",
+        "message": "Required parameter can't follow an optional parameter.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 1,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/required_after_optional.lx",
+          "start": {
+            "column": 13,
+            "line": 1,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/result_match_arm_type.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected Int, found String.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 4,
+            "line": 2,
+            "offset": 42
+          },
+          "file": "tests/cases/errors/result_match_arm_type.lx",
+          "start": {
+            "column": 3,
+            "line": 2,
+            "offset": 41
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/return_same_line.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect ';' after return value.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 24,
+            "line": 1,
+            "offset": 23
+          },
+          "file": "tests/cases/errors/return_same_line.lx",
+          "start": {
+            "column": 19,
+            "line": 1,
+            "offset": 18
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect '}' after block.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 1,
+            "line": 3,
+            "offset": 76
+          },
+          "file": "tests/cases/errors/return_same_line.lx",
+          "start": {
+            "column": 1,
+            "line": 3,
+            "offset": 76
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/self_initializer.lx": [
+      {
+        "code": "E2008",
+        "message": "Can't read local variable in its own initializer.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 2,
+            "offset": 13
+          },
+          "file": "tests/cases/errors/self_initializer.lx",
+          "start": {
+            "column": 11,
+            "line": 2,
+            "offset": 12
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/shift_count.lx": [
+      {
+        "code": "R1006",
+        "message": "Shift count must be between 0 and 63.",
+        "notes": [],
+        "phase": "runtime",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/shift_count.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/spread_fill.lx": [
+      {
+        "code": "E3002",
+        "message": "Spread arguments only fill the variadic parameter; pass the fixed parameters explicitly.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 22,
+            "line": 5,
+            "offset": 71
+          },
+          "file": "tests/cases/errors/spread_fill.lx",
+          "start": {
+            "column": 21,
+            "line": 5,
+            "offset": 70
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/spread_non_variadic.lx": [
+      {
+        "code": "E3002",
+        "message": "Spread arguments are only supported for variadic functions.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 19,
+            "line": 5,
+            "offset": 66
+          },
+          "file": "tests/cases/errors/spread_non_variadic.lx",
+          "start": {
+            "column": 18,
+            "line": 5,
+            "offset": 65
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/string_newline.lx": [
+      {
+        "code": "E0002",
+        "message": "Unterminated string; multiline strings use '\"\"\"'.",
+        "notes": [],
+        "phase": "lexer",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 2,
+            "offset": 80
+          },
+          "file": "tests/cases/errors/string_newline.lx",
+          "start": {
+            "column": 7,
+            "line": 2,
+            "offset": 78
+          }
+        }
+      },
+      {
+        "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 1,
+            "line": 5,
+            "offset": 143
+          },
+          "file": "tests/cases/errors/string_newline.lx",
+          "start": {
+            "column": 1,
+            "line": 5,
+            "offset": 143
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/super_outside_class.lx": [
+      {
+        "code": "E2005",
+        "message": "Can't use 'super' outside of a class.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 1,
+            "offset": 5
+          },
+          "file": "tests/cases/errors/super_outside_class.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/super_undefined_method.lx": [
+      {
+        "code": "E3004",
+        "message": "Function 'method' needs a return type annotation.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 4,
+            "offset": 36
+          },
+          "file": "tests/cases/errors/super_undefined_method.lx",
+          "start": {
+            "column": 6,
+            "line": 4,
+            "offset": 30
+          }
+        }
+      },
+      {
+        "code": "E3003",
+        "message": "Undefined property 'nope'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 5,
+            "offset": 55
+          },
+          "file": "tests/cases/errors/super_undefined_method.lx",
+          "start": {
+            "column": 11,
+            "line": 5,
+            "offset": 51
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/super_without_superclass.lx": [
+      {
+        "code": "E2005",
+        "message": "Can't use 'super' in a class with no superclass.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 3,
+            "offset": 37
+          },
+          "file": "tests/cases/errors/super_without_superclass.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 32
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/superclass_not_class.lx": [
+      {
+        "code": "E3005",
+        "message": "Unknown superclass 'Foo'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 3,
+            "offset": 26
+          },
+          "file": "tests/cases/errors/superclass_not_class.lx",
+          "start": {
+            "column": 11,
+            "line": 3,
+            "offset": 23
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/ternary_missing_else.lx": [
+      {
+        "code": "E1001",
+        "message": "Expect 'else' after conditional expression.",
+        "notes": [],
+        "phase": "parser",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 19,
+            "line": 1,
+            "offset": 18
+          },
+          "file": "tests/cases/errors/ternary_missing_else.lx",
+          "start": {
+            "column": 18,
+            "line": 1,
+            "offset": 17
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/this_outside_class.lx": [
+      {
+        "code": "E2004",
+        "message": "Can't use 'this' outside of a class.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 1,
+            "offset": 10
+          },
+          "file": "tests/cases/errors/this_outside_class.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/top_level_return.lx": [
+      {
+        "code": "E2003",
+        "message": "Can't return from top-level code.",
+        "notes": [],
+        "phase": "resolver",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          },
+          "file": "tests/cases/errors/top_level_return.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/type_mismatch_add.lx": [
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/type_mismatch_add.lx",
+          "start": {
+            "column": 9,
+            "line": 1,
+            "offset": 8
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/unary_not_number.lx": [
+      {
+        "code": "E3007",
+        "message": "Operand must be a number.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 1,
+            "offset": 7
+          },
+          "file": "tests/cases/errors/unary_not_number.lx",
+          "start": {
+            "column": 7,
+            "line": 1,
+            "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/undefined_assignment.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 1,
+            "offset": 9
+          },
+          "file": "tests/cases/errors/undefined_assignment.lx",
+          "start": {
+            "column": 1,
+            "line": 1,
+            "offset": 0
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/undefined_property.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined property 'bar'.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 4,
+            "offset": 39
+          },
+          "file": "tests/cases/errors/undefined_property.lx",
+          "start": {
+            "column": 9,
+            "line": 4,
+            "offset": 36
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/undefined_variable.lx": [
+      {
+        "code": "E3003",
+        "message": "Undefined variable 'naoexiste'.",
+        "notes": [],
         "phase": "checker",
         "severity": "error",
         "span": {
@@ -3692,6 +5732,8 @@
     "tests/cases/errors/unknown_escape.lx": [
       {
         "code": "E0003",
+        "message": "Unknown escape sequence '\\q'.",
+        "notes": [],
         "phase": "lexer",
         "severity": "error",
         "span": {
@@ -3712,6 +5754,8 @@
     "tests/cases/errors/unterminated_block_comment.lx": [
       {
         "code": "E0005",
+        "message": "Unterminated block comment.",
+        "notes": [],
         "phase": "lexer",
         "severity": "error",
         "span": {
@@ -3732,6 +5776,8 @@
     "tests/cases/errors/unterminated_string.lx": [
       {
         "code": "E0002",
+        "message": "Unterminated string; multiline strings use '\"\"\"'.",
+        "notes": [],
         "phase": "lexer",
         "severity": "error",
         "span": {
@@ -3750,6 +5796,8 @@
       },
       {
         "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3770,6 +5818,8 @@
     "tests/cases/errors/unterminated_triple_string.lx": [
       {
         "code": "E0002",
+        "message": "Unterminated string.",
+        "notes": [],
         "phase": "lexer",
         "severity": "error",
         "span": {
@@ -3788,6 +5838,8 @@
       },
       {
         "code": "E1001",
+        "message": "Expect expression.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3808,6 +5860,8 @@
     "tests/cases/errors/val_redeclare_global.lx": [
       {
         "code": "R1009",
+        "message": "Can't redeclare immutable variable 'x'.",
+        "notes": [],
         "phase": "runtime",
         "severity": "error",
         "span": {
@@ -3828,6 +5882,8 @@
     "tests/cases/errors/val_redeclare_local.lx": [
       {
         "code": "E2001",
+        "message": "Already a variable with this name in this scope.",
+        "notes": [],
         "phase": "resolver",
         "severity": "error",
         "span": {
@@ -3848,6 +5904,8 @@
     "tests/cases/errors/val_without_initializer.lx": [
       {
         "code": "E1004",
+        "message": "Expect initializer for 'val' declaration.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3868,6 +5926,8 @@
     "tests/cases/is_union_needs_parens.lx": [
       {
         "code": "E1005",
+        "message": "Type unions in 'is' need parentheses: 'is (A | B)'.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3888,6 +5948,8 @@
     "tests/cases/map_at_statement_start.lx": [
       {
         "code": "E1006",
+        "message": "Unexpected ':'. Map literals can't start a statement; use 'val m = { ... }' or parentheses.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3906,6 +5968,8 @@
       },
       {
         "code": "E1001",
+        "message": "Expect '}' after block.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3926,6 +5990,8 @@
     "tests/cases/reserved_async.lx": [
       {
         "code": "E1001",
+        "message": "Expect variable name.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {
@@ -3946,6 +6012,8 @@
     "tests/cases/reserved_await.lx": [
       {
         "code": "E1001",
+        "message": "Expect variable name.",
+        "notes": [],
         "phase": "parser",
         "severity": "error",
         "span": {

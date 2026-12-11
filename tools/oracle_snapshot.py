@@ -1,15 +1,24 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Snapshot do oráculo do front-end (ADR-0129).
+"""Snapshot do oráculo do front-end (ADR-0129) e do `--check` (issue #509).
 
-Gera e confere três coisas sobre o corpus (`std/`, `tests/cases/` e `examples/`):
+Gera e confere quatro coisas sobre o corpus (`std/`, `tests/cases/` e `examples/`):
 
 - hash canônico do JSON da AST em arquivo único;
 - hash dos bytes do `format_source` (formatter Python é a referência);
-- diagnósticos estruturados (fase/código/severidade/span) dos casos de erro.
+- diagnósticos de runtime/erro estruturados (fase/código/severidade/span/mensagem/notas)
+  dos casos de erro e dos arquivos que não parseiam;
+- `checker_diagnostics`: diagnósticos da fase **checker** de todo o corpus, gerados por
+  `--check` (sem executar o programa e sem capacidades de host). O nome diz "checker", não
+  "check", porque a seção é exatamente `Phase.CHECKER`; léxico e parser continuam em
+  `diagnostics`/`parse_errors`.
 
 O manifesto é o contrato de congelamento: qualquer mudança no oráculo aparece como diff
 consciente, não como drift silencioso. `--update` regrava; o teste
 `tests/test_frontend_oracle.py` só lê.
+
+O `message`/`notes` entraram no manifesto com o snapshot do `--check` (#509): o ADR-0129 os
+deixou de fora porque o texto podia mudar; aqui o objetivo é justamente congelá-lo. O
+`schema_version` continua 1 porque a mudança é aditiva.
 
 Uso:
     uv run python tools/oracle_snapshot.py --check
@@ -28,14 +37,17 @@ from typing import Any, cast
 
 from loxia.engine import Loxia
 from loxia.formatter import format_source
-from loxia_core.diagnostics.diagnostic import Diagnostic, Severity, Span
+from loxia_core.diagnostics.diagnostic import Diagnostic, Phase, Severity, Span
 from loxia_core.frontend.ast_json import canonical, program_payload
+from loxia_core.loader.module_cache import ModuleCache
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests" / "oracle" / "frontend.json"
 SCHEMA_VERSION = 1
 
 CORPUS_GLOBS = ("std/**/*.lx", "tests/cases/**/*.lx", "examples/**/*.lx")
+
+SOURCE_SUFFIX = ".lx"
 
 
 def corpus_files() -> list[Path]:
@@ -98,6 +110,8 @@ def _diagnostic_json(diagnostic: Diagnostic) -> dict[str, object]:
         "phase": diagnostic.phase.value,
         "code": diagnostic.code.value,
         "severity": diagnostic.severity.value,
+        "message": diagnostic.message,
+        "notes": list(diagnostic.notes),
         "span": _span_json(diagnostic.span),
     }
 
@@ -120,6 +134,42 @@ def _diagnostics(path: Path) -> list[dict[str, object]]:
     if not items:
         raise RuntimeError(f"{_key(path)}: expected at least one error diagnostic")
     return items
+
+
+def _checker_diagnostics(
+    path: Path, *, cache: ModuleCache | None = None
+) -> list[dict[str, object]]:
+    """Diagnósticos da fase checker produzidos por `--check` (nunca por `lox.run`).
+
+    `std/*.lx` são módulos: checados como entrada, `std/bytes.lx` acusa
+    `E3014`/`E3006` que o loader resolve. O contexto é uma entrada sintética
+    `import std.<nome> as _snapshot_module` através do `ModuleLoader`, e só os
+    diagnósticos com `span.file` do próprio módulo entram no snapshot. Arquivos de
+    `tests/cases/` e `examples/` são entradas e checam direto, com a raiz de módulos na
+    pasta do arquivo (como o CLI faz).
+    """
+    key = _key(path)
+    lox = Loxia(max_errors=0)
+    if key.startswith("std/"):
+        module = key.removesuffix(SOURCE_SUFFIX).replace("/", ".")
+        lox.use_file(f"<check-snapshot:{key}>", module_root=ROOT)
+        source = f"import {module} as _snapshot_module\n"
+    else:
+        lox.use_file(key, module_root=path.parent)
+        source = path.read_text(encoding="utf-8")
+
+    sink = io.StringIO()
+    with redirect_stdout(sink), redirect_stderr(sink):
+        lox.check(source, module_cache=cache)
+
+    if key.startswith("std/") and key not in lox.closure_texts():
+        raise RuntimeError(f"{key}: module context did not load the module")
+
+    return [
+        _diagnostic_json(item)
+        for item in lox.reporter.batch().diagnostics
+        if item.phase is Phase.CHECKER and item.span is not None and item.span.file == key
+    ]
 
 
 def build_manifest() -> dict[str, object]:
@@ -147,12 +197,19 @@ def build_manifest() -> dict[str, object]:
     diagnostic_paths = {path for path in error_cases()}
     diagnostic_paths.update(ROOT / path for path in parse_errors)
     diagnostics = {_key(path): _diagnostics(path) for path in sorted(diagnostic_paths)}
+    checker_diagnostics: dict[str, list[dict[str, object]]] = {}
+    cache = ModuleCache()
+    for path in files:
+        items = _checker_diagnostics(path, cache=cache)
+        if items:
+            checker_diagnostics[_key(path)] = items
     return {
         "schema_version": SCHEMA_VERSION,
         "ast": ast,
         "fmt": fmt,
         "parse_errors": parse_errors,
         "diagnostics": diagnostics,
+        "checker_diagnostics": checker_diagnostics,
     }
 
 
@@ -160,10 +217,14 @@ def load_manifest() -> dict[str, object]:
     return cast(dict[str, object], json.loads(MANIFEST.read_text(encoding="utf-8")))
 
 
+def manifest_text(manifest: dict[str, object]) -> str:
+    """Serialização canônica: duas gerações iguais dão o mesmo byte."""
+    return json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
 def write_manifest(manifest: dict[str, object]) -> None:
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    MANIFEST.write_text(text, encoding="utf-8")
+    MANIFEST.write_text(manifest_text(manifest), encoding="utf-8")
 
 
 def _diff(label: str, expected: object, actual: object) -> list[str]:
@@ -187,7 +248,14 @@ def _diff(label: str, expected: object, actual: object) -> list[str]:
 def check(manifest: dict[str, object]) -> list[str]:
     expected = load_manifest()
     problems: list[str] = []
-    for section in ("schema_version", "ast", "fmt", "parse_errors", "diagnostics"):
+    for section in (
+        "schema_version",
+        "ast",
+        "fmt",
+        "parse_errors",
+        "diagnostics",
+        "checker_diagnostics",
+    ):
         problems.extend(_diff(section, expected.get(section), manifest.get(section)))
     return problems
 
@@ -206,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
             f"oracle: {len(cast(dict[str, Any], manifest['ast']))} AST, "
             f"{len(cast(dict[str, Any], manifest['fmt']))} fmt, "
             f"{len(cast(dict[str, Any], manifest['diagnostics']))} diagnostics, "
+            f"{len(cast(dict[str, Any], manifest['checker_diagnostics']))} checker, "
             f"{len(cast(list[str], manifest['parse_errors']))} parse errors"
         )
         return 0
