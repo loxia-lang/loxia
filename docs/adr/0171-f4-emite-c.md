@@ -950,6 +950,13 @@ exatamente o que esta decisão preserva.
      no mesmo binário e compara os três canais. O orçamento do motor (10 MiB por programa,
      `max_prog_size` 100.000, `delegate_dfa_size_limit` 2 MiB em `Mode.Full`) não muda:
      `limits.lx` continua vendo `regex match limit exceeded.` como erro estável.
+  5. **Medição.** A passada única (`SLICE=S7d`, código em `1afeb39`) registra
+     **428/442 idênticos = 315 emitidos + 113 de front-end, 14 recusas, 31/31, 0
+     divergências** — os três `std_regex/*` de `t4` saem da recusa e passam a emitir
+     (`basic.lx`, `errors.lx`, `limits.lx`), então `cases_emitted` vai 312 → 315 e as
+     recusas 17 → 14. O manifesto cobre os 315 emitidos. `make c-harness` roda com gcc e
+     clang; as três unidades de regex são as únicas condicionais e o resto das unidades
+     base continua sempre presente.
 
 ## Referências
 

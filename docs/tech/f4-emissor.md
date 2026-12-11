@@ -565,14 +565,14 @@ S7b removes the host/std refusal, so the harness records them as emitted and ide
 
 ## Progress and verification
 
-Measured on 2026-12-11 (`make c-measure SLICE=S7b`; the S7a/S7c/S7-485/S6 entries are
-kept as history):
+Measured on 2026-12-11 (`make c-measure SLICE=S7d`; the S7a/S7b/S7c/S7-485/S6 entries
+are kept as history):
 
 | Cases | Count |
 | --- | --- |
 | total | 442 |
-| identical (three channels) | 425 = **312 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
-| refusals (`E4001`) | 17 |
+| identical (three channels) | 428 = **315 emitted** + 113 front-end (the strict check rejects; the C path does not emit) |
+| refusals (`E4001`) | 14 |
 | divergences | 0 |
 | constructs | 31/31 |
 
@@ -582,10 +582,11 @@ std_contracts_pilot, std_contracts_property, std_framing, std_hash, std_hash_byt
 std_hash_sha256, std_property, std_test, std_test_any and std_test_hooks — so
 `cases_emitted` goes 297 → 312, refusals 31 → 17 and the total 441 → 442. (`std_cli`,
 `std_timex` and `std_timex_invalid` already emitted since S7c, after S7a removed the
-`substr`/`fromCodePoint` refusal.) The 17
-declared refusals are 11 `LEVELS` (the six `errors/any_slot_*` of #388/#403/#413,
-`std_iter`/`user_iterator` of #462 and the three `std_regex/*` of S7d) plus 6 `PENDING`;
-the 113 front-end are the strict-check rejections.
+`substr`/`fromCodePoint` refusal.) S7d closes the three `std_regex/*` of `t4`, so
+`cases_emitted` goes 312 → 315 and refusals 17 → 14 without changing the total: the 14
+declared refusals are 8 `LEVELS` (the six `errors/any_slot_*` of #388/#403/#413 and
+`std_iter`/`user_iterator` of #462) plus 6 `PENDING`; the 113 front-end are the
+strict-check rejections.
 
 The S6 ledger recorded 379 = 275 + 104 and 60 refusals. Nine of those 60 are
 `tests/cases/errors/*` that the strict checker rejects and that `build --emit=c` refuses
@@ -600,8 +601,8 @@ native module as a value (`val d = digest`, 1:9, owner S7) and records 31/31; th
 hash is unchanged (`f601ea3503624bfa2f9ab0382549c6621a2afcb60356b8d3c98fdd993588d7cf`), so
 the 275 emitted cases are the same as S6c and the digest manifest stays byte-identical.
 
-The emitter coverage is the **312 emitted** cases: **306 of the 317 differential cases
-(96.5%)** plus 4 `PENDING` and 2 compile-error cases (`312/442 = 70.6%` of the whole
+The emitter coverage is the **315 emitted** cases: **309 of the 317 differential cases
+(97.5%)** plus 4 `PENDING` and 2 compile-error cases (`315/442 = 71.3%` of the whole
 corpus). The 2 compile-error cases are the mirror of the S7-485 finding:
 `list_push_arity`/`range_arity` are lowerable arity errors that the emitter *can*
 represent, and their binary matches the tree at runtime; they stay counted as emitted
