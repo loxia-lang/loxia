@@ -681,7 +681,8 @@ The verification harness is a deliverable, not a good intention:
 The harness is marked `c_harness` and excluded from `make check`/`make test`; the
 compiler-dependent part runs in `make c-harness` (xdist) and in the `c-surface` CI matrix
 (gcc 11, clang 14, latest). The whole-corpus measurement and the digest manifest are
-`c_ledger`, compiler-independent, and run once in the `c-ledger` CI job;
+`c_ledger` and run once in the `c-ledger` CI job with gcc plus the pinned Rust toolchain
+(the `std_regex/*` build needs `runtime/regex.c` and the static archive since S7d);
 `classify()` reuses its own emission to fill the manifest, so the ledger has a single pass.
 
 **Local loop (do not buy a corpus pass twice).** `make c-check` validates the ledger schema,
