@@ -5,7 +5,7 @@ fn boom(msg: String) -> Never {
 }
 
 fn reject(flag: Bool) -> Never {
-  if (flag) {
+  if flag {
     raise Exception("yes")
   } else {
     raise Exception("no")
