@@ -181,19 +181,20 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   ([ADR-0174](../adr/0174-atribuicao-definitiva-de-locais.md)). A typed read that the
   checker accepts is after a dominating assignment, so the native backend unboxes the
   local `Any` slot normally (#411); dynamic reads (`print`, `==`, literal `match`) keep
-  working. The conservative `E4001` refusal remains only for slots outside the pass —
-  locals declared in a **top-level block** and locals in an interface default body — and
-  for a checked local that received a possibly-nil value from one of those slots (the
-  taint is never cleared) or for a capture of such a value; assigning one to a **captured**
-  local is refused because the capture cannot propagate the taint back to the creating
-  body. Globals are covered by the module flow below.
-  `std` no longer uses the uninitialized-local pattern (it returns directly inside
-  `try`/`except`).
+  working. A **top-level block** is a local scope too: its locals are analyzed by the same
+  pass, and an interface default body is a deferred body like a method. A nilable local
+  (`T?`, `Any`, or an alias resolved to one) without an initializer is readable because
+  `nil` is a valid value of its type; type aliases are transparent to the
+  definite-assignment check. The conservative `E4001` refusal is now only a defensive
+  path for a captured/tainted value that escaped the pass; with a clean check it does not
+  trigger. `std` no longer uses the uninitialized-local pattern (it returns directly
+  inside `try`/`except`).
 - A **global** `var g: T` without an initializer follows the same definite assignment rule at
   module top level: reading it before an assignment that dominates the use is `E3029`. A
-  global with an initializer, or annotated `T?`, is readable by its type. Inside a
-  function/method/lambda (and a field initializer, which runs at construction) a typed global
-  without an initializer is **not readable** while it is unassigned at the creation point or
+  global with an initializer, or annotated `T?`/`Any` (including an alias resolved to one),
+  is readable by its type. Inside a function/method/lambda, an interface default method or
+  a field initializer (which runs at construction), a typed global without an initializer
+  is **not readable** while it is unassigned at the creation point or
   while a later uninitialized declaration can still run — the function may run before that
   assignment — so such a read is `E3029`; a global assigned before the body is created, with
   no later uninitialized redeclaration, is readable. The rule is conservative: a function

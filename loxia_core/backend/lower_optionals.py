@@ -628,13 +628,11 @@ class OptionalLowering(LoweringBase):
             and expected.ty is not ValueType.ANY
             and not expected.optional
         ):
-            # `uninitialized_any` só marca slots fora da atribuição definitiva:
-            # globais e locais de bloco de topo, que o passe não analisa (#512b).
-            # O tree-walk deixa o nil desse slot fluir para argumento/retorno
-            # tipado e o binário não tem representação para isso. Recusar é a
-            # lacuna declarada, não adivinhar. Locais de função/método/lambda já
-            # chegam com a atribuição provada pelo checker (#512/ADR-0174) e não
-            # entram nesta recusa.
+            # Defesa para uma marca que só existiria se um slot escapasse da
+            # atribuição definitiva (#512/ADR-0174/0175). O passe cobre funções,
+            # métodos, lambdas, blocos de topo, defaults de interface e globais,
+            # então um check limpo não produz mais essa marca; a recusa continua
+            # como rede de segurança para um valor capturado/tainted futuro.
             raise _unsupported(
                 f"Using a possibly uninitialized value as {desc_name(expected)}", line
             )

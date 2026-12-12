@@ -82,7 +82,7 @@ missing, not a secret.
 | `l3` | 15 |
 | `l4` | 13 |
 | `l5` | 33 |
-| `l6` | 157 |
+| `l6` | 159 |
 | `k0` | 7 |
 | `t1` | 6 |
 | `t2` | 24 |
@@ -90,7 +90,7 @@ missing, not a secret.
 | `t4` | 3 |
 | `t7` | 5 |
 
-**316 cases** across 14 levels compile and agree; **8 in `PENDING`** (`bytes_method_value` (l6), `container_method_values` (l6), `generic_local_function_capture_outer` (l6), `global_redeclare_any` (l2), `global_redeclare_retype` (l2), `local_generic_class` (l6), `native_module_value` (l6), `never_raise` (l2)); **7 negative** on purpose.
+**318 cases** across 14 levels compile and agree; **8 in `PENDING`** (`bytes_method_value` (l6), `container_method_values` (l6), `generic_local_function_capture_outer` (l6), `global_redeclare_any` (l2), `global_redeclare_retype` (l2), `local_generic_class` (l6), `native_module_value` (l6), `never_raise` (l2)); **7 negative** on purpose.
 <!-- levels:end -->
 
 Levels not yet implemented reject with an **explicit compilation error**

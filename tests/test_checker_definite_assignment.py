@@ -138,6 +138,49 @@ ACCEPTED: list[tuple[str, str]] = [
         "top_level_block_local_shadows_uninitialized_global",
         "var x: Int\n{\n  val x = 1\n  print(x)\n}\n{\n  var y: Int\n  y = 2\n  print(y)\n}\n",
     ),
+    (
+        "top_level_block_assigns_before_typed_read",
+        "fn take(x: Int) -> Int {\n  return x\n}\n{\n  var x: Int\n  x = 1\n  print(take(x))\n}\n",
+    ),
+    (
+        "interface_default_assigns_before_typed_read",
+        "fn take(x: Int) -> Int {\n"
+        "  return x\n"
+        "}\n"
+        "interface I {\n"
+        "  fn f() -> Nil {\n"
+        "    var x: Int\n"
+        "    x = 2\n"
+        "    print(take(x))\n"
+        "  }\n"
+        "}\n"
+        "class C implements I { init() {} }\n"
+        "C().f()\n",
+    ),
+    (
+        "alias_optional_global_reads_nil",
+        "type MaybeInt = Int?\nvar g: MaybeInt\nprint(g)\n",
+    ),
+    (
+        "alias_any_global_reads_nil",
+        "type AnyAlias = Any\nvar g: AnyAlias\nprint(g)\n",
+    ),
+    (
+        "alias_optional_local_reads_nil",
+        "type MaybeInt = Int?\nfn f() -> Nil {\n  var g: MaybeInt\n  print(g)\n}\nf()\n",
+    ),
+    (
+        "alias_any_local_reads_nil",
+        "type AnyAlias = Any\nfn f() -> Nil {\n  var g: AnyAlias\n  print(g)\n}\nf()\n",
+    ),
+    (
+        "optional_local_reads_nil",
+        "fn f() -> Nil {\n  var g: Int?\n  print(g)\n}\nf()\n",
+    ),
+    (
+        "any_local_reads_nil",
+        "fn f() -> Nil {\n  var g: Any\n  print(g)\n}\nf()\n",
+    ),
 ]
 
 
@@ -284,6 +327,33 @@ REJECTED: list[tuple[str, str, str]] = [
         "function_reads_global_before_later_redeclaration",
         "var x: Int = 1\nfn f() -> Int {\n  return x\n}\nvar x: Int\nprint(f())\n",
         "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "top_level_block_read_before_assignment",
+        "{\n  var x: Int\n  print(x + 1)\n}\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "interface_default_read_before_assignment",
+        "interface I {\n"
+        "  fn f() -> Nil {\n"
+        "    var x: Int\n"
+        "    print(x + 1)\n"
+        "  }\n"
+        "}\n"
+        "class C implements I { init() {} }\n"
+        "C().f()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "alias_non_nilable_global_read_before_assignment",
+        "type NotNil = Int\nvar g: NotNil\nprint(g)\n",
+        "Variable 'g' is used before it is assigned.",
+    ),
+    (
+        "alias_non_nilable_local_read_before_assignment",
+        "type NotNil = Int\nfn f() -> Nil {\n  var g: NotNil\n  print(g)\n}\nf()\n",
+        "Variable 'g' is used before it is assigned.",
     ),
 ]
 

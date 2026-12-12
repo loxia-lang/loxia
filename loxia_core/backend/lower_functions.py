@@ -300,7 +300,6 @@ class FunctionLowering(LoweringBase):
         saved_function = self._function_ir
         saved_return = self._return_type_desc
         saved_in_init = self._in_init
-        saved_in_interface_default = self._in_interface_default
         saved_method_class = self._method_class
         saved_type_subst = self._type_subst
         saved_cleanup = self._cleanup_stack
@@ -311,7 +310,6 @@ class FunctionLowering(LoweringBase):
         self._type_subst = {**self._type_subst, **(info.type_subst or {})}
         self._return_type_desc = info.fn_sig.ret
         self._in_init = info.is_init
-        self._in_interface_default = info.this_interface is not None
         self._method_class = info.this_class or info.method_class
         self._scopes = [{}]
         self._captures = {}
@@ -432,7 +430,6 @@ class FunctionLowering(LoweringBase):
         self._function_ir = saved_function
         self._return_type_desc = saved_return
         self._in_init = saved_in_init
-        self._in_interface_default = saved_in_interface_default
         self._method_class = saved_method_class
         self._type_subst = saved_type_subst
         self._cleanup_stack = saved_cleanup

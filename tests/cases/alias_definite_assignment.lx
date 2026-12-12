@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): aliases são transparentes; `T?`/`Any` sem inicializador é
+# nil legível, em global e em local.
+type MaybeInt = Int?
+
+type AnyAlias = Any
+
+var g: MaybeInt
+print(g) # expect: nil
+
+var a: AnyAlias
+print(a) # expect: nil
+
+fn f() -> Nil {
+  var g: MaybeInt
+  print(g) # expect: nil
+  var a: AnyAlias
+  print(a) # expect: nil
+}
+
+f()

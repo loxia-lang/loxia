@@ -140,3 +140,9 @@ ficam.
 - [#512](https://github.com/loxia-lang/loxia/issues/512),
   [#388](https://github.com/loxia-lang/loxia/issues/388),
   [#411](https://github.com/loxia-lang/loxia/issues/411).
+
+> **Emenda (2026-12-12):** aliases de tipo são resolvidos antes da isenção `T?`/`Any`
+> (global e local), blocos de topo são escopos locais analisados pelo passe e métodos
+> default de interface são corpos deferidos. O lowering confia na leitura tipada
+> comprovada nesses escopos; o `E4001` de #411 permanece só como defesa para um valor
+> capturado/tainted.

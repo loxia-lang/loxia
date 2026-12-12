@@ -2583,35 +2583,83 @@ def test_local_any_slot_sem_atribuicao_recusa_no_checker(tmp_path: Path) -> None
     "source",
     [
         pytest.param(
-            "fn take(x: Int) -> Int { return x }\n{\n  var g: Int\n  print(take(g))\n}\n",
+            "{ var x: Int; print(x + 1) }\n",
             id="bloco-de-topo",
         ),
         pytest.param(
-            "fn take(x: Int) -> Int { return x }\n"
-            "interface I {\n"
-            "  fn m() -> Nil {\n"
-            "    var g: Int\n"
-            "    print(take(g))\n"
-            "  }\n"
-            "}\n",
+            "interface I { fn f() -> Nil { var x: Int; print(x + 1) } }\n"
+            "class C implements I { init() {} }\n"
+            "C().f()\n",
             id="default-de-interface",
         ),
     ],
 )
-def test_any_slot_local_fora_do_passe_continua_recusado(tmp_path: Path, source: str) -> None:
-    """#411: topo e default de interface não são visitados; segue `E4001` (#512b)."""
+def test_any_slot_local_bloco_e_default_interface_recusa_no_checker(
+    tmp_path: Path, source: str
+) -> None:
+    """F1 (#512): bloco de topo e default de interface são analisados; `E3029`, não `E4001`."""
     path = _write(tmp_path, source)
 
     checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
-    assert checked.returncode == 0, checked.stderr
+    assert checked.returncode == 65, checked.stderr
+    assert "error[E3029]" in checked.stderr, checked.stderr
+    assert "E4001" not in checked.stderr, checked.stderr
 
     built, binary = _build(path, tmp_path)
     assert built.returncode == 65, built.stderr
-    assert (
-        "Using a possibly uninitialized value as Int is not supported by the backend yet."
-        in built.stderr
-    ), built.stderr
+    assert "E3029" in built.stderr, built.stderr
+    assert "E4001" not in built.stderr, built.stderr
     assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_interface_default_global_atribuido_depois_e_erro_de_checker(tmp_path: Path) -> None:
+    """#512b/#558: o default e criado antes da atribuicao do global; a leitura e E3029."""
+    path = _write(
+        tmp_path,
+        "var g: Int\n"
+        "interface I { fn f() -> Nil { print(g) } }\n"
+        "class C implements I { init() {} }\n"
+        "g = 3\n"
+        "C().f()\n",
+    )
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 65, checked.stderr
+    assert "E3029" in checked.stderr, checked.stderr
+
+
+@pytest.mark.backend
+def test_definite_assignment_bloco_e_default_interface_nos_tres_motores(
+    tmp_path: Path,
+) -> None:
+    """F1 (#512): a leitura tipada comprovada em bloco/default de interface não vira E4001."""
+    path = ROOT / "tests/cases/definite_assignment_block_interface.lx"
+
+    tree = _interpret(path)
+    thir = _as_result(_run([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)]))
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 0, built.stderr
+    native = _as_result(_run([str(binary)]))
+
+    expected = (0, "1\n2\n", "")
+    for engine in (tree, thir, native):
+        assert (engine.returncode, engine.stdout, engine.stderr) == expected
+
+
+@pytest.mark.backend
+def test_alias_definite_assignment_nos_tres_motores(tmp_path: Path) -> None:
+    """F2 (#512): aliases de `T?`/`Any` sem inicializador leem nil nos três canais."""
+    path = ROOT / "tests/cases/alias_definite_assignment.lx"
+
+    tree = _interpret(path)
+    thir = _as_result(_run([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)]))
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 0, built.stderr
+    native = _as_result(_run([str(binary)]))
+
+    expected = (0, "nil\nnil\nnil\nnil\n", "")
+    for engine in (tree, thir, native):
+        assert (engine.returncode, engine.stdout, engine.stderr) == expected
 
 
 @pytest.mark.backend
@@ -2633,15 +2681,6 @@ def test_any_slot_local_fora_do_passe_continua_recusado(tmp_path: Path, source: 
             "C().f()\n",
             "2\n",
             id="global-tipado",
-        ),
-        pytest.param(
-            "var g: Int\n"
-            "interface I { fn f() -> Nil { print(g) } }\n"
-            "class C implements I { init() {} }\n"
-            "g = 3\n"
-            "C().f()\n",
-            "3\n",
-            id="global-tipado-atribuido-antes-do-call",
         ),
     ],
 )

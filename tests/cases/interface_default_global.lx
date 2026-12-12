@@ -6,13 +6,13 @@ var typed: Int = 2
 
 interface I {
   fn f() -> Nil {
-    print(g)     # expect: 1
-    print(typed) # expect: 2
+    print(g)      # expect: 1
+    print(typed)  # expect: 2
   }
 }
 
 class C implements I {
-  init() {}
+  fn init() {}
 }
 
 C().f()

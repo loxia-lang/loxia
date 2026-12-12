@@ -1,5 +1,6 @@
 {
   "cases": {
+    "tests/cases/alias_definite_assignment.lx": "a789e4c697f9c6d4b6ee92cc66aeec77c8f2e8aa8725f50201a4c6c2ee87ffa6",
     "tests/cases/any_box.lx": "411e232848753b9d27510196931428f3dd4d49eb21741b82e5e71b98709ca04d",
     "tests/cases/any_casts.lx": "8f1ffd4b9f6c10fa08abc53cdd89ecc1a3b367bb16d6c13bc0ca899e9cdf298f",
     "tests/cases/any_coalesce_nil.lx": "6c0c2e036927e9a4c4365892acf57561ba7ede3e55fc09b29e5d534767003540",
@@ -55,6 +56,7 @@
     "tests/cases/comparison.lx": "44ae6eb4647e13a240eacb59b7f56092b452123c90cc766114ae8f6f6c439488",
     "tests/cases/default_params.lx": "6c9d3542844d8946056bb2a4cb7885bdcf2f0e50658445adff27be00f13e2b83",
     "tests/cases/defaults_as_value.lx": "37a5ac5ef281bb011dfda1d0faf3b5a62c55a410d807c41bf71861cb27f6b966",
+    "tests/cases/definite_assignment_block_interface.lx": "efefdd8c21cf7123619ff2bdd691c7c8233a42b24b2bd92420db0738674abef0",
     "tests/cases/digest_local_shadow.lx": "4566b58af139089faa0657e97963d0d91c9b8b4db4181cbba6c30629b100b232",
     "tests/cases/elif.lx": "d2107526221d9dd5bd8f2a32fe9013d0008470b56d64fa2c7cdeb173665c5db7",
     "tests/cases/entry_main_alias.lx": "1e001159956a9406e2ff346cdbaad97cd52f0afb05a5fe8d35836c173780c2b7",
@@ -134,7 +136,7 @@
     "tests/cases/inheritance_super_init.lx": "36be008c3a896546729ede803a3ffe5f95d6409ced713320eb507737e1ccf646",
     "tests/cases/int_division.lx": "16e379644b4d723108273fe9189de323375717c8df738ea19b59f32398d9ac48",
     "tests/cases/interface_decl.lx": "d0a91e7c34d6cc790563a1f0c7f692221307e7f2c07c4321acbcdd3e8f65a779",
-    "tests/cases/interface_default_global.lx": "a1b4ebe3f49ec9db567d5fbf50796d733e4b760c533af5151eeca3ccba136b32",
+    "tests/cases/interface_default_global.lx": "2895a1c74069e3290b938a0cdc062a0948704eaa5878d3ac908098993489ea83",
     "tests/cases/interface_instance_print.lx": "a215662f9da2ae3d2a54f5eaa5badb980ee8cf66f5b1e47203e2bedcd7ff163c",
     "tests/cases/interface_union_optional.lx": "ace0cb7541af4ce413133ee1654b748b13869f22f78a60bd7e9b4f65c2d655a4",
     "tests/cases/interfaces.lx": "6fce59cb2fa516c274f73d6d8f2afece22683d7696d87fcab7e858a2356c5300",

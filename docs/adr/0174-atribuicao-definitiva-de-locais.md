@@ -93,17 +93,22 @@ tipada do slot só cai na fatia #411, quando o lowering passar a confiar na aná
 - A análise é conservadora em `try`/`finally` e em captura; um falso positivo é
   preferível a um check limpo que morre em runtime, e os casos de valor continuam no
   ratchet de soundness (ADR-0141).
-<<<<<<< HEAD
 - A leitura tipada de um local já atribuído passou a compilar na #411: o lowering
   desembala o slot `Any` quando a declaração está num corpo analisado pelo passe (a
   garantia do checker é o que torna o unbox seguro). A recusa conservadora (`E4001`)
-  fica só para globais, locais de bloco de topo e defaults de interface, fora do domínio
-  desta fatia, até a #512b; um valor `Any` ainda não confiável copiado de lá mantém a
-  leitura recusada, e atribuí-lo a um local capturado também é recusado (a captura não
-  propaga a contaminação de volta ao corpo que criou a closure).
-=======
+  como rede de segurança fica só para um valor capturado/tainted que escapasse do passe.
+- Um **bloco de topo** é escopo local: seus locais entram na mesma análise, e um corpo
+  default de interface é corpo deferido como um método. Uma anotação nilable (`T?`,
+  `Any` ou um alias resolvido para um deles) sem inicializador é legível em local e em
+  global, porque `nil` é um valor do próprio tipo; aliases de tipo são transparentes.
+  Ver a emenda abaixo.
 
 > **Emenda (#512b):** a fatia dos globais/topo é o
 > [ADR-0175](0175-atribuicao-definitiva-de-globais.md). Ela estende este passe ao
 > escopo de módulo e remove os quatro `ALLOWED` de leitura de global do ratchet.
->>>>>>> 950f9a3 (fix(checker): require definite assignment for typed globals)
+
+> **Emenda (#512 follow-up, 2026-12-12):** o passe passou a analisar locais de blocos
+> de topo e corpos default de interface e a resolver aliases de tipo antes de decidir
+> a isenção `T?`/`Any`; o lowering passou a confiar na leitura tipada nesses escopos
+> (a recusa `E4001` de #411 fica como defesa, não como destino de um slot com
+> atribuição provada).
