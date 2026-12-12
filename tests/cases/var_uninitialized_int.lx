@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Slot tipado global que começa nil (#388): `print` e cópia veem nil, a atribuição
-# boxa no mesmo slot e a redeclaração `val` trava atribuições. A leitura de local
-# antes da atribuição virou erro no CHK-P0.2 (#512); este caso cobre só globais.
-var a: Int
+# Global opcional que começa nil (#388): `print` e cópia veem nil, a atribuição
+# atribui o valor e a cópia continua nil. A leitura de global tipado sem
+# inicializador virou erro no CHK-P0.2 (#512); o tipo explícito é `T?`.
+var a: Int?
 print(a) # expect: nil
 var copy = a
 print(copy) # expect: nil

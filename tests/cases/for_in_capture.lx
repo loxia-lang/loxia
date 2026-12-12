@@ -1,6 +1,6 @@
 # A variável do for é um `val` novo por iteração: a closure guarda o valor daquela
-# iteração, não o valor final do laço.
-var f: fn() -> Nil
+# iteração, não o valor final do laço. O binding opcional exige narrowing.
+var f: (fn() -> Nil)? = nil
 
 for i in 0..3 {
   fn captura() -> Nil {
@@ -11,5 +11,7 @@ for i in 0..3 {
   }
 }
 
-f()
+if f != nil {
+  f()
+}
 # expect: 1

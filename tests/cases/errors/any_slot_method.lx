@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Chamar método no nil do slot `Any` é R1014 no nome do método, como no tree (#388).
+# CHK-P0.2 (#512): o opcional `C?` exige narrowing; chamar método no opcional é
+# erro de checker (E3001), não mais o R1014 do slot `Any` (#388).
 class C {
   fn m() -> Int {
     return 7
   }
 }
 
-var c: C
+var c: C?
 print(c.m())
-# expect runtime error: Only instances have properties.
+# expect error: Only instances have properties.

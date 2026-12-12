@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: o nil do slot `Any` (`var g: Int` sem inicializador) flui para um
-# parâmetro tipado no interpretador; o binário recusa com E4001 (#388).
+# CHK-P0.2 (#512): o nil do slot `Any` (`var g: Int` sem inicializador) não flui
+# mais para um parâmetro tipado; a leitura é recusada antes do tipo (E3029).
 var g: Int
 
 fn take(x: Int) -> Int {
   return x
 }
 
-print(take(g)) # expect: nil
+print(take(g))
+# expect error: Variable 'g' is used before it is assigned.

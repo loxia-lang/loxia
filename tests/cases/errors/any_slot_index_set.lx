@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Atribuir a índice do nil do slot `Any` é R1006 no ponto do bracket (#388).
+# CHK-P0.2 (#512): atribuir a índice de um global tipado sem inicializador lê o
+# receptor antes da atribuição; o checker recusa (E3029) em vez de indexar nil.
 var xs: List[Int]
 xs[0] = 1
-# expect runtime error: Only lists and maps can be indexed.
+# expect error: Variable 'xs' is used before it is assigned.

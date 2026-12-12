@@ -167,9 +167,8 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   annotated type compiles and reuses the `Any` slot of an uninitialized declaration
   (`var g: Int; var g = 5`). A name whose reads are all `Any` is dynamic, so it accepts any
   value (`var a: Any = 1; var a: Any = "x"; var a: Any = 2.0`). A redeclaration without an
-  initializer stores the slot's `nil`; a read of that possibly-`nil` **global** in a typed
-  position (argument, return, field) is refused, because the binary's argument and return
-  slots are typed while the interpreter lets the `nil` flow.
+  initializer resets the slot to `nil`; reading it before an assignment is `E3029` (see the
+  globals bullet below), so the old implicit `nil` no longer flows to a typed position.
 - A **local** `var g: Int` without an initializer still has an `Any` slot holding `nil`,
   but the checker requires **definite assignment**: reading `g` before an assignment that
   dominates the use on every path is `E3029`
@@ -179,19 +178,32 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   `return`/`raise`/`break`/`continue` end the path; `except` handlers and `finally` start
   from the pre-`try` state. A lambda or nested function checks its body with the enclosing
   locals' state at the **creation point** and does not propagate assignments outward
-  ([ADR-0174](../adr/0174-atribuicao-definitiva-de-locais.md)). Globals and top-level
-  statements keep the old behavior until #512b.
-  A typed read that the checker accepts is after a dominating assignment, so the native
-  backend now unboxes the local `Any` slot normally (#411); dynamic reads (`print`, `==`,
-  literal `match`) keep working. The conservative `E4001` refusal remains only for slots
-  outside the pass — globals, locals declared in a **top-level block** and locals in an
-  interface default body — where a typed read can still reach `nil` (until #512b); if such
-  a value is copied into a checked local, the local inherits the possibility of `nil` and
-  the typed read is still refused. Assigning such a value to a **captured** local is
-  refused too: the capture cannot propagate the taint back to the body that created the
-  closure.
+  ([ADR-0174](../adr/0174-atribuicao-definitiva-de-locais.md)). A typed read that the
+  checker accepts is after a dominating assignment, so the native backend unboxes the
+  local `Any` slot normally (#411); dynamic reads (`print`, `==`, literal `match`) keep
+  working. The conservative `E4001` refusal remains only for slots outside the pass —
+  locals declared in a **top-level block** and locals in an interface default body — and
+  for a checked local that received a possibly-nil value from one of those slots (the
+  taint is never cleared) or for a capture of such a value; assigning one to a **captured**
+  local is refused because the capture cannot propagate the taint back to the creating
+  body. Globals are covered by the module flow below.
   `std` no longer uses the uninitialized-local pattern (it returns directly inside
   `try`/`except`).
+- A **global** `var g: T` without an initializer follows the same definite assignment rule at
+  module top level: reading it before an assignment that dominates the use is `E3029`. A
+  global with an initializer, or annotated `T?`, is readable by its type. Inside a
+  function/method/lambda (and a field initializer, which runs at construction) a typed global
+  without an initializer is **not readable** while it is unassigned at the creation point or
+  while a later uninitialized declaration can still run — the function may run before that
+  assignment — so such a read is `E3029`; a global assigned before the body is created, with
+  no later uninitialized redeclaration, is readable. The rule is conservative: a function
+  created before the assignment is rejected even when the call happens after it, and a later
+  uninitialized redeclaration keeps the name untrusted for functions created after it. The
+  `nil`-sentinel idiom (`var f: fn(Int) -> Int` used as
+  `nil`) is gone for typed globals: the explicit spelling is
+  `var f: (fn(Int) -> Int)?`, which keeps `nil` as a value and requires narrowing on use
+  ([ADR-0175](../adr/0175-atribuicao-definitiva-de-globais.md)). `var a: Any` without an
+  initializer is readable because the type admits `nil`.
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).
 - Nested blocks may **shadow** names from outer scopes (including `val`).

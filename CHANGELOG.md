@@ -25,6 +25,7 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   aninhadas. Globais/topo mantêm o comportamento atual até a #512b; a leitura tipada
   do slot já atribuído passa a compilar com a #411 (abaixo). Ver a
   [ADR-0174](docs/adr/0174-atribuicao-definitiva-de-locais.md).
+<<<<<<< HEAD
 - **Leitura tipada de slot `Any` local definitivamente atribuído compila**
   ([#411](https://github.com/loxia-lang/loxia/issues/411)): o backend Python congelado
   recusava com `E4001` qualquer leitura tipada de `var g: Int` sem inicializador,
@@ -36,6 +37,22 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   (inclusive quando atribuído a um local capturado, que não propaga a contaminação de
   volta ao corpo que criou a closure).
   `local_any_slot_assigned_typed_use` sai de `PENDING` para `LEVELS` (l2).
+=======
+- **Leitura de global antes da atribuição é erro de checker** ([#512](https://github.com/loxia-lang/loxia/issues/512),
+  CHK-P0.2): `var s: String; print(len(s))` passava no `--check` e morria com `R1000`
+  porque o slot `Any` guarda `nil`. O passe de atribuição definitiva agora cobre o
+  escopo de módulo: a leitura de um global tipado sem inicializador antes de uma
+  atribuição que domine o uso é `E3029`, e dentro de função/método/lambda (ou
+  inicializador de campo) a leitura é recusada enquanto uma declaração sem
+  inicializador ainda puder rodar — a função pode executar antes da atribuição de
+  topo. A redeclaração reusa o binding e, sem inicializador, reseta o slot para
+  `nil`; um global com inicializador, ou `T?`/`Any`, é legível. A sentinela `nil` de
+  `fn` tipado some para globais: o substituto é `T?` explícito com narrowing
+  (`fn_optional_call.lx`), e os quatro `ALLOWED` de leitura de global saem do
+  ratchet, que fica só com os cinco casos dependentes de valor. O `E4001` do slot
+  `Any` tipado segue até a #411. Ver a
+  [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md).
+>>>>>>> 950f9a3 (fix(checker): require definite assignment for typed globals)
 - **`Never` deixa de ser confiável no `--check`** ([#513](https://github.com/loxia-lang/loxia/issues/513)):
   função, método e lambda anotados `-> Never` passam a ser **raise-only** — todo caminho
   precisa terminar em `raise` (`E3018`) e `return`/`return expr` é erro. A chamada

@@ -16,30 +16,6 @@ issue = 511
 reason = "value-dependent: Bytes.fromList rejects an out-of-range element only at run time (ADR-0141)"
 
 [[allow]]
-case = "tests/cases/errors/any_slot_index.lx"
-code = "RUNTIME_OPERANDS"
-issue = 388
-reason = "uninitialized List[Int] slot holds nil at run time; the dynamic index is R1006, not a checker promise (#388)"
-
-[[allow]]
-case = "tests/cases/errors/any_slot_index_set.lx"
-code = "RUNTIME_OPERANDS"
-issue = 388
-reason = "uninitialized List[Int] slot holds nil at run time; the dynamic index write is R1006, not a checker promise (#388)"
-
-[[allow]]
-case = "tests/cases/errors/any_slot_len.lx"
-code = "RUNTIME_ERROR"
-issue = 388
-reason = "uninitialized String slot holds nil at run time; dynamic len is R1000, not a checker promise (#388)"
-
-[[allow]]
-case = "tests/cases/errors/fn_uninitialized_call.lx"
-code = "RUNTIME_NOT_CALLABLE"
-issue = 388
-reason = "uninitialized fn(Int) -> Int slot holds nil at run time; the checker has no initialization analysis (#388)"
-
-[[allow]]
 case = "tests/cases/errors/negative_int_exponent.lx"
 code = "RUNTIME_OPERANDS"
 issue = 511

@@ -103,8 +103,40 @@ ACCEPTED: list[tuple[str, str]] = [
         "fn f(x: Int) -> Int {\n  return x\n}\nprint(f(1))\n",
     ),
     (
-        "global_is_out_of_scope",
-        "var x: Int\nprint(x)\n",
+        "global_with_initializer",
+        "var x: Int = 1\nprint(x)\n",
+    ),
+    (
+        "global_assigned_before_read",
+        "var x: Int\nx = 1\nprint(x)\nvar y: Int\ny = x\nprint(y)\n",
+    ),
+    (
+        "optional_global_reads_nil",
+        "var x: Int?\nprint(x)\nprint(x == nil)\n",
+    ),
+    (
+        "function_reads_initialized_global",
+        "var x: Int = 1\nfn f() -> Int {\n  return x\n}\nprint(f())\n",
+    ),
+    (
+        "function_created_after_top_level_assignment",
+        "var x: Int\nx = 1\nfn f() -> Int {\n  return x\n}\nprint(f())\n",
+    ),
+    (
+        "optional_function_global_narrowed",
+        "var f: (fn(Int) -> Int)? = nil\n"
+        "if f != nil {\n"
+        "  print(f(1))\n"
+        "}\n"
+        "fn dobro(x: Int) -> Int {\n"
+        "  return x * 2\n"
+        "}\n"
+        "f = dobro\n"
+        "print(f(1))\n",
+    ),
+    (
+        "top_level_block_local_shadows_uninitialized_global",
+        "var x: Int\n{\n  val x = 1\n  print(x)\n}\n{\n  var y: Int\n  y = 2\n  print(y)\n}\n",
     ),
 ]
 
@@ -231,6 +263,26 @@ REJECTED: list[tuple[str, str, str]] = [
     (
         "shadowing_has_its_own_binding",
         "fn f() -> Nil {\n  var x: Int = 1\n  {\n    var x: Int\n    print(x)\n  }\n}\nf()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "top_level_read_before_assignment",
+        "var x: Int\nprint(x)\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "function_reads_uninitialized_global",
+        "var x: Int\nfn f() -> Int {\n  return x\n}\nprint(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "function_reads_before_top_level_assignment",
+        "var x: Int\nfn f() -> Int {\n  return x\n}\nx = 1\nprint(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "function_reads_global_before_later_redeclaration",
+        "var x: Int = 1\nfn f() -> Int {\n  return x\n}\nvar x: Int\nprint(f())\n",
         "Variable 'x' is used before it is assigned.",
     ),
 ]

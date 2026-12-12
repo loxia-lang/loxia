@@ -49,7 +49,7 @@
     "tests/cases/any_interface.lx": "c477600dec8ad9b1e543f4f5ed184437161feb3a9a8d5271b8e2916811c6c54a",
     "tests/cases/any_logical.lx": "ddb8fe68c19afa2d783f932e1930b39a65a5357baf5ad6267b606b0ecb05cef5",
     "tests/cases/any_narrowing.lx": "be60a213ab70ba0fed7c1a76cf88da46059602f857f474355686f84ba509b080",
-    "tests/cases/any_slot_match_literal.lx": "59d4070b720256fd28c439bba48268eef6216600a229f4ba2fd5e9d905cf6815",
+    "tests/cases/any_slot_match_literal.lx": "8dac2935ecc8dc037d799297c3d63ce008eeb769a8089debce41b5078feb6567",
     "tests/cases/arguments_order.lx": "0a4fd631c07a14b26e7692384b29b5c7e076c97bc1bb6553c9b93539dea84578",
     "tests/cases/arithmetic.lx": "be09c7a35b2711bff9966d6fa4c13f32b148d2a2138ed3ba0f5714129925cb14",
     "tests/cases/assignment.lx": "e767dd86f1625d04b00ea7b128b8173959d0925eaf0f8e5f0aeb7bfee29f9074",
@@ -116,12 +116,12 @@
     "tests/cases/errors/any_member.lx": "f4b5ca68847cfbdcea7678c6c23144dcda84cdc0fc812f270ae1fbef8a89dee5",
     "tests/cases/errors/any_narrowing_lost.lx": "98bf6e9080cccfa71b5305c4a4410ced72d61a6beef309104e4019cdae16eb00",
     "tests/cases/errors/any_set.lx": "4d71058d7fbae5dbf68dc41896319be1a5a25ab306768d9f56357a548cd448db",
-    "tests/cases/errors/any_slot_for.lx": "b45b87c8b127bd80c4e6f35282e5a75dcb141d0fe1b5d46c775f95559968fba3",
-    "tests/cases/errors/any_slot_index.lx": "b3f5711431d8df59dd59310d0a032661ea683243b4ea5873957e25e6505fa5c6",
-    "tests/cases/errors/any_slot_index_set.lx": "1ee6dda916b272a6c1396dfd2a657b01fd8f4ccdf590e50b8152f1be335db7d2",
-    "tests/cases/errors/any_slot_len.lx": "dca1aecfb13193a652e322cb5e180715a71ed5cda004ccf8bc2a36ac8ade8d0b",
-    "tests/cases/errors/any_slot_match_enum.lx": "36dd115fa11e0644bf3b5a612f9f8578b972e04c2d6dd80d5e4fed9db6514282",
-    "tests/cases/errors/any_slot_method.lx": "2d2593f6b1631bf5bc850d92debe515b173a5ce268009e02406d9c62d2967c48",
+    "tests/cases/errors/any_slot_for.lx": "a768f351b895023ee1aefa8d2ba2cb146f90dd80a46a72028cad54411bfe36df",
+    "tests/cases/errors/any_slot_index.lx": "e3a721d5f0dac8112ea46a95f98e63054020caaadc66674208bf6bd385f57396",
+    "tests/cases/errors/any_slot_index_set.lx": "20e363c3ff77b14aa5af731b5132f0189734c1df4ce2ab1de7fc6958040d46fd",
+    "tests/cases/errors/any_slot_len.lx": "b681e261a68673510cb7b79963c20c51ef1385dab6241448fb116e25764eed95",
+    "tests/cases/errors/any_slot_match_enum.lx": "c8d0a819dee7f14312eecd6e3655677bd1888d790474c235c3bb2a954f01d9df",
+    "tests/cases/errors/any_slot_method.lx": "12b2ef799c3044c38ae33ff217eb82fe55d9749e36ff660e17e84f3d32a111f2",
     "tests/cases/errors/arity.lx": "4356b7dca346926aac9e4279b34ae65c0723b9174d2e075ea7acd5e55d028949",
     "tests/cases/errors/arity_default_max.lx": "771ad15af954af938431b82093332d393454db157e38f7f1d9462b36eb88be23",
     "tests/cases/errors/arity_default_min.lx": "4a95abd083232e1742c90a0ca1fe5da8752c2cf454e1448c11310d84765dc4c8",
@@ -159,8 +159,8 @@
     "tests/cases/errors/fn_defaults_optional_cast.lx": "a68f9b9f29f1b2d7aa5786502749523b334cd5d4607cdb8473010ba73dcbba4f",
     "tests/cases/errors/fn_optional_cast_nil.lx": "67eaea9989a03764f567be985fb20d27c07d4a8c9af6c90fc74e098bfa5235f5",
     "tests/cases/errors/fn_signature_cast.lx": "6ec06b5c99e2174208f92493a4f20a200e94c26320c9c0f1f8f6fa198b4f7bed",
-    "tests/cases/errors/fn_uninitialized_call.lx": "015df476fc53a783d44b472f6b3cdca084ee65960cad738cfe90bd189cfd5e2e",
-    "tests/cases/errors/fn_uninitialized_cast.lx": "f5c65e364ff0fcdb29fa5b075f02acc97c56725ebc099bad1d6c40c43d0f06e6",
+    "tests/cases/errors/fn_uninitialized_call.lx": "d46f0cf00c58a96e2c0165e08a1beb61d5790078a59ff9d3144c63d2710cc604",
+    "tests/cases/errors/fn_uninitialized_cast.lx": "dd9d40e3fda2d20228508d4755b0aa439040bb5d9bf32b58bdea9854b0e34f6f",
     "tests/cases/errors/for_in_immutable.lx": "f750e12644da7415fb8f1c0ad1565321736b0f61b646f84abe506ec802c1aa0b",
     "tests/cases/errors/for_in_not_iterable.lx": "f1ed03e6c2cf57f574abd53dbfa77e3e9862ff7beed024c346519329cb3c9061",
     "tests/cases/errors/generic_argument_provenance.lx": "b94fac4fa830db6490f0471fbe1d1d956e2f531757073cbc796ac59dd39dfe56",
@@ -242,11 +242,12 @@
     "tests/cases/fields_val_var.lx": "b12dd68ec71d45ba71d89de138117153949f431f03dd2c1fd2db0d763533c2a5",
     "tests/cases/finally_nested_fn.lx": "7cbf4ba0073f0456eb5d798f63552bd68b8019c56ff1a5e3ff58b090e4a32aeb",
     "tests/cases/fn_any.lx": "381f572c9472d756869f4c1c515f03f17e2b0d2396a83df015d70f36910b6304",
+    "tests/cases/fn_optional_call.lx": "6034448c5230bc7c4118b2e2312885a543351b648821471f8321cf5acd3289e4",
     "tests/cases/fn_optional_global.lx": "850b0be2c16e6d66203e9e68576048da51ce75f1833374f72a4bde47e4e8be3e",
-    "tests/cases/fn_uninitialized.lx": "e875cbffe90acb4be3b8f5f2b95ca505e2b81b5acca07d76e7a07468cf739884",
+    "tests/cases/fn_uninitialized.lx": "db052740ef15a61476fa1fff8165257113a7c543b13ff89c72928fbf295461af",
     "tests/cases/for.lx": "540eeb25601df419ac2a4e8430726fef71d3a3e3795844c49f4d6d4e05a2e5a5",
     "tests/cases/for_in.lx": "60690a05b59bfec1f39405a38c7cdb9d9ab4c0732e0f3e0cb415a5e39aad7beb",
-    "tests/cases/for_in_capture.lx": "0d7e51323660deba411a5adeeae14536a882fa90227abc99cf23e41a075f5eec",
+    "tests/cases/for_in_capture.lx": "98ea92847027a2217db8013921cd00706f3faa49d97f26b59c7146228d585d66",
     "tests/cases/function_values.lx": "d11bd3ecd3f83d751bb0cddc2fb578301acf44b74cade9d5a45565f05db3ddfc",
     "tests/cases/functions.lx": "9d5a1c2f04f76dca3ed2f6f0a4bc5823e7700acd0486f8957b0d79b7520c3e5f",
     "tests/cases/generic_class.lx": "40a2cbd14dc84a7edcc339bbc19eee48152e4d39e3d74d6f2490a07ba21f7e92",
@@ -260,12 +261,12 @@
     "tests/cases/generic_local_function_capture_outer.lx": "2bd1a73351efd082049866fda1a75512ee5dff553a679ed5353ecaf6b38e29f6",
     "tests/cases/generic_local_shadow.lx": "66b9f38432ce3eda37fab22053ef5551c6d876e1e86f284d8494bbe93b1ae5c2",
     "tests/cases/generics.lx": "06c09fc24e244b8064755e7d3a958cfb1d546595013507e8749468a7721cf52c",
-    "tests/cases/global_redeclare_annotation.lx": "e4a3d6200001dcd211ad4e0e0ed19c35b26e89be56a13fd197514d36a70d8418",
+    "tests/cases/global_redeclare_annotation.lx": "a93218626dfa21a7b3bb3fcafdef5eb46f4a0ccabbf52901973cc0fd80d8a794",
     "tests/cases/global_redeclare_any.lx": "3407733e937e1c0520c85434a9b2d1a2f450ab294a774aeb178184d7853019f3",
     "tests/cases/global_redeclare_any_chain.lx": "28e51e27abc5bb0a5f7c957951b9f729b9d36f54faf7accfe17bafb4f61772ce",
-    "tests/cases/global_redeclare_no_init.lx": "4cb5c6c8da0227324f972c6fdd4a13a0b491b99729f460b789ad2390a0500300",
+    "tests/cases/global_redeclare_no_init.lx": "f95d0bf7e0bcf29854370832eeb8005807c3827f2beea31250ff25082ea87cd3",
     "tests/cases/global_redeclare_retype.lx": "608836321f92a2eeefd59e68c3436dbb801e1f06e6844cf2dcf555895cc91cc2",
-    "tests/cases/global_redeclare_typed_use.lx": "18e71b7e592b6340e96f3aabd8ed9ae3efd275e3096d74389bd95023ee28288d",
+    "tests/cases/global_redeclare_typed_use.lx": "fb420ec9861b975a7c9a8826320540af2fad42ac2ee9678e07d80baa384d8ff0",
     "tests/cases/global_redeclare_visible.lx": "78b412ac9866d4265a03be7f4a71512ccaf78055f1e25ed87a514b65c2bedca9",
     "tests/cases/host_io.lx": "53b4546484f2ce4a3718bd188d578b82a9cb3a0afc3bcf8eb60ba540b906f411",
     "tests/cases/if_else.lx": "7fff823d9f3c18e812a3575c084fad14f1ba42e8f1b1fb47bea066766d1cfef4",
@@ -457,13 +458,75 @@
     "tests/cases/val_shadowing.lx": "518384f1d4ef610bfacab80bf7aa0d1c062ddb0f5031d4018d9baafc503a4d99",
     "tests/cases/val_var.lx": "58fbac2382ff840cc8945656d7a881cf6934972012be8f6d1d006f53980ae230",
     "tests/cases/var_redeclare.lx": "8bacca491d28339fcdb4f0264e52c0098e6778aba3029f41f76087fee57e28f2",
-    "tests/cases/var_uninitialized_int.lx": "b4f90d43f7407c8f3659b190246777106e9aee1e2d9c1287b7ce56aa8c6d0e88",
+    "tests/cases/var_uninitialized_int.lx": "c5a5a66d2ae95840ea6ee3b8f1c82698f302dcc03a99c546f17e0a1fb7508fed",
     "tests/cases/variables.lx": "9bc979284c83fd43aa8255863377db6ac9856ba51c05a3e694f143b94e217cab",
     "tests/cases/variadic.lx": "d47ada57686836a9becfab19e3024f2fb98ad4fedfccdf1907ef678491757b04",
     "tests/cases/variadic_core.lx": "4d6b0185d69bf8f6a3f44492382e52e8476571a4dd8eeb8bc0b848553b5ac2d2",
     "tests/cases/while.lx": "774369ad247285d1aebf14322514bc8ddec2ab0bae56e5a59673f45678b68c37"
   },
   "checker_diagnostics": {
+    "tests/cases/any_slot_match_literal.lx": [
+      {
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 5,
+            "offset": 208
+          },
+          "file": "tests/cases/any_slot_match_literal.lx",
+          "start": {
+            "column": 1,
+            "line": 5,
+            "offset": 203
+          }
+        }
+      },
+      {
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 10,
+            "offset": 266
+          },
+          "file": "tests/cases/any_slot_match_literal.lx",
+          "start": {
+            "column": 1,
+            "line": 10,
+            "offset": 261
+          }
+        }
+      },
+      {
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 15,
+            "offset": 323
+          },
+          "file": "tests/cases/any_slot_match_literal.lx",
+          "start": {
+            "column": 1,
+            "line": 15,
+            "offset": 318
+          }
+        }
+      }
+    ],
     "tests/cases/errors/any_call.lx": [
       {
         "code": "E3025",
@@ -595,6 +658,138 @@
             "column": 3,
             "line": 7,
             "offset": 96
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_for.lx": [
+      {
+        "code": "E3010",
+        "message": "Can only iterate over a range, a list, a map or a string.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 5,
+            "offset": 218
+          },
+          "file": "tests/cases/errors/any_slot_for.lx",
+          "start": {
+            "column": 5,
+            "line": 5,
+            "offset": 217
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'xs' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 9,
+            "line": 5,
+            "offset": 236
+          },
+          "file": "tests/cases/errors/any_slot_index.lx",
+          "start": {
+            "column": 7,
+            "line": 5,
+            "offset": 234
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_index_set.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'xs' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 3,
+            "line": 5,
+            "offset": 229
+          },
+          "file": "tests/cases/errors/any_slot_index_set.lx",
+          "start": {
+            "column": 1,
+            "line": 5,
+            "offset": 227
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_len.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 's' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 5,
+            "offset": 233
+          },
+          "file": "tests/cases/errors/any_slot_len.lx",
+          "start": {
+            "column": 11,
+            "line": 5,
+            "offset": 232
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_match_enum.lx": [
+      {
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 6,
+            "line": 7,
+            "offset": 196
+          },
+          "file": "tests/cases/errors/any_slot_match_enum.lx",
+          "start": {
+            "column": 1,
+            "line": 7,
+            "offset": 191
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_slot_method.lx": [
+      {
+        "code": "E3001",
+        "message": "Only instances have properties.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 11,
+            "offset": 261
+          },
+          "file": "tests/cases/errors/any_slot_method.lx",
+          "start": {
+            "column": 9,
+            "line": 11,
+            "offset": 260
           }
         }
       }
@@ -1239,6 +1434,28 @@
             "column": 3,
             "line": 4,
             "offset": 26
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/fn_uninitialized_call.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'f' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 4,
+            "offset": 194
+          },
+          "file": "tests/cases/errors/fn_uninitialized_call.lx",
+          "start": {
+            "column": 7,
+            "line": 4,
+            "offset": 193
           }
         }
       }
@@ -2313,6 +2530,28 @@
         }
       }
     ],
+    "tests/cases/global_redeclare_typed_use.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'g' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 10,
+            "offset": 269
+          },
+          "file": "tests/cases/global_redeclare_typed_use.lx",
+          "start": {
+            "column": 12,
+            "line": 10,
+            "offset": 268
+          }
+        }
+      }
+    ],
     "tests/cases/local_any_slot_captured.lx": [
       {
         "code": "E3029",
@@ -2582,132 +2821,132 @@
     ],
     "tests/cases/errors/any_slot_for.lx": [
       {
-        "code": "R1012",
+        "code": "E3010",
         "message": "Can only iterate over a range, a list, a map or a string.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
             "column": 6,
-            "line": 4,
-            "offset": 137
+            "line": 5,
+            "offset": 218
           },
           "file": "tests/cases/errors/any_slot_for.lx",
           "start": {
             "column": 5,
-            "line": 4,
-            "offset": 136
+            "line": 5,
+            "offset": 217
           }
         }
       }
     ],
     "tests/cases/errors/any_slot_index.lx": [
       {
-        "code": "R1006",
-        "message": "Only lists and maps can be indexed.",
+        "code": "E3029",
+        "message": "Variable 'xs' is used before it is assigned.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
-            "column": 10,
-            "line": 4,
-            "offset": 139
+            "column": 9,
+            "line": 5,
+            "offset": 236
           },
           "file": "tests/cases/errors/any_slot_index.lx",
           "start": {
-            "column": 9,
-            "line": 4,
-            "offset": 138
+            "column": 7,
+            "line": 5,
+            "offset": 234
           }
         }
       }
     ],
     "tests/cases/errors/any_slot_index_set.lx": [
       {
-        "code": "R1006",
-        "message": "Only lists and maps can be indexed.",
+        "code": "E3029",
+        "message": "Variable 'xs' is used before it is assigned.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
-            "column": 4,
-            "line": 4,
-            "offset": 145
+            "column": 3,
+            "line": 5,
+            "offset": 229
           },
           "file": "tests/cases/errors/any_slot_index_set.lx",
           "start": {
-            "column": 3,
-            "line": 4,
-            "offset": 144
+            "column": 1,
+            "line": 5,
+            "offset": 227
           }
         }
       }
     ],
     "tests/cases/errors/any_slot_len.lx": [
       {
-        "code": "R1000",
-        "message": "len() expects a string, a list or a map.",
+        "code": "E3029",
+        "message": "Variable 's' is used before it is assigned.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
-            "column": 13,
+            "column": 12,
             "line": 5,
-            "offset": 197
+            "offset": 233
           },
           "file": "tests/cases/errors/any_slot_len.lx",
           "start": {
-            "column": 12,
+            "column": 11,
             "line": 5,
-            "offset": 196
+            "offset": 232
           }
         }
       }
     ],
     "tests/cases/errors/any_slot_match_enum.lx": [
       {
-        "code": "R1014",
-        "message": "match requires an enum value.",
+        "code": "E3001",
+        "message": "match requires an enum, Int, String, Bool or nil value; narrow it first.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
             "column": 6,
-            "line": 6,
-            "offset": 150
+            "line": 7,
+            "offset": 196
           },
           "file": "tests/cases/errors/any_slot_match_enum.lx",
           "start": {
             "column": 1,
-            "line": 6,
-            "offset": 145
+            "line": 7,
+            "offset": 191
           }
         }
       }
     ],
     "tests/cases/errors/any_slot_method.lx": [
       {
-        "code": "R1014",
+        "code": "E3001",
         "message": "Only instances have properties.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
             "column": 10,
-            "line": 10,
-            "offset": 199
+            "line": 11,
+            "offset": 261
           },
           "file": "tests/cases/errors/any_slot_method.lx",
           "start": {
             "column": 9,
-            "line": 10,
-            "offset": 198
+            "line": 11,
+            "offset": 260
           }
         }
       }
@@ -3842,22 +4081,22 @@
     ],
     "tests/cases/errors/fn_uninitialized_call.lx": [
       {
-        "code": "R1001",
-        "message": "Can only call functions and classes.",
+        "code": "E3029",
+        "message": "Variable 'f' is used before it is assigned.",
         "notes": [],
-        "phase": "runtime",
+        "phase": "checker",
         "severity": "error",
         "span": {
           "end": {
-            "column": 11,
-            "line": 3,
-            "offset": 102
+            "column": 8,
+            "line": 4,
+            "offset": 194
           },
           "file": "tests/cases/errors/fn_uninitialized_call.lx",
           "start": {
-            "column": 10,
-            "line": 3,
-            "offset": 101
+            "column": 7,
+            "line": 4,
+            "offset": 193
           }
         }
       }
@@ -3873,13 +4112,13 @@
           "end": {
             "column": 11,
             "line": 3,
-            "offset": 98
+            "offset": 125
           },
           "file": "tests/cases/errors/fn_uninitialized_cast.lx",
           "start": {
             "column": 9,
             "line": 3,
-            "offset": 96
+            "offset": 123
           }
         }
       }
@@ -6437,7 +6676,7 @@
     "tests/cases/any_interface.lx": "8a310fb42f369eeff02479035cf10aef39d013216258118faa5a55d7cdfaf4af",
     "tests/cases/any_logical.lx": "8e05e216131fc26e0c267c8e019763db0f103f42ad58b49222636e563f2dd275",
     "tests/cases/any_narrowing.lx": "922ad21effe44a3d4b660cd77964548cb7b10b1b23e11fd113d613e91b31b1c9",
-    "tests/cases/any_slot_match_literal.lx": "51b99d5233de2c67a63e6fc2fb33b2a5eade928dc4b507db7965c2189ad9b39a",
+    "tests/cases/any_slot_match_literal.lx": "7e89c06f2fdf838e64a52aba842ad6d53a4c04a9ff6d8c84f7d6e9f96e78bb68",
     "tests/cases/arguments_order.lx": "8ee6565bb28bc4bb5a2050abd47777545e86d838fc862e5a7cbd213376ebfabe",
     "tests/cases/arithmetic.lx": "a37f03fda004416e6498d27073c1c7a4ca8dd514b73545e7b53ec72eba4c571d",
     "tests/cases/assignment.lx": "ef1df9bee4453bc987c8c6937a6c0f11b25d8a1469ce1f1021454ce6c419bc22",
@@ -6504,12 +6743,12 @@
     "tests/cases/errors/any_member.lx": "59a68895b251a78ea74dcb54ad5c1a65001a6d5d0084a9c1c84d515a9726c4a5",
     "tests/cases/errors/any_narrowing_lost.lx": "b1b29e57c34817725c770ac3da5cda1fcc66d3f9e7bdbb705d7ed79f9d28f97b",
     "tests/cases/errors/any_set.lx": "0cd51483be6bcdc81854d7c7df6b04a90cac73f408114e33086d8210922baff8",
-    "tests/cases/errors/any_slot_for.lx": "22d196bcdca6929316b37f2440b4ba00715c0ee0ea00dddba7df106a4592cddd",
-    "tests/cases/errors/any_slot_index.lx": "02077be1a032d8f54895390d3e65dd026a1f6789be3d4d81d10be2577823a63f",
-    "tests/cases/errors/any_slot_index_set.lx": "7e1f42ba19252ebee6c2a95730d6340bc3b20abec3d71b3550a162c8d6017181",
-    "tests/cases/errors/any_slot_len.lx": "6471994457019faad5acbc50336ccfada8065120fff7882dc6505a40136bec18",
-    "tests/cases/errors/any_slot_match_enum.lx": "9f2b4733de16c249e011137641b8d35ada4dc1fb6d503a2222a9d185728ab790",
-    "tests/cases/errors/any_slot_method.lx": "644904784d89090aa8889f4b75be76f359c243da4268936ead3538941be67601",
+    "tests/cases/errors/any_slot_for.lx": "295c516abaa350253946b2dd19eef4bf1e14c0168942e15e84da6f7c7bb29594",
+    "tests/cases/errors/any_slot_index.lx": "1ba2666d522c9ffa96f89a0a3b2499b68623b66c78774e51aafb153e47b539b1",
+    "tests/cases/errors/any_slot_index_set.lx": "8477d7353a457d8bee597300df870469d9e22504a6472cdec7448781952b4b3c",
+    "tests/cases/errors/any_slot_len.lx": "a28dbf174c5cba5c7138f37f42f949c238f3e0e7893af3297990b9a300235359",
+    "tests/cases/errors/any_slot_match_enum.lx": "75c44448fba80283f459ad6cdc37d955f17ec337bfb58cfb08da9857900d311b",
+    "tests/cases/errors/any_slot_method.lx": "ac086ae1d7a396d4f128ca2cc1df6721aee6895717b11b853b68dc55ca5e083c",
     "tests/cases/errors/arity.lx": "d353f26c046d64b28d816e176014b29e804a18f3a591bf959eaa022cb9d3b1ef",
     "tests/cases/errors/arity_default_max.lx": "25203521cbbfa19fc408bbb9934dfefdb97bf61560ee5ad1083189a6b7928536",
     "tests/cases/errors/arity_default_min.lx": "befac530687dc047bb4128b22c41d1a4a9ecc7f8db0b9e5cb5a43e58c9dd553b",
@@ -6547,8 +6786,8 @@
     "tests/cases/errors/fn_defaults_optional_cast.lx": "dcccea5c1b5fd98224ab9ef079c213f4d6e5541ee87c970a400adb695ed407eb",
     "tests/cases/errors/fn_optional_cast_nil.lx": "774dd64a1553e1176c8777545ecb69bd08abe124e32740ac819094d9dbf985f7",
     "tests/cases/errors/fn_signature_cast.lx": "bc03ec907642b91eac2908a65f530390f4529e4b67528e2f7a94a333c9097c2f",
-    "tests/cases/errors/fn_uninitialized_call.lx": "3ec39db8c340515c683b25921b6a4b6860080254b199e2f519a12c348a25f057",
-    "tests/cases/errors/fn_uninitialized_cast.lx": "66fdc2854295b550a09025a9f16c6df558db23c7a1db1ddb18dacd37109d9c60",
+    "tests/cases/errors/fn_uninitialized_call.lx": "e4a627781fe9e8af60ea3437d1ecd43f46e487b713e155ded99aed7bb35033b4",
+    "tests/cases/errors/fn_uninitialized_cast.lx": "168f0f572cdad80b139631449392eab5a0a6239b2eb07990abcce75bdda12545",
     "tests/cases/errors/for_in_immutable.lx": "64e9b4ea17406b5835c85c9c65f9f3d7de28e0742c1f767f5658f2ea7c2a0b73",
     "tests/cases/errors/for_in_not_iterable.lx": "133153a2b81be2ca4e85c1133cacf45caa21797624fd2c183a9c95a6dfdc3cf8",
     "tests/cases/errors/generic_argument_provenance.lx": "11098b86ac6c51aeca1ba0b34571feecfb73aced7b282f55590172dbe54f67d5",
@@ -6630,11 +6869,12 @@
     "tests/cases/fields_val_var.lx": "72f420e3e93a4eb582aca19a945c50de634a4304464c8ac4b2bc5ab53496da90",
     "tests/cases/finally_nested_fn.lx": "4605793121d663ba694c2d945ca19297bedf4956785a03713aad5e15ddd105e4",
     "tests/cases/fn_any.lx": "ba654f039bfa7d53e38795195e43edc20aa0381866aaaeba720909b4c440c3e3",
+    "tests/cases/fn_optional_call.lx": "43d9af144ca472fc5867b6b5c01bd77a3ad1f3749d9c41dba74bac990c6230e4",
     "tests/cases/fn_optional_global.lx": "d0d3cedc81604c9ab5bd8f14b2a50349632e71534914014f2b5fd3f41fe268e7",
-    "tests/cases/fn_uninitialized.lx": "1d02806b1af7b9a30641c80b94c767b2f09ce10fa91050fcd203657843bc8830",
+    "tests/cases/fn_uninitialized.lx": "889d32d5b2ce09e67da47a8e266d8ffcde6b155470d042b82063a479c10abc53",
     "tests/cases/for.lx": "4ce6c52991ea7b8371d81047db4e8735a20a5be5080895e7cae5140f63c4571b",
     "tests/cases/for_in.lx": "5ca167a3b809b25a4d46162b186745dc0800230b386692291062406349d6c530",
-    "tests/cases/for_in_capture.lx": "e32d735b34ca79c13e2ec16cd54793b137d1fd0bc9db07e216275932f37b5c12",
+    "tests/cases/for_in_capture.lx": "b8c9fa76fe02417515e4dbd5d8e3f596ad4c8d8f870358f71d4256412890d6be",
     "tests/cases/function_values.lx": "353f734c871fa129a34b9f20a67d6e37ca7f4197b968aef47dc5589f8de22795",
     "tests/cases/functions.lx": "3b9ccfa82818bb9f1ab216cdcf479a3038355ef6bca5f66dfc827476caa865d0",
     "tests/cases/generic_class.lx": "a0d05489c59721c7d5c79893b80fef336c6e0d7875c222acf39a528ff922f71f",
@@ -6648,12 +6888,12 @@
     "tests/cases/generic_local_function_capture_outer.lx": "109eb8c2d23f886642341f291174fa888f29e77067d39ba6bb7af6fc14823636",
     "tests/cases/generic_local_shadow.lx": "1ba5520a8dcf3851dc90b1f04006a211ec1c90a9c27e4436b4514b3af1409aeb",
     "tests/cases/generics.lx": "afd9ae171106f85ea8e5bb705bfce12d83a775e471f7e2d7e9ae281c4bb5e5db",
-    "tests/cases/global_redeclare_annotation.lx": "6fa7a34db9f5b696de26ce3970dc456b99cd469cb40bf7fd10f78265e6ccd539",
+    "tests/cases/global_redeclare_annotation.lx": "74ed93b135573691314e36d95b201f29509a1ba72c8086f10802cabf53b99462",
     "tests/cases/global_redeclare_any.lx": "0036ed5c22138bc51e4b633296f567474db9da76ea68dd530af0a741628dfaa8",
     "tests/cases/global_redeclare_any_chain.lx": "644128f956d4db00037f1575f9bd2c808ad70c3d3e6a26bc0b88f012f9c567f7",
-    "tests/cases/global_redeclare_no_init.lx": "0e2e137fdebb052be646c4a4e055222aaa17f8864d3247a83d85b03ec1391307",
+    "tests/cases/global_redeclare_no_init.lx": "591a78f45bb97bcf1e14e5cbc8f382b7942af1ab9d5a72419764a35f72121e33",
     "tests/cases/global_redeclare_retype.lx": "e9b03038a507113f2e77e8753c86194f7e2e5bc789522eb7cc5c5cba3f7d2f4d",
-    "tests/cases/global_redeclare_typed_use.lx": "ae4233b325f0568436f2dd820329bd85f0d93620c322429ce4092c3a7800bcf8",
+    "tests/cases/global_redeclare_typed_use.lx": "81660aff56844c2fc46de4e75a711208791a0149f0a244a7bafd190f417101b0",
     "tests/cases/global_redeclare_visible.lx": "7fc38cdff2450609eae51d6929cda8563e917538ca71cdae0c905b0a64ed9251",
     "tests/cases/host_io.lx": "b4c48ab3d4c3f01e335123f9835071305bdacb87dd1d239d4d685bf9f3ddb90e",
     "tests/cases/if_else.lx": "c1140f245117c8ee0ad8e8032742c97db04122d9443d3f68978ec06dff64fc8c",
@@ -6845,7 +7085,7 @@
     "tests/cases/val_shadowing.lx": "047ca984f52f44784824a56ec4605b929eb952d5adfa94b0fb7f853b2e932a38",
     "tests/cases/val_var.lx": "da95ac78675ee7d82805c416b2474e5ce5a1f0082bb02c299ceec8b63709fb84",
     "tests/cases/var_redeclare.lx": "12ca86551da6e76b09dab70bfa07e872b71c5a322e9aaee4561865c1cbe1c738",
-    "tests/cases/var_uninitialized_int.lx": "bd0e461b2674cff6f1acd0819c5d6442651afa38674f3bc02914b1a870bd6c4d",
+    "tests/cases/var_uninitialized_int.lx": "2dd3de91e8828c3923b8d9ec44688862cceab74da6f3486b5e1546c1ecb91ea8",
     "tests/cases/variables.lx": "840267c1b306cad1310964a19fbf30a3ded9ce1eba786e111838732d5f070282",
     "tests/cases/variadic.lx": "8afad6b5258c568b1c7dc5820fbb4645a29c42749fc73a5c7650fd9cce1d0eda",
     "tests/cases/variadic_core.lx": "a67cd132ed115d22bb84a7e19bc033d6988cdbc7587bfb5211537ebce05e0320",

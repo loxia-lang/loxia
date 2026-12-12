@@ -1,4 +1,4 @@
-# `as fn` numa função não-opcional não inicializada é R1011.
-var f: fn(Int) -> Int
+# `as fn` numa função opcional nil é R1011 no site (a forma explícita de `T?`).
+var f: (fn(Int) -> Int)? = nil
 print(f as fn(Int) -> Int)
 # expect runtime error: Can't cast value to fn(Int) -> Int.

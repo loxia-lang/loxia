@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Slot `Any` de variável anotada sem inicializador guarda nil; `len` dinâmico
-# precisa do mesmo R1000 do tree-walk (#388).
+# CHK-P0.2 (#512): o global tipado sem inicializador não pode ser lido antes da
+# atribuição; a sentinela nil deixou de ser válida e o checker recusa (E3029).
 var s: String
 print(len(s))
-# expect runtime error: len() expects a string, a list or a map.
+# expect error: Variable 's' is used before it is assigned.

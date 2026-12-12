@@ -1,4 +1,5 @@
-# Chamar uma função não-opcional ainda não inicializada é R1001.
+# CHK-P0.2 (#512): chamar um global `fn` tipado sem inicializador é leitura antes
+# da atribuição; o checker recusa (E3029) e o tipo opcional explícito é `T?`.
 var f: fn(Int) -> Int
 print(f(1))
-# expect runtime error: Can only call functions and classes.
+# expect error: Variable 'f' is used before it is assigned.

@@ -1,5 +1,5 @@
-# Função não-opcional sem inicializador é nil (sentinela do runtime).
-var f: fn(Int) -> Int
+# Função opcional global sem inicializador é nil pelo tipo `T?`, não por sentinela.
+var f: (fn(Int) -> Int)?
 
 print(f)                    # expect: nil
 print(f ?? nil)             # expect: nil
@@ -19,7 +19,7 @@ fn dobro(x: Int) -> Int {
   return x * 2
 }
 
-# Sentinela é nil também em `??`, `and`/`or` e no boxing/desboxing de `Any`.
+# `T?` é nil também em `??`, `and`/`or` e no boxing/desboxing de `Any`.
 val g = f ?? dobro
 print(g(1)) # expect: 2
 val h = f or dobro

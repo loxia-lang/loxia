@@ -7,7 +7,8 @@
   inicialização de campos), [ADR-0141](0141-soundness-de-fluxo-do-checker.md) (fluxo do
   checker), [ADR-0167](0167-congelamento-do-interpretador-e-cobertura-1-4.md)
   (congelamento e exceção de soundness), [ADR-0045](0045-narrowing-representacao.md)
-  (slot `Any` de armazenamento)
+  (slot `Any` de armazenamento), [ADR-0175](0175-atribuicao-definitiva-de-globais.md)
+  (fatia dos globais, #512b)
 - **Implementação:** [#512](https://github.com/loxia-lang/loxia/issues/512) (CHK-P0.2,
   [`plano_checker.md`](../../plano_checker.md) §5), código `E3029`
 
@@ -92,6 +93,7 @@ tipada do slot só cai na fatia #411, quando o lowering passar a confiar na aná
 - A análise é conservadora em `try`/`finally` e em captura; um falso positivo é
   preferível a um check limpo que morre em runtime, e os casos de valor continuam no
   ratchet de soundness (ADR-0141).
+<<<<<<< HEAD
 - A leitura tipada de um local já atribuído passou a compilar na #411: o lowering
   desembala o slot `Any` quando a declaração está num corpo analisado pelo passe (a
   garantia do checker é o que torna o unbox seguro). A recusa conservadora (`E4001`)
@@ -99,3 +101,9 @@ tipada do slot só cai na fatia #411, quando o lowering passar a confiar na aná
   desta fatia, até a #512b; um valor `Any` ainda não confiável copiado de lá mantém a
   leitura recusada, e atribuí-lo a um local capturado também é recusado (a captura não
   propaga a contaminação de volta ao corpo que criou a closure).
+=======
+
+> **Emenda (#512b):** a fatia dos globais/topo é o
+> [ADR-0175](0175-atribuicao-definitiva-de-globais.md). Ela estende este passe ao
+> escopo de módulo e remove os quatro `ALLOWED` de leitura de global do ratchet.
+>>>>>>> 950f9a3 (fix(checker): require definite assignment for typed globals)
