@@ -2615,6 +2615,55 @@ def test_any_slot_local_fora_do_passe_continua_recusado(tmp_path: Path, source: 
 
 
 @pytest.mark.backend
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "var g = 1\n"
+            "interface I { fn f() -> Nil { print(g) } }\n"
+            "class C implements I { init() {} }\n"
+            "C().f()\n",
+            "1\n",
+            id="global-nao-tipado",
+        ),
+        pytest.param(
+            "var g: Int = 2\n"
+            "interface I { fn f() -> Nil { print(g) } }\n"
+            "class C implements I { init() {} }\n"
+            "C().f()\n",
+            "2\n",
+            id="global-tipado",
+        ),
+        pytest.param(
+            "var g: Int\n"
+            "interface I { fn f() -> Nil { print(g) } }\n"
+            "class C implements I { init() {} }\n"
+            "g = 3\n"
+            "C().f()\n",
+            "3\n",
+            id="global-tipado-atribuido-antes-do-call",
+        ),
+    ],
+)
+def test_interface_default_le_global_do_modulo(tmp_path: Path, source: str, expected: str) -> None:
+    """#558: o corpo do default só pode ser emitido depois dos globais do módulo.
+
+    Antes ele era emitido no bootstrap, antes de qualquer `var` de topo, e a
+    leitura do global morria em `E4002 Undefined variable`.
+    """
+    path = _write(tmp_path, source)
+
+    tree = _interpret(path)
+    thir = _as_result(_run([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)]))
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 0, built.stderr
+    native = _as_result(_run([str(binary)]))
+
+    for engine in (tree, thir, native):
+        assert (engine.returncode, engine.stdout, engine.stderr) == (0, expected, "")
+
+
+@pytest.mark.backend
 def test_any_slot_atribuido_a_local_capturado_de_global_erro_de_checker(tmp_path: Path) -> None:
     """#512b: a leitura do global nao inicializado na closure e E3029 no checker.
 

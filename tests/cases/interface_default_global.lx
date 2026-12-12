@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# #558: o default de interface lê globais do módulo. O corpo do default precisa
+# ser emitido depois dos `var` de topo; no bootstrap o binding ainda não existe.
+var g = 1
+var typed: Int = 2
+
+interface I {
+  fn f() -> Nil {
+    print(g)     # expect: 1
+    print(typed) # expect: 2
+  }
+}
+
+class C implements I {
+  init() {}
+}
+
+C().f()

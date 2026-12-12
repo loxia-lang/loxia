@@ -139,7 +139,15 @@ class ClassCodegenLowering(LoweringBase):
                 )
             self._interface_method_infos[name] = infos
 
-    def _emit_interface_defaults(self) -> None:
+    def _prepare_interface_defaults(self) -> None:
+        """Materializa as closures dos defaults no bootstrap.
+
+        O corpo só é emitido depois dos statements de topo
+        (`_emit_interface_default_bodies`): assim ele enxerga os globais do módulo,
+        que ainda não existem neste ponto (#558). A closure em si não depende do
+        corpo — o símbolo da função já foi declarado em
+        `_prepare_interface_signatures`.
+        """
         for name, interface in self._interface_nodes.items():
             closures: dict[str, Value] = {}
             globals_: dict[str, Any] = {}
@@ -151,7 +159,6 @@ class ClassCodegenLowering(LoweringBase):
                     continue
                 method_name = method.name or ""
                 info = infos[method_name]
-                self._emit_function(info, method, ())
                 closure = self._build_closure(info, (), f"<fn {name}.{method_name}>")
                 closures[method_name] = closure
                 slot = llvm_ir.global_variable(
@@ -161,6 +168,15 @@ class ClassCodegenLowering(LoweringBase):
                 globals_[method_name] = slot
             self._interface_default_closures[name] = closures
             self._interface_default_globals[interface.decl] = globals_
+
+    def _emit_interface_default_bodies(self) -> None:
+        """Emite os corpos dos defaults depois dos statements de topo (#558)."""
+        for name, interface in self._interface_nodes.items():
+            infos = self._interface_method_infos[name]
+            for method in interface.methods:
+                if method.abstract:
+                    continue
+                self._emit_function(infos[method.name or ""], method, ())
 
     def _interface_has_method(self, interface: str, name: str) -> bool:
         return name in self._interface_method_infos.get(interface, {})
