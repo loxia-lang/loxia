@@ -319,8 +319,7 @@ def missing_type_nodes(
     """Expressões da árvore sem tipo publicado em `types`/`storage_types`.
 
     `tests/test_checker_totality.py` varre o corpus inteiro (entradas e `std/` em
-    contexto de módulo). A única isenção é o `Variable` de `class B(A)`: o resolver o
-    resolve e o checker só lê o lexema; publicá-lo mudaria `--dump-ast --typed`.
+    contexto de módulo); um nó aceito sem entrada é uma publicação esquecida.
     """
     return [
         expr for expr in iter_expressions(program) if expr not in types or expr not in storage_types
