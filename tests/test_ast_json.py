@@ -664,6 +664,26 @@ def test_typed_does_not_load_modules(tmp_path: Path) -> None:
     assert "foo$" not in typed.stdout
 
 
+def test_typed_publishes_class_superclass_variable(tmp_path: Path) -> None:
+    """`class B(A)` publica o `Variable` da superclasse no overlay tipado (#557)."""
+    script = tmp_path / "superclass.lx"
+    script.write_text("class A {}\nclass B(A) {}\n", encoding="utf-8")
+
+    result = _run("ast", "--file-only", "--format=json", "--typed", str(script))
+
+    assert result.returncode == 0, result.stderr
+    expressions = json.loads(result.stdout)["typed"]["expressions"]
+    assert expressions == [
+        {
+            "span": {
+                "start": {"line": 2, "column": 9, "offset": 19},
+                "end": {"line": 2, "column": 10, "offset": 20},
+            },
+            "type": "A",
+        }
+    ]
+
+
 def test_typed_does_not_swallow_loader_errors(tmp_path: Path) -> None:
     script = tmp_path / "main.lx"
     script.write_text("import foo\nprint(foo.inc(1))\n", encoding="utf-8")

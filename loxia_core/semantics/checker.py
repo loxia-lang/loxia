@@ -1922,6 +1922,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 f"Unknown superclass '{superclass}'.",
                 code=Code.UNKNOWN_TYPE,
             )
+        if stmt.superclass is not None and superclass in self._classes:
+            # A leitura da superclasse é um `Variable` e vale um objeto de classe; o
+            # checker só consumia o lexema e deixava o nó fora dos mapas (#557).
+            assert superclass is not None
+            self._publish(stmt.superclass, ClassObjectTy(superclass))
         # A class declared inside a function is created when the function runs, not in
         # the flattened order, so its superclass is not constrained by that order.
         if (

@@ -11,7 +11,7 @@ tipo" sobre o corpus, e o teste de representação compara a tabela de `same_rep
 from __future__ import annotations
 
 import io
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, is_dataclass
 from pathlib import Path
@@ -21,7 +21,7 @@ import pytest
 from loxia.engine import Loxia
 from loxia_core.execution.type_test import _rep_code, same_rep
 from loxia_core.frontend import expr as ast_expr
-from loxia_core.frontend.stmt import Class, Stmt
+from loxia_core.frontend.stmt import Class
 from loxia_core.frontend.ty import (
     ANY,
     BOOL,
@@ -42,7 +42,6 @@ from loxia_core.frontend.ty import (
     Ty,
     union,
 )
-from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.invariants import iter_expressions, iter_statements, missing_type_nodes
 from loxia_core.thir import TExpr
 from tests.thir_support import module_for_source
@@ -85,35 +84,14 @@ def _std_files() -> list[Path]:
     return sorted(ROOT.glob(STD_GLOB))
 
 
-def _superclass_variables(statements: Iterable[Stmt]) -> set[ast_expr.Expr]:
-    """`Variable` de `class B(A)`: o resolver resolve, o checker só lê o lexema.
-
-    É a única lacuna conhecida: `visit_class_stmt` consome `stmt.superclass.name` sem
-    publicar o nó. Publicá-lo mudaria `--dump-ast --typed` (uma entrada a mais), então
-    a varredura o isenta explicitamente; o acompanhamento está na issue #516.
-    """
-    return {
-        stmt.superclass
-        for stmt in iter_statements(statements)
-        if isinstance(stmt, Class) and isinstance(stmt.superclass, ast_expr.Variable)
-    }
-
-
-def _unexpected_missing(statements: list[Stmt], checker: Checker) -> list[ast_expr.Expr]:
-    exempt = _superclass_variables(statements)
-    return [
-        node
-        for node in missing_type_nodes(statements, checker.types, checker.storage_types)
-        if node not in exempt
-    ]
-
-
 def _assert_total(scan: Scan, key: str) -> None:
-    """Todo nó de um programa aceito está nos dois mapas (fora a isenção do superclass)."""
+    """Todo nó de um programa aceito está nos dois mapas."""
     lox = scan.lox
     assert lox.last_statements is not None
     assert lox.last_checker is not None
-    missing = _unexpected_missing(lox.last_statements, lox.last_checker)
+    missing = missing_type_nodes(
+        lox.last_statements, lox.last_checker.types, lox.last_checker.storage_types
+    )
     assert not missing, f"{key}: {len(missing)} node(s) without a published type: " + ", ".join(
         type(node).__name__ for node in missing
     )
@@ -162,8 +140,8 @@ def test_std_modules_are_total_in_module_context() -> None:
         _assert_total(scan, key)
 
 
-def test_class_superclass_variable_is_the_only_exemption() -> None:
-    """A isenção existe e é exatamente o `Variable` do superclass (issue #516)."""
+def test_class_superclass_variable_is_published() -> None:
+    """O `Variable` de `class B(A)` vale o objeto de classe nos dois mapas (#557)."""
     scan = _check(
         "superclass.lx",
         """
@@ -175,14 +153,22 @@ def test_class_superclass_variable_is_the_only_exemption() -> None:
     assert scan.exit_code == 0
     assert scan.lox.last_statements is not None
     assert scan.lox.last_checker is not None
-    missing = missing_type_nodes(
-        scan.lox.last_statements,
-        scan.lox.last_checker.types,
-        scan.lox.last_checker.storage_types,
+    superclass = next(
+        statement.superclass
+        for statement in iter_statements(scan.lox.last_statements)
+        if isinstance(statement, Class) and statement.superclass is not None
     )
-    assert len(missing) == 1
-    assert isinstance(missing[0], ast_expr.Variable)
-    assert missing == list(_superclass_variables(scan.lox.last_statements))
+    assert isinstance(superclass, ast_expr.Variable)
+    assert scan.lox.last_checker.types[superclass] == ClassObjectTy("A")
+    assert scan.lox.last_checker.storage_types[superclass] == ClassObjectTy("A")
+    assert (
+        missing_type_nodes(
+            scan.lox.last_statements,
+            scan.lox.last_checker.types,
+            scan.lox.last_checker.storage_types,
+        )
+        == []
+    )
 
 
 # --- consistência de representação ---------------------------------------------
