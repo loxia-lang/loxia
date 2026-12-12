@@ -353,7 +353,7 @@ class Lowerer(
             [init_path, main.args[0], main.args[1]],
         )
         self._emit_exception_classes()
-        self._emit_interface_defaults()
+        self._prepare_interface_defaults()
         self._drain_pending_generic_classes()
 
         for statement in statements:
@@ -362,6 +362,10 @@ class Lowerer(
             self._stmt(statement)
             if self._function_ir is self.main:
                 self._drain_pending_generic_classes()
+
+        # #558: os corpos dos defaults enxergam os globais do módulo, que só
+        # existem depois dos statements de topo. As closures já estão prontas.
+        self._emit_interface_default_bodies()
 
         if self.thir.entry is not None and not self.builder.block.is_terminated:
             self._call_entry(self.thir.entry)

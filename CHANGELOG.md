@@ -14,6 +14,12 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Default de interface lê globais do módulo** ([#558](https://github.com/loxia-lang/loxia/issues/558)):
+  o corpo do default era emitido no bootstrap, antes dos `var` de topo, e a leitura
+  de um global morria com `E4002 internal lowering error: Undefined variable` embora
+  o tree/THIR executassem. O lowering agora materializa as closures no bootstrap e
+  emite os corpos depois dos statements de topo; o `.ll` dos casos com interface muda
+  apenas a ordem das definições.
 - **Leitura de local antes da atribuição é erro de checker** ([#512](https://github.com/loxia-lang/loxia/issues/512),
   CHK-P0.2): `var x: Int; print(x + 1)` numa função passava no `--check` e morria
   com `R1006` no oráculo porque o slot `Any` guarda `nil`. O checker agora exige

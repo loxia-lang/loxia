@@ -134,6 +134,7 @@
     "tests/cases/inheritance_super_init.lx": "fb00296603b3ced4206e636952dea2901c98c5f7b9c346dea1bafc1ddbf9f1d4",
     "tests/cases/int_division.lx": "5f3bd8da41dcad245bef2c927c10b1b121381ac485b56f244eeeb37ec9382d34",
     "tests/cases/interface_decl.lx": "9092edea2a7af2902bc8e983f75ca65ec5cce5848904295d1bb64395a2a3cdf1",
+    "tests/cases/interface_default_global.lx": "4941eb0e801bfdc6eefc57475e427ba0811b47774b2c675733c649297e336ef4",
     "tests/cases/interface_instance_print.lx": "63ae5d9ca4394e40e30b7170ce79b50725d664be7478498506120cbd3457c7f6",
     "tests/cases/interface_union_optional.lx": "893457be1bd1da01355f84b996a306948b301280ed961ca8fc33f6545147d434",
     "tests/cases/interfaces.lx": "9bc90b664a1ec009387a27caf9a1c766a6755900bb5f287e25a45490225d0201",

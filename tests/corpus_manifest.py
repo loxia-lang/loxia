@@ -103,6 +103,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/generic_class_inherit.lx",
         "tests/cases/interfaces.lx",
         "tests/cases/interface_decl.lx",
+        "tests/cases/interface_default_global.lx",
         "tests/cases/tuple_iteration.lx",
         "tests/cases/local_var_uninitialized_int.lx",
         "tests/cases/var_uninitialized_int.lx",
