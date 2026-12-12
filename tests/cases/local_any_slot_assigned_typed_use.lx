@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: a recusa do slot `Any` local é conservadora: uma atribuição antes da
-# leitura tipada ainda não limpa o slot (sem análise de atribuição definitiva);
-# tree/THIR imprimem o valor atribuído, o backend recusa com E4001 (#403).
+# #411/#512: o checker prova a atribuição definitiva do local `g` antes da leitura
+# tipada (ADR-0174), então o backend desembala o slot `Any` normalmente. A recusa
+# conservadora (`E4001`) continua só para globais/topo, fora do passe (#512b).
 fn take(x: Int) -> Int {
   return x
 }

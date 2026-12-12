@@ -287,6 +287,7 @@ class Lowerer(
         self._function_ir: Any = None
         self._return_type_desc = TypeDesc(ValueType.NIL)
         self._in_init = False
+        self._in_interface_default = False
         self._method_class: str | None = None
         self._type_subst: dict[str, Ty] = {}
         self._enum_layouts: dict[str, Any] = {}

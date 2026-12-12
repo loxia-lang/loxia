@@ -628,9 +628,13 @@ class OptionalLowering(LoweringBase):
             and expected.ty is not ValueType.ANY
             and not expected.optional
         ):
-            # O tree-walk deixa o nil de `var g: Int` fluir para argumento/retorno
-            # tipado; o binário não tem representação para isso (argumento/retorno
-            # são tipados). Recusar é a lacuna declarada, não adivinhar.
+            # `uninitialized_any` só marca slots fora da atribuição definitiva:
+            # globais e locais de bloco de topo, que o passe não analisa (#512b).
+            # O tree-walk deixa o nil desse slot fluir para argumento/retorno
+            # tipado e o binário não tem representação para isso. Recusar é a
+            # lacuna declarada, não adivinhar. Locais de função/método/lambda já
+            # chegam com a atribuição provada pelo checker (#512/ADR-0174) e não
+            # entram nesta recusa.
             raise _unsupported(
                 f"Using a possibly uninitialized value as {desc_name(expected)}", line
             )

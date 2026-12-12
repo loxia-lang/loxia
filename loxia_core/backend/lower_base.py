@@ -172,6 +172,7 @@ class LoweringBase:
     _function_ir: Any
     _return_type_desc: TypeDesc
     _in_init: bool
+    _in_interface_default: bool
     _method_class: str | None
     _type_subst: dict[str, Ty]
     _enum_layouts: dict[str, Any]
