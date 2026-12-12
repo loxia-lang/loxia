@@ -333,7 +333,7 @@ missing member on a valid receiver is `E3003`; `is` on an unsupported type is `E
 | `E3015` | override/method conflict |
 | `E3016` | field not initialized |
 | `E3017` | invalid declaration (type param, enum, `init`) |
-| `E3018` | missing return on some path |
+| `E3018` | missing return/raise on some path; Never is raise-only |
 | `E3019` | `math.*` argument |
 | `E3020` | type arguments (generic/enum/class arity) |
 | `E3021` | not supported by the interpreter |
@@ -344,7 +344,7 @@ missing member on a valid receiver is `E3003`; `is` on an unsupported type is `E
 | `E3026` | entry point `main` signature (parameters, generics, return type) |
 | `E3027` | duplicate top-level declaration (function, class or enum) |
 | `E3028` | declaration order (superclass/interface after the class or in a later module) |
-| `E3029` | local read before a definite assignment |
+| `E3029` | read before a definite assignment (local or global) |
 
 ### Backend
 

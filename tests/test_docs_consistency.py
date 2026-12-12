@@ -247,6 +247,22 @@ def test_catalogo_de_codigos_esta_atualizado() -> None:
     )
 
 
+def test_markdown_files_have_no_merge_conflict_markers() -> None:
+    files = subprocess.run(
+        ["git", "ls-files", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    offenders: list[str] = []
+    for name in files:
+        for number, line in enumerate((ROOT / name).read_text(encoding="utf-8").splitlines(), 1):
+            if line.startswith(("<<<<<<<", ">>>>>>>")):
+                offenders.append(f"{name}:{number}")
+    assert not offenders, "merge conflict markers in docs:\n" + "\n".join(offenders)
+
+
 def test_sem_frases_defasadas() -> None:
     problems: list[str] = []
 
