@@ -318,8 +318,9 @@ def missing_type_nodes(
 ) -> list[Expr]:
     """Expressões da árvore sem tipo publicado em `types`/`storage_types`.
 
-    Não é assertado sobre o corpus ainda (#516): `ListLiteral`/`MapLiteral` em
-    posição esperada e o `Variable` de `class B(A)` são lacunas conhecidas.
+    `tests/test_checker_totality.py` varre o corpus inteiro (entradas e `std/` em
+    contexto de módulo). A única isenção é o `Variable` de `class B(A)`: o resolver o
+    resolve e o checker só lê o lexema; publicá-lo mudaria `--dump-ast --typed`.
     """
     return [
         expr for expr in iter_expressions(program) if expr not in types or expr not in storage_types

@@ -1169,11 +1169,19 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def _infer(self, expr: Expr) -> Ty:
         ty = expr.accept(self)
+        self._publish(expr, ty)
+        return ty
+
+    def _publish(self, expr: Expr, ty: Ty) -> None:
+        """Único ponto de publicação: `types` (fluxo) e `storage_types` (declarado).
+
+        O THIR lê os dois mapas; um nó aceito sem entrada vira `ty=None` no contrato.
+        Em `__debug__`, o assert pega a publicação esquecida na origem (issue #516).
+        """
         self.types[expr] = ty
         self.storage_types[expr] = self._storage_type(expr, ty)
         if __debug__:
             assert_published(expr, self.types, self.storage_types)
-        return ty
 
     def _storage_type(self, expr: Expr, flow: Ty) -> Ty:
         """Tipo declarado/representação, sem narrowing (ADR-0045)."""
@@ -1225,10 +1233,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 return ERROR
             # `_check` não passa por `_infer`; o lowering lê o tipo de chamadas
             # esperadas (ex.: `return math.sqrt(x)`) daqui.
-            self.types[expr] = actual
-            self.storage_types[expr] = self._storage_type(expr, actual)
-            if __debug__:
-                assert_published(expr, self.types, self.storage_types)
+            self._publish(expr, actual)
             if not self._assignable_value(expected, actual, expr):
                 self._error(
                     token,
@@ -1242,10 +1247,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if isinstance(expr, Match):
             errors_before = self._reporter.error_count
             actual = self._match(expr, expected)
-            self.types[expr] = actual
-            self.storage_types[expr] = self._storage_type(expr, actual)
-            if __debug__:
-                assert_published(expr, self.types, self.storage_types)
+            self._publish(expr, actual)
             if actual is ERROR:
                 return ERROR
             if (
@@ -1267,7 +1269,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 for item in expr.elements:
                     self._check(item, element, expr.bracket)
 
-                return ListTy(element)
+                # `_check` não passa por `_infer`; o lowering lê o tipo do literal
+                # (inclusive o aninhado) daqui — sem isso a ausência vira erro interno
+                # no THIR (issue #516).
+                result: Ty = ListTy(element)
+                self._publish(expr, result)
+                return result
 
         if isinstance(expr, MapLiteral):
             entry_types = self._expected_map(expected)
@@ -1277,7 +1284,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     self._check(key, key_ty, expr.brace)
                     self._check(value, value_ty, expr.brace)
 
-                return MapTy(key_ty, value_ty)
+                # Mesmo motivo do `ListLiteral`: o literal de mapa esperado também
+                # precisa estar publicado para o THIR (issue #516).
+                result = MapTy(key_ty, value_ty)
+                self._publish(expr, result)
+                return result
 
         if isinstance(expr, TupleLiteral):
             items = self._expected_tuple(expected)
@@ -1296,20 +1307,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 # O lowering lê o tipo concreto da tupla (e do aninhamento) para
                 # desestruturar; `_check` não passa por `_infer`, então publica aqui.
                 result = TupleTy(items)
-                self.types[expr] = result
-                self.storage_types[expr] = self._storage_type(expr, result)
-                if __debug__:
-                    assert_published(expr, self.types, self.storage_types)
+                self._publish(expr, result)
                 return result
 
         if isinstance(expr, Lambda):
             actual = self._lambda_type(expr, self._expected_fn(expected))
             # O lowering precisa do tipo concreto da lambda contextual (ADR-0046);
             # `_check` não passa por `_infer`, então publica aqui.
-            self.types[expr] = actual
-            self.storage_types[expr] = actual
-            if __debug__:
-                assert_published(expr, self.types, self.storage_types)
+            self._publish(expr, actual)
             if not self._assignable_value(expected, actual, expr):
                 self._error(
                     token,
@@ -3962,10 +3967,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         ):
             # T4: `val f = fn(x) => x` generaliza para um esquema polimórfico.
             scheme = self._polymorphic_lambda(stmt.initializer)
-            self.types[stmt.initializer] = scheme
-            self.storage_types[stmt.initializer] = scheme
-            if __debug__:
-                assert_published(stmt.initializer, self.types, self.storage_types)
+            self._publish(stmt.initializer, scheme)
             self._define(stmt.name, scheme)
             return
 
@@ -4890,7 +4892,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             for item in expr.elements:
                 if self._check_generic_argument(item, element, bindings, token, index) is ERROR:
                     return ERROR
-            return ListTy(self._substitute(element, bindings))
+            result: Ty = ListTy(self._substitute(element, bindings))
+            # O argumento contextual também não passa por `_infer`: publica aqui para
+            # o THIR não receber o literal sem tipo (issue #516).
+            self._publish(expr, result)
+            return result
 
         if isinstance(expr, MapLiteral) and isinstance(resolved, MapTy):
             for key, value in expr.entries:
@@ -4900,10 +4906,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     is ERROR
                 ):
                     return ERROR
-            return MapTy(
+            result = MapTy(
                 self._substitute(resolved.key, bindings),
                 self._substitute(resolved.value, bindings),
             )
+            self._publish(expr, result)
+            return result
 
         if isinstance(expr, Lambda) and isinstance(resolved, FnTy):
             actual = self._lambda_type(expr, resolved)
@@ -4911,8 +4919,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._argument_error(token, index, resolved, actual)
                 return ERROR
             concrete = self._substitute(actual, bindings)
-            self.types[expr] = concrete
-            self.storage_types[expr] = concrete
+            self._publish(expr, concrete)
             return actual
 
         if isinstance(expr, Call):
@@ -4922,6 +4929,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if not self._unify(resolved, actual, bindings, token):
                 self._argument_error(token, index, resolved, actual)
                 return ERROR
+            # `_infer_call` não publica; sem isso a chamada aninhada em argumento
+            # genérico (`sort(slice(...), cmp)`) fica ausente do mapa (issue #516).
+            self._publish(expr, actual)
             return actual
 
         actual = self._infer(expr)
@@ -4973,7 +4983,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         key = self._refinement_path(expr)
         narrowed = self._narrowed_at(key) if key is not None else None
         if narrowed is not None:
-            self.types[expr] = narrowed
+            # O caminho estreitado devolve o valor refinado sem visitar o receptor.
+            # O THIR e a varredura de totalidade exigem todo nó publicado: inferir o
+            # receptor aqui só publica a cadeia que o refinamento já percorreu, sem
+            # mudar o tipo/veredito do nó (issue #516).
+            self._infer(expr.object)
+            self._publish(expr, narrowed)
             return narrowed
 
         obj = self._infer(expr.object)
@@ -5753,8 +5768,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # (issue #236). Publicar o operando também mantém `storage_types` coerente.
             self._infer(expr.object)
             self._infer(expr.index)
-            self.types[expr] = narrowed
-            self.storage_types[expr] = self._storage_type(expr, narrowed)
+            self._publish(expr, narrowed)
             return narrowed
 
         obj = self._infer(expr.object)

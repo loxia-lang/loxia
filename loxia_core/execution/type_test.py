@@ -55,7 +55,20 @@ def _rep_code(ty: Ty) -> int:
         return 3
     if ty is NIL:
         return 4
-    pointer_types = (ListTy, MapTy, TupleTy, ClassTy, InterfaceTy, EnumTy, FnTy)
+    # `ClassObjectTy` é a classe como valor de runtime; o backend a representa como
+    # `ValueType.CLASS`, um ponteiro, então entra no mesmo grupo. `NativeFnTy`,
+    # `NativeModuleTy` e `GenericFnTy` são compile-time-only e nunca chegam ao runtime:
+    # não recebem representação própria e caem no 0 (`Any`).
+    pointer_types = (
+        ListTy,
+        MapTy,
+        TupleTy,
+        ClassTy,
+        ClassObjectTy,
+        InterfaceTy,
+        EnumTy,
+        FnTy,
+    )
     if isinstance(ty, pointer_types) or ty in (STRING, BYTES, RANGE):
         return 5
     if isinstance(ty, UnionTy):
