@@ -1,6 +1,7 @@
 # ADR-0039 — Decisões de tipos pendentes: sufixos, chave Float, Option/Result, alias e throw
 
-- **Status:** accepted (item 4 implementado no [ADR-0084](0084-type-alias.md))
+- **Status:** accepted (item 4 implementado no [ADR-0084](0084-type-alias.md); emenda de
+  2026-12-11: `Never` segue interno, anotação raise-only)
 - **Data:** 2026-11-12
 - **Decisores:** Cássio + agente (DSH)
 - **Relacionados:** [ADR-0006](0006-int-float-separados.md),
@@ -59,4 +60,30 @@ abertas é reabrir a mesma conversa a cada feature.
   `match`.
 - **Alias nominal:** `UserId` como tipo distinto exigiria conversão explícita e não é o
   que "alias" significa; fica transparente.
+
+## Emenda (2026-12-11) — `Never` segue interno, anotação raise-only
+
+A decisão 5 continua válida: `Never` é interno, não há `throw` público e a chamada que
+diverge é atribuível a qualquer tipo. O que muda é a **superfície da anotação**, que o
+`--check` passou a policiar (issue #513, CHK-P0.3):
+
+- `fn f() -> Never { ... }`, método e lambda `-> Never` exigem que todo caminho termine em
+  `raise`. Fallthrough é `E3018` — `Function 'f' returns Never; every path must raise.`
+  (método: `Method ...`; lambda: `Lambda returns Never; every path must raise.`).
+- `return` e `return expr` dentro de `-> Never` são `E3018` —
+  `Function returning Never can't return.` Não há segundo erro de tipo para o mesmo
+  `return`; o valor ainda é inferido para os mapas do THIR.
+- A exclusão de `Never` da exigência de retorno do [ADR-0023](0023-soundness-do-checker.md)
+  é substituída por esta regra mais forte; nilables, `Any` e `<error>` seguem excluídos.
+- Nenhum código novo: reusa `E3018` (`RETURN_PATH`). O backend Python congelado continua
+  recusando o tipo com `E4001`; o check limpo não promete lowering de `Never`.
+- Cobertura: `tests/cases/never_raise.lx` (aceito; a chamada é atribuível a `Int` e o caso
+  executa no oráculo tree/THIR) e
+  `tests/cases/errors/never_{fallthrough,return,return_value}.lx`.
+- Limites declarados: um `match` não é terminador `raise` (os braços são expressões e não
+  podem conter `raise`) e um laço pode não executar, então nenhum dos dois satisfaz a
+  regra; ambos os diagnósticos usam `E3018`, sem `E4xxx` novo.
+
+`docs/spec/semantica.md` e `docs/decisoes.md` acompanham no mesmo commit.
+
 - **`throw` recuperável:** mistura com `Result` e com o modelo fatal da 1.0.

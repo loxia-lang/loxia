@@ -267,6 +267,59 @@ def test_reserved_native_module_name_in_type_declaration(
     assert (span.start.line, span.start.column) == (1, column)
 
 
+@pytest.mark.parametrize(
+    ("source", "message", "line", "column"),
+    [
+        (
+            "fn boom() -> Never {\n  print(1)\n}\n",
+            "Function 'boom' returns Never; every path must raise.",
+            1,
+            4,
+        ),
+        (
+            "class C {\n  fn boom() -> Never {\n    print(1)\n  }\n}\n",
+            "Method 'boom' returns Never; every path must raise.",
+            2,
+            6,
+        ),
+        (
+            "val f = fn() -> Never { 1 }\n",
+            "Lambda returns Never; every path must raise.",
+            1,
+            9,
+        ),
+    ],
+)
+def test_never_annotation_requires_raise_on_every_path(
+    source: str,
+    message: str,
+    line: int,
+    column: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`Never` segue interno, mas a superfície da anotação é raise-only (#513)."""
+    lox = check(source)
+    capsys.readouterr()
+
+    items = [item for item in lox.reporter.batch().diagnostics if item.code is Code.RETURN_PATH]
+    assert [item.message for item in items] == [message]
+    span = items[0].span
+    assert span is not None
+    assert (span.start.line, span.start.column) == (line, column)
+
+
+@pytest.mark.parametrize("statement", ["return;", "return 1"])
+def test_never_annotation_rejects_return_without_cascade(
+    statement: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lox = check(f"fn boom() -> Never {{\n  {statement}\n}}\n")
+    capsys.readouterr()
+
+    messages = [item.message for item in lox.reporter.batch().diagnostics]
+    assert "Function returning Never can't return." in messages
+    assert not any(message.startswith("Expected Never") for message in messages), messages
+
+
 def test_checker_never_uses_the_semantic_error_fallback() -> None:
     root = Path(__file__).resolve().parents[1]
     tree = ast.parse((root / "loxia_core/semantics/checker.py").read_text(encoding="utf-8"))

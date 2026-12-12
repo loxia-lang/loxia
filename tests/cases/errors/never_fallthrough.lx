@@ -1,0 +1,5 @@
+# Fallthrough numa função `-> Never` não diverge: o check recusa (#513).
+fn boom() -> Never {
+  print(1)
+}
+# expect error: Function 'boom' returns Never; every path must raise.

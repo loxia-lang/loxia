@@ -381,6 +381,9 @@ from the call site.
   class can be passed as a factory. See [ADR-0021](../adr/0021-tipos-de-funcao.md).
 - `_body_always_returns` applies to functions, methods and lambdas: a non-nil return without
   a return path is an error. `visit_return_stmt` rejects `return;` in a non-nil return.
+  `_body_always_raises` mirrors it for `-> Never`: only `raise` diverges, so every path of a
+  `Never` function/method/lambda must raise and `return` (with or without a value) is
+  `E3018` ([ADR-0039](../adr/0039-decisoes-tipos-pendentes.md), #513).
 - `_check_field_initialization` runs a simple dataflow (`_init_flow`/`_init_stmt`) over
   `init`: intersection at `if`/`else`, early `return` and conservative loops; every field
   without an initializer must be assigned on all paths.

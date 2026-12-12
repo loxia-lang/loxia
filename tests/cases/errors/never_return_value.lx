@@ -1,0 +1,5 @@
+# `return 1` numa função `-> Never` não diverge: o check recusa (#513).
+fn boom() -> Never {
+  return 1
+}
+# expect error: Function returning Never can't return.

@@ -382,6 +382,9 @@ PENDING: dict[str, str] = {
     "tests/cases/local_any_slot_captured.lx": "l2",
     "tests/cases/local_any_slot_typed_use.lx": "l2",
     "tests/cases/native_module_value.lx": "l6",
+    # A anotação `-> Never` é raise-only (#513): o check aceita, mas o backend Python
+    # congelado ainda recusa o tipo com `E4001`; a promoção espera o G3.
+    "tests/cases/never_raise.lx": "l2",
 }
 
 COMPILE_ERRORS: frozenset[str] = frozenset(
@@ -391,6 +394,9 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
         "tests/cases/errors/any_field_member.lx",
         "tests/cases/errors/interface_cast_static.lx",
         "tests/cases/errors/any_index.lx",
+        "tests/cases/errors/never_fallthrough.lx",
+        "tests/cases/errors/never_return.lx",
+        "tests/cases/errors/never_return_value.lx",
         "tests/cases/errors/any_member.lx",
         "tests/cases/errors/any_narrowing_lost.lx",
         "tests/cases/errors/any_set.lx",

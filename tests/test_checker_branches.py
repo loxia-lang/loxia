@@ -177,6 +177,26 @@ CASES: list[tuple[str, Code | None]] = [
     ("fn f() -> Int { return 1 + 2 }\n", None),
     ("fn f() -> Int { return -1 }\n", None),
     ("fn f() -> Int { if (true) { return 1 } }\n", Code.RETURN_PATH),
+    # `Never` é interno e a anotação é raise-only (#513).
+    ('fn f() -> Never { raise Exception("x") }\nval n: Int = f()\n', None),
+    (
+        'fn f() -> Never { if (true) { raise Exception("a") } else { raise Exception("b") } }\n',
+        None,
+    ),
+    (
+        'fn f() -> Never { try { raise Exception("a") } except Exception as e { raise e } }\n',
+        None,
+    ),
+    (
+        'fn f() -> Never { try { raise Exception("a") } finally { raise Exception("b") } }\n',
+        None,
+    ),
+    ("fn f() -> Never { print(1) }\n", Code.RETURN_PATH),
+    ("fn f() -> Never { return; }\n", Code.RETURN_PATH),
+    ("fn f() -> Never { return 1 }\n", Code.RETURN_PATH),
+    ("class C { fn f() -> Never { return; } }\n", Code.RETURN_PATH),
+    ('val f = fn() -> Never { raise Exception("x") }\n', None),
+    ("val f = fn() -> Never { 1 }\n", Code.RETURN_PATH),
 ]
 
 

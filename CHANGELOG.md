@@ -14,6 +14,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`Never` deixa de ser confiável no `--check`** ([#513](https://github.com/loxia-lang/loxia/issues/513)):
+  função, método e lambda anotados `-> Never` passam a ser **raise-only** — todo caminho
+  precisa terminar em `raise` (`E3018`) e `return`/`return expr` é erro. A chamada
+  divergente continua atribuível a qualquer tipo. Fecha o caso que passava no check e
+  devolvia `nil` no oráculo; o backend Python congelado segue recusando o tipo com
+  `E4001`. Ver a emenda no
+  [ADR-0039](docs/adr/0039-decisoes-tipos-pendentes.md).
 - **Method values de `List`/`Map` no compilador C** ([#498](https://github.com/loxia-lang/loxia/issues/498)):
   `val f = xs.push`/`xs.pop` e `m.get`/`has`/`remove`/`keys`/`values` deixam de ser
   `E4001`: o emissor materializa o bound native no mesmo padrão de `Bytes` (env com o

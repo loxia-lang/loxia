@@ -1,0 +1,17 @@
+# `Never` é interno e a anotação é raise-only (#513): o valor divergente é
+# atribuível a `Int` e a chamada nunca retorna.
+fn boom(msg: String) -> Never {
+  raise Exception(msg)
+}
+
+fn reject(flag: Bool) -> Never {
+  if flag {
+    raise Exception("yes")
+  } else {
+    raise Exception("no")
+  }
+}
+
+val n: Int = boom("x")
+print(n)
+# expect runtime error: Unhandled exception: Exception: x
