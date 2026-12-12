@@ -3276,3 +3276,17 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
   as entradas dos três casos novos.
 
 <!-- triaged: da3ebdc -->
+
+## 2026-12-12 — checker/P0 (#504)
+
+- `docs/tech/f4-emissor.md` — **updated**: medição P0.2 (448/454 = 319 emitidos + 129
+  front-end, 6 recusas, 31/31, 0 divergências) e a migração do corpus para atribuição
+  definitiva/`T?`; o fixture de construtos usa `T?`/valor inicializado.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle não mudou na onda.
+- `docs/tech/python-coverage.md` — **no-change**: o ratchet e a configuração de cobertura
+  não mudaram; o texto da página continua verdadeiro.
+- `docs/tech/thir.md` — **no-change**: o contrato já declara `storage_ty` em todo `TExpr`;
+  a mudança é o snapshot (tipos de literal publicados), não o schema.
+
+<!-- triaged: a942a19 -->
+

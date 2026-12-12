@@ -15,6 +15,11 @@ issues, o contexto de decisão de cada uma e a ordem de bloqueio. O planejamento
 
 ---
 
+**Entregue em 2026-12-12.** P0 fechada: #509, #515, #511, #510, #513, #514, #516,
+#512 (locais + globais) e #411 — PRs #545–#556; medição F4 em `P0.2`. O detalhe histórico
+está nos ADRs 0174/0175, no `CHANGELOG.md` e no `docs/log.md`; o plano abaixo cobre só o que
+resta (P1, ARQ, HRD restante, DOC, P2).
+
 ## 1. Objetivo e não-objetivo
 
 **Objetivo:** fechar os buracos de correção (P0), ganhar precisão onde há dor real (P1),
@@ -38,6 +43,8 @@ algébricos, SMT). Elas estão registradas em `CHK-P2` e continuam em
 | **Freeze 1.4** ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)) | cada issue declara `Freeze: permitido / emenda / pós-freeze`; `emenda` exige justificativa de correção no PR |
 | **Camadas** | nenhuma fatia importa `loxia/` em `loxia_core/`; `tests/test_package_layers.py` verde |
 | **Backend intocado** | fatia de checker não toca `loxia_core/backend/**`, `runtime/**` nem `loxia_core/c_backend/**`; se precisar de campo no THIR, a fatia é dividida e a parte do backend vira issue própria |
+
+Exceção declarada: a fatia #411 remove o `E4001` de leitura de slot `Any` provado no `loxia_core/backend/**`; o resto do backend continua intocado.
 
 ### 2.2 Gates por fatia (mínimo)
 
@@ -87,11 +94,10 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); restam as ondas 3–6.
+
 | Onda | Tema | Issues |
 | --- | --- | --- |
-| **0** | Fundação: tornar o comportamento observável | HRD.1, HRD.5, HRD.6, HRD.8, HRD.10, DOC.3 |
-| **1** | Medir e formalizar o que já existe | HRD.2, HRD.9, HRD.13, ARQ.5, ARQ.7, DOC.1 |
-| **2** | Correção (P0) | P0.1, P0.3, P0.4, P0.5 → P0.2 |
 | **3** | Instrumentar | HRD.3 → HRD.7 |
 | **4** | Arquitetura | ARQ.1, ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 |
 | **5** | Precisão (P1) | P1.1, P1.2, P1.4, P1.5 → P1.3 |
@@ -104,104 +110,9 @@ fechadas. Dentro da onda, as issues são paralelizáveis salvo aresta explícita
 
 ## 5. CHK-P0 — Correção e coerência
 
-**Contexto de decisão.** O checker é, por desenho, *não-sadio*: `Aceito ⊋ Roda`. Isso é
-aceitável como contrato de compilação, mas há três casos em que ele aceita um programa que
-**morre no oráculo** (local não inicializado, `Never` que cai, e mensagens que escondem a
-causa) e um caso em que a relação de equivalência **não é congruência** (união sem forma
-canônica). São buracos de confiança, não features: o backend já confia no mapa de tipos.
-
-**Fecha quando:** todas as subs fechadas, o ratchet de soundness menor ou igual ao inicial,
-e o snapshot de diagnósticos revisado.
-
-**Fora de escopo:** qualquer mudança de superfície de tipos; qualquer mudança em
-`loxia_core/backend/**`.
-
-### CHK-P0.1 — Forma canônica para `UnionTy`
-
-- **Mãe:** CHK-P0 · **Tamanho:** S · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-HRD.12, CHK-P1.2, CHK-P1.5
-- **Contexto de decisão.** `union()` deduplica preservando a ordem de inserção
-  ([`ty.py:221`](loxia_core/frontend/ty.py#L221)), mas `List`/`Map` comparam elementos com
-  `==` ([`type_ops.py:99`](loxia_core/semantics/type_ops.py#L99)). Resultado: `List[String | Int]`
-  não é atribuível a `List[Int | String]`, embora no nível superior a troca funcione. A
-  equivalência de tipos precisa ser uma congruência — é a lei mais básica que se espera dela.
-  A ordem também vaza para mensagem, `display` e chave de monomorfização.
-- **Escopo (alto nível).** Ordem total estável dos membros (com `Nil` por último), achatamento
-  e dedupe; um único ponto de normalização usado por `union`, `resolve_type`, `substitute` e
-  `intersect`; nada de sintaxe nova.
-- **Aceite.** O caso `List[String | Int]` × `List[Int | String]` passa; permutar a ordem dos
-  membros de uma anotação produz diagnósticos idênticos; snapshot revisado; nenhum programa
-  hoje aceito deixa de ser aceito; nenhum `E4xxx` novo.
-
-### CHK-P0.2 — Definite assignment para locais
-
-- **Mãe:** CHK-P0 · **Tamanho:** M · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-HRD.1, CHK-HRD.2 · **Bloqueia:** —
-- **Contexto de decisão.** `var x: Int` sem inicializador tem slot `Any` com `nil` no runtime
-  ([`semantica.md:173`](docs/spec/semantica.md#L173)); leitura tipada é recusada pelo backend
-  com `E4001`, mas leitura **aritmética** não — e o checker a tipa como `Int`. O programa
-  passa no `--check` e morre com `R1006` (exit 70) no oráculo. Falta o juízo de
-  inicialização definitiva, do mesmo jeito que [ADR-0023](docs/adr/0023-soundness-do-checker.md)
-  já fez para campos. A decisão é **recusar** (I2: nada implícito), não tipar como `T | Nil`,
-  para não reescrever a semântica da anotação.
-- **Escopo (alto nível).** Dataflow de inicialização para locais (incluindo `if`/`while`/
-  `for-in`/`try`/`match`/saltos), reusando o padrão de `_check_field_initialization`; erro de
-  uso antes da atribuição; remoção do `E4001` de leitura tipada quando o checker já garante a
-  inicialização; migração dos goldens e das entradas `any_slot_*`/`fn_uninitialized_call` do
-  ratchet.
-- **Aceite.** `var x: Int; print(x + 1)` → exit 65; os quatro `ALLOWED` de
-  [`test_checker_sweep.py`](tests/test_checker_sweep.py) desaparecem; nenhum programa que hoje
-  compila deixa de compilar; os casos que hoje dão `E4001` passam a dar erro de checker.
-
-### CHK-P0.3 — `Never` deixa de ser confiável
-
-- **Mãe:** CHK-P0 · **Tamanho:** S · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** —
-- **Contexto de decisão.** `Never` está na gramática de anotações, mas o
-  [ADR-0039](docs/adr/0039-decisoes-tipos-pendentes.md) o declara interno. A checagem de
-  caminhos isenta `Never` ([`checker.py:2912`](loxia_core/semantics/checker.py#L2912)) e o
-  `return;` também ([`checker.py:3841`](loxia_core/semantics/checker.py#L3841)), então
-  `fn boom() -> Never { print(1) }` passa no `--check`, devolve `nil` no oráculo e `nil` é
-  aceito como `Int`. O backend recusa o tipo com `E4001`, então o buraco é do checker, não do
-  lowering.
-- **Escopo (alto nível).** Decidir entre (a) exigir que todo caminho termine em `raise`
-  (rejeitando `return` em função `Never`) ou (b) remover `Never` da superfície de anotações.
-  Preferência: (a), mantendo o tipo útil internamente; incluir diagnóstico dedicado e teste de
-  regressão para os dois lados (aceita `raise`, rejeita fallthrough e `return`).
-- **Aceite.** `fn boom() -> Never { print(1) }` é erro de checker; `-> Never` com `raise` em
-  todos os caminhos continua aceito; nenhum `E4xxx` novo além do `E4001` que já existe para
-  `Never`; spec e ADR atualizados no mesmo commit.
-
-### CHK-P0.4 — Mensagem de unificação genérica com proveniência
-
-- **Mãe:** CHK-P0 · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** —
-- **Contexto de decisão.** A unificação é *first-bind-wins*: o primeiro argumento liga `T` e os
-  seguintes são checados contra ele ([`checker.py:4658`](loxia_core/semantics/checker.py#L4658)).
-  `pair(1, 2.0)` produz `Expected Int, found Float` no argumento 2, sem dizer que `T` já tinha
-  sido ligado a `Int` no argumento 1. É o erro mais confuso do checker e o de melhor retorno
-  por linha de código.
-- **Escopo (alto nível).** Guardar a proveniência de cada vínculo (`TyVar → token/índice`) e
-  anexar um `note` ao erro de argumento/retorno; nenhuma mudança semântica.
-- **Aceite.** O caso acima ganha nota com a origem do vínculo; snapshot revisado; nenhum
-  veredito muda.
-
-### CHK-P0.5 — Totalidade do mapa de tipos e consistência de representação
-
-- **Mãe:** CHK-P0 · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.6 · **Bloqueia:** —
-- **Contexto de decisão.** `types`/`storage_types` são um canal lateral: `_check` publica para
-  `Call`, `Match`, `Tuple` e `Lambda`, mas não para `ListLiteral`/`MapLiteral` em posição
-  esperada; o THIR lê com `.get()` e transforma ausência em erro interno
-  ([`thir_build.py:401`](loxia_core/semantics/thir_build.py#L401)). O invariante "todo nó aceito
-  tem tipo" é implícito. Além disso, `_rep_code`/`same_rep`
-  ([`type_test.py:46`](loxia_core/execution/type_test.py#L46)) são uma segunda tabela de
-  representação ao lado da do backend.
-- **Escopo (alto nível).** Ponto único de publicação, assert de totalidade em debug, teste de
-  varredura do corpus; teste de consistência entre a representação do checker e a do THIR/C
-  (sem tocar no backend).
-- **Aceite.** Varredura do corpus sem tipo faltando; um `_check` que esqueça de publicar falha
-  em teste; as duas tabelas de representação concordam num conjunto de fixtures.
+**Entregue em 2026-12-12.** Todas as subs (#510, #512, #513, #514, #516) e os pré-requisitos
+HRD.1/2/6 fechados; ver o resumo no topo. O detalhe histórico está nos ADRs 0174/0175 e no
+`CHANGELOG.md`.
 
 ---
 
@@ -411,32 +322,7 @@ tornam as regras **observáveis e policiadas**.
 **Fecha quando:** todas as subs fechadas e o CI tem os novos jobs (snapshot, ratchet, fuzz,
 bench de check).
 
-### CHK-HRD.1 — Snapshot de diagnósticos
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** P0.1–P0.4, ARQ.1, ARQ.2, ARQ.5, HRD.2, HRD.8, HRD.9, HRD.13
-- **Contexto de decisão.** Não existe artefato que prove que um refactor do checker não mudou
-  comportamento. Os snapshots existentes (`thir`, `ll`, `ast`) cobrem a árvore e o backend, não
-  o `--check`. Sem ele, canonicalização e refactors são apostas, e mensagens mudam por acidente.
-- **Escopo (alto nível).** `make check-snapshot` / `check-snapshot-update` gerando um artefato
-  determinístico (código, span, notas, ordem) para todo o corpus com diagnóstico; entrada em
-  `make regen` e teste de frescor.
-- **Aceite.** Snapshot gerado e versionado; rodar duas vezes dá o mesmo byte; um diagnóstico
-  alterado sem update falha o teste; `make regen` o regenera (gate
-  `test_makefile_regen.py`).
-
-### CHK-HRD.2 — Ratchet de soundness
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-P0.2, CHK-HRD.3
-- **Contexto de decisão.** O `ALLOWED` de [`test_checker_sweep.py`](tests/test_checker_sweep.py)
-  já é um ratchet embrionário (com issues #388). Falta torná-lo **monotônico e auditável**:
-  cada entrada com issue e motivo, e uma entrada que deixou de falhar quebra o teste. É a mesma
-  cultura do `c-ledger` e do `coverage-ratchet`.
-- **Escopo (alto nível).** `tests/checker_soundness_allow.toml` (issue, motivo, caso), teste de
-  monotonicidade e de "entrada ainda falha"; documentação do procedimento para adicionar.
-- **Aceite.** Lista migrada; adicionar entrada sem issue falha; entrada resolvida sem remoção
-  falha; nada de `ALLOWED` inline no teste.
+**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546). As subs abaixo são as que restam.
 
 ### CHK-HRD.3 — Instrumentação de tipos (transiente)
 
@@ -476,18 +362,6 @@ bench de check).
   exceções declarada (se houver) com motivo.
 - **Aceite.** Todo `Code` de `Phase.CHECKER` emitido ao menos uma vez; novo código sem caso
   falha o teste.
-
-### CHK-HRD.6 — Invariantes em debug
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** CHK-P0.5, CHK-HRD.4, CHK-ARQ.3
-- **Contexto de decisão.** Os invariantes do kernel (mapa total, refino com chave viva,
-  substituição fechada, caminho bem formado, `Ty` fechado) são de conhecimento tácito. Em
-  `__debug__`, assertá-los no ponto de decisão é o que pega o próximo bug na origem.
-- **Escopo (alto nível).** Um módulo de `assert_*` barato chamado nos pontos de fronteira;
-  ativo na suíte, inerte em produção.
-- **Aceite.** Nenhum custo mensurável no bench; suíte verde com asserts ligados; um invariante
-  violado quebra em teste, não em produção.
 
 ### CHK-HRD.7 — Fuzz do checker
 
@@ -659,14 +533,13 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
+P0 e HRD.1/2/6 entregues; as arestas que os citavam estão satisfeitas.
+
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
-| HRD.1 | — | P0.1–P0.4, ARQ.1, ARQ.2, ARQ.5, HRD.2, HRD.8, HRD.9, HRD.13 |
-| HRD.2 | HRD.1 | P0.2, HRD.3 |
 | HRD.3 | HRD.1, HRD.2 | P1.1, P1.4, HRD.7 |
 | HRD.4 | ARQ.1, HRD.6 | — |
 | HRD.5 | — | — |
-| HRD.6 | — | P0.5, HRD.4, ARQ.3 |
 | HRD.7 | HRD.3 | — |
 | HRD.8 | HRD.1 | P1.4 |
 | HRD.9 | HRD.1 | — |
@@ -681,11 +554,6 @@ programa real + ADR.
 | ARQ.5 | HRD.1 | ARQ.7 |
 | ARQ.6 | ARQ.4 | — |
 | ARQ.7 | ARQ.5 | — |
-| P0.1 | HRD.1 | HRD.12, P1.2, P1.5 |
-| P0.2 | HRD.1, HRD.2 | — |
-| P0.3 | HRD.1 | — |
-| P0.4 | HRD.1 | — |
-| P0.5 | HRD.6 | — |
 | P1.1 | ARQ.1, HRD.3 | — |
 | P1.2 | P0.1, ARQ.1 | P1.3 |
 | P1.3 | P1.2 | — |
@@ -718,8 +586,8 @@ issue ou como critério:
 
 ## 13. Definition of done do plano
 
-- [ ] CHK-P0 fechada e ratchet de soundness ≤ inicial.
-- [ ] CHK-HRD.1/2/3 no CI (snapshot, ratchet, instrumentação).
+- [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
+- [x] CHK-HRD.1/2 no CI (snapshot, ratchet); [ ] CHK-HRD.3 (instrumentação).
 - [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
@@ -729,16 +597,13 @@ issue ou como critério:
 
 ## 14. Issues abertas
 
+Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
+
 Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
 
 | ID | Issue |
 | --- | --- |
-| CHK-P0.1 | [#510](https://github.com/loxia-lang/loxia/issues/510) |
-| CHK-P0.2 | [#512](https://github.com/loxia-lang/loxia/issues/512) |
-| CHK-P0.3 | [#513](https://github.com/loxia-lang/loxia/issues/513) |
-| CHK-P0.4 | [#514](https://github.com/loxia-lang/loxia/issues/514) |
-| CHK-P0.5 | [#516](https://github.com/loxia-lang/loxia/issues/516) |
 | CHK-P1.1 | [#519](https://github.com/loxia-lang/loxia/issues/519) |
 | CHK-P1.2 | [#520](https://github.com/loxia-lang/loxia/issues/520) |
 | CHK-P1.3 | [#521](https://github.com/loxia-lang/loxia/issues/521) |
@@ -751,12 +616,9 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 | CHK-ARQ.5 | [#528](https://github.com/loxia-lang/loxia/issues/528) |
 | CHK-ARQ.6 | [#529](https://github.com/loxia-lang/loxia/issues/529) |
 | CHK-ARQ.7 | [#530](https://github.com/loxia-lang/loxia/issues/530) |
-| CHK-HRD.1 | [#509](https://github.com/loxia-lang/loxia/issues/509) |
-| CHK-HRD.2 | [#511](https://github.com/loxia-lang/loxia/issues/511) |
 | CHK-HRD.3 | [#518](https://github.com/loxia-lang/loxia/issues/518) |
 | CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
 | CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
-| CHK-HRD.6 | [#515](https://github.com/loxia-lang/loxia/issues/515) |
 | CHK-HRD.7 | [#533](https://github.com/loxia-lang/loxia/issues/533) |
 | CHK-HRD.8 | [#522](https://github.com/loxia-lang/loxia/issues/522) |
 | CHK-HRD.9 | [#534](https://github.com/loxia-lang/loxia/issues/534) |

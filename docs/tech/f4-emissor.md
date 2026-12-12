@@ -572,7 +572,19 @@ S7b removes the host/std refusal, so the harness records them as emitted and ide
 
 ## Progress and verification
 
-Measured on 2026-12-11 (`make c-measure SLICE=S7-followups`; the S7a/S7b/S7c/S7d/S7-485/S6
+### P0.2 — checker definite assignment (2026-12-12)
+
+Measured with `make c-measure SLICE=P0.2` after the checker/P0 wave (#504): **448/454
+identical** = **319 emitted** + **129 front-end**, 6 refusals, 31/31 constructs, 0
+divergences. The corpus migrated to the definite-assignment rule (#512a/#512b): the
+implicit nil-sentinel cases became checker errors (`E3029`) or explicit `T?`; the four
+global `E4001` cases left the emitted set and `fn_optional_call`, `local_definite_assignment`
+and `local_any_slot_assigned_typed_use` entered it. `tests/c_backend/constructs.lx` uses an
+initialized function value and the explicit `T?` (still 31 markers). The Python lowering
+emits the definitely-assigned local `Any` slot (#411); the C emitter keeps its declared
+local-`Any` gap. The S7-followups table below is kept as history.
+
+**S7-followups (history).** Measured on 2026-12-11 (`make c-measure SLICE=S7-followups`; the S7a/S7b/S7c/S7d/S7-485/S6
 entries are kept as history):
 
 | Cases | Count |
