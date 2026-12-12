@@ -342,10 +342,6 @@ def test_malformed_allow_entry_raises(tmp_path: Path, body: str, message: str) -
 
 MIGRATED = {
     "tests/cases/bytes/bytes_from_list_error_site.lx": Code.RUNTIME_ERROR,
-    "tests/cases/errors/any_slot_index.lx": Code.RUNTIME_OPERANDS,
-    "tests/cases/errors/any_slot_index_set.lx": Code.RUNTIME_OPERANDS,
-    "tests/cases/errors/any_slot_len.lx": Code.RUNTIME_ERROR,
-    "tests/cases/errors/fn_uninitialized_call.lx": Code.RUNTIME_NOT_CALLABLE,
     "tests/cases/errors/negative_int_exponent.lx": Code.RUNTIME_OPERANDS,
     "tests/cases/errors/pow_invalid_domain.lx": Code.RUNTIME_OPERANDS,
     "tests/cases/errors/range_step_zero.lx": Code.RUNTIME_ERROR,
@@ -353,10 +349,10 @@ MIGRATED = {
 }
 
 
-def test_on_disk_allow_list_has_the_nine_migrated_entries() -> None:
+def test_on_disk_allow_list_has_the_five_migrated_entries() -> None:
     entries = load_allow()
 
-    assert len(entries) == 9, entries
+    assert len(entries) == 5, entries
     assert {entry.case: entry.code for entry in entries} == MIGRATED
-    assert {entry.issue for entry in entries} == {388, 511}
+    assert {entry.issue for entry in entries} == {511}
     assert all(entry.reason.strip() for entry in entries)

@@ -1,15 +1,26 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Atribuição definitiva de locais (CHK-P0.2, issue #512).
+"""Atribuição definitiva de locais e globais (CHK-P0.2, issue #512).
 
 O checker tipa ``var x: Int`` sem inicializador como ``Int``, mas o slot guarda
 ``nil`` em runtime: uma leitura antes da atribuição passa no ``--check`` e morre
 com ``R1006`` no oráculo. Este passe recusa a leitura (I2: nada implícito) do
 mesmo jeito que o [ADR-0023] já fez para campos.
 
-Escopo desta fatia: **locais de função/método/lambda**. Statements de topo são
-globais e continuam com o comportamento anterior até a fatia #512b; o passe nem
-os visita para declarar. O estado é um conjunto de *binding ids* (cada declaração
-local ganha um id único), o que resolve sombreamento sem comparar nomes.
+O escopo cobre **locais de função/método/lambda** (#512a) e **globais/topo de
+módulo** (#512b). O estado é um conjunto de *binding ids*: cada declaração local
+ganha um id único, e um global mantém o id entre redeclarações; assim o
+sombreamento se resolve sem comparar nomes.
+
+Regra dos globais: um global tipado sem inicializador nasce não atribuído e só
+pode ser lido depois de uma atribuição que domine o uso no fluxo de topo. Um
+global com inicializador, ou anotado ``T?``, é legível pelo seu tipo. Dentro de
+função/método/lambda (e de inicializador de campo, que roda na construção), a
+leitura é recusada quando o global não está atribuído no ponto de criação ou
+quando uma declaração sem inicializador do nome ainda pode rodar depois dele: o
+corpo pode executar antes dessa declaração. O custo é conservador — uma função
+criada antes da atribuição continua recusada mesmo chamada só depois, e uma
+redeclaração sem inicializador depois da função mantém o nome desconfiado — e
+está documentado na ADR-0175.
 
 O contrato de fluxo é o conservador: um binding só conta como atribuído quando
 **todos** os caminhos que chegam ao uso o atribuíram. ``if``/ternário/``match``/
@@ -31,11 +42,43 @@ from loxia_core.frontend.destructuring import pattern_names
 from loxia_core.frontend.expr import Expr
 from loxia_core.frontend.stmt import Param, Stmt
 from loxia_core.frontend.tokens import Token
+from loxia_core.frontend.ty import is_nilable
 
 State = frozenset[int]
-"""Bindings locais definitivamente atribuídos num ponto do programa."""
+"""Bindings (locais e globais) definitivamente atribuídos num ponto do programa."""
 
 Report = Callable[[Token, str], None]
+
+
+def _uninitialized_typed_globals(statements: list[Stmt]) -> dict[str, int]:
+    """Conta os globais tipados sem inicializador que ainda restam no fluxo de topo.
+
+    Percorre o fluxo de topo que **não** abre escopo próprio (`if`/`while` sem
+    bloco), porque um `var` ali ainda é global; um `Block`/`try`/`for-in` abre
+    escopo e declara local. A contagem é consumida na ordem em que o passe visita
+    as declarações: num ponto qualquer ela representa as declarações sem
+    inicializador que ainda podem rodar. Uma função declarada depois da última
+    dessas declarações (e com o global já atribuído) pode ler o global; antes
+    disso, não — a função pode rodar enquanto o slot ainda é nil.
+    """
+    counts: dict[str, int] = {}
+    pending = list(statements)
+    while pending:
+        stmt = pending.pop()
+        if isinstance(stmt, ast_stmt.Var):
+            if (
+                stmt.type_annotation is not None
+                and stmt.initializer is None
+                and not is_nilable(stmt.type_annotation)
+            ):
+                counts[stmt.name.lexeme] = counts.get(stmt.name.lexeme, 0) + 1
+        elif isinstance(stmt, ast_stmt.If):
+            pending.append(stmt.then_branch)
+            if stmt.else_branch is not None:
+                pending.append(stmt.else_branch)
+        elif isinstance(stmt, ast_stmt.While):
+            pending.append(stmt.body)
+    return counts
 
 
 def _join(left: State | None, right: State | None) -> State | None:
@@ -57,29 +100,68 @@ def _intersect(states: list[State]) -> State | None:
 
 
 class DefiniteAssignment:
-    """Dataflow de inicialização para locais, com escopos léxicos próprios."""
+    """Dataflow de inicialização para locais e globais, com escopos léxicos."""
 
     def __init__(self, report: Report) -> None:
         self._report = report
-        # Cada declaração local recebe um id; sombrear cria outro id.
+        # Cada declaração local recebe um id; sombrear cria outro id. Um global
+        # reusa o id entre redeclarações (o runtime tem um único slot por nome).
         self._next_binding = 0
-        self._scopes: list[dict[str, int]] = []
-        # Em statements de topo (globais) nada é declarado nem reportado; a
-        # análise só atravessa até um corpo de função/método/lambda.
+        # O escopo 0 é o módulo e nunca é descartado; os demais são blocos/corpos.
+        self._scopes: list[dict[str, int]] = [{}]
+        self._global_bindings: set[int] = set()
+        self._remaining_unsafe: dict[str, int] = {}
+        # Em statements de topo os globais são declarados; `_tracking` liga o
+        # rastreamento de locais ao entrar num corpo de função/método/lambda.
         self._tracking = False
+        # Corpos e inicializadores de campo rodam depois do ponto de criação.
+        self._deferred = 0
 
     def run(self, statements: list[Stmt]) -> None:
+        self._remaining_unsafe = _uninitialized_typed_globals(statements)
         self._exec_list(statements, frozenset())
 
     # -- escopos e bindings ------------------------------------------------
 
+    def _at_module(self) -> bool:
+        return len(self._scopes) == 1 and not self._tracking
+
     def _declare(self, name: Token, state: State, *, assigned: bool) -> State:
+        if self._at_module():
+            binding = self._scopes[0].get(name.lexeme)
+            if binding is None:
+                binding = self._next_binding
+                self._next_binding += 1
+                self._global_bindings.add(binding)
+            self._scopes[0][name.lexeme] = binding
+            if not assigned:
+                self._consume_unsafe(name.lexeme)
+            # Redeclarar sem inicializador reseta o slot para nil (o runtime
+            # compartilha o slot entre as declarações do mesmo nome).
+            return state | {binding} if assigned else state - {binding}
         if not self._tracking:
-            return state
+            # Bloco de topo: o local não é rastreado (#512a), mas precisa
+            # sombrear o global na resolução de nomes. O id entra no estado como
+            # atribuído para que uma closure aninhada não o confunda com um
+            # global não atribuído.
+            binding = self._next_binding
+            self._next_binding += 1
+            self._scopes[-1][name.lexeme] = binding
+            return state | {binding}
         binding = self._next_binding
         self._next_binding += 1
         self._scopes[-1][name.lexeme] = binding
         return state | {binding} if assigned else state
+
+    def _consume_unsafe(self, name: str) -> None:
+        """Marca uma declaração sem inicializador como já visitada no fluxo."""
+        remaining = self._remaining_unsafe.get(name)
+        if remaining is None:
+            return
+        if remaining <= 1:
+            del self._remaining_unsafe[name]
+        else:
+            self._remaining_unsafe[name] = remaining - 1
 
     def _binding(self, name: str) -> int | None:
         for scope in reversed(self._scopes):
@@ -89,20 +171,34 @@ class DefiniteAssignment:
         return None
 
     def _read(self, name: Token, state: State) -> None:
-        if not self._tracking:
-            return
         binding = self._binding(name.lexeme)
-        if binding is not None and binding not in state:
+        if binding is None:
+            return
+        is_global = binding in self._global_bindings
+        if not is_global and not self._tracking:
+            # Local de bloco de topo: fora do escopo desta fatia (#512a).
+            return
+        # Um corpo pode rodar antes de uma declaração sem inicializador que ainda
+        # está por vir; nesse caso o global não é confiável dentro dele.
+        if is_global and self._deferred > 0 and name.lexeme in self._remaining_unsafe:
+            self._report(
+                name,
+                f"Variable '{name.lexeme}' is used before it is assigned.",
+            )
+            return
+        if binding not in state:
             self._report(
                 name,
                 f"Variable '{name.lexeme}' is used before it is assigned.",
             )
 
     def _assign(self, name: Token, state: State) -> State:
-        if not self._tracking:
-            return state
         binding = self._binding(name.lexeme)
-        return state | {binding} if binding is not None else state
+        if binding is None:
+            return state
+        if binding in self._global_bindings or self._tracking:
+            return state | {binding}
+        return state
 
     # -- statements --------------------------------------------------------
 
@@ -160,7 +256,18 @@ class DefiniteAssignment:
         if isinstance(stmt, ast_stmt.Var):
             if stmt.initializer is not None:
                 state = self._expr(stmt.initializer, state)
-            return self._declare(stmt.name, state, assigned=stmt.initializer is not None)
+            # Um global `T?` sem inicializador guarda nil, que o próprio tipo
+            # admite; locais mantêm a regra de #512a (inicializador explícito).
+            nilable_global = (
+                self._at_module()
+                and stmt.type_annotation is not None
+                and is_nilable(stmt.type_annotation)
+            )
+            return self._declare(
+                stmt.name,
+                state,
+                assigned=stmt.initializer is not None or nilable_global,
+            )
         if isinstance(stmt, ast_stmt.Destructure):
             state = self._expr(stmt.initializer, state)
             for name in pattern_names(stmt.pattern):
@@ -219,21 +326,25 @@ class DefiniteAssignment:
         return combined | finally_state
 
     def _stmt_function(self, stmt: ast_stmt.Function, state: State) -> State:
-        if self._tracking:
-            state = self._declare(stmt.name, state, assigned=True)
+        state = self._declare(stmt.name, state, assigned=True)
         self._analyze_callable(stmt.params, stmt.body, state)
         return state
 
     def _stmt_class(self, stmt: ast_stmt.Class, state: State) -> State:
         if stmt.superclass is not None:
             self._read(stmt.superclass.name, state)
-        if self._tracking:
-            state = self._declare(stmt.name, state, assigned=True)
+        state = self._declare(stmt.name, state, assigned=True)
         # Inicializadores de campo e corpos de método rodam depois, num ambiente
         # próprio: leem a captura do ponto de criação e não propagam atribuições.
-        for field_decl in stmt.fields:
-            if field_decl.initializer is not None:
-                self._expr(field_decl.initializer, state)
+        # O inicializador de campo roda na construção, então vale a regra
+        # conservadora dos corpos para globais não confiáveis.
+        self._deferred += 1
+        try:
+            for field_decl in stmt.fields:
+                if field_decl.initializer is not None:
+                    self._expr(field_decl.initializer, state)
+        finally:
+            self._deferred -= 1
         for method in stmt.methods:
             self._analyze_callable(method.params, method.body, state)
         return state
@@ -242,9 +353,10 @@ class DefiniteAssignment:
         """Analisa um corpo com o estado de captura atual, isolado do chamador."""
         saved_tracking = self._tracking
         saved_scopes = self._scopes
-        captured = [dict(scope) for scope in self._scopes] if saved_tracking else []
+        captured = [dict(scope) for scope in self._scopes]
         self._tracking = True
         self._scopes = captured
+        self._deferred += 1
         try:
             # Defaults são avaliados na chamada, mas ler a captura do ponto de
             # criação é conservador: o que não estava atribuído ali pode não estar
@@ -260,6 +372,7 @@ class DefiniteAssignment:
         finally:
             self._tracking = saved_tracking
             self._scopes = saved_scopes
+            self._deferred -= 1
 
     # -- expressões --------------------------------------------------------
 

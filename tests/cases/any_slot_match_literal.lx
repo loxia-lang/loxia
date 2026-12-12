@@ -1,20 +1,19 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# `match` com literais sobre o nil do slot `Any` é comparação dinâmica (#388).
-var s: String
+# CHK-P0.2 (#512): `T?` exige narrowing antes do `match`; o nil implícito do slot
+# `Any` (#388) deixou de ser um valor que o checker aceita.
+var s: String?
 match s {
   "a" => print(1)
   _ => print(2)
 }
-var i: Int
+var i: Int?
 match i {
   1 => print(3)
   _ => print(4)
 }
-var b: Bool
+var b: Bool?
 match b {
   true => print(5)
   _ => print(6)
 }
-# expect: 2
-# expect: 4
-# expect: 6
+# expect error: match requires an enum, Int, String, Bool or nil value; narrow it first.

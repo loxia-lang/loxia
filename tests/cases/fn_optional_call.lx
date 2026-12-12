@@ -1,0 +1,14 @@
+# CHK-P0.2 (#512): a sentinela nil de um global `fn` é o tipo opcional explícito.
+# A chamada exige narrowing; depois de atribuir uma função, o valor é chamável.
+var f: (fn(Int) -> Int)? = nil
+if f != nil {
+  print(f(1))
+}
+
+fn dobro(x: Int) -> Int {
+  return x * 2
+}
+
+f = dobro
+print(f(1))
+# expect: 2
