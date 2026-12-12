@@ -108,13 +108,11 @@ class VariableLowering(LoweringBase):
         # inicializador (`var g: Int`). Uma leitura desse slot em posição tipada
         # (argumento, retorno, campo) não tem representação no binário.
         #
-        # Em corpo de função/método/lambda o checker prova a atribuição definitiva
-        # (#512/ADR-0174, `E3029`) antes de a leitura tipada chegar ao lowering:
-        # o `nil` já não alcança essa leitura e o slot pode ser desembalado. Em
-        # statement de topo (global ou local de bloco de topo) e em default de
-        # interface — que o passe também não visita — a recusa conservadora
-        # continua até #512b.
-        tracked_by_checker = self._function_ir is not self.main and not (self._in_interface_default)
+        # O checker prova a atribuição definitiva (#512/ADR-0174/0175, `E3029`)
+        # em corpos de função/método/lambda, em blocos de topo, em métodos default
+        # de interface e no fluxo de topo (globais). Com check limpo o `nil` já não
+        # alcança uma leitura tipada, então o slot pode ser desembalado em qualquer
+        # escopo e não precisa carregar a marca `uninitialized_any`.
         uninitialized_any = False
         if stmt.initializer is None:
             if annotation is None:
@@ -128,7 +126,6 @@ class VariableLowering(LoweringBase):
                 # A variável anotada começa nil; até a representação unificada,
                 # usa-se `Any` para preservar o comportamento do interpretador.
                 declared = TypeDesc(ValueType.ANY)
-                uninitialized_any = not tracked_by_checker
             value = self._zero_desc(declared)
         else:
             saved_element = self._list_expected_element
@@ -405,16 +402,16 @@ class VariableLowering(LoweringBase):
         if value.uninitialized_any and not binding.uninitialized_any:
             if ref.storage is Storage.CAPTURE:
                 # A captura é uma cópia do binding; escalar a flag aqui não alcança
-                # a leitura no corpo que criou a closure, e o `nil` de um
-                # global/topo (#512b) vazaria para uma leitura tipada fora dela.
-                # Recusar é a lacuna declarada, não deixar o slot mentir.
+                # a leitura no corpo que criou a closure, e um valor ainda não
+                # confiável que escapasse do passe (#512) vazaria para uma leitura
+                # tipada fora dela. Recusar é a defesa, não deixar o slot mentir.
                 raise _unsupported(
                     "Assigning a possibly uninitialized value to a captured variable", line
                 )
-            # O valor veio de um slot fora da atribuição definitiva (global/topo,
-            # #512b): o local passa a carregar a mesma possibilidade de nil. Só
-            # escala, nunca limpa — o lowering é linear e um clear léxico seria
-            # unsound (#412), porque a atribuição pode não dominar a leitura.
+            # O valor veio de um slot com a marca defensiva: o local passa a
+            # carregar a mesma possibilidade de nil. Só escala, nunca limpa — o
+            # lowering é linear e um clear léxico seria unsound (#412), porque a
+            # atribuição pode não dominar a leitura.
             binding = Binding(
                 binding.storage,
                 binding.ty,

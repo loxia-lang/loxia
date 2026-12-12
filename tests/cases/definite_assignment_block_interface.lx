@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): bloco de topo e método default de interface são escopos locais
+# analisados; atribuir antes da leitura tipada é aceito nos três motores.
+fn take(x: Int) -> Int {
+  return x
+}
+
+{
+  var x: Int
+  x = 1
+  print(take(x))
+}
+
+interface I {
+  fn f() -> Nil {
+    var x: Int
+    x = 2
+    print(take(x))
+  }
+}
+
+class C implements I {
+  fn init() {}
+}
+
+C().f()
+# expect: 1
+# expect: 2

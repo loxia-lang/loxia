@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): método default de interface é corpo deferido; o local `x` sem
+# inicializador não pode ser lido antes da atribuição (E3029, exit 65).
+interface I {
+  fn f() -> Nil {
+    var x: Int
+    print(x + 1)
+  }
+}
+
+class C implements I {
+  fn init() {}
+}
+
+C().f()
+# expect error: Variable 'x' is used before it is assigned.

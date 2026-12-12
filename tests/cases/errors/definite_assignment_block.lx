@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): um bloco no topo é escopo local; ler `x` antes da atribuição
+# é E3029 (exit 65), não um R1006 no oráculo.
+{
+  var x: Int
+  print(x + 1)
+}
+# expect error: Variable 'x' is used before it is assigned.

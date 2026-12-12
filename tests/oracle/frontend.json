@@ -41,6 +41,7 @@
     "std/test.lx": "abd073b7785b3c82621363206bd24581a3cd3041c5bf430c3ad58e355a73823c",
     "std/timex.lx": "a411797a47bf94af1e3be2b24ba1ba5d9cbe5782033aa3fe3e5eef30d375e58f",
     "std/utf8.lx": "2a6631c677de7aafa9b9f07bdc6a9d94635489d33d849e727acec43106ac3120",
+    "tests/cases/alias_definite_assignment.lx": "8741af38152d82129ead82c5c2306a45099089ea82270c675759ff170e11d0f0",
     "tests/cases/any_box.lx": "246489c556cb2a4a51e5244e31174bd7b511dc685ffd8957a068c8f4ef7f3df5",
     "tests/cases/any_casts.lx": "8f179ada0fcfac023a0bdcf460764b22c7b3956331831fe6dd5f0ee8fd57cb59",
     "tests/cases/any_coalesce_nil.lx": "94410e39122d8043a0c73b95425bc396aa8f30755eb8787f0d9f0ae228d7aee1",
@@ -99,6 +100,7 @@
     "tests/cases/container_method_values.lx": "d9304a55341e89bd6bdf5e581db26cc65f362cafcc66277a33c65a1292da9e5a",
     "tests/cases/default_params.lx": "2c32780b56fcea1a890e5088f671db380928bf3bb3631d41730826a7a6eb89c2",
     "tests/cases/defaults_as_value.lx": "0b58a99eb3a470e25519153246ecd810bd125ec9bb57433c969fa156aea38c2f",
+    "tests/cases/definite_assignment_block_interface.lx": "1ff3d6fe0d36de06d4ab422e7ad77e1b3d9e6b9d650fdb88eb38418b66062576",
     "tests/cases/digest_local_shadow.lx": "af67332306055009b8acaf5686bab91f9b298d065fb0ef2d6c3b3cdf836ac1db",
     "tests/cases/elif.lx": "3887477ff317c400d9092e45670f899a7dd91b27e568251eddd5cbeec896ac76",
     "tests/cases/entry_main_alias.lx": "3d70d8b9ad6a5d8bb87812d3aaa0a8fc93373154de994bbbf681198e0f3d4e87",
@@ -137,6 +139,9 @@
     "tests/cases/errors/class_object_in_fn_map.lx": "ea966ce052f324d47c7f3fc3e513c4ad608e1732734dc940673a1790fde9741c",
     "tests/cases/errors/class_object_to_fn.lx": "bdb9d5e31c5493db811a98a9de83ba428bf7441033f65241d8da8a29fad1d620",
     "tests/cases/errors/continue_outside_loop.lx": "9b3726502f7a566483ba5384bb618d2ba2150031ae264550830af59fe2c22f91",
+    "tests/cases/errors/definite_assignment_alias.lx": "25031dfe561ef637c50f926c049c506317120c11de068b122637049119a9d8b6",
+    "tests/cases/errors/definite_assignment_block.lx": "5d775f7ff559f1394b44bf95f01b543ad27d3aedc524a073d5c02bd8ea26a7d0",
+    "tests/cases/errors/definite_assignment_interface_default.lx": "033cb8abf6207ce5d90493d73c383e6f884a46722f110f5a94520e2cd82c0474",
     "tests/cases/errors/division_by_zero.lx": "5e1ccdd0b860c4d2d1a5ffe70886fed1fa15056a7b5b62331f0a4c0df6ea158a",
     "tests/cases/errors/division_by_zero_int.lx": "310209b89a41434979fec2ca7bcffbafc6883f5f2124a6ca12d7e21fbc80d6f9",
     "tests/cases/errors/division_float_by_zero.lx": "e285cbc39ff6a8d0142088d175eaddf39f976ed6f4ebbda12a1a8d5342534cbd",
@@ -277,7 +282,7 @@
     "tests/cases/inheritance_super_init.lx": "fdab15acaa328b39114bc2c72887b53cacdc0bbbf868b8ba7b43bfeb9801ce4d",
     "tests/cases/int_division.lx": "a44b232b830d83becf0c89f06e69208808e63270ce61a718dcdf940a338d8fce",
     "tests/cases/interface_decl.lx": "df7076886e510ec1c20b417720229d47cc6fdb550bc67bc37df67a72dbf0ea72",
-    "tests/cases/interface_default_global.lx": "85e1383be0a6e85fc2f2388d6f39ef3520698b92e0ebc37447fadb443d3b9757",
+    "tests/cases/interface_default_global.lx": "ad341dced54d13e6b37125a5b4a991f909d3b9d8a1cb8c7dd6c33849cf5c5810",
     "tests/cases/interface_instance_print.lx": "ec2e21ee306b0e8473caa44bd031d406dc441b99711db1f975740feee4048aa8",
     "tests/cases/interface_union_optional.lx": "03d56b573b6a0affcf1f0db0a0d878f31a35d26a6fbfa746cde8f6faf18b4101",
     "tests/cases/interfaces.lx": "110d91368d9ed1ba427ff5f725fc999ec7d7e63910545abaa628f60589e5fac3",
@@ -1217,6 +1222,92 @@
             "column": 5,
             "line": 6,
             "offset": 129
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_alias.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'g' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 7,
+            "offset": 229
+          },
+          "file": "tests/cases/errors/definite_assignment_alias.lx",
+          "start": {
+            "column": 7,
+            "line": 7,
+            "offset": 228
+          }
+        }
+      },
+      {
+        "code": "E3029",
+        "message": "Variable 'local' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 11,
+            "offset": 281
+          },
+          "file": "tests/cases/errors/definite_assignment_alias.lx",
+          "start": {
+            "column": 9,
+            "line": 11,
+            "offset": 276
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_block.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 6,
+            "offset": 201
+          },
+          "file": "tests/cases/errors/definite_assignment_block.lx",
+          "start": {
+            "column": 9,
+            "line": 6,
+            "offset": 200
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_interface_default.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 7,
+            "offset": 261
+          },
+          "file": "tests/cases/errors/definite_assignment_interface_default.lx",
+          "start": {
+            "column": 11,
+            "line": 7,
+            "offset": 260
           }
         }
       }
@@ -3528,6 +3619,92 @@
             "column": 6,
             "line": 1,
             "offset": 5
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_alias.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'g' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 7,
+            "offset": 229
+          },
+          "file": "tests/cases/errors/definite_assignment_alias.lx",
+          "start": {
+            "column": 7,
+            "line": 7,
+            "offset": 228
+          }
+        }
+      },
+      {
+        "code": "E3029",
+        "message": "Variable 'local' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 11,
+            "offset": 281
+          },
+          "file": "tests/cases/errors/definite_assignment_alias.lx",
+          "start": {
+            "column": 9,
+            "line": 11,
+            "offset": 276
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_block.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 6,
+            "offset": 201
+          },
+          "file": "tests/cases/errors/definite_assignment_block.lx",
+          "start": {
+            "column": 9,
+            "line": 6,
+            "offset": 200
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/definite_assignment_interface_default.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 12,
+            "line": 7,
+            "offset": 261
+          },
+          "file": "tests/cases/errors/definite_assignment_interface_default.lx",
+          "start": {
+            "column": 11,
+            "line": 7,
+            "offset": 260
           }
         }
       }
@@ -6669,6 +6846,7 @@
     "std/test.lx": "6aedd8c8b5f7b84eb190f6ad01a4d3f1c879b2c05acf3b7b35ed35501582a4cc",
     "std/timex.lx": "56c3e92f94063f7ed817cb7f0de5983641f3e8f495839ca891f0bad185c9e85c",
     "std/utf8.lx": "ddf59e9ecde86061e808c7ba1ac7512fd133e270d83bde0f3eabfe9583b2ab07",
+    "tests/cases/alias_definite_assignment.lx": "58385c97fba4525f76b6fac36583955e6e66a2b877574a948c690deba440f470",
     "tests/cases/any_box.lx": "e2ed2fa887cb81dca6e9105e488fd6c1b3d75ff4d3fdcdf0df7c9283a39813d2",
     "tests/cases/any_casts.lx": "850f4b78c9dde8ba1d5f0a8533a974517163f0875036f44c39e667e30b86a3cd",
     "tests/cases/any_coalesce_nil.lx": "301c82b9e0352f6ec00aba3667d191758454589ee9f1c7f0c988ef9e995bf533",
@@ -6727,6 +6905,7 @@
     "tests/cases/container_method_values.lx": "f3cbffd4dc64dfeec2a4370f0b054943bb1ca13b77dc5e09bdf896ae5ccc8e4e",
     "tests/cases/default_params.lx": "1eac014f12d617921c2459bf6dc9b7b15d84fc584786cf0e453b4f33766162f9",
     "tests/cases/defaults_as_value.lx": "964b300e29346d8654304366efc6159cf179a40e3ed3f7a974e73c3cb60ce272",
+    "tests/cases/definite_assignment_block_interface.lx": "aeebd7d89f00a63e6ac086cb7e79ad7a87e5b6f33a4481fae1e2bd74b183cd78",
     "tests/cases/digest_local_shadow.lx": "36b71f414b3623ba8ae936e3225858121202f66863a91ed345b41618970201a3",
     "tests/cases/elif.lx": "8fdaad2e9fea667b78423c161ab86769901c986f69082ff75e057492489576cd",
     "tests/cases/entry_main_alias.lx": "4f18177e8f898f2715fd33c37b5a3792abed7669387c4a1d36ef4e4967404e7f",
@@ -6765,6 +6944,9 @@
     "tests/cases/errors/class_object_in_fn_map.lx": "c6cfdf51957fabb21d2b07f82be7aa888aa8a215e8b3fa57f1479c50735a6e2a",
     "tests/cases/errors/class_object_to_fn.lx": "99cd4a2cb683171e8bb180c334097a062b2dec4ecd5fa0eb1a077453cc56a69b",
     "tests/cases/errors/continue_outside_loop.lx": "f4ce7e2bda722bf10a2e8402aeaa6dcf7beb84b2d3ff58f8a189ddd21360538e",
+    "tests/cases/errors/definite_assignment_alias.lx": "0c502f56dbb8b0252fc7209f6cdd5647cd478b3fe9e46660b9dc25c46e21acf4",
+    "tests/cases/errors/definite_assignment_block.lx": "87f5eb9064e0e9e52746b32914f7cf1a1a84ddd83556829e7166f29d67c17efb",
+    "tests/cases/errors/definite_assignment_interface_default.lx": "fa84bbc582fce27718cc46b267caad89120c464b60dc6118412bed57393605ce",
     "tests/cases/errors/division_by_zero.lx": "eaf64d16c6c9a74ef92efe3800318eb8c2c9c3277a36c1a42c4f89dc514f1784",
     "tests/cases/errors/division_by_zero_int.lx": "ab6035124142e32ea4073df1d9c00ea5cb19385af769d61018a3ef5718847e25",
     "tests/cases/errors/division_float_by_zero.lx": "6ad85a45a7079e52f839a84163d71ed9b763bdd06b5928f63e12f4d3df860362",

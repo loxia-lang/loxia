@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): um alias de tipo não-nilable não ganha a isenção de `T?`;
+# ler o global/local antes da atribuição é E3029 (exit 65).
+type NotNil = Int
+
+var g: NotNil
+print(g)
+
+fn f() -> Nil {
+  var local: NotNil
+  print(local)
+}
+
+f()
+# expect error: Variable 'g' is used before it is assigned.

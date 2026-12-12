@@ -352,6 +352,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     message,
                     code=Code.USE_BEFORE_ASSIGNMENT,
                 ),
+                self.type_aliases(),
             )
 
     # --- infraestrutura ---

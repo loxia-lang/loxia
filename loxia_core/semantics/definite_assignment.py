@@ -6,10 +6,17 @@ O checker tipa ``var x: Int`` sem inicializador como ``Int``, mas o slot guarda
 com ``R1006`` no oráculo. Este passe recusa a leitura (I2: nada implícito) do
 mesmo jeito que o [ADR-0023] já fez para campos.
 
-O escopo cobre **locais de função/método/lambda** (#512a) e **globais/topo de
-módulo** (#512b). O estado é um conjunto de *binding ids*: cada declaração local
-ganha um id único, e um global mantém o id entre redeclarações; assim o
-sombreamento se resolve sem comparar nomes.
+O escopo cobre **locais de função/método/lambda e de blocos de topo** (#512a,
+#512b) e **globais/topo de módulo** (#512b). O estado é um conjunto de *binding
+ids*: cada declaração local ganha um id único, e um global mantém o id entre
+redeclarações; assim o sombreamento se resolve sem comparar nomes. Métodos
+default de interface são corpos deferidos, como métodos de classe e
+inicializadores de campo.
+
+Uma anotação nilable (`T?`, `Any`, ou um alias resolvido para um deles) sem
+inicializador é legível porque `nil` é um valor do próprio tipo, tanto em global
+quanto em local. Aliases de tipo são transparentes: o passe resolve o nome antes
+de decidir se a anotação é nilable.
 
 Regra dos globais: um global tipado sem inicializador nasce não atribuído e só
 pode ser lido depois de uma atribuição que domine o uso no fluxo de topo. Um
@@ -34,7 +41,7 @@ propagam atribuições para fora (regra documentada na ADR-0174).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from loxia_core.frontend import expr as ast
 from loxia_core.frontend import stmt as ast_stmt
@@ -42,15 +49,39 @@ from loxia_core.frontend.destructuring import pattern_names
 from loxia_core.frontend.expr import Expr
 from loxia_core.frontend.stmt import Param, Stmt
 from loxia_core.frontend.tokens import Token
-from loxia_core.frontend.ty import is_nilable
+from loxia_core.frontend.ty import ClassTy, Ty, UnionTy, is_nilable
 
 State = frozenset[int]
 """Bindings (locais e globais) definitivamente atribuídos num ponto do programa."""
 
 Report = Callable[[Token, str], None]
 
+Aliases = Mapping[str, Ty]
 
-def _uninitialized_typed_globals(statements: list[Stmt]) -> dict[str, int]:
+
+def _resolve_alias_type(ty: Ty, aliases: Aliases) -> Ty:
+    """Resolve um nome de alias no nível superior da anotação (aliases não são genéricos)."""
+    seen: set[str] = set()
+    while isinstance(ty, ClassTy) and not ty.args:
+        target = aliases.get(ty.name)
+        if target is None or ty.name in seen:
+            break
+        seen.add(ty.name)
+        ty = target
+    return ty
+
+
+def _is_nilable(ty: Ty, aliases: Aliases) -> bool:
+    """`T?`/`Any` depois de resolver aliases, inclusive dentro de uma união."""
+    resolved = _resolve_alias_type(ty, aliases)
+    if is_nilable(resolved):
+        return True
+    if isinstance(resolved, UnionTy):
+        return any(_is_nilable(member, aliases) for member in resolved.members)
+    return False
+
+
+def _uninitialized_typed_globals(statements: list[Stmt], aliases: Aliases) -> dict[str, int]:
     """Conta os globais tipados sem inicializador que ainda restam no fluxo de topo.
 
     Percorre o fluxo de topo que **não** abre escopo próprio (`if`/`while` sem
@@ -69,7 +100,7 @@ def _uninitialized_typed_globals(statements: list[Stmt]) -> dict[str, int]:
             if (
                 stmt.type_annotation is not None
                 and stmt.initializer is None
-                and not is_nilable(stmt.type_annotation)
+                and not _is_nilable(stmt.type_annotation, aliases)
             ):
                 counts[stmt.name.lexeme] = counts.get(stmt.name.lexeme, 0) + 1
         elif isinstance(stmt, ast_stmt.If):
@@ -102,8 +133,9 @@ def _intersect(states: list[State]) -> State | None:
 class DefiniteAssignment:
     """Dataflow de inicialização para locais e globais, com escopos léxicos."""
 
-    def __init__(self, report: Report) -> None:
+    def __init__(self, report: Report, aliases: Aliases) -> None:
         self._report = report
+        self._aliases = dict(aliases)
         # Cada declaração local recebe um id; sombrear cria outro id. Um global
         # reusa o id entre redeclarações (o runtime tem um único slot por nome).
         self._next_binding = 0
@@ -111,20 +143,17 @@ class DefiniteAssignment:
         self._scopes: list[dict[str, int]] = [{}]
         self._global_bindings: set[int] = set()
         self._remaining_unsafe: dict[str, int] = {}
-        # Em statements de topo os globais são declarados; `_tracking` liga o
-        # rastreamento de locais ao entrar num corpo de função/método/lambda.
-        self._tracking = False
         # Corpos e inicializadores de campo rodam depois do ponto de criação.
         self._deferred = 0
 
     def run(self, statements: list[Stmt]) -> None:
-        self._remaining_unsafe = _uninitialized_typed_globals(statements)
+        self._remaining_unsafe = _uninitialized_typed_globals(statements, self._aliases)
         self._exec_list(statements, frozenset())
 
     # -- escopos e bindings ------------------------------------------------
 
     def _at_module(self) -> bool:
-        return len(self._scopes) == 1 and not self._tracking
+        return len(self._scopes) == 1
 
     def _declare(self, name: Token, state: State, *, assigned: bool) -> State:
         if self._at_module():
@@ -139,15 +168,6 @@ class DefiniteAssignment:
             # Redeclarar sem inicializador reseta o slot para nil (o runtime
             # compartilha o slot entre as declarações do mesmo nome).
             return state | {binding} if assigned else state - {binding}
-        if not self._tracking:
-            # Bloco de topo: o local não é rastreado (#512a), mas precisa
-            # sombrear o global na resolução de nomes. O id entra no estado como
-            # atribuído para que uma closure aninhada não o confunda com um
-            # global não atribuído.
-            binding = self._next_binding
-            self._next_binding += 1
-            self._scopes[-1][name.lexeme] = binding
-            return state | {binding}
         binding = self._next_binding
         self._next_binding += 1
         self._scopes[-1][name.lexeme] = binding
@@ -174,13 +194,13 @@ class DefiniteAssignment:
         binding = self._binding(name.lexeme)
         if binding is None:
             return
-        is_global = binding in self._global_bindings
-        if not is_global and not self._tracking:
-            # Local de bloco de topo: fora do escopo desta fatia (#512a).
-            return
         # Um corpo pode rodar antes de uma declaração sem inicializador que ainda
         # está por vir; nesse caso o global não é confiável dentro dele.
-        if is_global and self._deferred > 0 and name.lexeme in self._remaining_unsafe:
+        if (
+            binding in self._global_bindings
+            and self._deferred > 0
+            and name.lexeme in self._remaining_unsafe
+        ):
             self._report(
                 name,
                 f"Variable '{name.lexeme}' is used before it is assigned.",
@@ -196,9 +216,7 @@ class DefiniteAssignment:
         binding = self._binding(name.lexeme)
         if binding is None:
             return state
-        if binding in self._global_bindings or self._tracking:
-            return state | {binding}
-        return state
+        return state | {binding}
 
     # -- statements --------------------------------------------------------
 
@@ -256,17 +274,15 @@ class DefiniteAssignment:
         if isinstance(stmt, ast_stmt.Var):
             if stmt.initializer is not None:
                 state = self._expr(stmt.initializer, state)
-            # Um global `T?` sem inicializador guarda nil, que o próprio tipo
-            # admite; locais mantêm a regra de #512a (inicializador explícito).
-            nilable_global = (
-                self._at_module()
-                and stmt.type_annotation is not None
-                and is_nilable(stmt.type_annotation)
+            # `T?`/`Any` sem inicializador guarda nil, que o próprio tipo admite;
+            # o alias é resolvido antes da decisão.
+            nilable = stmt.type_annotation is not None and _is_nilable(
+                stmt.type_annotation, self._aliases
             )
             return self._declare(
                 stmt.name,
                 state,
-                assigned=stmt.initializer is not None or nilable_global,
+                assigned=stmt.initializer is not None or nilable,
             )
         if isinstance(stmt, ast_stmt.Destructure):
             state = self._expr(stmt.initializer, state)
@@ -279,10 +295,15 @@ class DefiniteAssignment:
             return self._stmt_class(stmt, state)
         if isinstance(stmt, ast_stmt.EnumDecl):
             return self._declare(stmt.name, state, assigned=True)
-        if isinstance(
-            stmt,
-            ast_stmt.Import | ast_stmt.Interface | ast_stmt.TypeAlias | ast_stmt.ErrorStmt,
-        ):
+        if isinstance(stmt, ast_stmt.Interface):
+            # Métodos default rodam depois do ponto de criação, como métodos de
+            # classe: analisa o corpo com a captura atual. Assinaturas abstratas
+            # não têm corpo.
+            for method in stmt.methods:
+                if not method.abstract:
+                    self._analyze_callable(method.params, method.body, state)
+            return state
+        if isinstance(stmt, ast_stmt.Import | ast_stmt.TypeAlias | ast_stmt.ErrorStmt):
             return state
         raise AssertionError(f"definite assignment: unhandled statement {type(stmt).__name__}")
 
@@ -351,10 +372,8 @@ class DefiniteAssignment:
 
     def _analyze_callable(self, params: list[Param], body: list[Stmt], state: State) -> None:
         """Analisa um corpo com o estado de captura atual, isolado do chamador."""
-        saved_tracking = self._tracking
         saved_scopes = self._scopes
         captured = [dict(scope) for scope in self._scopes]
-        self._tracking = True
         self._scopes = captured
         self._deferred += 1
         try:
@@ -370,7 +389,6 @@ class DefiniteAssignment:
                 inner = self._declare(param.name, inner, assigned=True)
             self._exec_list(body, inner)
         finally:
-            self._tracking = saved_tracking
             self._scopes = saved_scopes
             self._deferred -= 1
 
@@ -468,6 +486,8 @@ class DefiniteAssignment:
         return state if merged is None else merged
 
 
-def check_definite_assignment(statements: list[Stmt], report: Report) -> None:
-    """Reporta toda leitura local que não é dominada por uma atribuição."""
-    DefiniteAssignment(report).run(statements)
+def check_definite_assignment(
+    statements: list[Stmt], report: Report, aliases: Aliases | None = None
+) -> None:
+    """Reporta toda leitura local/global que não é dominada por uma atribuição."""
+    DefiniteAssignment(report, aliases or {}).run(statements)

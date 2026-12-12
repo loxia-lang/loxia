@@ -76,6 +76,8 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/fn_any.lx",
         "tests/cases/fn_optional_call.lx",
         "tests/cases/fn_optional_global.lx",
+        "tests/cases/definite_assignment_block_interface.lx",
+        "tests/cases/alias_definite_assignment.lx",
         "tests/cases/fn_uninitialized.lx",
         "tests/cases/errors/fn_uninitialized_cast.lx",
         "tests/cases/errors/fn_optional_cast_nil.lx",
@@ -382,6 +384,9 @@ PENDING: dict[str, str] = {
 COMPILE_ERRORS: frozenset[str] = frozenset(
     {
         "tests/cases/errors/any_call.lx",
+        "tests/cases/errors/definite_assignment_alias.lx",
+        "tests/cases/errors/definite_assignment_block.lx",
+        "tests/cases/errors/definite_assignment_interface_default.lx",
         "tests/cases/errors/any_slot_for.lx",
         "tests/cases/errors/any_slot_index.lx",
         "tests/cases/errors/any_slot_index_set.lx",

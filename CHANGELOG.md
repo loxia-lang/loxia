@@ -31,19 +31,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   aninhadas. Globais/topo mantêm o comportamento atual até a #512b; a leitura tipada
   do slot já atribuído passa a compilar com a #411 (abaixo). Ver a
   [ADR-0174](docs/adr/0174-atribuicao-definitiva-de-locais.md).
-<<<<<<< HEAD
 - **Leitura tipada de slot `Any` local definitivamente atribuído compila**
   ([#411](https://github.com/loxia-lang/loxia/issues/411)): o backend Python congelado
   recusava com `E4001` qualquer leitura tipada de `var g: Int` sem inicializador,
   inclusive depois de `g = 5`, que o tree/THIR executam. Com a garantia de atribuição
   definitiva da [#512](https://github.com/loxia-lang/loxia/issues/512)/ADR-0174, o
-  lowering desembala o slot normalmente nos três canais; a recusa conservadora fica só
-  para globais, locais de bloco de topo e defaults de interface (fora do passe, até a
-  #512b), e um `Any` ainda não confiável copiado de lá mantém a leitura tipada recusada
+  lowering desembala o slot normalmente nos três canais; naquele commit, a recusa
+  conservadora ficava só para globais, locais de bloco de topo e defaults de interface
+  (fora do passe, até a #512b e a correção abaixo), e um `Any` ainda não confiável
+  copiado de lá mantinha a leitura tipada recusada
   (inclusive quando atribuído a um local capturado, que não propaga a contaminação de
   volta ao corpo que criou a closure).
   `local_any_slot_assigned_typed_use` sai de `PENDING` para `LEVELS` (l2).
-=======
 - **Leitura de global antes da atribuição é erro de checker** ([#512](https://github.com/loxia-lang/loxia/issues/512),
   CHK-P0.2): `var s: String; print(len(s))` passava no `--check` e morria com `R1000`
   porque o slot `Any` guarda `nil`. O passe de atribuição definitiva agora cobre o
@@ -58,7 +57,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   ratchet, que fica só com os cinco casos dependentes de valor. O `E4001` do slot
   `Any` tipado segue até a #411. Ver a
   [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md).
->>>>>>> 950f9a3 (fix(checker): require definite assignment for typed globals)
+- **Atribuição definitiva cobre blocos, defaults de interface e aliases** ([#512](https://github.com/loxia-lang/loxia/issues/512),
+  CHK-P0.2): locais de um bloco de topo e de um método default de interface passam
+  pelo passe (antes um `var x: Int; print(x + 1)` nesses escopos passava no `--check`
+  e morria com `R1006`). Aliases de tipo são resolvidos antes da isenção `T?`/`Any`,
+  então `type MaybeInt = Int?; var g: MaybeInt; print(g)` e o equivalente local leem
+  `nil` legitimamente, enquanto um alias de tipo não-nilable sem inicializador
+  continua `E3029`. O lowering passou a confiar na leitura tipada desses escopos
+  (#411), então o `--check` limpo compila nos três motores. Ver as emendas na
+  [ADR-0174](docs/adr/0174-atribuicao-definitiva-de-locais.md) e na
+  [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md).
 - **`Never` deixa de ser confiável no `--check`** ([#513](https://github.com/loxia-lang/loxia/issues/513)):
   função, método e lambda anotados `-> Never` passam a ser **raise-only** — todo caminho
   precisa terminar em `raise` (`E3018`) e `return`/`return expr` é erro. A chamada
