@@ -161,6 +161,7 @@
     "tests/cases/list_stringify.lx": "23dc76e85cf3c6ce02200b74b03b5f4183f767b7bd0a69d8b47073f38e8effe2",
     "tests/cases/list_typed_storage.lx": "37db5931d7e028b20d66eba97a21c88845d21d6b3c87221130b4abf97645b445",
     "tests/cases/literals.lx": "bb63d3142ec5a88e953d8ac877759a3ddbe78aa4a1959b62f9338c2e3bbb7bc5",
+    "tests/cases/local_any_slot_assigned_typed_use.lx": "746f764e1c7dbc3ccb2649d78302961bcbefa7dc436128ae0f889e243b886b7b",
     "tests/cases/local_class_capture.lx": "d722c6b7dedb519ce630c30c031d4b48f5bcfb9c37a13cc0151d970f11e2b412",
     "tests/cases/local_class_capture_init.lx": "d16047555d997f3c49db8fa84dbda469403dadd0638d55e6e5f1e7d4d3e65c7a",
     "tests/cases/local_class_captured.lx": "117ce7566ca266dd85c47b64886337b46a9e9b8f6608d084608a8d57f608944d",

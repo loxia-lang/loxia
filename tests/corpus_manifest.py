@@ -360,6 +360,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/var_redeclare.lx",
         "tests/cases/while.lx",
         "tests/cases/local_definite_assignment.lx",
+        "tests/cases/local_any_slot_assigned_typed_use.lx",
     ),
 }
 
@@ -379,7 +380,6 @@ PENDING: dict[str, str] = {
     "tests/cases/global_redeclare_retype.lx": "l2",
     "tests/cases/global_redeclare_typed_use.lx": "l2",
     "tests/cases/global_redeclare_any.lx": "l2",
-    "tests/cases/local_any_slot_assigned_typed_use.lx": "l2",
     "tests/cases/native_module_value.lx": "l6",
     # A anotação `-> Never` é raise-only (#513): o check aceita, mas o backend Python
     # congelado ainda recusa o tipo com `E4001`; a promoção espera o G3.

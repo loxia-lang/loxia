@@ -92,3 +92,10 @@ tipada do slot só cai na fatia #411, quando o lowering passar a confiar na aná
 - A análise é conservadora em `try`/`finally` e em captura; um falso positivo é
   preferível a um check limpo que morre em runtime, e os casos de valor continuam no
   ratchet de soundness (ADR-0141).
+- A leitura tipada de um local já atribuído passou a compilar na #411: o lowering
+  desembala o slot `Any` quando a declaração está num corpo analisado pelo passe (a
+  garantia do checker é o que torna o unbox seguro). A recusa conservadora (`E4001`)
+  fica só para globais, locais de bloco de topo e defaults de interface, fora do domínio
+  desta fatia, até a #512b; um valor `Any` ainda não confiável copiado de lá mantém a
+  leitura recusada, e atribuí-lo a um local capturado também é recusado (a captura não
+  propaga a contaminação de volta ao corpo que criou a closure).

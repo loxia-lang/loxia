@@ -2531,6 +2531,121 @@ def test_slot_any_em_campo_tipado_recusa(tmp_path: Path) -> None:
 
 
 @pytest.mark.backend
+def test_any_slot_local_atribuido_compila_nos_tres_motores(tmp_path: Path) -> None:
+    """#411: a leitura tipada do local atribuído desembala nos três canais.
+
+    O checker prova a atribuição definitiva (#512/ADR-0174); o slot continua `Any`
+    e o lowering só confia na leitura porque o `nil` já não a alcança.
+    """
+    path = ROOT / "tests/cases/local_any_slot_assigned_typed_use.lx"
+
+    tree = _interpret(path)
+    thir = _as_result(_run([sys.executable, str(ENTRYPOINT), "--engine=thir", str(path)]))
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 0, built.stderr
+    native = _as_result(_run([str(binary)]))
+
+    expected = (0, "5\n", "")
+    for engine in (tree, thir, native):
+        assert (engine.returncode, engine.stdout, engine.stderr) == expected
+
+
+@pytest.mark.backend
+def test_local_any_slot_sem_atribuicao_recusa_no_checker(tmp_path: Path) -> None:
+    """#411: sem a garantia do checker o `E3029` vem antes de o backend ver o uso."""
+    path = _write(
+        tmp_path,
+        "fn take(x: Int) -> Int { return x }\n"
+        "fn f() -> Nil {\n"
+        "  var g: Int\n"
+        "  print(take(g))\n"
+        "}\n"
+        "f()\n",
+    )
+    message = "Variable 'g' is used before it is assigned."
+
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 65, checked.stderr
+    assert message in checked.stderr, checked.stderr
+    assert "E4001" not in checked.stderr
+
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 65, built.stderr
+    assert message in built.stderr, built.stderr
+    assert "E4001" not in built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "fn take(x: Int) -> Int { return x }\n{\n  var g: Int\n  print(take(g))\n}\n",
+            id="bloco-de-topo",
+        ),
+        pytest.param(
+            "fn take(x: Int) -> Int { return x }\n"
+            "interface I {\n"
+            "  fn m() -> Nil {\n"
+            "    var g: Int\n"
+            "    print(take(g))\n"
+            "  }\n"
+            "}\n",
+            id="default-de-interface",
+        ),
+    ],
+)
+def test_any_slot_local_fora_do_passe_continua_recusado(tmp_path: Path, source: str) -> None:
+    """#411: topo e default de interface não são visitados; segue `E4001` (#512b)."""
+    path = _write(tmp_path, source)
+
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 0, checked.stderr
+
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Using a possibly uninitialized value as Int is not supported by the backend yet."
+        in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
+def test_any_slot_atribuido_a_local_capturado_de_global_recusa(tmp_path: Path) -> None:
+    """#411/#512b: `nil` de global não pode vazar para a leitura tipada do local.
+
+    A atribuição dentro da closure atualiza a cópia capturada, não o binding do
+    corpo que criou a closure; sem a recusa o binário desembalaria `nil` como `0`.
+    """
+    path = _write(
+        tmp_path,
+        "var g: Int\n"
+        "fn take(x: Int) -> Int { return x }\n"
+        "fn f() -> Nil {\n"
+        "  var x: Int\n"
+        "  x = 1\n"
+        "  val set = fn() { x = g }\n"
+        "  set()\n"
+        "  print(take(x))\n"
+        "}\n"
+        "f()\n",
+    )
+
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 0, checked.stderr
+
+    built, binary = _build(path, tmp_path)
+    assert built.returncode == 65, built.stderr
+    assert (
+        "Assigning a possibly uninitialized value to a captured variable is not "
+        "supported by the backend yet." in built.stderr
+    ), built.stderr
+    assert not binary.exists()
+
+
+@pytest.mark.backend
 def test_desc_name_usa_nomes_da_linguagem() -> None:
     """`desc_name` cobre todas as representações com a grafia da fonte (#388)."""
     from loxia_core.backend.lower_model import FnSig, TypeDesc, ValueType, desc_name

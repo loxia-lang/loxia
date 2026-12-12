@@ -23,8 +23,19 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   trata corpo de laço como zero-ou-mais, faz `return`/`raise`/`break`/`continue`
   encerrarem o caminho e usa a captura do ponto de criação para lambdas/funções
   aninhadas. Globais/topo mantêm o comportamento atual até a #512b; a leitura tipada
-  do slot já atribuído continua `E4001` no backend até a #411. Ver a
+  do slot já atribuído passa a compilar com a #411 (abaixo). Ver a
   [ADR-0174](docs/adr/0174-atribuicao-definitiva-de-locais.md).
+- **Leitura tipada de slot `Any` local definitivamente atribuído compila**
+  ([#411](https://github.com/loxia-lang/loxia/issues/411)): o backend Python congelado
+  recusava com `E4001` qualquer leitura tipada de `var g: Int` sem inicializador,
+  inclusive depois de `g = 5`, que o tree/THIR executam. Com a garantia de atribuição
+  definitiva da [#512](https://github.com/loxia-lang/loxia/issues/512)/ADR-0174, o
+  lowering desembala o slot normalmente nos três canais; a recusa conservadora fica só
+  para globais, locais de bloco de topo e defaults de interface (fora do passe, até a
+  #512b), e um `Any` ainda não confiável copiado de lá mantém a leitura tipada recusada
+  (inclusive quando atribuído a um local capturado, que não propaga a contaminação de
+  volta ao corpo que criou a closure).
+  `local_any_slot_assigned_typed_use` sai de `PENDING` para `LEVELS` (l2).
 - **`Never` deixa de ser confiável no `--check`** ([#513](https://github.com/loxia-lang/loxia/issues/513)):
   função, método e lambda anotados `-> Never` passam a ser **raise-only** — todo caminho
   precisa terminar em `raise` (`E3018`) e `return`/`return expr` é erro. A chamada

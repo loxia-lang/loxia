@@ -171,7 +171,7 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   position (argument, return, field) is refused, because the binary's argument and return
   slots are typed while the interpreter lets the `nil` flow.
 - A **local** `var g: Int` without an initializer still has an `Any` slot holding `nil`,
-  but the checker now requires **definite assignment**: reading `g` before an assignment that
+  but the checker requires **definite assignment**: reading `g` before an assignment that
   dominates the use on every path is `E3029`
   (`Variable 'g' is used before it is assigned.`, exit 65). The analysis intersects
   `if`/`else`, ternary, `match`, `and`/`or` and `try` branches; a loop body may run zero
@@ -180,9 +180,16 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   from the pre-`try` state. A lambda or nested function checks its body with the enclosing
   locals' state at the **creation point** and does not propagate assignments outward
   ([ADR-0174](../adr/0174-atribuicao-definitiva-de-locais.md)). Globals and top-level
-  statements keep the old behavior until #512b. Assignment before the read is accepted by
-  the checker; the frozen backend still refuses a typed read of the `Any` slot with `E4001`
-  until #411, while dynamic reads (`print`, `==`, literal `match`) keep working.
+  statements keep the old behavior until #512b.
+  A typed read that the checker accepts is after a dominating assignment, so the native
+  backend now unboxes the local `Any` slot normally (#411); dynamic reads (`print`, `==`,
+  literal `match`) keep working. The conservative `E4001` refusal remains only for slots
+  outside the pass — globals, locals declared in a **top-level block** and locals in an
+  interface default body — where a typed read can still reach `nil` (until #512b); if such
+  a value is copied into a checked local, the local inherits the possibility of `nil` and
+  the typed read is still refused. Assigning such a value to a **captured** local is
+  refused too: the capture cannot propagate the taint back to the body that created the
+  closure.
   `std` no longer uses the uninitialized-local pattern (it returns directly inside
   `try`/`except`).
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
