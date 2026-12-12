@@ -2698,6 +2698,11 @@ def _runtime_error_goldens() -> list[str]:
 def _check_clean_goldens() -> list[str]:
     """Só os goldens cujo `--check` passa entram no diferencial (o build depende disso).
 
+    `PENDING` fica de fora: é a lacuna declarada do backend, então um par byte a byte
+    nativo só pode existir depois da promoção para `LEVELS`. Sem o filtro, um caso
+    check-limpo que o lowering ainda recusa com `E4001` (ex.: `Never`) entraria no
+    diferencial e falharia no build (`never_raise`, #513).
+
     O filtro roda na coleta (poucos ms por caso in-process): a lista parametrizada passa
     a ser a que realmente executa, então a guarda de não-vazio não pode ficar verde com
     zero casos — antes o `skip` dentro do teste escondia uma regressão que deixasse
@@ -2705,12 +2710,20 @@ def _check_clean_goldens() -> list[str]:
     """
     clean: list[str] = []
     for case in _runtime_error_goldens():
+        if case in PENDING:
+            continue
         if run_cli("--check", str(ROOT / case), cwd=ROOT).returncode == 0:
             clean.append(case)
     return clean
 
 
 GOLDEN_RUNTIME_ERRORS = _check_clean_goldens()
+
+
+def test_pending_fica_fora_do_diferencial_de_goldens_de_runtime() -> None:
+    """`PENDING` é lacuna declarada: o par byte a byte espera a promoção (ADR-0031)."""
+    assert set(PENDING).isdisjoint(GOLDEN_RUNTIME_ERRORS)
+
 
 GOLDEN_RUNTIME_ERROR_PARAMS = [
     pytest.param(
