@@ -264,7 +264,11 @@ incrementa()
 incrementa()
 print(contador)
 
-var guardada: fn() -> Int
+fn zero() -> Int {
+  return 0
+}
+
+var guardada: fn() -> Int = zero
 for i in 0..2 {
   fn captura() -> Int {
     return i
@@ -317,8 +321,8 @@ fn externo(a: Int) -> fn() -> Int {
 
 print(externo(3)())
 
-# Igualdade de função é identidade; `fn?` normaliza a sentinela (que é nil) e o NULL.
-var naoInicial: fn() -> Int
+# Igualdade de função é identidade; o `T?` explícito normaliza nil e o NULL (#512b).
+var naoInicial: (fn() -> Int)? = nil
 val optNil: (fn() -> Int)? = nil
 val optSent: (fn() -> Int)? = naoInicial
 print(naoInicial == nil)
