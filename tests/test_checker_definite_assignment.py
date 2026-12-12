@@ -1,0 +1,252 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""CHK-P0.2 (#512): lattice de atribuição definitiva de locais.
+
+O passe roda depois do type check; aqui o `--check` estrito é o caminho público.
+Os casos de aceitação cobrem o join de `if`/`match`/`try`/captura e os de recusa
+cobrem os caminhos que não dominam a leitura.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from loxia.engine import Loxia
+from loxia_core.diagnostics.codes import Code
+
+
+def check(source: str) -> Loxia:
+    lox = Loxia(max_errors=0)
+    lox.use_file("definite.lx")
+    lox.check(source)
+    return lox
+
+
+def _uses_before_assignment(lox: Loxia) -> list[str]:
+    return [
+        diagnostic.message
+        for diagnostic in lox.reporter.batch().diagnostics
+        if diagnostic.code is Code.USE_BEFORE_ASSIGNMENT
+    ]
+
+
+ACCEPTED: list[tuple[str, str]] = [
+    (
+        "both_if_branches_assign",
+        "fn f(flag: Bool) -> Int {\n"
+        "  var x: Int\n"
+        "  if flag {\n"
+        "    x = 1\n"
+        "  } else {\n"
+        "    x = 2\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f(true))\n",
+    ),
+    (
+        "returning_branch_does_not_hide_the_other",
+        "fn f(flag: Bool) -> Int {\n"
+        "  var x: Int\n"
+        "  if flag {\n"
+        "    return 0\n"
+        "  } else {\n"
+        "    x = 1\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f(false))\n",
+    ),
+    (
+        "try_finally_assigns",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  try {\n"
+        "    x = 1\n"
+        "  } finally {\n"
+        "    x = 2\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f())\n",
+    ),
+    (
+        "try_body_and_handler_assign",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  try {\n"
+        "    x = 1\n"
+        "  } except Exception as e {\n"
+        "    x = 2\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f())\n",
+    ),
+    (
+        "match_every_arm_assigns",
+        "fn f(k: Int) -> Int {\n"
+        "  var x: Int\n"
+        "  val r = match k {\n"
+        "    0 => (x = 1)\n"
+        "    _ => (x = 2)\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f(1))\n",
+    ),
+    (
+        "capture_after_assignment",
+        "fn f() -> Int {\n  var x: Int = 1\n  val g = fn() => x + 1\n  return g()\n}\nprint(f())\n",
+    ),
+    (
+        "parameter_is_assigned",
+        "fn f(x: Int) -> Int {\n  return x\n}\nprint(f(1))\n",
+    ),
+    (
+        "global_is_out_of_scope",
+        "var x: Int\nprint(x)\n",
+    ),
+]
+
+
+REJECTED: list[tuple[str, str, str]] = [
+    (
+        "direct_read",
+        "fn f() -> Nil {\n  var x: Int\n  print(x + 1)\n}\nf()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "only_one_if_branch_assigns",
+        "fn f(flag: Bool) -> Int {\n"
+        "  var x: Int\n"
+        "  if flag {\n"
+        "    x = 1\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f(true))\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "while_body_may_not_run",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  while false {\n"
+        "    x = 1\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "break_assignment_does_not_escape",
+        "fn f() -> Nil {\n"
+        "  var x: Int\n"
+        "  while true {\n"
+        "    x = 1\n"
+        "    break\n"
+        "  }\n"
+        "  print(x + 1)\n"
+        "}\n"
+        "f()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "for_in_body_may_not_run",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  for i in 0..2 {\n"
+        "    x = i\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "logical_right_may_not_run",
+        "fn f() -> Nil {\n"
+        "  var x: Int\n"
+        "  val k = false\n"
+        "  val ok = k and ((x = 1) == 1)\n"
+        "  print(x + 1)\n"
+        "}\n"
+        "f()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "ternary_arm_may_not_run",
+        "fn f(flag: Bool) -> Nil {\n"
+        "  var x: Int\n"
+        "  val y = (x = 1) if flag else 2\n"
+        "  print(x + 1)\n"
+        "}\n"
+        "f(true)\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "match_arm_without_assignment",
+        "fn f(k: Int) -> Int {\n"
+        "  var x: Int\n"
+        "  val r = match k {\n"
+        "    0 => (x = 1)\n"
+        "    _ => 0\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f(1))\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "try_handler_may_not_assign",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  try {\n"
+        "    x = 1\n"
+        "  } except Exception as e {\n"
+        "    print(e)\n"
+        "  }\n"
+        "  return x\n"
+        "}\n"
+        "print(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "return_reads_unassigned",
+        "fn f() -> Int {\n  var x: Int\n  return x\n}\nprint(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "capture_before_assignment",
+        "fn f() -> Int {\n"
+        "  var x: Int\n"
+        "  val g = fn() => x + 1\n"
+        "  x = 1\n"
+        "  return g()\n"
+        "}\n"
+        "print(f())\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+    (
+        "shadowing_has_its_own_binding",
+        "fn f() -> Nil {\n  var x: Int = 1\n  {\n    var x: Int\n    print(x)\n  }\n}\nf()\n",
+        "Variable 'x' is used before it is assigned.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "source"), ACCEPTED)
+def test_definite_assignment_accepts_dominated_reads(case: str, source: str) -> None:
+    lox = check(source)
+    assert _uses_before_assignment(lox) == [], (case, lox.reporter.batch().diagnostics)
+    assert lox.reporter.had_error is False, (case, lox.reporter.batch().diagnostics)
+
+
+@pytest.mark.parametrize(("case", "source", "message"), REJECTED)
+def test_definite_assignment_rejects_undominated_reads(
+    case: str, source: str, message: str
+) -> None:
+    lox = check(source)
+    assert _uses_before_assignment(lox) == [message], (case, lox.reporter.batch().diagnostics)
+    assert lox.reporter.had_error is True

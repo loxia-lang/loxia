@@ -60,7 +60,7 @@ golden case and, for backend features, one case in the differential corpus
 | `t3` | 7 |
 | `t4` | 3 |
 | `k0` | 7 |
-| `l2` | 26 |
+| `l2` | 27 |
 
 A feature with `backend = false` is tree-walk-only by design (for example the
 checker diagnostics); it must not claim a differential level.

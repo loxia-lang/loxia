@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CHK-P0.2 (#512): os dois ramos do `if` atribuem `x`, então a leitura depois do
+# merge é definitiva. A leitura dinâmica (`print`) mantém o caso no backend atual.
+fn pick(flag: Bool) -> Nil {
+  var x: Int
+  if flag {
+    x = 1
+  } else {
+    x = 2
+  }
+  print(x)
+}
+
+pick(true)   # expect: 1
+pick(false)  # expect: 2

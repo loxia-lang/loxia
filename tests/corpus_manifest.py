@@ -359,6 +359,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/val_var.lx",
         "tests/cases/var_redeclare.lx",
         "tests/cases/while.lx",
+        "tests/cases/local_definite_assignment.lx",
     ),
 }
 
@@ -379,8 +380,6 @@ PENDING: dict[str, str] = {
     "tests/cases/global_redeclare_typed_use.lx": "l2",
     "tests/cases/global_redeclare_any.lx": "l2",
     "tests/cases/local_any_slot_assigned_typed_use.lx": "l2",
-    "tests/cases/local_any_slot_captured.lx": "l2",
-    "tests/cases/local_any_slot_typed_use.lx": "l2",
     "tests/cases/native_module_value.lx": "l6",
     # A anotação `-> Never` é raise-only (#513): o check aceita, mas o backend Python
     # congelado ainda recusa o tipo com `E4001`; a promoção espera o G3.
@@ -400,6 +399,9 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
         "tests/cases/errors/any_member.lx",
         "tests/cases/errors/any_narrowing_lost.lx",
         "tests/cases/errors/any_set.lx",
+        "tests/cases/local_any_slot_captured.lx",
+        "tests/cases/local_any_slot_typed_use.lx",
+        "tests/cases/errors/use_before_assignment.lx",
         "tests/cases/errors/arity.lx",
         "tests/cases/errors/arity_default_max.lx",
         "tests/cases/errors/arity_default_min.lx",

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Slot `Any` local sem inicializador continua dinâmico: `print` vê `nil` e o
-# valor atribuído depois; só a leitura em posição tipada é recusada (#403).
+# Slot `Any` local: a atribuição antes da leitura dinâmica (`print`) é definitiva
+# e o valor aparece; a leitura sem atribuição virou erro E3029 no CHK-P0.2 (#512).
 fn f() -> Nil {
   var a: Int
-  print(a) # expect: nil
   a = 1
   print(a) # expect: 1
 }

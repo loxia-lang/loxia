@@ -230,6 +230,7 @@
     "tests/cases/errors/undefined_assignment.lx": "8a407dcd4ee008c00184ab7fe5ce3e20f4d1f5d0052577979284631c920bd530",
     "tests/cases/errors/undefined_property.lx": "223d25eed309cc9f7ad4b6ba725eb7a18ce2a5b137dbb4fe241d6c508573631e",
     "tests/cases/errors/undefined_variable.lx": "c40a4852d5a112238347057f0048faf34f2b4b1d1749d4287313da791ea7df08",
+    "tests/cases/errors/use_before_assignment.lx": "437ce2fc2268a9d1f66965e1196bc1865e50467413d042041ff7ad125ab02222",
     "tests/cases/errors/val_redeclare_global.lx": "6e1d001946fe200c73eb2f0834fe025074cc5099076207a13301a0be41970fe4",
     "tests/cases/errors/val_redeclare_local.lx": "04f0ec87632aff5b3a5847d269d61cc8f3c8cfc5bf7a6d873fc7a4a1fb82b47e",
     "tests/cases/exception_message_unset.lx": "81ceda0c4a9141064982825bf4a680db8615552bece699669afad24d8b5686e4",
@@ -296,16 +297,17 @@
     "tests/cases/list_typed_storage.lx": "a3b5a4b636344cd47185864ae73c9bbe96b432963989bc11767c1b38c3204ceb",
     "tests/cases/literals.lx": "b79ace9a2e5edf00047517f9b848328ccce9e9d7e975e718838b7f497d27fc9d",
     "tests/cases/local_any_slot_assigned_typed_use.lx": "51cbcfd4ce6e3d924b799825172a46ce01d2ea109e2e6c51e16cc028ec123f9f",
-    "tests/cases/local_any_slot_captured.lx": "2dcd833a0635cdfb48571a7ffeeb7b0d4cdd198af259b1243b70a1dc120bd77f",
-    "tests/cases/local_any_slot_typed_use.lx": "7fbdbae106f6a0c764b611cce675cb87c94e08295e77a0305b1eca70bf89014b",
+    "tests/cases/local_any_slot_captured.lx": "94ab7e4ed2093c81e328fcd2af82ec8a9d97e547455eb7c2bca043466876553d",
+    "tests/cases/local_any_slot_typed_use.lx": "8c64b825f36ce1703cd1a944cdb510256681af4b4395f9b0682c099369f31a3c",
     "tests/cases/local_class_capture.lx": "faa042e2e0d231d5e29449e0da2877f464373fa2777d8193fcb21416f35cb302",
     "tests/cases/local_class_capture_init.lx": "4fbb76706cd5dc6df99c338eaadc254053188c2c1dfaaf47cee84ae5ee26b61d",
     "tests/cases/local_class_captured.lx": "34143afc5943f5f670406fdb97e8c8601c910b9fa19adec46253fefa3ce6d49a",
     "tests/cases/local_class_fields.lx": "5bf12fd062d69b581e81ff33a4cd5f7457d0f72b2747b1e36157e0fadd58a0ea",
     "tests/cases/local_class_shadow_block.lx": "b7d2e963ebe5aca2f5caea298eab0710cb36f1c6320fed882fb8f601d2986d77",
+    "tests/cases/local_definite_assignment.lx": "659f77a58e229e928e5f3314f41b377f3470fe354c8b76f8dd36e06f7b80d06a",
     "tests/cases/local_function.lx": "e5d8b26062ed4b21156bea87cb5993c7f8ded1160396da13e8189c5be2b73591",
     "tests/cases/local_generic_class.lx": "f8adb677cbba9dd0e21e347568daffe92c8424ee4df58f96049117cd7e1b0f40",
-    "tests/cases/local_var_uninitialized_int.lx": "e76f465de9bca81fdd4166edb3a0008178fc791083c6f01f0845a0b1795f22c1",
+    "tests/cases/local_var_uninitialized_int.lx": "b16c3e4713d49101acb397d075235caebb67619410c2f6550a8acb1a244e47d4",
     "tests/cases/logical.lx": "4a851d7f01484b50a2baa85528fcf6d89c67dc44a325acb9b9676c7658de5a7a",
     "tests/cases/logical_truthy_left.lx": "9331860fabf54bbb6050f9f85c30cc9618dd7884cbe82ab5c24ec4cf24706659",
     "tests/cases/map_cycle.lx": "40a8f42d64d7f5ac5f8e7680b76ecff8e3382d8defb6a312ae9d5e554cb22351",
@@ -455,7 +457,7 @@
     "tests/cases/val_shadowing.lx": "518384f1d4ef610bfacab80bf7aa0d1c062ddb0f5031d4018d9baafc503a4d99",
     "tests/cases/val_var.lx": "58fbac2382ff840cc8945656d7a881cf6934972012be8f6d1d006f53980ae230",
     "tests/cases/var_redeclare.lx": "8bacca491d28339fcdb4f0264e52c0098e6778aba3029f41f76087fee57e28f2",
-    "tests/cases/var_uninitialized_int.lx": "692259bf434b5358d4493f87a8308079921593a43aec2e13c12691e530719bf6",
+    "tests/cases/var_uninitialized_int.lx": "b4f90d43f7407c8f3659b190246777106e9aee1e2d9c1287b7ce56aa8c6d0e88",
     "tests/cases/variables.lx": "9bc979284c83fd43aa8255863377db6ac9856ba51c05a3e694f143b94e217cab",
     "tests/cases/variadic.lx": "d47ada57686836a9becfab19e3024f2fb98ad4fedfccdf1907ef678491757b04",
     "tests/cases/variadic_core.lx": "4d6b0185d69bf8f6a3f44492382e52e8476571a4dd8eeb8bc0b848553b5ac2d2",
@@ -2285,6 +2287,72 @@
             "column": 7,
             "line": 1,
             "offset": 6
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/use_before_assignment.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 6,
+            "offset": 228
+          },
+          "file": "tests/cases/errors/use_before_assignment.lx",
+          "start": {
+            "column": 9,
+            "line": 6,
+            "offset": 227
+          }
+        }
+      }
+    ],
+    "tests/cases/local_any_slot_captured.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'g' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 28,
+            "line": 10,
+            "offset": 301
+          },
+          "file": "tests/cases/local_any_slot_captured.lx",
+          "start": {
+            "column": 27,
+            "line": 10,
+            "offset": 300
+          }
+        }
+      }
+    ],
+    "tests/cases/local_any_slot_typed_use.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'g' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 13,
+            "offset": 320
+          },
+          "file": "tests/cases/local_any_slot_typed_use.lx",
+          "start": {
+            "column": 14,
+            "line": 13,
+            "offset": 319
           }
         }
       }
@@ -6122,6 +6190,28 @@
         }
       }
     ],
+    "tests/cases/errors/use_before_assignment.lx": [
+      {
+        "code": "E3029",
+        "message": "Variable 'x' is used before it is assigned.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 6,
+            "offset": 228
+          },
+          "file": "tests/cases/errors/use_before_assignment.lx",
+          "start": {
+            "column": 9,
+            "line": 6,
+            "offset": 227
+          }
+        }
+      }
+    ],
     "tests/cases/errors/val_redeclare_global.lx": [
       {
         "code": "R1009",
@@ -6528,6 +6618,7 @@
     "tests/cases/errors/undefined_assignment.lx": "a34cdfeae27a57e56a8940ea5a426ae65bb18152f147abadbf0dbc54c49fc164",
     "tests/cases/errors/undefined_property.lx": "94d91afa1b0e90f830cda7972959a409cd78c6c07213c5bc6afc09f2a34af7b2",
     "tests/cases/errors/undefined_variable.lx": "756921de24a50b7fd683bc68ce24e4fe5629ee1fb7b4cf63a6d0ed208efd5aa9",
+    "tests/cases/errors/use_before_assignment.lx": "7353a0e8506b187244df6e7382e60e84d61b798e9880349879bc3b555a75546b",
     "tests/cases/errors/val_redeclare_global.lx": "9994c1293634eb74acedc77540e901d3fb87c1c5e98dca3949ca9f468a8b44e4",
     "tests/cases/errors/val_redeclare_local.lx": "9f66c88edef928c923fa3d9669616791d799a3789262ee35686b1eb66dc7dcc7",
     "tests/cases/exception_message_unset.lx": "40af0705bd3abb7b1fd5ff56cab11b62e33235d142586233f0d1477defa96a4a",
@@ -6594,16 +6685,17 @@
     "tests/cases/list_typed_storage.lx": "f83dbe32100bcc5471c3a20eac340ea63919405fa5edb28cd5cd732b3cff21d4",
     "tests/cases/literals.lx": "ecc26cf108efa352232841bd583e91f1f7e95a8d72621e5d40b291c8d7ecd383",
     "tests/cases/local_any_slot_assigned_typed_use.lx": "7b008f056c8b9c1ac0948f4467b1565e15efd66edd4f4081cf9d591136b2ef09",
-    "tests/cases/local_any_slot_captured.lx": "555de1ab08295102cd9dd65bded7f9f7dff1b43880b600681367dafade735f97",
-    "tests/cases/local_any_slot_typed_use.lx": "4ecc7b0274bf3acdc768cacd197ee74ea12e715891a6dd60f55637e64fbbcd35",
+    "tests/cases/local_any_slot_captured.lx": "285765c0f5dae2acc7afdd13c670d6391396f57a17bd6c4a7e69727e7f078b71",
+    "tests/cases/local_any_slot_typed_use.lx": "676e0aa7a09699d863f5a8f96f695727dc3726030197737721bcab5db8bcbc5d",
     "tests/cases/local_class_capture.lx": "1a3dcc5bdabc080c9bb6af9452acb138c9559f363489d5be01a069896b06050d",
     "tests/cases/local_class_capture_init.lx": "1008ab6e4a87c4eb745ece900778fd2408b23e13b23e6fe6e12865e8ca0d4a1e",
     "tests/cases/local_class_captured.lx": "d0e27498cfb4e1d3f52318f40dcfa3cddb8b77c92cb6d8e0c829d48785eeede4",
     "tests/cases/local_class_fields.lx": "3ff1970bbd2212bf7b0d4918e78b7a0b633de3d0e326c73f86f92ebfafb68b39",
     "tests/cases/local_class_shadow_block.lx": "68a3aa232118b2830d48e9607cfc5cd618f60a8cfebe16c089e8b4fd1b720bfa",
+    "tests/cases/local_definite_assignment.lx": "fce38842f58ce160a342f3b84b6866e07e4d05a3b1237bf3abdc8a8db14fbf46",
     "tests/cases/local_function.lx": "a7f8861862c21d795b9b8f3531b9349e6789f2d35f1e16312f63eb3cf7c7ba7b",
     "tests/cases/local_generic_class.lx": "e2a1ab3611cf4bf0eff4e73e80e862bff085601a472b5e0b6a2e529cb31ff924",
-    "tests/cases/local_var_uninitialized_int.lx": "62848e9e280427f6a76e6720b314de50c146a78b2cc8c10ce2dfcc78288d9df8",
+    "tests/cases/local_var_uninitialized_int.lx": "dfc40d68911d863436e35c3ed5fd2de90f1f8751f0c1775dfcf11b11b3dd79b7",
     "tests/cases/logical.lx": "c41d50cfb162abffdb74e4aa2e1a73a1316f56e53a5ed851ddf4acb2b8a9eb2a",
     "tests/cases/logical_truthy_left.lx": "48ea8e1a301ac13cb273814409dd8267ac5b8c29a1b452eb68c457bc3c97fae5",
     "tests/cases/map_cycle.lx": "d5f30450272f4f3a2cc7cd401475a202235015e75c1b1d6133e1882250552b7d",
@@ -6753,7 +6845,7 @@
     "tests/cases/val_shadowing.lx": "047ca984f52f44784824a56ec4605b929eb952d5adfa94b0fb7f853b2e932a38",
     "tests/cases/val_var.lx": "da95ac78675ee7d82805c416b2474e5ce5a1f0082bb02c299ceec8b63709fb84",
     "tests/cases/var_redeclare.lx": "12ca86551da6e76b09dab70bfa07e872b71c5a322e9aaee4561865c1cbe1c738",
-    "tests/cases/var_uninitialized_int.lx": "e823f55a5df2d3a2ec0f98d3925f928fc9d03322e889e8026494de7b85f2a736",
+    "tests/cases/var_uninitialized_int.lx": "bd0e461b2674cff6f1acd0819c5d6442651afa38674f3bc02914b1a870bd6c4d",
     "tests/cases/variables.lx": "840267c1b306cad1310964a19fbf30a3ded9ce1eba786e111838732d5f070282",
     "tests/cases/variadic.lx": "8afad6b5258c568b1c7dc5820fbb4645a29c42749fc73a5c7650fd9cce1d0eda",
     "tests/cases/variadic_core.lx": "a67cd132ed115d22bb84a7e19bc033d6988cdbc7587bfb5211537ebce05e0320",
