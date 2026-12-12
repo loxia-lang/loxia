@@ -87,6 +87,7 @@ class Code(StrEnum):
     INVALID_ENTRY_POINT = "E3026"
     DUPLICATE_DECLARATION = "E3027"
     DECLARATION_ORDER = "E3028"
+    USE_BEFORE_ASSIGNMENT = "E3029"
 
     # Backend
     BACKEND_UNSUPPORTED = "E4001"
@@ -178,6 +179,7 @@ CODE_PHASE: dict[Code, Phase] = {
     Code.INVALID_ENTRY_POINT: Phase.CHECKER,
     Code.DUPLICATE_DECLARATION: Phase.CHECKER,
     Code.DECLARATION_ORDER: Phase.CHECKER,
+    Code.USE_BEFORE_ASSIGNMENT: Phase.CHECKER,
     Code.BACKEND_UNSUPPORTED: Phase.BACKEND,
     Code.BACKEND_INTERNAL: Phase.BACKEND,
     Code.BACKEND_BUDGET: Phase.BACKEND,
@@ -264,6 +266,7 @@ CODE_DESCRIPTIONS: dict[Code, str] = {
     Code.INVALID_ENTRY_POINT: "entry point `main` signature (parameters, generics, return type)",
     Code.DUPLICATE_DECLARATION: "duplicate top-level declaration (function, class or enum)",
     Code.DECLARATION_ORDER: "declaration order (superclass/interface after the class or in a later module)",
+    Code.USE_BEFORE_ASSIGNMENT: "local read before a definite assignment",
     Code.BACKEND_UNSUPPORTED: "not supported by the backend yet",
     Code.BACKEND_INTERNAL: "backend internal error/verification/link",
     Code.BACKEND_BUDGET: "generic instantiation budget exceeded",

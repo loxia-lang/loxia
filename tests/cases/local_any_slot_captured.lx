@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: um local `var g: Int` capturado por closure que lê `g` numa posição
-# tipada é E4001 no backend; tree/THIR executam e imprimem `nil` (#403).
+# CHK-P0.2 (#512): a captura vale no ponto de criação da lambda. O local `g` ainda
+# não foi atribuído, então ler `g` dentro da closure é E3029 (exit 65).
 fn take(x: Int) -> Int {
   return x
 }
@@ -8,7 +8,8 @@ fn take(x: Int) -> Int {
 fn f() -> Nil {
   var g: Int
   val read = fn() => take(g)
-  print(read()) # expect: nil
+  print(read())
 }
 
 f()
+# expect error: Variable 'g' is used before it is assigned.

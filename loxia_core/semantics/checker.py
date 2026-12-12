@@ -133,6 +133,7 @@ from loxia_core.semantics.decl_table import (
     FunctionSignature,
     InterfaceInfo,
 )
+from loxia_core.semantics.definite_assignment import check_definite_assignment
 from loxia_core.semantics.flow import (
     Invalidation,
     LoopContext,
@@ -338,6 +339,20 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._check_stmt(statement)
 
         self._check_overrides()
+
+        # CHK-P0.2 (#512): leitura de local antes da atribuição. Roda depois do
+        # type check e só com a árvore limpa — um programa que já tem erro de
+        # tipo não precisa de um segundo diagnóstico em cascata. Em modo
+        # advisory (REPL) `_error` já rebaixa para warning; nos demais é erro.
+        if not self._reporter.had_error:
+            check_definite_assignment(
+                statements,
+                lambda token, message: self._error(
+                    token,
+                    message,
+                    code=Code.USE_BEFORE_ASSIGNMENT,
+                ),
+            )
 
     # --- infraestrutura ---
 

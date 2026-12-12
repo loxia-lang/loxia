@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# PENDING: o nil do slot `Any` de um local (`var g: Int` sem inicializador) flui
-# para um parâmetro tipado no tree/THIR; o binário recusa com E4001 (#403).
-# A atribuição num branch que não roda não pode "limpar" o slot.
+# CHK-P0.2 (#512): a atribuição num branch que não roda não pode "limpar" o slot.
+# O checker recusa a leitura antes da atribuição definitiva (E3029, exit 65).
 fn take(x: Int) -> Int {
   return x
 }
@@ -11,7 +10,8 @@ fn f() -> Nil {
   if false {
     g = 5
   }
-  print(take(g)) # expect: nil
+  print(take(g))
 }
 
 f()
+# expect error: Variable 'g' is used before it is assigned.

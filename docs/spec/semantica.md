@@ -170,11 +170,21 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   initializer stores the slot's `nil`; a read of that possibly-`nil` **global** in a typed
   position (argument, return, field) is refused, because the binary's argument and return
   slots are typed while the interpreter lets the `nil` flow.
-- The same applies to a **local** `var g: Int` without an initializer: the slot is `Any`
-  holding `nil`, and a typed read (argument, return, field) is refused with `E4001`; dynamic
-  reads (`print`, `==`, literal `match`) keep working. The refusal is conservative — there
-  is no definite-assignment analysis yet, so `var g: Int; g = 5; take(g)` is refused too.
-  `std` no longer uses this pattern (it returns directly inside `try`/`except`).
+- A **local** `var g: Int` without an initializer still has an `Any` slot holding `nil`,
+  but the checker now requires **definite assignment**: reading `g` before an assignment that
+  dominates the use on every path is `E3029`
+  (`Variable 'g' is used before it is assigned.`, exit 65). The analysis intersects
+  `if`/`else`, ternary, `match`, `and`/`or` and `try` branches; a loop body may run zero
+  times, so assignments inside `while`/`for` are not definite after the loop;
+  `return`/`raise`/`break`/`continue` end the path; `except` handlers and `finally` start
+  from the pre-`try` state. A lambda or nested function checks its body with the enclosing
+  locals' state at the **creation point** and does not propagate assignments outward
+  ([ADR-0174](../adr/0174-atribuicao-definitiva-de-locais.md)). Globals and top-level
+  statements keep the old behavior until #512b. Assignment before the read is accepted by
+  the checker; the frozen backend still refuses a typed read of the `Any` slot with `E4001`
+  until #411, while dynamic reads (`print`, `==`, literal `match`) keep working.
+  `std` no longer uses the uninitialized-local pattern (it returns directly inside
+  `try`/`except`).
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).
 - Nested blocks may **shadow** names from outer scopes (including `val`).

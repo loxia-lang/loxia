@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Slot tipado que começa nil (#388): `print` e cópia veem nil, a atribuição boxa no
-# mesmo slot, uma declaração reexecutada volta a nil e a redeclaração `val` trava
-# atribuições.
+# Slot tipado global que começa nil (#388): `print` e cópia veem nil, a atribuição
+# boxa no mesmo slot e a redeclaração `val` trava atribuições. A leitura de local
+# antes da atribuição virou erro no CHK-P0.2 (#512); este caso cobre só globais.
 var a: Int
 print(a) # expect: nil
 var copy = a
@@ -9,16 +9,3 @@ print(copy) # expect: nil
 a = 1
 print(a)     # expect: 1
 print(copy)  # expect: nil
-
-fn loopNil() -> Nil {
-  for n in 0..2 {
-    var acc: Int
-    print(acc)
-    acc = n
-  }
-}
-
-loopNil()
-# o laço acima imprime o nil de cada binding novo (2 iterações):
-# expect: nil
-# expect: nil

@@ -14,6 +14,17 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Leitura de local antes da atribuição é erro de checker** ([#512](https://github.com/loxia-lang/loxia/issues/512),
+  CHK-P0.2): `var x: Int; print(x + 1)` numa função passava no `--check` e morria
+  com `R1006` no oráculo porque o slot `Any` guarda `nil`. O checker agora exige
+  atribuição definitiva: a leitura antes de uma atribuição que domina o uso em todos
+  os caminhos é `E3029` (`Variable 'x' is used before it is assigned.`, exit 65).
+  O dataflow dedicado intersecta `if`/`else`, ternário, `match`, `and`/`or` e `try`,
+  trata corpo de laço como zero-ou-mais, faz `return`/`raise`/`break`/`continue`
+  encerrarem o caminho e usa a captura do ponto de criação para lambdas/funções
+  aninhadas. Globais/topo mantêm o comportamento atual até a #512b; a leitura tipada
+  do slot já atribuído continua `E4001` no backend até a #411. Ver a
+  [ADR-0174](docs/adr/0174-atribuicao-definitiva-de-locais.md).
 - **`Never` deixa de ser confiável no `--check`** ([#513](https://github.com/loxia-lang/loxia/issues/513)):
   função, método e lambda anotados `-> Never` passam a ser **raise-only** — todo caminho
   precisa terminar em `raise` (`E3018`) e `return`/`return expr` é erro. A chamada
