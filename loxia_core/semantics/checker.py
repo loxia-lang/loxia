@@ -142,7 +142,7 @@ from loxia_core.semantics.flow import (
     join_states,
     write_affects,
 )
-from loxia_core.semantics.invariants import assert_published
+from loxia_core.semantics.invariants import assert_published, type_vars
 from loxia_core.semantics.type_ops import TypeOps
 
 RESERVED_TYPE_PARAM_NAMES = frozenset(
@@ -268,6 +268,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._type_param_scopes: list[dict[str, TyVar]] = []
         self._next_type_var_id = 0
         self._generic_context: list[tuple[str, tuple[TyVar, ...]]] = []
+        # Proveniência da inferência genérica (CHK-P0.4): qual argumento (1-based)
+        # ligou cada `TyVar`. Fora de uma inferência os dois são `None`; uma chamada
+        # genérica aninhada salva e restaura o contexto externo. Só alimenta nota de
+        # diagnóstico — não muda nenhum vínculo.
+        self._generic_bindings: dict[TyVar, Ty] | None = None
+        self._generic_origins: dict[TyVar, int] | None = None
         self._alias_targets: dict[str, Ty] = dict(alias_targets or {})
         self._alias_tokens: dict[str, Token] = {}
         self._alias_resolved: dict[str, Ty] = dict(alias_resolved or {})
@@ -1154,15 +1160,54 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         actual: Ty,
         *,
         call: Call | None = None,
+        notes: tuple[str, ...] = (),
     ) -> None:
         """Um único ponto para argumento de tipo errado (código e proveniência)."""
         self._error(
             token,
             f"Argument {index}: {self._mismatch_message(expected, actual)}",
             code=Code.TYPE_MISMATCH,
-            notes=self._argument_notes(call, index, token),
+            notes=self._argument_notes(call, index, token) + notes,
             help=self._any_cast_help(expected, actual),
         )
+
+    def _record_origins(self, bindings: dict[TyVar, Ty], before: set[TyVar], index: int) -> None:
+        """Marca como originário do argumento `index` cada `TyVar` ligado agora.
+
+        `before` é o conjunto de vínculos no início da checagem do argumento; o que
+        apareceu desde então nasceu dele. Vínculos de contexto (retorno esperado) já
+        existiam e por isso nunca ganham origem de argumento.
+        """
+        if self._generic_bindings is not bindings or self._generic_origins is None:
+            return
+        for variable in bindings:
+            if variable not in before and variable not in self._generic_origins:
+                self._generic_origins[variable] = index
+
+    def _origin_notes(self, template: Ty | None) -> tuple[str, ...]:
+        """Explica de qual argumento veio o vínculo de um `TyVar` do template.
+
+        `template` é o parâmetro **não substituído** (ex.: `T` mesmo quando o
+        argumento é checado contra `Int`). Variáveis ligadas pelo contexto esperado
+        não têm origem de argumento e ficam de fora — a nota apontaria o lugar errado.
+        """
+        if template is None or self._generic_bindings is None or self._generic_origins is None:
+            return ()
+        notes: list[str] = []
+        seen: set[TyVar] = set()
+        for variable in type_vars(template):
+            if variable in seen:
+                continue
+            seen.add(variable)
+            origin = self._generic_origins.get(variable)
+            bound = self._generic_bindings.get(variable)
+            if origin is None or bound is None:
+                continue
+            notes.append(
+                f"Type parameter '{variable.name}' was inferred as {display(bound)} "
+                f"from argument {origin}."
+            )
+        return tuple(notes)
 
     def _check_stmt(self, stmt: Stmt) -> None:
         stmt.accept(self)
@@ -1220,7 +1265,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ClassTy(self._current_class.name, self._current_class.type_params)
         return None
 
-    def _check(self, expr: Expr, expected: Ty, token: Token) -> Ty:
+    def _check(
+        self,
+        expr: Expr,
+        expected: Ty,
+        token: Token,
+        *,
+        notes: tuple[str, ...] = (),
+    ) -> Ty:
         if isinstance(expr, Call):
             actual = self._infer_call(expr, expected, token)
             # A mesma regra de `visit_call_expr`: nativa pura não derruba refino de campo
@@ -1341,7 +1393,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 token,
                 self._mismatch_message(expected, actual),
                 code=Code.TYPE_MISMATCH,
-                notes=self._provenance_notes(expr, token) + self._narrowing_notes(expr),
+                notes=self._provenance_notes(expr, token) + self._narrowing_notes(expr) + notes,
                 help=self._any_cast_help(expected, actual),
             )
 
@@ -4708,15 +4760,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._error(token, message, code=Code.ARITY_MISMATCH)
             return ERROR
 
-        for index, argument in enumerate(expr.arguments):
-            if index >= len(signature.params):
-                break
-            parameter_type = self._substitute(signature.params[index], bindings)
-            actual = self._check_generic_argument(
-                argument, parameter_type, bindings, token, index + 1
-            )
-            if actual is ERROR:
-                return ERROR
+        previous = (self._generic_bindings, self._generic_origins)
+        self._generic_bindings = bindings
+        self._generic_origins = {}
+        try:
+            for index, argument in enumerate(expr.arguments):
+                if index >= len(signature.params):
+                    break
+                template = signature.params[index]
+                parameter_type = self._substitute(template, bindings)
+                actual = self._check_generic_argument(
+                    argument, parameter_type, bindings, token, index + 1, template
+                )
+                if actual is ERROR:
+                    return ERROR
+        finally:
+            self._generic_bindings, self._generic_origins = previous
 
         result = self._substitute(result_template, bindings)
         unbound = self._unbound_type_vars(result, fresh)
@@ -4800,22 +4859,28 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._error(token, message, code=Code.ARITY_MISMATCH)
             return ERROR
 
-        for index, argument in enumerate(expr.arguments):
-            if index >= len(signature.params) and not signature.variadic:
-                break
-            parameter_type: Ty
-            if expr.spread and index == len(expr.arguments) - 1:
-                parameter_type = ListTy(signature.params[-1])
-            elif signature.variadic and index >= fixed:
-                parameter_type = signature.params[-1]
-            else:
-                parameter_type = signature.params[index]
-            parameter_type = self._substitute(parameter_type, bindings)
-            actual = self._check_generic_argument(
-                argument, parameter_type, bindings, token, index + 1
-            )
-            if actual is ERROR:
-                return ERROR
+        previous = (self._generic_bindings, self._generic_origins)
+        self._generic_bindings = bindings
+        self._generic_origins = {}
+        try:
+            for index, argument in enumerate(expr.arguments):
+                if index >= len(signature.params) and not signature.variadic:
+                    break
+                template: Ty
+                if expr.spread and index == len(expr.arguments) - 1:
+                    template = ListTy(signature.params[-1])
+                elif signature.variadic and index >= fixed:
+                    template = signature.params[-1]
+                else:
+                    template = signature.params[index]
+                parameter_type = self._substitute(template, bindings)
+                actual = self._check_generic_argument(
+                    argument, parameter_type, bindings, token, index + 1, template
+                )
+                if actual is ERROR:
+                    return ERROR
+        finally:
+            self._generic_bindings, self._generic_origins = previous
 
         self._check_type_bounds(instance.type_params, bindings, token)
 
@@ -4872,25 +4937,44 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         bindings: dict[TyVar, Ty],
         token: Token,
         index: int,
+        template: Ty | None = None,
     ) -> Ty:
+        """Checa um argumento contra `expected` (já substituído).
+
+        `template` é o parâmetro **não substituído** da assinatura: mesmo quando
+        `expected` virou um tipo concreto (`Int`), ele permite explicar qual
+        argumento ligou o `TyVar` que o originou (CHK-P0.4).
+        """
         resolved = self._substitute(expected, bindings)
+        # Vínculos existentes no início da checagem deste argumento; o que nascer
+        # daqui em diante é originário deste índice.
+        before = set(bindings)
 
         if isinstance(resolved, TyVar):
             actual = self._infer(expr)
             if isinstance(actual, GenericFnTy):
                 return self._generic_value_error(token, actual.name)
             if not self._unify(resolved, actual, bindings, token):
-                self._argument_error(token, index, resolved, actual)
+                self._argument_error(
+                    token, index, resolved, actual, notes=self._origin_notes(template)
+                )
                 return ERROR
+            self._record_origins(bindings, before, index)
             return actual
 
         if not self._has_any_type_var(resolved):
-            return self._check(expr, resolved, token)
+            return self._check(expr, resolved, token, notes=self._origin_notes(template))
 
         if isinstance(expr, ListLiteral) and isinstance(resolved, ListTy):
             element = resolved.element
+            element_template = template.element if isinstance(template, ListTy) else None
             for item in expr.elements:
-                if self._check_generic_argument(item, element, bindings, token, index) is ERROR:
+                if (
+                    self._check_generic_argument(
+                        item, element, bindings, token, index, element_template
+                    )
+                    is ERROR
+                ):
                     return ERROR
             result: Ty = ListTy(self._substitute(element, bindings))
             # O argumento contextual também não passa por `_infer`: publica aqui para
@@ -4899,10 +4983,17 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return result
 
         if isinstance(expr, MapLiteral) and isinstance(resolved, MapTy):
+            key_template = template.key if isinstance(template, MapTy) else None
+            value_template = template.value if isinstance(template, MapTy) else None
             for key, value in expr.entries:
                 if (
-                    self._check_generic_argument(key, resolved.key, bindings, token, index) is ERROR
-                    or self._check_generic_argument(value, resolved.value, bindings, token, index)
+                    self._check_generic_argument(
+                        key, resolved.key, bindings, token, index, key_template
+                    )
+                    is ERROR
+                    or self._check_generic_argument(
+                        value, resolved.value, bindings, token, index, value_template
+                    )
                     is ERROR
                 ):
                     return ERROR
@@ -4916,8 +5007,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if isinstance(expr, Lambda) and isinstance(resolved, FnTy):
             actual = self._lambda_type(expr, resolved)
             if not self._unify(resolved, actual, bindings, token):
-                self._argument_error(token, index, resolved, actual)
+                self._argument_error(
+                    token, index, resolved, actual, notes=self._origin_notes(template)
+                )
                 return ERROR
+            self._record_origins(bindings, before, index)
             concrete = self._substitute(actual, bindings)
             self._publish(expr, concrete)
             return actual
@@ -4927,8 +5021,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if actual is ERROR:
                 return ERROR
             if not self._unify(resolved, actual, bindings, token):
-                self._argument_error(token, index, resolved, actual)
+                self._argument_error(
+                    token, index, resolved, actual, notes=self._origin_notes(template)
+                )
                 return ERROR
+            self._record_origins(bindings, before, index)
             # `_infer_call` não publica; sem isso a chamada aninhada em argumento
             # genérico (`sort(slice(...), cmp)`) fica ausente do mapa (issue #516).
             self._publish(expr, actual)
@@ -4938,9 +5035,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if isinstance(actual, GenericFnTy):
             return self._generic_value_error(token, actual.name)
         if not self._unify(resolved, actual, bindings, token):
-            # Sem `Call` no contexto deste helper: a mensagem é a mesma, sem nota.
-            self._argument_error(token, index, resolved, actual)
+            # Sem `Call` no contexto deste helper: a mensagem é a mesma, com a nota
+            # de proveniência do vínculo do parâmetro.
+            self._argument_error(token, index, resolved, actual, notes=self._origin_notes(template))
             return ERROR
+        self._record_origins(bindings, before, index)
 
         return actual
 
