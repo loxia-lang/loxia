@@ -881,9 +881,9 @@ def test_emit_c_math_clamp_low_maior_que_high_bate_com_tree(
 
 @pytest.mark.backend
 def test_emit_c_var_tipado_sem_inicializador_comeca_nil(tmp_path: Path, toolchain: None) -> None:
-    """`var x: Int` começa nil: o slot `Any` imprime nil e aceita o valor depois (#388)."""
+    """`var x: Int?` começa nil: o slot optional imprime nil e aceita o valor (#512b)."""
     program = tmp_path / "prog.lx"
-    program.write_text("var x: Int\nprint(x)\nx = 1\nprint(x)\n", encoding="utf-8")
+    program.write_text("var x: Int?\nprint(x)\nx = 1\nprint(x)\n", encoding="utf-8")
 
     result = _cli("build", "--emit=c", str(program))
 

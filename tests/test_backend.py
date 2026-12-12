@@ -2501,32 +2501,34 @@ def test_redeclaracao_dinamica_nao_diverge_em_silencio(tmp_path: Path) -> None:
 
 @pytest.mark.backend
 def test_leitura_de_slot_any_em_posicao_tipada_recusa(tmp_path: Path) -> None:
-    """O nil do slot `Any` não vira `0` num retorno tipado: E4001 declarado."""
+    """#512b: ler um global nao inicializado dentro de funcao e E3029 no checker."""
     path = _write(tmp_path, "var g: Int\nfn f() -> Int { return g }\nprint(f())\n")
-    built, binary = _build(path, tmp_path)
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 65, checked.stderr
+    assert "error[E3029]" in checked.stderr, checked.stderr
+    assert "Variable 'g' is used before it is assigned." in checked.stderr, checked.stderr
 
+    built, binary = _build(path, tmp_path)
     assert built.returncode == 65, built.stderr
-    assert (
-        "Using a possibly uninitialized value as Int is not supported by the backend yet."
-        in built.stderr
-    ), built.stderr
+    assert "E3029" in built.stderr, built.stderr
     assert not binary.exists()
 
 
 @pytest.mark.backend
 def test_slot_any_em_campo_tipado_recusa(tmp_path: Path) -> None:
-    """Campo tipado não recebe o nil do slot `Any` (E4001 declarado)."""
+    """#512b: atribuir o global nao inicializado a um campo e E3029 no checker."""
     path = _write(
         tmp_path,
         "class C { var f: Int = 0 }\nvar g: Int\nval c = C()\nc.f = g\nprint(c.f)\n",
     )
-    built, binary = _build(path, tmp_path)
+    checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
+    assert checked.returncode == 65, checked.stderr
+    assert "error[E3029]" in checked.stderr, checked.stderr
+    assert "Variable 'g' is used before it is assigned." in checked.stderr, checked.stderr
 
+    built, binary = _build(path, tmp_path)
     assert built.returncode == 65, built.stderr
-    assert (
-        "Using a possibly uninitialized value as Int is not supported by the backend yet."
-        in built.stderr
-    ), built.stderr
+    assert "E3029" in built.stderr, built.stderr
     assert not binary.exists()
 
 
@@ -2613,8 +2615,8 @@ def test_any_slot_local_fora_do_passe_continua_recusado(tmp_path: Path, source: 
 
 
 @pytest.mark.backend
-def test_any_slot_atribuido_a_local_capturado_de_global_recusa(tmp_path: Path) -> None:
-    """#411/#512b: `nil` de global não pode vazar para a leitura tipada do local.
+def test_any_slot_atribuido_a_local_capturado_de_global_erro_de_checker(tmp_path: Path) -> None:
+    """#512b: a leitura do global nao inicializado na closure e E3029 no checker.
 
     A atribuição dentro da closure atualiza a cópia capturada, não o binding do
     corpo que criou a closure; sem a recusa o binário desembalaria `nil` como `0`.
@@ -2634,14 +2636,13 @@ def test_any_slot_atribuido_a_local_capturado_de_global_recusa(tmp_path: Path) -
     )
 
     checked = _run([sys.executable, str(ENTRYPOINT), "--check", str(path)])
-    assert checked.returncode == 0, checked.stderr
+    assert checked.returncode == 65, checked.stderr
+    assert "error[E3029]" in checked.stderr, checked.stderr
+    assert "Variable 'g' is used before it is assigned." in checked.stderr, checked.stderr
 
     built, binary = _build(path, tmp_path)
     assert built.returncode == 65, built.stderr
-    assert (
-        "Assigning a possibly uninitialized value to a captured variable is not "
-        "supported by the backend yet." in built.stderr
-    ), built.stderr
+    assert "E3029" in built.stderr, built.stderr
     assert not binary.exists()
 
 
