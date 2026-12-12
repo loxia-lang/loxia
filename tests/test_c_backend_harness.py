@@ -130,12 +130,9 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
         assert built.returncode == 65, (name, built.stderr)
         assert "E4001" in built.stderr, (name, built.stderr)
 
-    # `bytes/bytes_result.lx` saiu desta lista na S6b: `is Exception` sobre o enum
-    # `BytesError` mapeia para `C<900>` e o caso passou a emitir.
-    for name in ("errors/any_slot_match_enum.lx",):
-        built = emit(ROOT / "tests" / "cases" / name)
-        assert built.returncode == 65, (name, built.stderr)
-        assert "E4001" in built.stderr, (name, built.stderr)
+    # `bytes/bytes_result.lx` saiu desta lista na S6b; `errors/any_slot_match_enum.lx`
+    # saiu na P0.2: o checker agora recusa o `match` sobre `Any` com E3001 antes do
+    # emissor, entao nao e mais uma lacuna E4001 do backend.
 
 
 @pytest.mark.c_harness
@@ -549,11 +546,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S7-followups"
+    assert latest["slice"] == "P0.2"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S7-followups" in latest["notes"]
+    assert "P0.2" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
