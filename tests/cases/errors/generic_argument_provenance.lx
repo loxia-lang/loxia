@@ -1,0 +1,7 @@
+# O erro aponta o argumento 2, mas a nota diz que `T` foi ligado no argumento 1 (#514).
+fn pair[T](a: T, b: T) -> Nil {
+  return nil
+}
+
+pair(1, 2.0)
+# expect error: Expected Int, found Float.

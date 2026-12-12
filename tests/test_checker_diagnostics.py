@@ -330,3 +330,32 @@ def test_checker_never_uses_the_semantic_error_fallback() -> None:
         if isinstance(node, ast.Attribute) and node.attr == "SEMANTIC_ERROR"
     ]
     assert uses == []
+
+
+def test_generic_argument_reports_where_the_type_argument_was_bound() -> None:
+    """`pair(1, 2.0)`: a nota diz que `T` virou `Int` no argumento 1 (#514)."""
+    lox = check("fn pair[T](a: T, b: T) -> Nil { return nil }\npair(1, 2.0)\n")
+
+    errors = [
+        item
+        for item in lox.reporter.batch().diagnostics
+        if item.message == "Expected Int, found Float."
+    ]
+    assert len(errors) == 1
+    origin = [note for note in errors[0].notes if "argument 1" in note]
+    assert len(origin) == 1, errors[0].notes
+    assert "Type parameter 'T'" in origin[0]
+    assert "inferred as Int" in origin[0]
+
+
+def test_context_bound_type_argument_has_no_argument_origin_note() -> None:
+    """O contexto (`val y: String = ...`) liga `T`; ele não é origem de argumento."""
+    lox = check("fn id[T](x: T) -> T { return x }\nval y: String = id(1)\n")
+
+    errors = [
+        item
+        for item in lox.reporter.batch().diagnostics
+        if item.message == "Expected String, found Int."
+    ]
+    assert len(errors) == 1
+    assert not any("argument" in note for note in errors[0].notes), errors[0].notes

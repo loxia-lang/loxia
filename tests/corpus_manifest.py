@@ -437,6 +437,7 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
         "tests/cases/errors/for_in_immutable.lx",
         "tests/cases/errors/for_in_not_iterable.lx",
         "tests/cases/errors/function_without_body.lx",
+        "tests/cases/errors/generic_argument_provenance.lx",
         "tests/cases/errors/if_empty_condition.lx",
         "tests/cases/errors/initializer_arity.lx",
         "tests/cases/errors/initializer_return_value.lx",

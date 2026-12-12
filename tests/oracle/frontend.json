@@ -163,6 +163,7 @@
     "tests/cases/errors/fn_uninitialized_cast.lx": "f5c65e364ff0fcdb29fa5b075f02acc97c56725ebc099bad1d6c40c43d0f06e6",
     "tests/cases/errors/for_in_immutable.lx": "f750e12644da7415fb8f1c0ad1565321736b0f61b646f84abe506ec802c1aa0b",
     "tests/cases/errors/for_in_not_iterable.lx": "f1ed03e6c2cf57f574abd53dbfa77e3e9862ff7beed024c346519329cb3c9061",
+    "tests/cases/errors/generic_argument_provenance.lx": "b94fac4fa830db6490f0471fbe1d1d956e2f531757073cbc796ac59dd39dfe56",
     "tests/cases/errors/initializer_arity.lx": "c4b61668f2ea5876689da6471b21d813c75a53ba66eb71ff5a46896d20a6660d",
     "tests/cases/errors/initializer_return_value.lx": "0e4841666668a545866fc80142f140be0bdd8a8a675f9c9c8c6fc61faf4bfb45",
     "tests/cases/errors/intdiv_type.lx": "ed136d6833ec7646440ba922ecd6cc61ebb86c58f97520e0331bf4fc8329d3cd",
@@ -1258,6 +1259,30 @@
             "column": 5,
             "line": 1,
             "offset": 4
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_argument_provenance.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected Int, found Float.",
+        "notes": [
+          "Type parameter 'T' was inferred as Int from argument 1."
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 6,
+            "offset": 148
+          },
+          "file": "tests/cases/errors/generic_argument_provenance.lx",
+          "start": {
+            "column": 12,
+            "line": 6,
+            "offset": 147
           }
         }
       }
@@ -3919,6 +3944,30 @@
         }
       }
     ],
+    "tests/cases/errors/generic_argument_provenance.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected Int, found Float.",
+        "notes": [
+          "Type parameter 'T' was inferred as Int from argument 1."
+        ],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 6,
+            "offset": 148
+          },
+          "file": "tests/cases/errors/generic_argument_provenance.lx",
+          "start": {
+            "column": 12,
+            "line": 6,
+            "offset": 147
+          }
+        }
+      }
+    ],
     "tests/cases/errors/if_empty_condition.lx": [
       {
         "code": "E1001",
@@ -6412,6 +6461,7 @@
     "tests/cases/errors/fn_uninitialized_cast.lx": "66fdc2854295b550a09025a9f16c6df558db23c7a1db1ddb18dacd37109d9c60",
     "tests/cases/errors/for_in_immutable.lx": "64e9b4ea17406b5835c85c9c65f9f3d7de28e0742c1f767f5658f2ea7c2a0b73",
     "tests/cases/errors/for_in_not_iterable.lx": "133153a2b81be2ca4e85c1133cacf45caa21797624fd2c183a9c95a6dfdc3cf8",
+    "tests/cases/errors/generic_argument_provenance.lx": "11098b86ac6c51aeca1ba0b34571feecfb73aced7b282f55590172dbe54f67d5",
     "tests/cases/errors/initializer_arity.lx": "43affcc202d4c652bcc030292e4e19703072ae9247b4c316e9cfded26ed6e4c6",
     "tests/cases/errors/initializer_return_value.lx": "c74156823ea5b0bffa3719c8d5c59ac73804846dd7406ce4bc6633a60efdee22",
     "tests/cases/errors/intdiv_type.lx": "aaeb3dd24f79c86a63f357553d40773b649d62b0bcb357e9ac5675f3a7544bff",
