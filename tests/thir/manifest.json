@@ -182,6 +182,7 @@
     "tests/cases/match_arm_flow.lx": "ded30af89957a46fdd7437298bc1bd81563b99040cf12c30c0b75e86117d32dd",
     "tests/cases/match_arm_local.lx": "edf59197a09a1176873725eceddf3f30d3cbe0252d04439de20a9cb34138e3f3",
     "tests/cases/match_capture.lx": "becf6342a697ac5e7e11b47a4d340c9f96d4145c8b7f08988ac406286cc2df8b",
+    "tests/cases/match_literal_domains.lx": "af02e0d6cbf2f5a8f85a21623be07261f73d2f7f626d8416d1c8d3eb6f1806e9",
     "tests/cases/match_literals.lx": "5c5e1a19300cb426b67a0954b727bb60a87c493ab62aa871f1938e524202b003",
     "tests/cases/match_statement_void.lx": "210147116d0cc2a32852ab7f12c17fd011e75b68b1258dbac2895170c0801d3d",
     "tests/cases/math_optional.lx": "31f61b81d782264326cb86181263556a0efb8da88421d6345776c7b75d9973da",

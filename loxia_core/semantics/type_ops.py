@@ -32,6 +32,7 @@ from loxia_core.frontend.ty import (
     Ty,
     TyVar,
     UnionTy,
+    erase_literals,
     union,
 )
 from loxia_core.semantics.decl_table import DeclTable
@@ -487,6 +488,10 @@ class TypeOps:
         return False
 
     def intersect_types(self, left: Ty, right: Ty) -> Ty:
+        # Um domínio literal interno é sempre ampliado ao tipo base antes do meet: o
+        # resultado alimenta refino/publicação e nunca deve vazar um literal.
+        left = erase_literals(left)
+        right = erase_literals(right)
         if left is ANY:
             return right
         if right is ANY:

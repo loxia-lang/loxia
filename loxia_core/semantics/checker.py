@@ -110,6 +110,7 @@ from loxia_core.frontend.ty import (
     GenericFnTy,
     InterfaceTy,
     ListTy,
+    LiteralSetTy,
     MapTy,
     NativeFnTy,
     NativeModuleTy,
@@ -118,8 +119,10 @@ from loxia_core.frontend.ty import (
     TyVar,
     UnionTy,
     display,
+    erase_literals,
     falsy,
     is_nilable,
+    literal_set,
     non_nil,
     truthy,
     union,
@@ -893,7 +896,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         index, declared = found
         narrowed = self._narrowings.get((index, name.lexeme, ()))
-        return narrowed if narrowed is not None else declared
+        # O domínio literal é interno: a leitura de expressão sempre enxerga o base.
+        return erase_literals(narrowed) if narrowed is not None else declared
 
     def _lookup_declared(self, name: Token) -> Ty:
         found = self._find_decl(name.lexeme)
@@ -1290,6 +1294,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         O THIR lê os dois mapas; um nó aceito sem entrada vira `ty=None` no contrato.
         Em `__debug__`, o assert pega a publicação esquecida na origem (issue #516).
         """
+        # Fronteira de saída do checker: `types`/`storage_types` alimentam o THIR e não
+        # podem carregar um domínio literal (ADR-0177).
+        ty = erase_literals(ty)
         self.types[expr] = ty
         self.storage_types[expr] = self._storage_type(expr, ty)
         if __debug__:
@@ -3601,6 +3608,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 if target is not None:
                     return self._nil_refinement(*target, truth, equal=equal)
 
+            # `x == <literal>` no ramo verdadeiro e `x != <literal>` no ramo falso fixam
+            # o valor: o domínio singleton permite a exaustividade de `match` sem `_`.
+            for target_expr, literal_expr in ((left, right), (right, left)):
+                equality_refinement = self._literal_equality_refinement(
+                    target_expr, literal_expr, truth, equal=equal
+                )
+                if equality_refinement is not None:
+                    return equality_refinement
+
         if isinstance(expr, Is):
             target = self._narrowable(expr.left)
             if target is None:
@@ -3634,6 +3650,55 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return {key: ty} if ty != current else {}
 
         return {}
+
+    def _literal_equality_refinement(
+        self,
+        target_expr: Expr,
+        literal_expr: Expr,
+        truth: bool,
+        *,
+        equal: bool,
+    ) -> dict[RefinementKey, Ty] | None:
+        """Estreita `x == literal` (verdadeiro) / `x != literal` (falso) para o valor.
+
+        Só o mesmo tipo base estreita: `Int` com `Int`, `String` com `String`, `Bool`
+        com `Bool`. Nada de `Int` x `Float` (não há promoção implícita no narrowing).
+        O complemento (`x != literal` verdadeiro, `x == literal` falso) não é um
+        conjunto finito e fica sem refino — a direção conservadora.
+        """
+        literal = self._literal_operand(literal_expr)
+        if literal is None:
+            return None
+        value, base = literal
+        target = self._narrowable(target_expr)
+        if target is None:
+            return None
+        key, current = target
+        if current != base:
+            return None
+        if (equal and truth) or (not equal and not truth):
+            return {key: literal_set(base, (value,))}
+
+        return None
+
+    @staticmethod
+    def _literal_operand(expr: Expr) -> tuple[object, Ty] | None:
+        """Valor literal `Int`/`String`/`Bool` da expressão (nil tem refino próprio)."""
+        if isinstance(expr, Grouping):
+            return Checker._literal_operand(expr.expression)
+        if not isinstance(expr, Literal):
+            return None
+        value = expr.value
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return value, BOOL
+        if isinstance(value, int):
+            return value, INT
+        if isinstance(value, str):
+            return value, STRING
+
+        return None
 
     def _narrowable(self, expr: Expr) -> tuple[RefinementKey, Ty] | None:
         key = self._refinement_path(expr)
@@ -3727,7 +3792,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return field.ty if field is not None else None
 
     def _narrowed_at(self, key: RefinementKey) -> Ty | None:
-        return self._narrowings.get(key)
+        narrowed = self._narrowings.get(key)
+        return erase_literals(narrowed) if narrowed is not None else None
 
     def _nil_refinement(
         self, key: RefinementKey, declared: Ty, truth: bool, *, equal: bool
@@ -4102,6 +4168,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if stmt.initializer is not None:
                 self._check(stmt.initializer, annotated, stmt.name)
             self._define(stmt.name, annotated)
+            if not stmt.mutable and stmt.initializer is not None:
+                self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
             return
 
         if stmt.initializer is None:
@@ -4128,6 +4196,38 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         self._define(stmt.name, inferred)
+        if not stmt.mutable:
+            self._seed_literal_domain(stmt.name, inferred, stmt.initializer)
+
+    def _seed_literal_domain(self, name: Token, declared: Ty, initializer: Expr) -> None:
+        """`val` ligado a literal (direto/grouping/ternário) guarda o domínio para `match`.
+
+        `var` fica de fora: o valor pode mudar depois da declaração e o domínio deixaria
+        de valer. Só o mesmo tipo base registra (nada de `Int` promovido a `Float`), e a
+        entrada é apagada como qualquer narrowing quando o escopo fecha.
+        """
+        domain = self._literal_value_domain(initializer)
+        if domain is None or domain.base != declared:
+            return
+        found = self._find_decl(name.lexeme)
+        if found is None:
+            return
+        self._narrowings[(found[0], name.lexeme, ())] = domain
+
+    def _literal_value_domain(self, expr: Expr) -> LiteralSetTy | None:
+        """Domínio verificável de um inicializador, sem olhar o fluxo."""
+        if isinstance(expr, Grouping):
+            return self._literal_value_domain(expr.expression)
+        if isinstance(expr, Literal):
+            return self._singleton_domain(expr.value)
+        if isinstance(expr, Conditional):
+            then = self._literal_value_domain(expr.then_branch)
+            other = self._literal_value_domain(expr.else_branch)
+            if then is None or other is None or then.base != other.base:
+                return None
+            return literal_set(then.base, then.values + other.values)
+
+        return None
 
     def visit_error_stmt(self, stmt: ErrorStmt) -> None:
         return
@@ -5765,6 +5865,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return union(*arm_types)
 
     def _match_literal(self, expr: Match, scrutinee: Ty, expected: Ty | None = None) -> Ty:
+        domain = self._literal_domain(expr.scrutinee, scrutinee)
         wildcard = False
         covered: set[tuple[str, object]] = set()
         arm_types: list[Ty] = []
@@ -5825,7 +5926,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._check_match_arm(arm.body, arm_states, expected, self._pattern_token(pattern))
             )
 
-        if not wildcard:
+        if not wildcard and domain is not None:
+            missing = [value for value in domain.values if self._literal_key(value) not in covered]
+            if missing:
+                rendered = ", ".join(self._literal_text(value) for value in missing)
+                self._error(
+                    expr.keyword,
+                    f"Non-exhaustive match; missing {rendered}.",
+                    code=Code.MATCH_EXHAUSTIVENESS,
+                )
+        elif not wildcard:
             self._error(
                 expr.keyword,
                 "Non-exhaustive match; add a '_' arm.",
@@ -5834,6 +5944,71 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         self._narrowings = self._merge_match_states(arm_states)
         return union(*arm_types)
+
+    def _literal_domain(self, expr: Expr, scrutinee: Ty) -> LiteralSetTy | None:
+        """Domínio finito do scrutinee de `match`; `None` significa desconhecido.
+
+        `Literal` é o próprio valor; um caminho estreitado por igualdade carrega o
+        domínio cru guardado no narrowing; `Bool`/`Nil` têm domínio finito pelo tipo
+        (dois/um valor). Qualquer outro caso é um domínio infinito e mantém o `_`.
+        """
+        if isinstance(expr, Grouping):
+            return self._literal_domain(expr.expression, scrutinee)
+        if isinstance(expr, Literal):
+            return self._singleton_domain(expr.value)
+        path = self._refinement_path(expr)
+        if path is not None:
+            narrowed = self._narrowings.get(path)
+            if isinstance(narrowed, LiteralSetTy) and narrowed.base == scrutinee:
+                return narrowed
+
+        return self._finite_domain(scrutinee)
+
+    @staticmethod
+    def _singleton_domain(value: object) -> LiteralSetTy | None:
+        if value is None:
+            return literal_set(NIL, (None,))
+        if isinstance(value, bool):
+            # `Bool` tem exatamente dois valores: um literal `true`/`false` no fonte
+            # ainda exige o outro braço (aceite da #520), então o domínio é o do tipo.
+            return Checker._finite_domain(BOOL)
+        if isinstance(value, int):
+            return literal_set(INT, (value,))
+        if isinstance(value, str):
+            return literal_set(STRING, (value,))
+
+        return None
+
+    @staticmethod
+    def _finite_domain(ty: Ty) -> LiteralSetTy | None:
+        """Domínio finito intrínseco do tipo base (só `Bool` e `Nil`)."""
+        if ty is BOOL:
+            return literal_set(BOOL, (False, True))
+        if ty is NIL:
+            return literal_set(NIL, (None,))
+
+        return None
+
+    @staticmethod
+    def _literal_text(value: object) -> str:
+        """Forma-fonte determinística de um valor na mensagem de exaustividade."""
+        if value is None:
+            return "nil"
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, int):
+            return str(value)
+        if isinstance(value, str):
+            escaped = (
+                value.replace("\\", "\\\\")
+                .replace('"', '\\"')
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t")
+            )
+            return f'"{escaped}"'
+
+        return str(value)
 
     @staticmethod
     def _literal_ty(value: object) -> Ty:

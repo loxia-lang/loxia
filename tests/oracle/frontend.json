@@ -193,6 +193,8 @@
     "tests/cases/errors/map_remove_missing.lx": "c68169bf6803482b35411a92ffa4ce5d0975af12c802ff360f688ac9199ab254",
     "tests/cases/errors/match_arm_leak.lx": "77348246e9085c216905e85fc4c71feabad3905872811e5d3305ef9336cc0f4b",
     "tests/cases/errors/match_invalid_scrutinee.lx": "79167019e55a90e39e428e002f3db4f2eeee89f7df89c978b21dd400f9bd73a0",
+    "tests/cases/errors/match_literal_missing.lx": "6f9dc4ad17a3c7ecc961c07f5df1766484cbcc975e8980564a8c06ec4ebdc589",
+    "tests/cases/errors/match_literal_narrowing_missing.lx": "f1fd96a50391cb2f9948681d033d1b9a95d97d160907ad4b5b8a1d44e661b6a6",
     "tests/cases/errors/method_arity.lx": "bd9655e57d9470231887613539783c6560c3ef6e63dbceb5772c1eca5329ed6c",
     "tests/cases/errors/modulo_by_zero.lx": "0c772a8854e29cabbfb4319de9e3b247db75c18fb5c3d5a35e1a5946eaf3eaec",
     "tests/cases/errors/modulo_type.lx": "d1b3f18fb710a922fa532785d6c3b9c516de5970c8dbb1623100e9baa14b87ab",
@@ -331,6 +333,7 @@
     "tests/cases/match_arm_flow.lx": "4b1343d214518fd3f9c00b454dab6670273558c30abff0074e77a044814122b6",
     "tests/cases/match_arm_local.lx": "3c3be8c1f267f7c7488a0466356e93fc55ccaf8eced313bf83818f6942536876",
     "tests/cases/match_capture.lx": "e3c26c8ab0cbc2771b1c3949325ef9706e345a21299c1e1e850b5ef76a89d305",
+    "tests/cases/match_literal_domains.lx": "fe9426fb9e99200ea3d24083e3765173f6b157323bfe9a7979aadf28d5e5aade",
     "tests/cases/match_literals.lx": "8c71c27c62ff09711950c8c5a90508f038175b444121158f731c3c7280e08863",
     "tests/cases/match_statement_void.lx": "ec2cc21ea98a259c8d80a351c2e956e8d65da0c747bda379e40df0d453eb0824",
     "tests/cases/math_optional.lx": "25ce100969fc603b2424183d6100b29631fd53a629014832a7b65b33ad15590f",
@@ -1902,6 +1905,50 @@
             "column": 3,
             "line": 2,
             "offset": 9
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_literal_missing.lx": [
+      {
+        "code": "E3023",
+        "message": "Non-exhaustive match; missing false.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 2,
+            "offset": 40
+          },
+          "file": "tests/cases/errors/match_literal_missing.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 35
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_literal_narrowing_missing.lx": [
+      {
+        "code": "E3023",
+        "message": "Non-exhaustive match; missing 1.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 17,
+            "line": 3,
+            "offset": 54
+          },
+          "file": "tests/cases/errors/match_literal_narrowing_missing.lx",
+          "start": {
+            "column": 12,
+            "line": 3,
+            "offset": 49
           }
         }
       }
@@ -5283,6 +5330,50 @@
         }
       }
     ],
+    "tests/cases/errors/match_literal_missing.lx": [
+      {
+        "code": "E3023",
+        "message": "Non-exhaustive match; missing false.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 15,
+            "line": 2,
+            "offset": 40
+          },
+          "file": "tests/cases/errors/match_literal_missing.lx",
+          "start": {
+            "column": 10,
+            "line": 2,
+            "offset": 35
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/match_literal_narrowing_missing.lx": [
+      {
+        "code": "E3023",
+        "message": "Non-exhaustive match; missing 1.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 17,
+            "line": 3,
+            "offset": 54
+          },
+          "file": "tests/cases/errors/match_literal_narrowing_missing.lx",
+          "start": {
+            "column": 12,
+            "line": 3,
+            "offset": 49
+          }
+        }
+      }
+    ],
     "tests/cases/errors/method_arity.lx": [
       {
         "code": "E3004",
@@ -6998,6 +7089,8 @@
     "tests/cases/errors/map_remove_missing.lx": "f45d8d9f8ca433001f4208a491fdb8ca221e2e92fb12adf4ab420fb7819c0f29",
     "tests/cases/errors/match_arm_leak.lx": "dcdae2a46901fc69b69943bb0df86de0225e77d62215b28a74c2d6b50baa4616",
     "tests/cases/errors/match_invalid_scrutinee.lx": "751d0493a96765d21a3a29f622e279760b0da25f3133d3b9a6c3bf0db4e59438",
+    "tests/cases/errors/match_literal_missing.lx": "8c90824d2a1aa4d4147d281188c4987bcc1006547e85de68aed0a1a5c6b1d86c",
+    "tests/cases/errors/match_literal_narrowing_missing.lx": "ce7ee9c08dac29fa435d6455b9a28fe14f248a6247485d7cfaeffa81284d47a5",
     "tests/cases/errors/method_arity.lx": "5acc218544c4bdd15e2cc6a039cd305ea57ab1af43c6798cdaadd3344262a525",
     "tests/cases/errors/modulo_by_zero.lx": "50c40e266287d7266bbdd92e5d4745b98f60a73aef69e96bf5086fedf0eb1018",
     "tests/cases/errors/modulo_type.lx": "548b9f26bc20d4db90f9a75ab14f3ebdbeb40d282b2acfb357f325a4f63def03",
@@ -7136,6 +7229,7 @@
     "tests/cases/match_arm_flow.lx": "79988c9558013f6005848e209e55623a06b36af002fd94447da9a477ef4217b3",
     "tests/cases/match_arm_local.lx": "03096f06f54e41c413ea93e73f8e75440eb14f099cf83a64894efaa6790005c1",
     "tests/cases/match_capture.lx": "46e8cb8f582f64dbd250254e280e590b9a77d1eb60e6b4697f422113b334f554",
+    "tests/cases/match_literal_domains.lx": "7d4ce2906536a4b6132f807ccf03643e9676462966c0b3db964b40453c5050fc",
     "tests/cases/match_literals.lx": "f09b662d2e01337514c7b3cae2f5658c3b818a48fb4724fc48200af2138cd04b",
     "tests/cases/match_statement_void.lx": "4780faef74607bff6d79b0747b0fe3eb2afba07e9709a9a479120e053a5b652f",
     "tests/cases/math_optional.lx": "2e3b11d5cb6a88dd0d5fe13436c3ab071008825557d06bb740b6cdfc0161d9a4",

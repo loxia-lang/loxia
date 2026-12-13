@@ -654,6 +654,22 @@
       "constructs_total": 31,
       "corpus_hash": "dc53dcb92879916f81ec6f0c05d51406db44425d466b01dd022fee1c3e4fb7af",
       "notes": "P0.3 medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 132 casos de front-end que falham antes do compilador. Os casos que continuam fora do subset estão declarados na tabela de bloqueados, não contados como recusa acidental."
+    },
+    {
+      "date": "2026-12-13",
+      "slice": "P1.2",
+      "measured": true,
+      "commit": "1eb3fb81",
+      "cases_total": 463,
+      "cases_identical": 456,
+      "cases_emitted": 322,
+      "front_end": 134,
+      "refusals": 7,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "9803e0eb1ff5cd21812ec30596d357d7bfd6bdb83d349296907275facde8c5dd",
+      "notes": "P1.2 medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 134 casos de front-end que falham antes do compilador. Os casos que continuam fora do subset estão declarados na tabela de bloqueados, não contados como recusa acidental."
     }
   ]
 }

@@ -1,0 +1,8 @@
+fn flag(b: Bool) -> Int {
+  return match b {
+    true => 1
+  }
+}
+
+print(flag(true))
+# expect error: Non-exhaustive match; missing false.

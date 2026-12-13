@@ -291,7 +291,11 @@ def test_thir_eval_supported_version_matches_the_model() -> None:
 
 
 def test_ty_kinds_cover_every_ty_class() -> None:
-    expected = {cls.__name__ for cls in ty_module.Ty.__subclasses__()}
+    # Tipos internos do checker (`LiteralSetTy`) nunca cruzam o THIR: o serializador os
+    # recusa, então eles não precisam de `kind` no schema (ADR-0177).
+    expected = {cls.__name__ for cls in ty_module.Ty.__subclasses__()} - set(
+        ty_module.INTERNAL_TY_NAMES
+    )
     assert set(TY_CLASSES) == expected, "Ty novo sem kind no schema/serializador: " + ", ".join(
         sorted(expected - set(TY_CLASSES))
     )

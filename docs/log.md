@@ -3334,3 +3334,24 @@ Intervalo: `fce43f59..HEAD` + este PR.
   interseção interna pós-freeze na #567.
 
 <!-- triaged: fce43f59 -->
+
+## 2026-12-13 — P1.2 (#520, ADR-0177)
+
+Intervalo: `3fa1a3b0..HEAD` + este PR.
+
+- `docs/spec/semantica.md` — **updated**: exaustividade de `match` por domínio literal
+  interno, narrowing por `x == <literal>`/`x != <literal>`, a distinção `Bool` x literal
+  singleton e a mensagem `missing <valor>`.
+- `docs/adr/0177-dominios-literais-internos.md` + `docs/adr/README.md` — **updated**: ADR
+  novo (domínio interno vs `Ty` de superfície, erasure, alternativas), índice.
+- `docs/decisoes.md` — **updated**: resumo da decisão.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md` — **updated**: gerados do
+  manifesto; o caso aceito novo move `l6` de 159 para 160 (318 → 319 casos).
+- `docs/spec/erros.md` — **updated**: nenhum código de diagnóstico novo (`E3023` continua o
+  código da exaustividade), mas as duas linhas do catálogo passam a descrever o domínio
+  finito (`missing X`) e o domínio aberto que ainda exige `_`.
+- `docs/tech/thir.md` — **no-change**: o contrato do THIR não mudou; só o manifesto
+  `tests/thir/manifest.json` foi regravado com o caso novo.
+- `loxia/_spec/index.json` — regenerado por `make docs-index`.
+
+<!-- triaged: 3fa1a3b0 -->

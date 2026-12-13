@@ -56,8 +56,9 @@ def _node_classes() -> dict[str, type[object]]:
     }
 
 
-# Toda subclasse direta de `Ty` precisa de um kind no schema e no serializador; o teste
-# compara esta lista com `Ty.__subclasses__()` para o drift não passar silencioso.
+# Toda subclasse direta de `Ty` precisa de um kind no schema e no serializador, exceto os
+# tipos internos do checker (`ty.INTERNAL_TY_NAMES`, nunca serializados); o teste compara
+# esta lista com `Ty.__subclasses__()` para o drift não passar silencioso.
 TY_CLASSES = (
     "Prim",
     "TyVar",
