@@ -5,6 +5,10 @@ O checker publica tabelas por identidade de nó (`types`, `flow_types`, instanci
 produtor do THIR é o único consumidor. Este objeto agrupa as tabelas numa assinatura só:
 antes `build_thir` recebia nove `kwargs` soltos e nada impedia outro consumidor de ler uma
 tabela do checker.
+
+A fronteira é a **rota de compilação** (`loxia/engine.py::compile_prepared`). Editor/LSP
+(`_typed_expressions`, `loxia/symbols.py`) continuam lendo `checker.types` diretamente para
+tooling, como documenta `tests/test_thir_boundary.py`.
 """
 
 from __future__ import annotations
