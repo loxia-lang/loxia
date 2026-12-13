@@ -182,6 +182,7 @@ def test_build_thir_takes_a_single_artifacts_object() -> None:
     signature = inspect.signature(build_thir, eval_str=True)
     assert list(signature.parameters) == ["statements", "artifacts", "source_path"]
     assert signature.parameters["artifacts"].annotation is CheckArtifacts
+    assert signature.parameters["source_path"].kind is inspect.Parameter.KEYWORD_ONLY
 
     engine = (ROOT / "loxia" / "engine.py").read_text(encoding="utf-8")
     assert "build_thir(statements, checker.artifacts(), source_path=self._file)" in engine

@@ -603,6 +603,11 @@ gains the accepted `match_literal_domains.lx` (emitted) and the two strict-check
 checker-only literal domain does not change the emitted C of the existing cases (the
 manifest gains only the new digest).
 
+Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
+(pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
+final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do
+`dev`.
+
 **S7-followups (history).** Measured on 2026-12-11 (`make c-measure SLICE=S7-followups`; the S7a/S7b/S7c/S7d/S7-485/S6
 entries are kept as history):
 

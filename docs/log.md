@@ -3371,3 +3371,21 @@ Intervalo: `b41c5b34..HEAD` + este PR.
 - `docs/tech/arquitetura.md` — **no-change**: sem implementação nesta fatia.
 
 <!-- triaged: b41c5b34 -->
+
+## 2026-12-13 — fechamento da subonda A
+
+Intervalo: `eccfe1c7..HEAD` + este PR.
+
+- `docs/adr/0178-variance-readonly.md` — **updated**: status `accepted` (aprovação do dono
+  do projeto em 2026-12-13; gate ADR-0066 cumprido).
+- `docs/adr/README.md` — **updated**: a linha do ADR-0178 passa a `accepted (deferred, #572)`.
+- `docs/decisoes.md` — **updated**: a decisão das views `readonly` entrou nas decisões
+  fechadas.
+- `plano_checker.md` — **updated**: P1.3 com o ADR aceito (implementação #572).
+- `docs/tech/arquitetura.md` + `loxia_core/semantics/check_artifacts.py` — **updated**: a
+  fronteira vale para a rota de compilação; editor/LSP seguem lendo `checker.types` para
+  tooling.
+- `docs/tech/f4-emissor.md` — **updated**: o `commit` do ledger é o código pré-squash; o
+  digest do manifesto é a prova do corpus no HEAD final.
+
+<!-- triaged: eccfe1c7 -->

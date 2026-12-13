@@ -1,6 +1,7 @@
 # ADR-0178 — Variância de coleções: views `readonly`, pós-freeze
 
-- **Status:** proposed (aprovação humana pendente — gate ADR-0066)
+- **Status:** accepted (aprovado pelo dono do projeto em 2026-12-13; gate ADR-0066
+  cumprido; implementação pós-freeze na #572)
 - **Data:** 2026-12-13
 - **Decisores:** sessão CHK-P1 (A4); o dono do projeto aprova o desenho
 - **Relacionados:** [ADR-0015](0015-listas-tipadas.md), [ADR-0017](0017-mapas-hash.md),

@@ -157,11 +157,10 @@ detalhe no [ADR-0177](docs/adr/0177-dominios-literais-internos.md).
 
 ### CHK-P1.3 — Variância declarada / coleções read-only
 
-**Desenho entregue em 2026-12-13** ([#521](https://github.com/loxia-lang/loxia/issues/521)):
-o [ADR-0178](docs/adr/0178-variance-readonly.md) (proposto) escolhe views `readonly` em vez
-de `+T`/`-T`; a implementação pós-freeze está na #572. A aprovação humana e o gate de
-sintaxe ([ADR-0066](docs/adr/0066-orcamento-e-gate-sintatico.md)) são o que falta para o
-aceite.
+**Entregue em 2026-12-13** ([#521](https://github.com/loxia-lang/loxia/issues/521)): o
+[ADR-0178](docs/adr/0178-variance-readonly.md) (aceito) escolhe views `readonly` em vez de
+`+T`/`-T`; a implementação pós-freeze está na #572 e o gate de sintaxe
+([ADR-0066](docs/adr/0066-orcamento-e-gate-sintatico.md)) foi cumprido na aprovação.
 
 ### CHK-P1.4 — Ponto fixo de laço
 
