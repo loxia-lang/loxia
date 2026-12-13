@@ -86,19 +86,7 @@ def _analyze(source: str) -> tuple[list[Stmt], Checker]:
 
 def _thir(source: str) -> TModule:
     statements, checker = _analyze(source)
-    return build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        generic_instances=checker.generic_fn_instances,
-        generic_classes=checker.concrete_class_types(),
-        generic_class_sites=checker.generic_class_sites,
-        type_aliases=checker.type_aliases(),
-        function_types=checker.function_types,
-        entry=checker.entry,
-        globals_scope=checker.global_scope,
-        source_path="case.lx",
-    )
+    return build_thir(statements, checker.artifacts(), source_path="case.lx")
 
 
 def _functions(module: TModule) -> list[TFunction]:
@@ -273,14 +261,7 @@ def test_unresolved_name_stays_unresolved() -> None:
     checker.check(statements)
     assert reporter.had_error, "o caso de teste precisa de um nome indefinido"
 
-    module = build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        function_types=checker.function_types,
-        globals_scope=checker.global_scope,
-        source_path="case.lx",
-    )
+    module = build_thir(statements, checker.artifacts(), source_path="case.lx")
     refs = {ref.name: ref for ref in _refs(module)}
     assert refs["nope"].storage is Storage.UNRESOLVED
     assert refs["nope"].decl is None
@@ -325,14 +306,7 @@ def test_global_declared_later_is_not_called_builtin() -> None:
     checker = Checker(reporter, entry_file="<stdin>")
     checker.check(statements)
 
-    module = build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        function_types=checker.function_types,
-        globals_scope=checker.global_scope,
-        source_path="case.lx",
-    )
+    module = build_thir(statements, checker.artifacts(), source_path="case.lx")
     refs = {ref.name: ref for ref in _refs(module)}
     assert refs["x"].storage is Storage.UNRESOLVED
     assert refs["x"].decl is None
@@ -670,19 +644,7 @@ def test_entry_is_recorded() -> None:
 
 
 def _build(statements: list[Stmt], checker: Checker, path: str = "case.lx") -> TModule:
-    return build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        generic_instances=checker.generic_fn_instances,
-        generic_classes=checker.concrete_class_types(),
-        generic_class_sites=checker.generic_class_sites,
-        type_aliases=checker.type_aliases(),
-        function_types=checker.function_types,
-        entry=checker.entry,
-        globals_scope=checker.global_scope,
-        source_path=path,
-    )
+    return build_thir(statements, checker.artifacts(), source_path=path)
 
 
 def _corpus_cases() -> list[str]:

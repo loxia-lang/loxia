@@ -780,19 +780,7 @@ class Loxia:
         from loxia_core.semantics.thir_build import ThirBuildError, build_thir
 
         try:
-            return build_thir(
-                statements,
-                storage_types=checker.storage_types,
-                flow_types=checker.types,
-                generic_instances=checker.generic_fn_instances,
-                generic_classes=checker.concrete_class_types(),
-                generic_class_sites=checker.generic_class_sites,
-                type_aliases=checker.type_aliases(),
-                function_types=checker.function_types,
-                entry=checker.entry,
-                globals_scope=checker.global_scope,
-                source_path=self._file,
-            )
+            return build_thir(statements, checker.artifacts(), source_path=self._file)
         except ThirBuildError as error:
             self.reporter.backend_error(
                 None, f"internal THIR error: {error}", code=Code.BACKEND_INTERNAL

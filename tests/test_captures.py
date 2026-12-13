@@ -28,17 +28,7 @@ def _module(source: str) -> TModule:
     checker = Checker(reporter, gradual=True, warn_missing=False)
     checker.check(statements)
     assert not reporter.had_fatal_error, "erro fatal no caso de teste"
-    return build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        generic_instances=checker.generic_fn_instances,
-        generic_classes=checker.concrete_class_types(),
-        generic_class_sites=checker.generic_class_sites,
-        type_aliases=checker.type_aliases(),
-        function_types=checker.function_types,
-        source_path="case.lx",
-    )
+    return build_thir(statements, checker.artifacts(), source_path="case.lx")
 
 
 def _functions(module: TModule) -> list[TFunction]:

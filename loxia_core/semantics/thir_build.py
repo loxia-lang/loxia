@@ -94,6 +94,7 @@ from loxia_core.frontend.stmt import (
 )
 from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import ClassTy, FnTy, TupleTy, Ty, display
+from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.thir.model import (
     Decl,
     DeclId,
@@ -1102,29 +1103,21 @@ class _Builder:
 
 def build_thir(
     statements: list[Stmt],
+    artifacts: CheckArtifacts,
     *,
-    storage_types: dict[Expr, Ty],
-    flow_types: dict[Expr, Ty] | None = None,
-    generic_instances: dict[Call, Any] | None = None,
-    generic_classes: Iterable[ClassTy] = (),
-    generic_class_sites: dict[Call, ClassTy] | None = None,
-    type_aliases: dict[str, Ty] | None = None,
-    function_types: dict[Any, FnTy] | None = None,
-    entry: Function | None = None,
-    globals_scope: dict[str, Ty] | None = None,
     source_path: str = "<lox>",
 ) -> TModule:
     """Constrói o THIR de um programa já resolvido e checado."""
     builder = _Builder(
-        storage_types=storage_types,
-        flow_types=flow_types,
-        generic_instances=generic_instances,
-        generic_classes=generic_classes,
-        generic_class_sites=generic_class_sites,
-        type_aliases=type_aliases,
-        function_types=function_types,
-        entry=entry,
-        globals_scope=globals_scope,
+        storage_types=artifacts.storage_types,
+        flow_types=artifacts.flow_types,
+        generic_instances=artifacts.generic_instances,
+        generic_classes=artifacts.generic_classes,
+        generic_class_sites=artifacts.generic_class_sites,
+        type_aliases=artifacts.type_aliases,
+        function_types=artifacts.function_types,
+        entry=artifacts.entry,
+        globals_scope=artifacts.globals_scope,
         source_path=source_path,
     )
     return builder.build(statements)

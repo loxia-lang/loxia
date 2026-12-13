@@ -172,6 +172,21 @@ def test_build_thir_is_the_only_checker_reader() -> None:
     )
 
 
+def test_build_thir_takes_a_single_artifacts_object() -> None:
+    """CHK-ARQ.1 (#517): o contrato é um objeto, não nove kwargs."""
+    import inspect
+
+    from loxia_core.semantics.check_artifacts import CheckArtifacts
+    from loxia_core.semantics.thir_build import build_thir
+
+    signature = inspect.signature(build_thir, eval_str=True)
+    assert list(signature.parameters) == ["statements", "artifacts", "source_path"]
+    assert signature.parameters["artifacts"].annotation is CheckArtifacts
+
+    engine = (ROOT / "loxia" / "engine.py").read_text(encoding="utf-8")
+    assert "build_thir(statements, checker.artifacts(), source_path=self._file)" in engine
+
+
 def _function(tree: ast.AST, name: str) -> ast.FunctionDef:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == name:

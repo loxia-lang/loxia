@@ -75,19 +75,7 @@ def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], C
 
 
 def module_for(statements: list[Stmt], checker: Checker, *, source_path: str) -> TModule:
-    return build_thir(
-        statements,
-        storage_types=checker.storage_types,
-        flow_types=checker.types,
-        generic_instances=checker.generic_fn_instances,
-        generic_classes=checker.concrete_class_types(),
-        generic_class_sites=checker.generic_class_sites,
-        type_aliases=checker.type_aliases(),
-        function_types=checker.function_types,
-        entry=checker.entry,
-        globals_scope=checker.global_scope,
-        source_path=source_path,
-    )
+    return build_thir(statements, checker.artifacts(), source_path=source_path)
 
 
 def module_for_source(source: str, *, source_path: str = "case.lx") -> TModule:
