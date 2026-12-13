@@ -261,6 +261,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         )
         self._current_class: ClassInfo | None = None
         self._current_interface: InterfaceInfo | None = None
+        # #564: globais de topo declarados por `val`/`var` (nome -> token). Um
+        # corpo default de interface só pode ler os que já estão no escopo.
+        self._module_globals: dict[str, Token] = {}
         self._current_return: Ty | None = None
         self._in_initializer = False
         self._signatures: dict[Function, FunctionSignature] = {}
@@ -328,6 +331,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return self._decls.interfaces
 
     def check(self, statements: list[Stmt]) -> None:
+        self._module_globals = {
+            statement.name.lexeme: statement.name
+            for statement in statements
+            if isinstance(statement, Var)
+        }
         self._predeclare_classes(statements)
         self._predeclare_interfaces(statements)
         self._predeclare_enums(statements)
@@ -825,6 +833,30 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ),
         )
 
+    def _later_global_in_default(self, name: Token) -> bool:
+        """Recusa fatal: default de interface lendo global declarado depois (#564).
+
+        O corpo default pode executar antes da declaração; antes de #564 o checker
+        reportava `E3003` rebaixável e o lowering emitia um panic `R1003` no ponto,
+        então o `run` compilava um programa que o `--check` já recusava. O erro vira
+        fatal para os dois canais concordarem.
+        """
+        interface = self._current_interface
+        if interface is None:
+            return False
+        declaration = self._module_globals.get(name.lexeme)
+        if declaration is None or name.lexeme in self._scopes[0]:
+            return False
+        self._error(
+            name,
+            f"Variable '{name.lexeme}' is declared after interface '{interface.name}'; "
+            "declare it before the interface so the default body can read it.",
+            code=Code.UNDEFINED_NAME,
+            help="A default body can run before a later top-level declaration.",
+            label_tokens=((declaration, "declared here"),),
+        )
+        return True
+
     def _lookup(self, name: Token) -> Ty:
         found = self._find_decl(name.lexeme)
         if found is None:
@@ -832,6 +864,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if predeclared is not None and self._function_depth > 0:
                 return self._function_value_type(name.lexeme, predeclared)
 
+            if self._later_global_in_default(name):
+                return ERROR
             self._error(
                 name,
                 f"Undefined variable '{name.lexeme}'.",
@@ -849,6 +883,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def _lookup_declared(self, name: Token) -> Ty:
         found = self._find_decl(name.lexeme)
         if found is None:
+            if self._later_global_in_default(name):
+                return ERROR
             self._error(
                 name,
                 f"Undefined variable '{name.lexeme}'.",

@@ -146,3 +146,9 @@ ficam.
 > default de interface são corpos deferidos. O lowering confia na leitura tipada
 > comprovada nesses escopos; o `E4001` de #411 permanece só como defesa para um valor
 > capturado/tainted.
+
+> **Emenda (#564, 2026-12-13):** um corpo default de interface só enxerga `val`/`var` de
+> topo declarados **antes** da interface. Um global declarado depois é `E3003` **fatal**
+> (exit 65), porque o default pode executar antes da declaração — o erro rebaixável
+> anterior compilava um `R1003` no `run` e divergia do `--check`. Aceitar a leitura exige
+> análise de ordem de chamada/efeitos (CHK-P1.1), não uma isenção.

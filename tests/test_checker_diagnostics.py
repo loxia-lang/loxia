@@ -10,6 +10,7 @@ import pytest
 
 from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
+from tests.inprocess import run_cli
 
 
 def check(source: str) -> Loxia:
@@ -219,6 +220,14 @@ def test_union_and_any_contexts_are_clean(source: str) -> None:
             2,
             9,
         ),
+        (
+            "interface I { fn f() -> Nil { print(g) } }\nvar g = 1\n",
+            "Variable 'g' is declared after interface 'I'; declare it before the "
+            "interface so the default body can read it.",
+            Code.UNDEFINED_NAME,
+            1,
+            37,
+        ),
     ],
 )
 def test_checker_diagnostic_codes_and_spans(
@@ -239,6 +248,27 @@ def test_checker_diagnostic_codes_and_spans(
     span = diagnostic.span
     assert span is not None
     assert (span.start.line, span.start.column) == (line, column)
+
+
+def test_later_global_in_interface_default_refuses_in_all_engines(tmp_path: Path) -> None:
+    """#564: os três canais recusam o default que lê um global declarado depois."""
+    case = tmp_path / "iface_global.lx"
+    case.write_text(
+        "interface I { fn f() -> Nil { print(g) } }\n"
+        "var g = 1\n"
+        "class C implements I { init() {} }\n"
+        "C().f()\n",
+        encoding="utf-8",
+    )
+    message = "Variable 'g' is declared after interface 'I'"
+    for args in (
+        ("--check", str(case)),
+        ("run", str(case)),
+        ("run", "--engine=tree", str(case)),
+    ):
+        result = run_cli(*args)
+        assert result.returncode == 65, (args, result.stderr)
+        assert message in result.stderr, (args, result.stderr)
 
 
 @pytest.mark.parametrize(
