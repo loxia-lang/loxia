@@ -271,6 +271,23 @@ def test_later_global_in_interface_default_refuses_in_all_engines(tmp_path: Path
         assert message in result.stderr, (args, result.stderr)
 
 
+def test_interface_intersection_meet_is_partial(capsys: pytest.CaptureFixture[str]) -> None:
+    """ADR-0176/#567: `is A and is B` não refina para os dois; o meet é `Never`."""
+    lox = check(
+        "interface A { fn a() -> String }\n"
+        "interface B { fn b() -> String }\n"
+        "fn f(x: A | B) -> String {\n"
+        "  if x is A and x is B {\n"
+        "    return x.a()\n"
+        "  }\n"
+        '  return ""\n'
+        "}\n"
+    )
+    capsys.readouterr()
+    messages = [item.message for item in lox.reporter.batch().diagnostics]
+    assert messages.count("Only instances have properties.") == 1
+
+
 @pytest.mark.parametrize(
     ("source", "name", "column"),
     [
