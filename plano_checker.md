@@ -126,6 +126,11 @@ dor medida — o custo é sempre falso positivo ou superfície nova.
 **Fecha quando:** todas as subs decididas e fechadas (implementadas ou explicitamente
 recusadas com justificativa).
 
+**Entregue em 2026-12-13 (subonda A).** P1.5 (#524, ADR-0176 + #567) e P1.2 (#520,
+ADR-0177) fechadas; P1.3 (#521) fechou no desenho com o ADR-0178 (proposto) e a
+implementação pós-freeze na #572. Restam P1.1 (#519) e P1.4 (#523), dependentes de
+HRD.3/HRD.8.
+
 ### CHK-P1.1 — Resumos de efeito de escrita
 
 - **Mãe:** CHK-P1 · **Tamanho:** M · **Freeze:** emenda ·
@@ -146,32 +151,17 @@ recusadas com justificativa).
 
 ### CHK-P1.2 — Tipos literais (sem sintaxe)
 
-- **Mãe:** CHK-P1 · **Tamanho:** M · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-P0.1, CHK-ARQ.1 · **Bloqueia:** CHK-P1.3
-- **Contexto de decisão.** A exaustividade de `match` é sintática
-  ([`checker.py:5499`](loxia_core/semantics/checker.py#L5499)); não há como provar que `_` é
-  desnecessário nem estreitar o resultado do `match` pelo literal. Tipos literais `1`, `"a"`,
-  `true` são erradicados para o tipo base antes do THIR, então não há layout novo — mas mudam
-  o conjunto aceito (exaustividade sem `_`) e o tipo exibido, por isso a emenda.
-- **Escopo (alto nível).** Tipos singleton para `Int`/`String`/`Bool`, nunca escrevíveis pelo
-  usuário e nunca exibidos; exaustividade usando-os; narrowing por igualdade literal;
-  apagamento garantido antes de THIR (teste).
-- **Aceite.** `match` sobre `Bool` sem `_` passa; `match` com todos os literais de `Int` passa;
-  nenhum tipo literal aparece em diagnóstico nem no THIR; nenhum `E4xxx` novo; ADR da regra.
+**Entregue em 2026-12-13** ([#520](https://github.com/loxia-lang/loxia/issues/520)): domínios
+literais internos (`Bool`, literal, `val`, `x == lit`) com `erase_literals` antes do THIR;
+detalhe no [ADR-0177](docs/adr/0177-dominios-literais-internos.md).
 
 ### CHK-P1.3 — Variância declarada / coleções read-only
 
-- **Mãe:** CHK-P1 · **Tamanho:** L · **Freeze:** pós-freeze ·
-  **Bloqueado por:** CHK-P1.2 · **Bloqueia:** —
-- **Contexto de decisão.** `List`/`Map` são invariantes por igualdade sintática — sadio para
-  mutação, mas impede `List[Dog]` onde só se lê `List[Animal]`. Variância é feature de
-  superfície (gate [ADR-0066](docs/adr/0066-orcamento-e-gate-sintatico.md)) e o
-  [ADR-0107](docs/adr/0107-adiados-e-nao-objetivos.md) já a adiou; a decisão aqui é *não
-  entrar antes da próxima geração* e registrar o desenho (anotação `+T`/`-T` ou `readonly`).
-- **Escopo (alto nível).** ADR de desenho (não implementação): qual das duas formas, impacto
-  em monomorfização, em `is`/`as` e no C. Implementação só pós-freeze.
-- **Aceite.** ADR aceito com decisão e plano de lowering; issue de implementação criada e
-  marcada pós-freeze.
+**Desenho entregue em 2026-12-13** ([#521](https://github.com/loxia-lang/loxia/issues/521)):
+o [ADR-0178](docs/adr/0178-variance-readonly.md) (proposto) escolhe views `readonly` em vez
+de `+T`/`-T`; a implementação pós-freeze está na #572. A aprovação humana e o gate de
+sintaxe ([ADR-0066](docs/adr/0066-orcamento-e-gate-sintatico.md)) são o que falta para o
+aceite.
 
 ### CHK-P1.4 — Ponto fixo de laço
 
@@ -188,17 +178,9 @@ recusadas com justificativa).
 
 ### CHK-P1.5 — Interseção de interfaces (refino)
 
-- **Mãe:** CHK-P1 · **Tamanho:** S · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-P0.1 · **Bloqueia:** —
-- **Contexto de decisão.** `intersect_types` devolve `NEVER` para dois nominais
-  incomparáveis ([`type_ops.py:477`](loxia_core/semantics/type_ops.py#L477)), mas `I1 ∧ I2` é
-  habitado. Hoje isso só custa precisão (`is A and is B` perde o refino); não é unsound.
-  A decisão é entre documentar "meet parcial" ou introduzir uma interseção **interna**, sem
-  sintaxe, usada só pelo refino.
-- **Escopo (alto nível).** Decisão registrada; se interna, refino de dois `is` no mesmo
-  caminho e acesso a métodos de ambas as interfaces; nada de tipo interseção na superfície.
-- **Aceite.** `is A and is B` refina para os dois (métodos acessíveis) ou a recusa fica
-  documentada com exemplo; nenhum veredito de programa válido piora.
+**Entregue em 2026-12-13** ([#524](https://github.com/loxia-lang/loxia/issues/524)): meet
+parcial documentado no [ADR-0176](docs/adr/0176-interseccao-de-interfaces.md) (a interseção
+interna exige despacho por método no THIR v2 e ficou pós-freeze na #567).
 
 ---
 
@@ -219,16 +201,10 @@ sem mudança) e `docs/tech/arquitetura.md` atualizado.
 
 ### CHK-ARQ.1 — `CheckArtifacts`: um contrato, não nove kwargs
 
-- **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-HRD.4, CHK-P1.1, CHK-P1.2
-- **Contexto de decisão.** `build_thir` recebe nove tabelas laterais
-  ([`thir_build.py:1103`](loxia_core/semantics/thir_build.py#L1103)). Nada garante que o
-  consumidor leia só o que o checker publicou, e o contrato checker→THIR é convenção, não
-  tipo — embora o THIR já seja tratado como contrato
-  ([ADR-0154](docs/adr/0154-fronteira-do-thir.md)).
-- **Escopo (alto nível).** Um dataclass imutável com as tabelas; `build_thir` e o engine
-  passam a receber um objeto; nenhuma mudança de conteúdo.
-- **Aceite.** Assinatura única; snapshot e corpus idênticos; `test_package_layers` verde.
+**Entregue em 2026-12-13** ([#517](https://github.com/loxia-lang/loxia/issues/517)):
+`CheckArtifacts` congelado e `build_thir(statements, artifacts, *, source_path)` como único
+leitor; THIR/LL/oráculo idênticos. Detalhe em
+[`docs/tech/arquitetura.md`](docs/tech/arquitetura.md) e no `tests/test_thir_boundary.py`.
 
 ### CHK-ARQ.2 — `CheckMode` em vez de três booleanos
 

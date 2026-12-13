@@ -14,6 +14,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Default de interface que lê um global declarado depois é recusado de forma fatal**
+  ([#564](https://github.com/loxia-lang/loxia/issues/564)): o `E3003` era rebaixável, então
+  `--check` saía 65, o `run` nativo compilava e emitia um `R1003` no ponto e o tree
+  executava. O diagnóstico agora nomeia a declaração posterior
+  (`Variable 'g' is declared after interface 'I'; ...`), é fatal e os três canais saem 65
+  com a mesma mensagem. Aceitar a leitura exige ordem de chamada/efeitos (CHK-P1.1). Ver a
+  emenda na [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md).
 - **Default de interface lê globais do módulo** ([#558](https://github.com/loxia-lang/loxia/issues/558)):
   o corpo do default era emitido no bootstrap, antes dos `var` de topo, e a leitura
   de um global morria com `E4002 internal lowering error: Undefined variable` embora
@@ -105,6 +112,20 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **Exaustividade de `match` por domínio literal** ([#520](https://github.com/loxia-lang/loxia/issues/520),
+  CHK-P1.2, emenda): `match` sobre `Bool` com `true` e `false`, sobre um literal de
+  `Int`/`String`/`nil`, sobre um `val` inicializado por literal e sobre `x == <literal>`
+  não exige mais `_`; a mensagem finita lista o valor que falta
+  (`Non-exhaustive match; missing false.`). O domínio é interno ao checker e é apagado
+  antes do THIR (`erase_literals`), então nenhum tipo literal aparece em diagnóstico ou
+  no THIR. Limitações declaradas: `match -1` (unário), domínio ampliado no primeiro join
+  e `Bool` literal mantendo os dois valores. Ver a
+  [ADR-0177](docs/adr/0177-dominios-literais-internos.md).
+- **`CheckArtifacts` como contrato único checker→THIR** ([#517](https://github.com/loxia-lang/loxia/issues/517),
+  CHK-ARQ.1, interno): `build_thir(statements, artifacts, *, source_path)` recebe um
+  dataclass congelado com as tabelas do checker em vez de nove `kwargs` soltos; sem
+  mudança de comportamento (THIR, `.ll` e oráculo idênticos). Ver
+  [`docs/tech/arquitetura.md`](docs/tech/arquitetura.md).
 - **F4/S6 — fechamento 31/31** ([#469](https://github.com/loxia-lang/loxia/issues/469),
   emenda do [ADR-0171](docs/adr/0171-f4-emite-c.md)): a fatia de evidência que fecha a
   [#463](https://github.com/loxia-lang/loxia/issues/463) leva o fixture de construtos a
