@@ -594,6 +594,15 @@ the `T?`/`Any` narrowing rule, so they are front-end now, not refusals. The new 
 `definite_assignment_block_interface.lx` at the interface-default local read: the Python
 lowering emits it after #563, the C emitter keeps the declared local-`Any` gap.
 
+### P1.2 — literal domains (2026-12-13)
+
+Measured with `make c-measure SLICE=P1.2` after CHK-P1.2 (#520): **456/463 identical** =
+**322 emitted** + **134 front-end**, 7 refusals, 31/31 constructs, 0 divergences. The corpus
+gains the accepted `match_literal_domains.lx` (emitted) and the two strict-check cases
+`errors/match_literal_missing.lx` and `errors/match_literal_narrowing_missing.lx`; the
+checker-only literal domain does not change the emitted C of the existing cases (the
+manifest gains only the new digest).
+
 **S7-followups (history).** Measured on 2026-12-11 (`make c-measure SLICE=S7-followups`; the S7a/S7b/S7c/S7d/S7-485/S6
 entries are kept as history):
 

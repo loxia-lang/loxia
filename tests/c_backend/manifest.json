@@ -186,6 +186,7 @@
     "tests/cases/match_arm_flow.lx": "474e48a6b5b8e90cb6bdea5439aab9ace1903f10f4efe6a2059f81b75dc88cf6",
     "tests/cases/match_arm_local.lx": "2fb2f6c19f47fb4f282a2e4242db6ccafcc98c8ccf555f7d718204a966f8881d",
     "tests/cases/match_capture.lx": "63836ec28505ebc434372374f049c46cab438e54fc6c37562750e6ef297c3b0b",
+    "tests/cases/match_literal_domains.lx": "a6debd37202002fe30a8112276c3112a7ca790c882d7c157bad939440dac5cdf",
     "tests/cases/match_literals.lx": "acfc14d749f90c4393eb70a7b06520a4fb9095ffeea058e0cb633337f068f03d",
     "tests/cases/match_statement_void.lx": "b77f9845d7f37d745547c700337cd56dbd03fd7c01e2b00773a113cc1fb96911",
     "tests/cases/math_optional.lx": "1c9ac169bd7bd6abbdaebb3951abef9ff1d2a9b90d4affb68183ab9bd96161c0",
