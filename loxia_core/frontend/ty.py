@@ -7,7 +7,7 @@ checker (inferência/checagem). O tree-walk continua dinâmico.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -176,6 +176,57 @@ class NativeFnTy(Ty):
     name: str
 
 
+@dataclass(frozen=True)
+class LiteralSetTy(Ty):
+    """Domínio finito de literais conhecido para uma expressão (interno do checker).
+
+    Não é tipo de superfície: o usuário nunca escreve nem vê um literal como tipo. Ele
+    vive **apenas** no mapa de narrowing do checker (`Checker._narrowings`) para decidir
+    a exaustividade de `match` e o narrowing por igualdade literal; toda fronteira
+    (`erase_literals`, `display`, `union`, `intersect_types`, `_lookup`, `_publish`)
+    amplia para `base`, então o THIR/backend nunca vê um literal. `values` guarda
+    valores Python da linguagem (`bool`, `int`, `str`, `None` para `nil`).
+    """
+
+    base: Ty
+    values: tuple[object, ...]
+
+
+def _literal_value_key(value: object) -> tuple[int, object]:
+    """Chave total e determinística para valores literais (I3)."""
+    if value is None:
+        return (0, 0)
+    if isinstance(value, bool):
+        return (1, int(value))
+    if isinstance(value, int):
+        return (2, value)
+
+    return (3, value)
+
+
+def literal_set(base: Ty, values: Iterable[object]) -> LiteralSetTy:
+    """Forma canônica de um domínio literal: sem duplicatas e ordenado."""
+    unique: dict[tuple[str, object], object] = {}
+    for value in values:
+        unique[(type(value).__name__, value)] = value
+    ordered = tuple(sorted(unique.values(), key=_literal_value_key))
+    return LiteralSetTy(base, ordered)
+
+
+def erase_literals(ty: Ty) -> Ty:
+    """Amplia um domínio literal interno para o tipo base (fronteira do THIR)."""
+    if isinstance(ty, LiteralSetTy):
+        return ty.base
+
+    return ty
+
+
+# Tipos que existem só dentro do checker e **nunca** cruzam a fronteira do THIR: o
+# serializador recusa `Ty` desconhecido, então um vazamento é erro de contrato. O teste
+# do schema usa este conjunto para não exigir um `kind` serializável para eles.
+INTERNAL_TY_NAMES: frozenset[str] = frozenset({LiteralSetTy.__name__})
+
+
 def _short_name(name: str) -> str:
     """Nome local de uma declaração: o loader separa módulos com `$` (ADR-0073)."""
     return name.rsplit("$", 1)[-1]
@@ -215,6 +266,8 @@ def display(ty: Ty) -> str:
         return str(ty)
     if isinstance(ty, NativeFnTy):
         return f"fn {ty.name}"
+    if isinstance(ty, LiteralSetTy):
+        return display(ty.base)
 
     return str(ty)
 
@@ -281,6 +334,13 @@ def _ty_sort_key(ty: Ty) -> tuple[object, ...]:
     if isinstance(ty, UnionTy):
         # Defensivo: `union()` achata, mas um `UnionTy` externo ainda precisa de chave.
         return (14, tuple(sorted(_ty_sort_key(member) for member in ty.members)))
+    if isinstance(ty, LiteralSetTy):
+        # Defensivo: `union()` amplia antes; a chave mantém a ordenação determinística.
+        return (
+            15,
+            _ty_sort_key(ty.base),
+            tuple(_literal_value_key(value) for value in ty.values),
+        )
 
     raise TypeError(f"cannot order unsupported type {type(ty).__name__}")
 
@@ -296,6 +356,7 @@ def _union_sort_key(ty: Ty) -> tuple[object, ...]:
 
 def _flatten_union(ty: Ty) -> Iterator[Ty]:
     """Membros de `ty` sem os `UnionTy` aninhados e sem `Never` (identidade da união)."""
+    ty = erase_literals(ty)
     if isinstance(ty, UnionTy):
         for member in ty.members:
             yield from _flatten_union(member)

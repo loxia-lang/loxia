@@ -1,0 +1,11 @@
+fn one(n: Int) -> Int {
+  if n == 1 {
+    return match n {
+      2 => 1
+    }
+  }
+  return 0
+}
+
+print(one(1))
+# expect error: Non-exhaustive match; missing 1.

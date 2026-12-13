@@ -17,7 +17,7 @@ from enum import Enum
 
 from loxia_core.frontend import expr as ast_expr
 from loxia_core.frontend import stmt as ast_stmt
-from loxia_core.frontend.ty import NEVER, Ty, union
+from loxia_core.frontend.ty import NEVER, Ty, erase_literals, union
 from loxia_core.semantics.invariants import (
     assert_refinement_exits,
     assert_refinement_join,
@@ -170,8 +170,11 @@ def join_states(left: RefinementState, right: RefinementState) -> RefinementStat
     """Merge conservador: só sobrevive a chave presente nos dois, com tipo unificado."""
     result: RefinementState = {}
     for key in left.keys() & right.keys():
-        left_ty = left[key]
-        right_ty = right[key]
+        # Domínios literais são internos ao checker: antes do merge (e de qualquer
+        # `union`) eles já foram ampliados ao tipo base, então o estado de saída nunca
+        # carrega um literal para outra fronteira.
+        left_ty = erase_literals(left[key])
+        right_ty = erase_literals(right[key])
         if left_ty == right_ty:
             result[key] = left_ty
             continue

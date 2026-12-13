@@ -1,0 +1,43 @@
+fn flag(b: Bool) -> Int {
+  return match b {
+    true => 1
+    false => 0
+  }
+}
+
+fn one(n: Int) -> String {
+  if n == 1 {
+    return match n {
+      1 => "one"
+    }
+  }
+  return "other"
+}
+
+print(flag(true))
+print(flag(false))
+print(
+  match 1 {
+    1 => "int one"
+  },
+)
+print(
+  match "x" {
+    "x" => "string x"
+  },
+)
+print(
+  match nil {
+    nil => "nil"
+  },
+)
+print(one(1))
+print(one(2))
+
+# expect: 1
+# expect: 0
+# expect: int one
+# expect: string x
+# expect: nil
+# expect: one
+# expect: other

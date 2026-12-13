@@ -3127,11 +3127,68 @@ def test_literal_match() -> None:
         val b = match true { false => 0, true => 1, _ => 2 }
         val n = match nil { nil => 1, _ => 2 }
         val neg = match -1 { -1 => 1, 0 => 2, _ => 3 }
+        val exact = match 1 { 1 => "one" }
+        val text = match "x" { "x" => 1 }
+        val only_nil = match nil { nil => 1 }
+        val flag = match true { true => 1, false => 0 }
+        val literal_inferred = match 7 { 7 => "seven" }
         print(i)
         print(s)
         print(b)
         print(n)
         print(neg)
+        print(exact)
+        print(text)
+        print(only_nil)
+        print(flag)
+        print(literal_inferred)
+        """
+    )
+
+    assert lox.reporter.had_error is False
+
+
+def test_literal_match_uses_the_valued_domain_of_a_val() -> None:
+    lox = check(
+        """
+        val letter = "a"
+        val answer = 42
+        val maybe = nil
+        print(match letter { "a" => "A" })
+        print(match answer { 42 => "answer" })
+        print(match maybe { nil => "none" })
+        """
+    )
+
+    assert lox.reporter.had_error is False
+
+
+def test_literal_match_narrows_by_equality() -> None:
+    lox = check(
+        """
+        fn classify(n: Int) -> String {
+          if (n == 1) {
+            return match n {
+              1 => "one"
+            }
+          }
+          if (n != 2) {
+            return "other"
+          }
+          return match n {
+            2 => "two"
+          }
+        }
+
+        fn flag(b: Bool) -> Int {
+          return match b {
+            true => 1
+            false => 0
+          }
+        }
+
+        print(classify(1))
+        print(flag(true))
         """
     )
 
@@ -3141,7 +3198,16 @@ def test_literal_match() -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("print(match 1 { 1 => 1 })", "Non-exhaustive match; add a '_' arm."),
+        ("print(match 1 { 2 => 1 })", "Non-exhaustive match; missing 1."),
+        ("print(match true { true => 1 })", "Non-exhaustive match; missing false."),
+        (
+            'print(match "a" { "b" => 1 })',
+            'Non-exhaustive match; missing "a".',
+        ),
+        (
+            "fn f(n: Int) -> Int { if (n == 1) { return match n { 2 => 1 } } return 0 }",
+            "Non-exhaustive match; missing 1.",
+        ),
         (
             'print(match 1 { "x" => 1, _ => 2 })',
             "Pattern of type String doesn't match Int.",

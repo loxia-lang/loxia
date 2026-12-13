@@ -909,6 +909,12 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   body exit (and the break states) and `try` unions the body and the handlers that fall through.
   Each `match` arm is checked from the state before the `match`; the state after it is the
   join of the arms, never just the last one.
+  `x == <literal>` on the true branch (and `x != <literal>` on the false branch) refines `x` to
+  that value when the base types match (`Int` with `Int`, never `Int` with `Float`); the
+  refinement is internal to the checker and lets `match x` be exhaustive without `_`
+  ([ADR-0177](../adr/0177-dominios-literais-internos.md)). A `val` initialized by a literal
+  carries the same domain; `var` does not, because the value can change. The literal never
+  becomes an expression type, a displayed type or a THIR type.
   Assignment updates the refinement to the assigned type. A dynamic index (`xs[i]`) does not narrow;
   aliasing and full CFG are outside, and a refinement is kept only when it is proved on
   every path to the use (soundness; [ADR-0141](../adr/0141-soundness-de-fluxo-do-checker.md));
@@ -1114,9 +1120,19 @@ val area = match s {
   - `_` wildcard.
   Arms are separated by a line, `;` or `,`; using `match` as a statement discards the result.
 - Enum matches are exhaustive: all variants covered or `_`; a missing one is an error
-  (`Non-exhaustive match; missing Shape.Rect.`). Literal matches are open, so they require
-  `_`: without it the error is `Non-exhaustive match; add a '_' arm.` A duplicate
-  variant/literal or an arm after `_` is `Unreachable match arm.`
+  (`Non-exhaustive match; missing Shape.Rect.`). A literal match is exhaustive when the
+  checker knows a finite domain that the arms cover:
+  - a `Bool` scrutinee has the full domain `{true, false}`, so both arms are required even for
+    the literal `true`: `match true { true => 1 }` reports `missing false.`;
+  - a literal `Int`, `String` or `nil` scrutinee is a singleton (`match 1 { 1 => ... }`);
+  - a `val` initialized by a literal, and a variable narrowed by `x == <literal>` (true
+    branch) or `x != <literal>` (false branch), carry the known value(s).
+
+  Missing values are listed with their source form (`Non-exhaustive match; missing false.`).
+  When the domain is not finite (an unbounded `Int`/`String` variable) the match is open and
+  still requires `_`: `Non-exhaustive match; add a '_' arm.` A duplicate
+  variant/literal or an arm after `_` is `Unreachable match arm.` The checker's literal domain
+  is internal and erased before the THIR ([ADR-0177](../adr/0177-dominios-literais-internos.md)).
 - The scrutinee must be an enum, `Int`, `String`, `Bool` or `Nil`; `Any`, unions and
   optionals are rejected (“narrow it first”). A match is either all enum variants or all
   literals; mixing them is a type error. `Float` patterns do not exist.

@@ -615,8 +615,8 @@ snippet and only warns, so an interactive snippet never blocks.
 | `as doesn't support union types yet; narrow first.` | `1 as Int \| String` |
 | `as doesn't support this type yet.` | `x as fn(Int) -> Int` |
 | `math.abs() expects numbers.` | `math.abs("1")` |
-| `Non-exhaustive match; missing X.` | enum `match` without an arm for every variant |
-| `Non-exhaustive match; add a '_' arm.` | literal `match` without `_` |
+| `Non-exhaustive match; missing X.` | enum `match` without an arm for every variant, or a finite literal domain with an uncovered value |
+| `Non-exhaustive match; add a '_' arm.` | literal `match` over an unbounded `Int`/`String` domain without `_` |
 | `Unreachable match arm.` | wildcard after all variants, or repeated variant/literal |
 | `Pattern of type X doesn't match Y.` | `match 1 { "x" => ... }` |
 | `Literal patterns only match Int, String, Bool or nil; use an enum variant pattern.` | literal in an enum `match` |
