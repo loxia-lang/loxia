@@ -3320,3 +3320,17 @@ Intervalo: `e4d48b7e..1a74fbf5` + este PR.
   antes da interface; o `E3003` de declaração posterior é fatal (#564).
 
 <!-- triaged: 1a74fbf5 -->
+
+## 2026-12-13 — A1 (#524, ADR-0176)
+
+Intervalo: `fce43f59..HEAD` + este PR.
+
+- `docs/spec/erros.md` — **no-change**: catálogo gerado; o `E3003` de #564 já usa o texto do
+  código e a mensagem nova é específica do site, não uma entrada nova.
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; corpus e níveis não
+  mudaram.
+- `docs/spec/semantica.md`, `docs/decisoes.md`, `docs/adr/0176-interseccao-de-interfaces.md`
+  e `docs/adr/README.md` — **updated**: meet parcial da interseção documentado, com a
+  interseção interna pós-freeze na #567.
+
+<!-- triaged: fce43f59 -->

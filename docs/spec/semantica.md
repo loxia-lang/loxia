@@ -875,6 +875,10 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   refine `x` in the branch; `if (x == nil) { return }` refines the rest of the block. `and` in the true
   branch and `or` in the false branch combine refinements; `while` applies the true refinement
   to the body. `val` and `var` narrow, but an assignment invalidates the refinement.
+  A conjunction of two `is` over **incomparable interfaces** does not produce the
+  intersection: the meet is `Never`, so the member access fails with `E3001` even though a
+  class can implement both. The internal intersection needs per-method dispatch in the
+  THIR and is deferred ([ADR-0176](../adr/0176-interseccao-de-interfaces.md), #567).
   Calls that may execute user code (function, method, constructor, function value
   or user iterator) invalidate refinements of a mutable `var` captured by a closure;
   pure native calls (`print`, `len`, `str`, `repr`, `chars`, `range`, `List`/`Map`
