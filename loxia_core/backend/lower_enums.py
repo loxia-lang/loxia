@@ -243,7 +243,10 @@ class EnumLowering(LoweringBase):
             return self._match_literal(expr)
 
         scrutinee = self._expr(expr.scrutinee)
-        if scrutinee.ty is ValueType.ANY:
+        # O checker só aceita enum/Int/String/Bool/nil como scrutinee (#512,
+        # ADR-0174): um `Any` estático não chega mais aqui. O ramo dinâmico fica
+        # no lowering congelado (ADR-0173) como defesa, não como caminho vivo.
+        if scrutinee.ty is ValueType.ANY:  # pragma: no cover - recusado pelo checker
             self._require_any_tag(
                 scrutinee,
                 ValueType.ENUM,
@@ -448,7 +451,9 @@ class EnumLowering(LoweringBase):
         return self._type_desc(expr.storage_ty, self._line(expr.span))
 
     def _literal_condition(self, scrutinee: Value, value: object, line: int) -> Any:
-        if scrutinee.ty is ValueType.ANY:
+        # Mesma razão do `_match`: `match` literal sobre `Any` é recusado antes
+        # do lowering desde #512/ADR-0174.
+        if scrutinee.ty is ValueType.ANY:  # pragma: no cover - recusado pelo checker
             # Comparação dinâmica: o slot `Any` pode carregar nil ou uma tag
             # diferente da estática, e o tree-walk compara pelo valor em runtime.
             literal = self._literal_value(value, line)
@@ -473,7 +478,9 @@ class EnumLowering(LoweringBase):
             return self.builder.icmp_signed("!=", compared, llvm_ir.constant(_I32, 0))
         raise _unsupported("match literal", line)
 
-    def _literal_value(self, value: object, line: int) -> Value:
+    # Só o ramo `Any` acima chama este helper; sem ele o corpo é inalcançável no
+    # lowering congelado (ADR-0173).
+    def _literal_value(self, value: object, line: int) -> Value:  # pragma: no cover
         if value is None:
             return Value(ValueType.NIL)
         if isinstance(value, bool):

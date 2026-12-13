@@ -539,9 +539,7 @@ remaining refusals still need S7 constructs, are the declared #388 typed-use gap
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
 | `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in`; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
-| `global_redeclare_typed_use.lx`, `local_any_slot_*.lx` | typed read of a slot `Any` that may be `nil` (`uninitialized_any`; declared, #403/#413, #388) |
-| `errors/any_slot_{len,index,index_set,method,for}.lx` | dynamic `len`/index/`for-in`/method over `Any` (declared, #403/#413; the nil slot itself emits) |
-| `any_slot_match_enum.lx` | variant `match` over the `nil` of a slot `Any` needs the tree's "match requires an enum value" check (#388) |
+| `definite_assignment_block_interface.lx` | typed read of a slot `Any` inside an interface default body: the checker proves the assignment (#563) and the Python lowering emits, but the C emitter keeps the declared local-`Any` gap (#403/#413); the other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`) |
 | `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
 | `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
 
@@ -583,6 +581,18 @@ and `local_any_slot_assigned_typed_use` entered it. `tests/c_backend/constructs.
 initialized function value and the explicit `T?` (still 31 markers). The Python lowering
 emits the definitely-assigned local `Any` slot (#411); the C emitter keeps its declared
 local-`Any` gap. The S7-followups table below is kept as history.
+
+### P0.3 — post-P0 corpus remeasurement (2026-12-12)
+
+Measured with `make c-measure SLICE=P0.3` after the P0 close (#559/#562/#563): **453/460
+identical** = **321 emitted** + **132 front-end**, 7 refusals, 31/31 constructs, 0
+divergences. The six cases added by #562/#563 entered the corpus (three strict-check
+errors and three `LEVELS`: `alias_definite_assignment`, `definite_assignment_block_interface`
+and `interface_default_global`); `any_slot_match_literal`, `any_slot_match_enum` and the
+four `local_any_slot_*`/`global_redeclare_typed_use` cases moved to `COMPILE_ERRORS` with
+the `T?`/`Any` narrowing rule, so they are front-end now, not refusals. The new refusal is
+`definite_assignment_block_interface.lx` at the interface-default local read: the Python
+lowering emits it after #563, the C emitter keeps the declared local-`Any` gap.
 
 **S7-followups (history).** Measured on 2026-12-11 (`make c-measure SLICE=S7-followups`; the S7a/S7b/S7c/S7d/S7-485/S6
 entries are kept as history):
