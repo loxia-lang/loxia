@@ -3355,3 +3355,19 @@ Intervalo: `3fa1a3b0..HEAD` + este PR.
 - `loxia/_spec/index.json` — regenerado por `make docs-index`.
 
 <!-- triaged: 3fa1a3b0 -->
+
+## 2026-12-13 — A4 (#521, ADR-0178)
+
+Intervalo: `b41c5b34..HEAD` + este PR.
+
+- `docs/adr/0178-variance-readonly.md` + `docs/adr/README.md` — **novo/proposed**: views
+  `readonly` pós-freeze (o gate ADR-0066 e a aprovação humana estão pendentes); a
+  implementação fica na #572.
+- `docs/decisoes.md` — **no-change**: um ADR `proposed` não entra nas decisões fechadas.
+- `docs/spec/semantica.md` — **no-change**: a invariância atual de `List`/`Map` continua
+  verdadeira; a view é pós-freeze.
+- `docs/tech/thir.md` — **no-change**: o contrato não mudou; o manifesto do THIR ganhou o
+  caso do P1.2 (`match_literal_domains.lx`), não um tipo novo.
+- `docs/tech/arquitetura.md` — **no-change**: sem implementação nesta fatia.
+
+<!-- triaged: b41c5b34 -->
