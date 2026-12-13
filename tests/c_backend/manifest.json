@@ -1,5 +1,6 @@
 {
   "cases": {
+    "tests/cases/alias_definite_assignment.lx": "cf70124dbd3765c2bf5d7d7c4598f2e73108b07f4643764e04cc8c3a5d960f6c",
     "tests/cases/any_box.lx": "1b6568cefae9f5bb8a84f3a0cb897632dd14ac070669a24a7e595a064ea0007a",
     "tests/cases/any_casts.lx": "35b2835ce047974f5891873760df68d87b11c6f68ddf0d085377dcfa52bbddfb",
     "tests/cases/any_coalesce_nil.lx": "879f0ab6d00b4e2359dfd5c5ab49c1973ffdad688a67650ff9119f9a1467b2f8",
@@ -65,7 +66,7 @@
     "tests/cases/entry_main_ok.lx": "dd941b9f309ff37749c20fb257703979d82fd69d0dba627496863c3ad461413e",
     "tests/cases/entry_main_order.lx": "44d7be4ef08c2f40941174bc373c9de7cc6264beccd509386937f977eb93cd5c",
     "tests/cases/entry_main_try.lx": "37ac2cd1498dd85a0279d782e2b400e6c747016dfd81ec61b6dd35851f2774d6",
-    "tests/cases/enums.lx": "6f9428fc9585f5984bb654a4be8d387fea398514664eb984679690044959828c",
+    "tests/cases/enums.lx": "c29e2253c9220f7299e119d829a34c20aa7e70b6f5957263c3c9bf5cf10ff148",
     "tests/cases/equality.lx": "01e89e1b129a9556eb937ff5a923f8373608b16354656f7ba30d6d3469f78d7a",
     "tests/cases/errors/any_interface_cast.lx": "83b5cc06ac839cc20b0b793bdb87e67124f6d78bc04f6e1e2e27570e6341f60e",
     "tests/cases/errors/assign_val_global.lx": "0152b34c4fd3b187aecc34c17dd225669f273050de71fd403497f1eb99316973",
@@ -140,6 +141,7 @@
     "tests/cases/inheritance_super_init.lx": "13a30d435fd3ff1610c9a046f7207d71abf880e77a4fb88cf107202924a51399",
     "tests/cases/int_division.lx": "20f19ef1191aa8059b365743cd3ec6a1ebdeafe5e0c8fe29ba8c8f8167063702",
     "tests/cases/interface_decl.lx": "ab4e5f91eafe933ffef9a7cfd1c6394ee3888e27696486d71101d989a2586062",
+    "tests/cases/interface_default_global.lx": "12dad6621057b3ddaeac7250aba6e4b6faa47c7fd65de21e73be98ef9737a814",
     "tests/cases/interface_instance_print.lx": "0a3a80c77b191b9142146f11e2a6db401622e8d7030882c1dd1a3278e315c3fb",
     "tests/cases/interface_union_optional.lx": "54496947ec7442c548b3f975985ee6be5d5ce8fdddee69a479db54d1843ffa10",
     "tests/cases/interfaces.lx": "ce4c5f6f6a6fd5ed1b7c0627bac6ce2c7b96ea66aa7559fa7bfc623a0cb705bf",
