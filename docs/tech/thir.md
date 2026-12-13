@@ -189,10 +189,12 @@ Estas são decisões explícitas, não esquecimentos:
 
 ## Produtor
 
-`loxia_core/semantics/thir_build.py::build_thir` é o **único** leitor das tabelas por
-identidade de nó do checker (`types`, `flow_types`, instanciações genéricas). Ele não infere
-tipo: copia a decisão do checker (I4). Lacuna de entrada vira `ty is None`, nunca um tipo
-inventado.
+`loxia_core/semantics/thir_build.py::build_thir(statements, artifacts, ...)` é o **único**
+leitor de `CheckArtifacts`, o objeto congelado que o checker publica com as tabelas por
+identidade de nó (`types`, `flow_types`, instanciações genéricas, aliases, tipos de função
+e entry). Ele não infere tipo: copia a decisão do checker (I4). Lacuna de entrada vira
+`ty is None`, nunca um tipo inventado. O contrato é um objeto só (CHK-ARQ.1): antes eram
+nove `kwargs` soltos e nada impedia outro consumidor de ler uma tabela do checker.
 
 Nomes que o checker pré-declara sem `Decl` no fonte (builtins, namespaces nativos) viram
 `BUILTIN`; referências para frente de topo (`fn a` que chama `fn b` declarada depois) são

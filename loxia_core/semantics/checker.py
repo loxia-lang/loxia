@@ -124,6 +124,7 @@ from loxia_core.frontend.ty import (
     truthy,
     union,
 )
+from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.semantics.decl_table import (
     ClassInfo,
     DeclTable,
@@ -309,6 +310,20 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     @property
     def global_scope(self) -> dict[str, Ty]:
         return dict(self._scopes[0])
+
+    def artifacts(self) -> CheckArtifacts:
+        """Publica as tabelas do checker como um contrato único (#517)."""
+        return CheckArtifacts(
+            storage_types=self.storage_types,
+            flow_types=self.types,
+            generic_instances=self.generic_fn_instances,
+            generic_classes=tuple(self.concrete_class_types()),
+            generic_class_sites=self.generic_class_sites,
+            type_aliases=self.type_aliases(),
+            function_types=self.function_types,
+            entry=self.entry,
+            globals_scope=self.global_scope,
+        )
 
     @property
     def alias_targets(self) -> dict[str, Ty]:

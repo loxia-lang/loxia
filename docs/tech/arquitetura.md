@@ -107,7 +107,8 @@ Packages by phase (dependency only downward):
 | [`loxia_core/loader/deps.py`](../../loxia_core/loader/deps.py) | dependency resolution: `.lx` tree hash, lock generation, `--frozen` verification, `fetch`, git mirror/checkout cache and `C0002` |
 | [`loxia_core/loader/gitenv.py`](../../loxia_core/loader/gitenv.py) | clean environment for the `git` calls Loxia spawns (product and tests) |
 | [`loxia_core/backend/control_ir/`](../../loxia_core/backend/control_ir) | backend-internal control IR (ADR-0153): blocks, phi, terminators, cleanup depth and the C1-C7 verifier |
-| [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of the checker's per-node tables (`types`, `flow_types`, instantiations); assigns `DeclId`, resolves bindings/captures and preserves spans |
+| [`loxia_core/semantics/check_artifacts.py`](../../loxia_core/semantics/check_artifacts.py) | `CheckArtifacts`: the frozen contract the checker publishes to the THIR producer (`types`, `flow_types`, instantiations, aliases, function types and entry) — CHK-ARQ.1 |
+| [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of `CheckArtifacts`; assigns `DeclId`, resolves bindings/captures and preserves spans |
 | [`loxia_core/thir/model.py`](../../loxia_core/thir/model.py) | THIR nodes, `Decl`/`Ref`/`Storage`, `TModule`; documented in [`thir.md`](thir.md) |
 | [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file); no language ABI |
 | [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py) | lowering coordination: program, statements, expressions, arithmetic and control flow |
