@@ -3304,3 +3304,19 @@ Intervalo: `a942a19..e4d48b7e` (fechamento da P0: #559, #562 e #563).
   regravado pelo `enums.lx` (caso do corpus), não pelo schema.
 
 <!-- triaged: e4d48b7e -->
+
+## 2026-12-13 — A0 (#564) e fechamento da triagem da fatia 0
+
+Intervalo: `e4d48b7e..1a74fbf5` + este PR.
+
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; a contagem do corpus
+  não mudou (460) e o `enums.lx` só ganhou um caso de cobertura interno.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle não mudou; a alteração da
+  fatia 0 em `lower_enums.py` foi só anotação de cobertura.
+- `docs/tech/thir.md` — **no-change**: o contrato não mudou; o manifesto foi regravado
+  por um caso do corpus.
+- `docs/spec/semantica.md`, `docs/adr/0175-atribuicao-definitiva-de-globais.md`,
+  `docs/decisoes.md` — **updated**: o default de interface só lê globais declarados
+  antes da interface; o `E3003` de declaração posterior é fatal (#564).
+
+<!-- triaged: 1a74fbf5 -->

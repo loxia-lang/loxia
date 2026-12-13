@@ -1054,6 +1054,11 @@ print(shape.description())   # shape:12.56636
 - A method is **abstract** (no body) or **default** (with a body). A default is checked
   once, with `this` of the interface type; it can call the other interface methods (which
   dispatch on the class), but it **does not** access fields, `super` or `init`.
+- A default body may read only top-level `val`/`var` declared **before** the interface. A
+  later declaration is `E3003` (exit 65, fatal): the default can run before that
+  declaration, even when every call happens after it. A typed global declared before the
+  interface still follows definite assignment at the creation point (`E3029` when it may
+  be unassigned).
 - Conformance:
   - the class must declare every abstract method (or inherit a default);
   - the signature must be **exact** with the interface one (parameters and return); the backend ABI uses the
