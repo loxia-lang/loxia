@@ -19,8 +19,20 @@ print(
     Shape.Rect(w, h) => w * h
   },
 )
+
+# `match` de variante usado como statement (resultado `Nil`) e com wildcard: o
+# caminho do braço `_` e o retorno `Nil` do lowering (#560).
+fn descrever(c: Cor) -> Nil {
+  match c {
+    Cor.Vermelho => print("vermelho")
+    _ => print("outra")
+  }
+}
+
+descrever(Cor.Verde)
 # expect: Cor.Verde
 # expect: true
 # expect: false
 # expect: 12.56
 # expect: 6.0
+# expect: outra

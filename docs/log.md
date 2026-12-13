@@ -3290,3 +3290,17 @@ Intervalo: `5bea555..HEAD` (código em `1afeb39`, medição no commit de código
 
 <!-- triaged: a942a19 -->
 
+## 2026-12-12 — fechamento da P0: gates do dev
+
+Intervalo: `a942a19..e4d48b7e` (fechamento da P0: #559, #562 e #563).
+
+- `docs/decisoes.md` — **updated**: as linhas do ADR-0174/0175 registram a emenda de
+  2026-12-12 (blocos de topo, defaults de interface e aliases de tipo) e o `E4001` de
+  #411 como defesa, não como destino de um slot com atribuição provada.
+- `docs/tech/control-ir.md` — **no-change**: a IR de controle não mudou; a alteração em
+  `lower_enums.py` é só a anotação de cobertura do caminho `Any` que o checker recusa
+  desde #512.
+- `docs/tech/thir.md` — **no-change**: o contrato não mudou; o manifesto do THIR foi
+  regravado pelo `enums.lx` (caso do corpus), não pelo schema.
+
+<!-- triaged: e4d48b7e -->

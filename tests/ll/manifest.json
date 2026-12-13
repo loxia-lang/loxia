@@ -65,7 +65,7 @@
     "tests/cases/entry_main_ok.lx": "69935d1b387f937f75f694ecb8a825dac44fde94e5b5a730b3dc622cd46268b2",
     "tests/cases/entry_main_order.lx": "94ae132be00a0aba7aae9c11c4b87d68700563acb0f00a59810d23ccfbc0856a",
     "tests/cases/entry_main_try.lx": "c87e6307a19095df1a21a569b80a245132fc349bc2d617c377d534a49440bdce",
-    "tests/cases/enums.lx": "f5504e61ffd04973785e8895ebd720ae1061f100fe3b7a5216dabb3d687c9c5f",
+    "tests/cases/enums.lx": "809435b0a8d98b38e518bb665f7e99ab985880e38ce3dd2e03876c7bd9dfe52b",
     "tests/cases/equality.lx": "cea1d88f2d74b35d0fd7f5f1072896b4da81370e6152eb0521e95c32d2fe2f1d",
     "tests/cases/errors/any_interface_cast.lx": "5c3e0037e1e67ea15a91992630c5b3d71b626f083a575577b4bff6fdddd6e806",
     "tests/cases/errors/assign_val_global.lx": "ff28fda908d5a190614648c53aa33cdd2f664f541edc8d354b743930f4dd1d1c",
