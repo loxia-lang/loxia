@@ -52,6 +52,10 @@ from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.decl_table import DeclTable
 from loxia_core.semantics.layers import REGEX_PRIMITIVES, named_uses, native_only_uses
 from loxia_core.semantics.resolver import Resolver
+from loxia_core.semantics.type_instrumentation import (
+    TypeInstrumentation,
+    instrumentation_enabled,
+)
 
 if TYPE_CHECKING:
     from loxia_core.backend.driver import Emit
@@ -159,6 +163,8 @@ class Loxia:
         self.last_type_spans: list[Span] = []
         self.last_resolver: Resolver | None = None
         self.last_checker: Checker | None = None
+        # CHK-HRD.3 (#518): relatório de debug do tree-walk (só com LOX_TYPE_INSTRUMENT=1).
+        self.type_instrumentation: TypeInstrumentation | None = None
 
     # -- pipeline --------------------------------------------------------
 
@@ -381,6 +387,7 @@ class Loxia:
         mensagem e o exit 70; só o erro que o runtime não pega bloqueia (exit 65).
         """
         self.reporter.defer_lowerable = True
+        instrumentation = TypeInstrumentation() if instrumentation_enabled() else None
         try:
             checker = Checker(
                 self.reporter,
@@ -390,12 +397,22 @@ class Loxia:
                 gradual=True,
                 warn_missing=False,
                 entry_file=self._file,
+                instrumentation=instrumentation,
             )
             checker.check(statements)
         finally:
             self.reporter.defer_lowerable = False
         self.last_checker = checker
         self._publish_checker(checker)
+        self.type_instrumentation = instrumentation
+        if instrumentation is None:
+            self.interpreter.set_type_observer(None)
+        else:
+            instrumentation.bind_runtime(
+                self.interpreter._class_for_type,
+                checker.assignable_fn,
+            )
+            self.interpreter.set_type_observer(instrumentation.observe)
         if not self.reporter.had_fatal_error:
             self.reporter.release_deferred()
 
@@ -443,6 +460,8 @@ class Loxia:
         extra: Sequence[Mapping[str, object]] = (),
     ) -> None:
         self._diagnostic_engine = engine
+        self.type_instrumentation = None
+        self.interpreter.set_type_observer(None)
         statements = self._parse(source)
         if statements is not None:
             self._execute(statements)
@@ -451,6 +470,8 @@ class Loxia:
 
     def run_repl(self, source: str) -> None:
         self._file = "<repl>"
+        self.type_instrumentation = None
+        self.interpreter.set_type_observer(None)
         statements = self._parse(source, repl=True)
         if statements is not None:
             self._execute(statements, repl=True)

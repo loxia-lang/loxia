@@ -72,6 +72,40 @@ in the same PR that needs the exception. When the bug or gap is fixed, remove th
 that same PR; leaving it behind fails the sweep as resolved. Never delete an entry just to
 make the suite green — that is exactly the regression this ratchet exists to catch.
 
+## Type instrumentation ratchet (CHK-HRD.3)
+
+`tests/test_checker_type_instrumentation.py` runs the accepted corpus in the tree-walk with
+`LOX_TYPE_INSTRUMENT=1` (a debug env var, never a CLI flag) and compares the transient probe
+failures with `tests/checker_type_instrumentation_allow.toml`. The checker records the
+expected type at binding (annotated declaration, assignment and conservative destructuring),
+call argument (including variadic/spread), return, field write (`Set`) and index write
+(`IndexSet`); the interpreter observes each evaluated expression with `matches_type` and
+reports `file:line:column: site: expected T, found dynamic` without touching stdout, stderr,
+exit code, the reporter or the program verdict. `Any`, `Never`, `<error>`, `TyVar`/
+uninstantiated generics, `NativeFnTy`, `NativeModuleTy`, `EnumObjectTy` and `LiteralSetTy`
+(erased to its base) are skipped; `FnTy` is only tested when the value carries the runtime
+signature, so native function values do not produce false alarms.
+
+The sweep runs in-process (no CLI subprocess per case, env var saved/restored):
+274 accepted golden cases (all `tests/cases/**/*.lx` without `# requires:`, without an
+error/runtime-error expectation and with exit code 0), 30 `std/*.lx` modules executed
+directly (`std/bytes.lx` is skipped as an entry because its module-mangled names collide with
+the builtins in the snapshot context; it is covered through golden cases importing it) and
+10 `examples/**/*.lx` files. Files rejected by the parser/resolver/checker or skipped for an
+external requirement are not treated as probe failures and do not enter the ratchet.
+
+Each `[[allow]]` entry has exactly the keys `case` (canonical repo-relative corpus path of the
+file containing the probe, including an imported module), `line`, `column`, `site` (one of
+`binding`, `argument`, `return`, `field_write`, `index_write`), `expected` (`display` of the
+static type), `actual` (deterministic dynamic type name), `issue` (positive int) and `reason`
+(non-empty). A duplicated failure key is rejected with `ValueError`. The ratchet is monotonic:
+an observed failure without an entry and an entry that stopped being observed both fail. Add
+an entry only for a real finding, with its issue and reason in the same PR; remove it when the
+bug or gap is fixed. Do not invent issues or placeholders. Run it with
+`uv run pytest tests/test_checker_type_instrumentation.py -q` (the sweep is ~8 s serial; it is
+part of the fast suite). The older soundness ratchet
+(`tests/checker_soundness_allow.toml`, five entries) is separate and unchanged.
+
 ## THIR eval parity harness (ADR-0159)
 
 `tests/thir_eval_parity.py` is the canonical harness (CLI + `run_case`); `tests/test_thir_eval_parity.py`

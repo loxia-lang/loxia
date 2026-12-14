@@ -170,6 +170,10 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
         self._type_aliases: dict[str, Ty] = {}
         self.function_types: dict[Any, FnTy] = {}
         self._fn_assignable: Callable[[FnTy, FnTy], bool] | None = None
+        # CHK-HRD.3 (#518): observador de debug; o caminho normal chama o avaliador
+        # simples sem checar o observador em cada expressão.
+        self.type_observer: Callable[[Expr, object], None] | None = None
+        self._evaluate: Callable[[Expr], object] = self._evaluate_plain
         self.locals: dict[Expr, int] = {}
         self.interfaces: dict[str, LoxInterface] = {}
         self._current_exception: object | None = None
@@ -354,8 +358,19 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
     def resolve(self, expr: Expr, depth: int) -> None:
         self.locals[expr] = depth
 
-    def _evaluate(self, expr: Expr) -> object:
+    def _evaluate_plain(self, expr: Expr) -> object:
         return expr.accept(self)
+
+    def _evaluate_observed(self, expr: Expr) -> object:
+        value = expr.accept(self)
+        observer = self.type_observer
+        if observer is not None:
+            observer(expr, value)
+        return value
+
+    def set_type_observer(self, observer: Callable[[Expr, object], None] | None) -> None:
+        self.type_observer = observer
+        self._evaluate = self._evaluate_observed if observer is not None else self._evaluate_plain
 
     def evaluate(self, expr: Expr) -> object:
         """Ponto de avaliação público (usado por defaults de parâmetro)."""
