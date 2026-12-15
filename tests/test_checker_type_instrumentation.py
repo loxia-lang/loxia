@@ -97,10 +97,10 @@ def _run(key: str, source: str, module_root: Path) -> Outcome:
     lox.use_file(key, module_root=module_root)
     stdout = io.StringIO()
     stderr = io.StringIO()
-    exit_code: object = lox.exit_code()
     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
         try:
             lox.run(source)
+            exit_code: object = lox.exit_code()
         except SystemExit as exit_:
             exit_code = exit_.code
     code = exit_code if isinstance(exit_code, int) else 0
@@ -441,6 +441,19 @@ def test_disabled_instrumentation_keeps_verdict_and_output() -> None:
     assert off.lox.reporter.had_error is False
 
 
+def test_disabled_instrumentation_keeps_a_nonzero_exit_code() -> None:
+    source = 'val bad: Int = "s"\n'
+
+    with instrumentation_env(False):
+        off = _run("off_err.lx", source, ROOT)
+    with instrumentation_env(True):
+        on = _run("off_err.lx", source, ROOT)
+
+    assert off.exit_code == on.exit_code == 65
+    assert off.diagnostics() == on.diagnostics()
+    assert on.lox.type_instrumentation is not None
+
+
 def test_env_context_restores_previous_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ENV_VAR, "0")
     with instrumentation_env(True):
@@ -581,6 +594,63 @@ def test_any_expected_type_is_not_recorded() -> None:
     assert instrumentation is not None
     assert instrumentation.probe_count == 0
     assert instrumentation.failures == ()
+
+
+def test_variadic_and_spread_arguments_are_probed() -> None:
+    variadic = 'fn soma(...xs: Int) -> Int { return 0 }\nval bad: Any = "s"\nsoma(bad)\n'
+    with instrumentation_env(True):
+        outcome = _run("variadic.lx", variadic, ROOT)
+    instrumentation = outcome.lox.type_instrumentation
+    assert instrumentation is not None
+    assert any(
+        failure.site == "argument" and failure.expected == "Int" and failure.actual == "String"
+        for failure in instrumentation.failures
+    ), instrumentation.report()
+
+    spread = 'fn soma(...xs: Int) -> Int { return 0 }\nval bad: Any = ["s"]\nsoma(...bad)\n'
+    with instrumentation_env(True):
+        outcome = _run("spread.lx", spread, ROOT)
+    instrumentation = outcome.lox.type_instrumentation
+    assert instrumentation is not None
+    assert any(
+        failure.site == "argument" and failure.expected == "List[Int]" and failure.actual == "List"
+        for failure in instrumentation.failures
+    ), instrumentation.report()
+
+
+def test_generic_container_literals_register_argument_probes() -> None:
+    list_case = "fn head[T](xs: List[T]) -> T { return xs[0] }\nprint(head([1]))\n"
+    map_case = 'fn key[T](m: Map[String, T]) -> T { return m["k"] }\nprint(key({"k": 1}))\n'
+    for source in (list_case, map_case):
+        with instrumentation_env(True):
+            outcome = _run("generic_arg.lx", source, ROOT)
+        instrumentation = outcome.lox.type_instrumentation
+        assert instrumentation is not None
+        assert instrumentation.probe_count > 0
+        assert instrumentation.failures == (), instrumentation.report()
+
+
+def test_native_and_math_arguments_are_probed() -> None:
+    with instrumentation_env(True):
+        outcome = _run("native.lx", "val bad: Any = 123\nprint(chars(bad))\n", ROOT)
+    instrumentation = outcome.lox.type_instrumentation
+    assert instrumentation is not None
+    assert any(
+        failure.site == "argument" and failure.expected == "String" and failure.actual == "Int"
+        for failure in instrumentation.failures
+    ), instrumentation.report()
+
+    with instrumentation_env(True):
+        outcome = _run("math.lx", 'val bad: Any = "s"\nprint(math.abs(bad))\n', ROOT)
+    instrumentation = outcome.lox.type_instrumentation
+    assert instrumentation is not None
+    assert any(
+        failure.site == "argument"
+        and failure.actual == "String"
+        and "Int" in failure.expected
+        and "Float" in failure.expected
+        for failure in instrumentation.failures
+    ), instrumentation.report()
 
 
 # --- (d) schema e monotonicidade do ratchet ---

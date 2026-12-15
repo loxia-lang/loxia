@@ -4498,6 +4498,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             expected_param = (
                 self._expected_element(expected_ty) if expected_ty is not None else None
             )
+            if expected_ty is not None and not (expr.spread and index == len(expr.arguments) - 1):
+                # Instrumentação (#518): o argumento normal é checado contra o
+                # parâmetro em `_check_call`/`_call_native`, mas o valor só existe
+                # no runtime. Registra aqui para cobrir também nativas e literais.
+                self._record_probe(
+                    argument,
+                    expected_ty,
+                    SITE_ARGUMENT,
+                    self._expr_token(argument) or expr.paren,
+                )
 
             if isinstance(argument, (Lambda, Match)) and expected_ty is not None:
                 arguments.append(self._check(argument, expected_ty, expr.paren))
@@ -4769,6 +4779,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         expressions: list[Expr],
     ) -> Ty:
         for index, argument in enumerate(arguments):
+            if index < len(expressions):
+                self._record_probe(
+                    expressions[index],
+                    union(INT, FLOAT),
+                    SITE_ARGUMENT,
+                    self._expr_token(expressions[index]) or token,
+                )
             if argument is ANY:
                 continue
             if argument is INT or argument is FLOAT:
@@ -5234,6 +5251,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # O argumento contextual também não passa por `_infer`: publica aqui para
             # o THIR não receber o literal sem tipo (issue #516).
             self._publish(expr, result)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return result
 
         if isinstance(expr, MapLiteral) and isinstance(resolved, MapTy):
@@ -5256,6 +5280,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._substitute(resolved.value, bindings),
             )
             self._publish(expr, result)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return result
 
         if isinstance(expr, Lambda) and isinstance(resolved, FnTy):

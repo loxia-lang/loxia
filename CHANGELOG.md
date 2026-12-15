@@ -18,9 +18,10 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   ([#518](https://github.com/loxia-lang/loxia/issues/518), CHK-HRD.3): o checker registra o
   tipo esperado em binding, argumento de chamada, retorno, escrita de campo e escrita de
   índice; o tree-walk compara o valor dinâmico via `matches_type` e acumula um relatório
-  determinístico (`arquivo:linha:coluna: ponto: esperado ..., encontrado ...`) sem diagnóstico
-  público, sem mudar stdout/stderr/exit code nem o veredito. Com a env var desligada (default)
-  nada muda. A varredura in-process cobre 274 golden aceitos, 30 módulos `std/` e 10 exemplos,
+  determinístico (`file:line:column: site: expected X, found Y`) sem diagnóstico público, sem
+  mudar stdout/stderr/exit code nem o veredito; só o `run` gradual do tree-walk (`--engine=tree`)
+  observa (strict `--check` e REPL não executam). Com a env var desligada (default) nada muda.
+  A varredura in-process cobre 274 golden aceitos, 30 módulos `std/` e 10 exemplos,
   e é policiada pelo ratchet monotônico
   [`tests/checker_type_instrumentation_allow.toml`](tests/checker_type_instrumentation_allow.toml);
   o achado real de alias/cast `Any -> List[T]` está registrado com a issue

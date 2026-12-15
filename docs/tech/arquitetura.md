@@ -36,7 +36,9 @@ error blocks, missing annotations are silent). Types are erased before execution
 
 Debug type instrumentation (`LOX_TYPE_INSTRUMENT=1`, CHK-HRD.3) is transient and off by
 default: the checker records the expected type at a few `_check`/`assignable` points and the
-tree-walk observes dynamic values without changing diagnostics, output or exit codes.
+tree-walk observes dynamic values without changing diagnostics, output or exit codes. It is
+attached only to the tree-walk's gradual `run` check (`--engine=tree`); strict `--check` and
+the REPL never execute the program and therefore do not observe probes.
 
 On the backend path (`loxia run` by default and `--emit`,
 [ADR-0031](../adr/0031-backend-nativo.md), [ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md))

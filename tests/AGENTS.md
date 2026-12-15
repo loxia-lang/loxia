@@ -76,7 +76,10 @@ make the suite green — that is exactly the regression this ratchet exists to c
 
 `tests/test_checker_type_instrumentation.py` runs the accepted corpus in the tree-walk with
 `LOX_TYPE_INSTRUMENT=1` (a debug env var, never a CLI flag) and compares the transient probe
-failures with `tests/checker_type_instrumentation_allow.toml`. The checker records the
+failures with `tests/checker_type_instrumentation_allow.toml`. The instrumentation is only
+attached to the tree-walk's gradual `run` check (`--engine=tree`; in-process `Loxia.run`);
+strict `--check` and the REPL never execute the program, so they do not observe probes (the
+env var remains inert there). The checker records the
 expected type at binding (annotated declaration, assignment and conservative destructuring),
 call argument (including variadic/spread), return, field write (`Set`) and index write
 (`IndexSet`); the interpreter observes each evaluated expression with `matches_type` and
