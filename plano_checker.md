@@ -18,7 +18,14 @@ issues, o contexto de decisão de cada uma e a ordem de bloqueio. O planejamento
 **Entregue em 2026-12-12.** P0 fechada: #509, #515, #511, #510, #513, #514, #516,
 #512 (locais + globais) e #411 — PRs #545–#556; medição F4 em `P0.2`. O detalhe histórico
 está nos ADRs 0174/0175, no `CHANGELOG.md` e no `docs/log.md`; o plano abaixo cobre só o que
-resta (P1, ARQ, HRD restante, DOC, P2).
+resta (ARQ, HRD restante, DOC, P2).
+
+**Fechamento da onda em 2026-12-15.** CHK-P1 decidida por inteiro: P1.1 (#519, ADR-0180),
+P1.2 (#520, ADR-0177) e P1.5 (#524, ADR-0176) entregues; P1.3 (#521, ADR-0178) com a
+implementação pós-freeze na #572; P1.4 (#523, ADR-0181) medida e recusada. O achado #579
+(cast de `Any` para container mutável, ADR-0179) foi corrigido; a #583 fica aberta para
+alias por campo/objeto e narrowing `is`. Restam HRD.7, as ondas 4–6 e os follow-ups
+pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
 
@@ -94,14 +101,14 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; P1.1 entregue e P1.4 decidida/recusada em 2026-12-15; restam HRD.7 e as ondas 4–6.
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; restam HRD.7 e as ondas 4–6 (P1.3/#572 e P1.5/#567 são pós-freeze).
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | HRD.7 (HRD.3 e HRD.8 entregues) |
-| **4** | Arquitetura | ARQ.1, ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 |
-| **5** | Precisão (P1) | P1.2, P1.4 (decidida/recusada), P1.5 → P1.3 (P1.1 entregue) |
-| **6** | Longo prazo | ARQ.6, P1.3, CHK-P2 |
+| **4** | Arquitetura | ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 (ARQ.1 entregue) |
+| **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
+| **6** | Longo prazo | ARQ.6, P1.3 (#572 pós-freeze), CHK-P2 |
 
 Uma onda só começa quando as issues das ondas anteriores que a bloqueiam estiverem
 fechadas. Dentro da onda, as issues são paralelizáveis salvo aresta explícita.
@@ -126,78 +133,15 @@ dor medida — o custo é sempre falso positivo ou superfície nova.
 **Fecha quando:** todas as subs decididas e fechadas (implementadas ou explicitamente
 recusadas com justificativa).
 
-**Entregue em 2026-12-13 (subonda A).** P1.5 (#524, ADR-0176 + #567) e P1.2 (#520,
-ADR-0177) fechadas; P1.3 (#521) fechou no desenho com o ADR-0178 (proposto) e a
-implementação pós-freeze na #572. **Entregue em 2026-12-15 (P1.1):** #519 (ADR-0180) —
-resumo conservador de `escreve_heap` por função/método/lambda no passe do corpo,
-publicado em `CheckArtifacts.write_effects` e consultado em `_call_may_run_user_code`.
-**Decidida em 2026-12-15 (P1.4):** #523 medida e explicitamente recusada (ADR-0181,
-docs-only), mantendo a limitação declarada do ADR-0141; HRD.3/HRD.8 entregues e usados
-na medição.
-
-### CHK-P1.1 — Resumos de efeito de escrita
-
-- **Entregue em 2026-12-15** ([#519](https://github.com/loxia-lang/loxia/issues/519)):
-  resumo conservador de `escreve_heap` (reticulado de dois pontos no passe do corpo,
-  dependência para frente/desconhecida ⇒ `true`) publicado em
-  `CheckArtifacts.write_effects` e consultado em `_call_may_run_user_code`; o resumo de
-  containers do ADR-0179 fica para as views de cast; ADR-0180; falso positivo do ADR-0142
-  limpo, `--check` ≤ 1,35×.
-- **Mãe:** CHK-P1 · **Tamanho:** M · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-ARQ.1, CHK-HRD.3 · **Bloqueia:** —
-- **Contexto de decisão.** Qualquer chamada de usuário derruba **todo** refino de campo/índice
-  (exemplo do [ADR-0142](docs/adr/0142-check-por-fases.md)), porque não há alias nem efeito. A
-  pureza nativa já é uma aproximação sintática usada para preservar refino
-  ([ADR-0141](docs/adr/0141-soundness-de-fluxo-do-checker.md) e spec). O passo principiado é um
-  resumo conservador de efeito de escrita por função — reticulado de dois pontos, inferido no
-  mesmo passe do corpo — publicado no contrato e consultado na invalidação. Sem sintaxe, sem
-  ABI, sem mudança no tipo das funções.
-- **Escopo (alto nível).** `escreve_heap` conservador (escrita em campo/índice, chamada a
-  escritor, externo desconhecido ⇒ `true`); publicação em `CheckArtifacts`; uso em
-  `_call_may_run_user_code`; nada de efeito na superfície.
-- **Aceite.** O falso positivo do ADR-0142 fica limpo; o resumo nunca é otimista (teste
-  negativo: escrever via alias/`Any` continua invalidando); snapshot só com os casos
-  intencionais; orçamento de performance do `--check` respeitado.
-
-### CHK-P1.2 — Tipos literais (sem sintaxe)
-
-**Entregue em 2026-12-13** ([#520](https://github.com/loxia-lang/loxia/issues/520)): domínios
-literais internos (`Bool`, literal, `val`, `x == lit`) com `erase_literals` antes do THIR;
-detalhe no [ADR-0177](docs/adr/0177-dominios-literais-internos.md).
-
-### CHK-P1.3 — Variância declarada / coleções read-only
-
-**Entregue em 2026-12-13** ([#521](https://github.com/loxia-lang/loxia/issues/521)): o
-[ADR-0178](docs/adr/0178-variance-readonly.md) (aceito) escolhe views `readonly` em vez de
-`+T`/`-T`; a implementação pós-freeze está na #572 e o gate de sintaxe
-([ADR-0066](docs/adr/0066-orcamento-e-gate-sintatico.md)) foi cumprido na aprovação.
-
-### CHK-P1.4 — Ponto fixo de laço
-
-- **Decidida e recusada em 2026-12-15** ([#523](https://github.com/loxia-lang/loxia/issues/523),
-  [ADR-0181](docs/adr/0181-ponto-fixo-de-laco.md), docs-only): 348 arquivos válidos com
-  0 erros `E3007`/`E3002` ou refino perdido atribuível a laço; instrumentação #518 com
-  0 falhas e `allow = []`; 6 sondas construídas recusadas (não são corpus). O lower bound
-  de uma dupla passada no `synthetic_1500` (300 `while` + 300 `for-in`) foi ~26,6 ms
-  (~1% do check in-process), mas sem ganho real e com risco de ordem de diagnósticos
-  (I3)/manutenção no freeze; a limitação do ADR-0141 permanece. Nenhuma mudança de
-  código/teste/snapshot/corpus.
-- **Mãe:** CHK-P1 · **Tamanho:** M · **Freeze:** emenda ·
-  **Bloqueado por:** CHK-HRD.3, CHK-HRD.8 · **Bloqueia:** —
-- **Contexto de decisão.** Não há CFG nem ponto fixo; o desenho compensa com dominância e kill
-  conservador ([`flow.py:190`](loxia_core/semantics/flow.py#L190)), o que é sadio e barato, mas
-  perde refinos carregados pelo laço. Antes de trocar o desenho, é preciso **medir** quantos
-  falsos positivos reais existem (HRD.3) e qual o custo (HRD.8).
-- **Escopo (alto nível).** Avaliar CFG-lite ou dupla passada no corpo com junção monótona;
-  entrar só se a medida mostrar ganho e o orçamento de performance/falsos positivos fechar.
-- **Aceite.** Relatório de medida anexado; decisão registrada (implementar ou recusar); se
-  implementar, nenhum falso positivo novo no corpus e `--check` ≤ +20%.
-
-### CHK-P1.5 — Interseção de interfaces (refino)
-
-**Entregue em 2026-12-13** ([#524](https://github.com/loxia-lang/loxia/issues/524)): meet
-parcial documentado no [ADR-0176](docs/adr/0176-interseccao-de-interfaces.md) (a interseção
-interna exige despacho por método no THIR v2 e ficou pós-freeze na #567).
+**Entregue em 2026-12-13/15 (CHK-P1 decidida por inteiro):** P1.2
+([#520](https://github.com/loxia-lang/loxia/issues/520), ADR-0177), P1.3
+([#521](https://github.com/loxia-lang/loxia/issues/521), ADR-0178 → #572 pós-freeze), P1.5
+([#524](https://github.com/loxia-lang/loxia/issues/524), ADR-0176 → #567 pós-freeze), P1.1
+([#519](https://github.com/loxia-lang/loxia/issues/519), ADR-0180) e P1.4
+([#523](https://github.com/loxia-lang/loxia/issues/523), medida e recusada, ADR-0181),
+além do achado [#579](https://github.com/loxia-lang/loxia/issues/579) (ADR-0179).
+[#583](https://github.com/loxia-lang/loxia/issues/583) permanece aberta para alias por
+campo/objeto e narrowing `is`.
 
 ---
 
@@ -216,13 +160,6 @@ puras e dados explícitos portam; callbacks e estado mutável, não.
 **Fecha quando:** todas as subs fechadas, snapshot idêntico ao da onda 0 (prova de refactor
 sem mudança) e `docs/tech/arquitetura.md` atualizado.
 
-### CHK-ARQ.1 — `CheckArtifacts`: um contrato, não nove kwargs
-
-**Entregue em 2026-12-13** ([#517](https://github.com/loxia-lang/loxia/issues/517)):
-`CheckArtifacts` congelado e `build_thir(statements, artifacts, *, source_path)` como único
-leitor; THIR/LL/oráculo idênticos. Detalhe em
-[`docs/tech/arquitetura.md`](docs/tech/arquitetura.md) e no `tests/test_thir_boundary.py`.
-
 ### CHK-ARQ.2 — `CheckMode` em vez de três booleanos
 
 - **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
@@ -238,7 +175,7 @@ leitor; THIR/LL/oráculo idênticos. Detalhe em
 ### CHK-ARQ.3 — Kernel puro + sink de diagnóstico
 
 - **Mãe:** CHK-ARQ · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.1, CHK-ARQ.2, CHK-HRD.1, CHK-HRD.6 · **Bloqueia:** CHK-ARQ.4,
+  **Bloqueado por:** CHK-ARQ.2, CHK-HRD.1, CHK-HRD.6 · **Bloqueia:** CHK-ARQ.4,
   CHK-HRD.11
 - **Contexto de decisão.** Decidir e reportar estão entrelaçados: `TypeOps` recebe
   `error=self._error` e o `Checker` chama `_error` 224 vezes. Um kernel que **retorna**
@@ -317,21 +254,17 @@ bench de check).
 
 **Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3 (#518), HRD.8 (#522).
 
-**Entregue em 2026-12-14:** [CHK-HRD.3 (#518)](https://github.com/loxia-lang/loxia/issues/518)
-— instrumentação transiente atrás de `LOX_TYPE_INSTRUMENT=1` (probes de
-binding/argumento/retorno/campo/índice), varredura golden+std+examples e ratchet
-`tests/checker_type_instrumentation_allow.toml`; achado real de alias/cast em
-[#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
-[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) (view provisória + `E3025`, sem runtime
-novo) e a entrada correspondente saiu do ratchet de instrumentação; e
-[CHK-HRD.8 (#522)](https://github.com/loxia-lang/loxia/issues/522) — benchmark local de
-`--check` (`bench/check.py`, caso sintético de 1.500 funções, baseline versionado e ratchet
-de 1,35×; sem CI).
+**Entregue em 2026-12-14:** CHK-HRD.3
+([#518](https://github.com/loxia-lang/loxia/issues/518), instrumentação transiente;
+achado [#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
+[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e removido do ratchet) e CHK-HRD.8
+([#522](https://github.com/loxia-lang/loxia/issues/522), benchmark local de `--check`;
+PRs #580/#582).
 
 ### CHK-HRD.4 — Verificador THIR
 
 - **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.1, CHK-HRD.6 · **Bloqueia:** —
+  **Bloqueado por:** CHK-HRD.6 · **Bloqueia:** —
 - **Contexto de decisão.** A fronteira checker→backend é a que sustenta o I4: o backend não
   pode reinventar tipo. Hoje ele confia; um verificador (totality das tabelas, substituições
   fechadas, nenhum `TyVar`/`ERROR` em tipo de armazenamento, instâncias ground) transforma a
@@ -510,12 +443,12 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0, P1.1 e HRD.1/2/3/6/8 entregues; P1.4 decidida/recusada (ADR-0181/ #523, sem aresta
-pendente); as arestas que os citavam estão satisfeitas.
+P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1 e HRD.1/2/3/6/8 entregues; as
+arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
-| HRD.4 | ARQ.1, HRD.6 | — |
+| HRD.4 | HRD.6 | — |
 | HRD.5 | — | — |
 | HRD.7 | HRD.3 | — |
 | HRD.9 | HRD.1 | — |
@@ -523,17 +456,12 @@ pendente); as arestas que os citavam estão satisfeitas.
 | HRD.11 | ARQ.3 | — |
 | HRD.12 | P0.1 | — |
 | HRD.13 | HRD.1 | — |
-| ARQ.1 | HRD.1 | HRD.4, P1.2 |
 | ARQ.2 | HRD.1 | ARQ.3 |
-| ARQ.3 | ARQ.1, ARQ.2, HRD.1, HRD.6 | ARQ.4, HRD.11 |
+| ARQ.3 | ARQ.2, HRD.1, HRD.6 | ARQ.4, HRD.11 |
 | ARQ.4 | ARQ.3 | DOC.2, DOC.4, ARQ.6 |
 | ARQ.5 | HRD.1 | ARQ.7 |
 | ARQ.6 | ARQ.4 | — |
 | ARQ.7 | ARQ.5 | — |
-| P1.2 | P0.1, ARQ.1 | P1.3 |
-| P1.3 | P1.2 | — |
-| P1.4 | HRD.3, HRD.8 | — |
-| P1.5 | P0.1 | — |
 | DOC.1 | — | DOC.2 |
 | DOC.2 | ARQ.4, DOC.1 | — |
 | DOC.3 | — | — |
@@ -556,27 +484,28 @@ issue ou como critério:
 - **Drift da spec sobre promoção** e citação errada do ADR-0058 no comentário de
   `type_ops.py`: **DOC.3**.
 - **`Never` é "interno" no ADR-0039 mas está na gramática**: **P0.3**.
+- **Cast de `Any` para container mutável (#579, ADR-0179)**: achado real do #518; view
+  provisória/`CastViewTy`, invalidação e `E3025`, sem runtime novo. A #583 segue aberta
+  para alias por campo/objeto e narrowing `is` (pós-freeze).
 
 ---
 
 ## 13. Definition of done do plano
 
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
-- [x] CHK-HRD.1/2/3 no CI (snapshot, ratchet, instrumentação).
-- [x] CHK-HRD.8 (benchmark local de `--check` com baseline e ratchet de 1,35×; não roda no CI).
-- [x] CHK-P1.1 entregue (#519, resumo conservador de escrita no contrato e na invalidação; ADR-0180).
-- [x] CHK-P1.4 medida e decidida (#523, recusada com relatório no ADR-0181; limitação do ADR-0141 mantida; docs-only).
+- [x] CHK-HRD.1/2/3/8 (snapshot, ratchet, instrumentação e benchmark local de `--check`).
+- [x] CHK-P1.1–P1.5 decididas (P1.1/P1.2/P1.5 entregues; P1.3 com #572 pós-freeze; P1.4 medida e recusada com ADR-0181).
 - [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
-- [ ] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
+- [x] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
 
 ---
 
 ## 14. Issues abertas
 
 Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
-Entregues em 2026-12-14 (removidas da tabela): CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
+Entregues em 2026-12-13/14 (removidas da tabela): CHK-P1.2 (#520), CHK-P1.3 (#521), CHK-P1.5 (#524), CHK-ARQ.1 (#517), CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
 Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519).
 Decidida e recusada em 2026-12-15 (removida da tabela): CHK-P1.4 (#523, ADR-0181, docs-only).
 
@@ -585,10 +514,6 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 
 | ID | Issue |
 | --- | --- |
-| CHK-P1.2 | [#520](https://github.com/loxia-lang/loxia/issues/520) |
-| CHK-P1.3 | [#521](https://github.com/loxia-lang/loxia/issues/521) |
-| CHK-P1.5 | [#524](https://github.com/loxia-lang/loxia/issues/524) |
-| CHK-ARQ.1 | [#517](https://github.com/loxia-lang/loxia/issues/517) |
 | CHK-ARQ.2 | [#525](https://github.com/loxia-lang/loxia/issues/525) |
 | CHK-ARQ.3 | [#526](https://github.com/loxia-lang/loxia/issues/526) |
 | CHK-ARQ.4 | [#527](https://github.com/loxia-lang/loxia/issues/527) |
@@ -608,5 +533,12 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 | CHK-DOC.3 | [#541](https://github.com/loxia-lang/loxia/issues/541) |
 | CHK-DOC.4 | [#542](https://github.com/loxia-lang/loxia/issues/542) |
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
+
+Fora do plano (achados/follow-ups): [#579](https://github.com/loxia-lang/loxia/issues/579)
+corrigido no [ADR-0179](docs/adr/0179-view-de-cast-de-any.md);
+[#583](https://github.com/loxia-lang/loxia/issues/583) aberta (alias por campo/objeto e
+narrowing `is`); [#567](https://github.com/loxia-lang/loxia/issues/567) e
+[#572](https://github.com/loxia-lang/loxia/issues/572) são as implementações pós-freeze de
+P1.5 e P1.3.
 
 Os corpos das issues trazem contexto de decisão, escopo, aceite e as arestas de bloqueio com os números reais; as mães têm o checklist das subs.
