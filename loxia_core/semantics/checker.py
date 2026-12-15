@@ -1432,6 +1432,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return any(self._return_provenance_may_alias(child) for child in prov.children)
         return False
 
+    def _return_provenance_params(self, prov: _ReturnProvenance) -> set[int]:
+        params = set(prov.params)
+        if prov.element is not None:
+            params.update(self._return_provenance_params(prov.element))
+        if prov.children is not None:
+            for child in prov.children:
+                params.update(self._return_provenance_params(child))
+        return params
+
     def _call_reaches_all_views(self, expr: Call) -> bool:
         """A chamada pode alcançar qualquer view viva (alias/closure/valor)?"""
         callee = expr.callee
@@ -1937,6 +1946,32 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ty.key is not ANY or ty.value is not ANY
         return False
 
+    @classmethod
+    def _is_view_storage(cls, ty: Ty) -> bool:
+        """O slot promete um container concreto, inclusive wrapper opcional/união?"""
+        if cls._is_tracked_container(ty):
+            return True
+        if isinstance(ty, UnionTy):
+            return any(cls._is_view_storage(member) for member in ty.members)
+        return False
+
+    @classmethod
+    def _view_kinds(cls, ty: Ty) -> set[str]:
+        kinds: set[str] = set()
+        if isinstance(ty, ListTy) and cls._is_tracked_container(ty):
+            kinds.add("list")
+        elif isinstance(ty, MapTy) and cls._is_tracked_container(ty):
+            kinds.add("map")
+        elif isinstance(ty, UnionTy):
+            for member in ty.members:
+                kinds.update(cls._view_kinds(member))
+        return kinds
+
+    @classmethod
+    def _is_view_binding_type(cls, ty: Ty) -> bool:
+        """O binding pode guardar a view (container mutável direto ou opcional/união)."""
+        return cls._is_mutable_container(ty) or cls._is_view_storage(ty)
+
     def _is_view_expr(self, expr: Expr) -> bool:
         """A expressão carrega a confiança provisória de um cast de `Any`?"""
         while isinstance(expr, Grouping):
@@ -2006,7 +2041,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return items
         if isinstance(expr, Call):
             prov = self._call_return_provenance(expr)
-            return self._call_param_alias_keys(expr, prov)
+            keys = self._call_param_alias_keys(expr, prov)
+            for index in self._return_provenance_params(prov):
+                if index < len(expr.arguments):
+                    keys.update(self._expr_alias_keys(expr.arguments[index]))
+            return keys
         if isinstance(expr, Index):
             obj_ty = self.types.get(expr.object)
             if isinstance(obj_ty, TupleTy):
@@ -2052,6 +2091,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         aliases: set[RefinementKey] = set()
         for child in selected:
             aliases.update(child.aliases)
+        if aliases & self._view_aliases:
+            view = True
         if view:
             self._cast_view_nodes.add(expr)
             self._cast_view_aliases[expr] = aliases
@@ -2186,11 +2227,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._alias_carrier_keys.add(key)
 
     def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
-        if self._is_mutable_container(ty):
+        if self._is_view_binding_type(ty):
             self._narrowings[key] = CastViewTy(ty)
 
     def _view_affected(self, base: Ty, keep_ty: Ty | None) -> bool:
         """Uma escrita no tipo `keep_ty` pode invalidar uma view de `base`?"""
+        if isinstance(base, UnionTy):
+            return any(self._view_affected(member, keep_ty) for member in base.members)
         if not self._is_tracked_container(base):
             return False
         if keep_ty is None or keep_ty == base:
@@ -2246,18 +2289,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 if not isinstance(value, CastViewTy) or value.stale:
                     continue
                 if key[0] == 0 or self._is_captured_key(key):
-                    if isinstance(value.base, ListTy):
-                        kinds.add("list")
-                    elif isinstance(value.base, MapTy):
-                        kinds.add("map")
+                    kinds.update(self._view_kinds(value.base))
         self._record_invalidation(Invalidation("views"))
         for key, value in list(self._narrowings.items()):
             if not isinstance(value, CastViewTy) or value.stale:
                 continue
-            if not self._is_tracked_container(value.base):
+            view_kinds = self._view_kinds(value.base)
+            if not view_kinds:
                 continue
-            kind = "list" if isinstance(value.base, ListTy) else "map"
-            reachable = kind in kinds or key[0] == 0 or self._is_captured_key(key)
+            reachable = bool(view_kinds & kinds) or key[0] == 0 or self._is_captured_key(key)
             if reachable:
                 self._narrowings[key] = CastViewTy(value.base, stale=True)
 
@@ -2295,8 +2335,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._stale_call_views(expr, all_views=self._call_reaches_all_views(expr))
 
     def _apply_refinements(self, refinements: dict[RefinementKey, Ty]) -> None:
-        self._narrowings.update(refinements)
-        for key in refinements:
+        for key, refined in refinements.items():
+            previous = self._narrowings.get(key)
+            if isinstance(previous, CastViewTy) and self._is_view_binding_type(refined):
+                self._narrowings[key] = CastViewTy(refined, stale=previous.stale)
+            else:
+                self._narrowings[key] = refined
             self._dropped.pop(key, None)
 
     def _error(
@@ -5514,7 +5558,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._define(stmt.name, annotated)
             if stmt.initializer is not None:
                 key = (len(self._scopes) - 1, stmt.name.lexeme, ())
-                is_view = self._is_mutable_container(annotated) and self._is_view_expr(
+                is_view = self._is_view_binding_type(annotated) and self._is_view_expr(
                     stmt.initializer
                 )
                 if is_view:
@@ -5553,7 +5597,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         self._define(stmt.name, inferred)
         key = (len(self._scopes) - 1, stmt.name.lexeme, ())
-        is_view = self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer)
+        is_view = self._is_view_binding_type(inferred) and self._is_view_expr(stmt.initializer)
         if is_view:
             self._mark_view_binding(key, inferred)
         self._record_alias_set(key, stmt.initializer, is_view=is_view)
@@ -5637,9 +5681,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned is not ERROR:
                 key = (index, expr.name.lexeme, ())
-                is_view = self._is_mutable_container(assigned) and self._is_view_expr(expr.value)
+                is_view = self._is_view_binding_type(assigned) and self._is_view_expr(expr.value)
+                view_ty = expected if self._is_view_binding_type(expected) else assigned
                 if is_view:
-                    self._narrowings[key] = CastViewTy(assigned)
+                    self._narrowings[key] = CastViewTy(view_ty)
                     self._view_aliases.update(self._expr_alias_keys(expr.value))
                 else:
                     self._narrowings[key] = assigned
@@ -7642,7 +7687,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     help=self._any_cast_help(obj.key, index),
                 )
             if self._is_mutable_container(obj.value) and (
-                self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
+                self._is_view_expr(expr.object)
+                or expr.object in self._element_view_nodes
+                or bool(self._expr_alias_keys(expr.object) & self._view_aliases)
             ):
                 self._cast_view_nodes.add(expr)
             return obj.value
@@ -7655,7 +7702,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         self._check_index_type(index, expr, expr.index)
         if self._is_mutable_container(obj.element) and (
-            self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
+            self._is_view_expr(expr.object)
+            or expr.object in self._element_view_nodes
+            or bool(self._expr_alias_keys(expr.object) & self._view_aliases)
         ):
             self._cast_view_nodes.add(expr)
         return obj.element

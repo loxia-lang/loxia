@@ -4189,6 +4189,15 @@ CAST_STALE_READS = [
     'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
     "  val strings = boxed as List[String]\n  val m = maybe(boxed)\n"
     '  xs.push(1)\n  if m != nil { print(join(m, ",")) }\n}\nf()\n',
+    "fn maybe(b: Any) -> List[String]? { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val m = maybe(boxed)\n  xs.push(1)\n"
+    '  if m != nil { print(join(m, ",")) }\n}\nf()\n',
+    "fn wrap(xs: List[String]) -> List[List[String]] { return [xs] }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val strings = boxed as List[String]\n  val outer = wrap(strings)\n"
+    "  val inner = outer[0]\n  broad.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
     "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
     'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val strings = boxed as List[String]\n'
     "  val outer = wrap(boxed)\n  val inner = outer[0]\n"
@@ -4244,6 +4253,28 @@ def test_wrap_container_with_view_element_can_mutate_outer() -> None:
         "  val strings = boxed as List[String]\n"
         "  val outer = wrap(boxed)\n"
         "  outer.push([1])\n"
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_optional_cast_can_be_reapplied_after_invalidation() -> None:
+    """Um novo `as` em binding opcional revalida a view (não herda staleness antigo)."""
+    lox = check(
+        "fn f() -> Nil {\n"
+        '  val xs: List[Any] = ["a"]\n'
+        "  val boxed: Any = xs\n"
+        "  val strings = boxed as List[String]\n"
+        "  print(strings[0])\n"
+        '  xs.push("b")\n'
+        "  val again = boxed as List[String]\n"
+        "  print(again[1])\n"
+        "  var again2: List[String]? = boxed as List[String]\n"
+        "  if again2 != nil { print(again2[0]) }\n"
         "}\n"
         "f()\n"
     )

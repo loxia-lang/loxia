@@ -708,7 +708,8 @@ val d = anyValue as Dog   # runtime check
   closure, dispatch virtual, nome de função sombreado, retorno de função/callback que
   carrega view/alias e agregados — tupla, união/opcional, `List`/`Map` aninhados e
   literais de container/tupla — contendo o alias) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
-  e exige um novo `as` (que revalida os elementos em runtime). Uma escrita tipada no mesmo
+  e exige um novo `as` (que revalida os elementos em runtime; um novo `as` em binding
+  opcional/união também revalida a view mais recente). Uma escrita tipada no mesmo
   tipo estático do receptor preserva as views desse tipo; listas e mapas não se invalidam
   mutuamente. Views `List[Any]`/`Map[Any, Any]` não perdem a leitura (o elemento é `Any`),
   mas também não podem mutar. Alias por campo/objeto e mutação por narrowing `is` ficam
