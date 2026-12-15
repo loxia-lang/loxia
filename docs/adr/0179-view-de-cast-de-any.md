@@ -164,7 +164,11 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   [#386](https://github.com/loxia-lang/loxia/issues/386) seguem como o fechamento
   completo da invariância de containers.
 - Alias por tupla, união/opcional, `List`/`Map` aninhados e literais de container/tupla
-  em argumento e retorno (`return [xs]`) é coberto pelo rastreamento desta fatia.
+  em argumento e retorno direto (`return [xs]`) é coberto pelo rastreamento desta fatia.
+  View escondida em agregado **fresco** devolvido como união/opcional
+  (`fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }` ou
+  `List[List[String]]?`) ainda é limitação declarada na
+  [#583](https://github.com/loxia-lang/loxia/issues/583).
 - O `--check` paga um passe sintático extra para o resumo de efeitos (pequeno, mas não
   zero).
 
@@ -195,8 +199,9 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   escrevendo; interface), alias não-view passado a função, callback/closure, closure
   direta, sombreamento de função/builtin (também no resumo de efeitos), retorno de
   função/callback/global view, `Match`, destructuring e índice de tupla, com leitura
-  posterior `E3025`; argumentos/retornos agregados (tupla, opcional, `List`/`Map`
-  aninhados e `return [xs]`) também. O recast positivo é aceito e um recast com lista errada falha
+  posterior `E3025`; argumentos agregados e retornos diretos (tupla, opcional local,
+  `List`/`Map` aninhados e `return [xs]`) também; retorno de agregado fresco em
+  união/opcional fica na #583. O recast positivo é aceito e um recast com lista errada falha
   `R1011` no `as` em runtime.
 - `tests/cases/errors/any_cast_alias_mutation.lx`: o mínimo da #579 é erro de compilação
   (exit 65) e está em `COMPILE_ERRORS`; `tests/cases/kernel_strings_errors.lx` mantém os

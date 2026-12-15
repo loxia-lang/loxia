@@ -77,8 +77,9 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   por campo/objeto e narrowing `is` estão na
   [#583](https://github.com/loxia-lang/loxia/issues/583).
   O rastreamento cobre também agregados: tupla, união/opcional, `List`/`Map` aninhados e
-  literais de container/tupla em argumentos e retornos (inclusive `return [xs]`) propagam
-  o alias e invalidam a view no chamador.
+  literais de container/tupla em argumentos e retornos diretos (inclusive `return [xs]`)
+  propagam o alias e invalidam a view no chamador; retorno de agregado fresco em
+  união/opcional fica na #583.
 
 - **Default de interface que lê um global declarado depois é recusado de forma fatal**
   ([#564](https://github.com/loxia-lang/loxia/issues/564)): o `E3003` era rebaixável, então

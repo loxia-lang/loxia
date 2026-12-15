@@ -3573,7 +3573,8 @@ snapshots.
   `E3025`, e mutar o container externo novo de `wrap(boxed)` continua aceito.
 - `docs/adr/0179-view-de-cast-de-any.md`, `docs/spec/semantica.md`,
   `docs/tech/arquitetura.md` — **updated**: agregações/literais/retorno entram no alcance
-  documentado; a limitação #583 continua restrita a campo/objeto e narrowing `is`.
+  documentado; retorno de agregado fresco em união/opcional e as limitações de
+  campo/objeto/narrowing `is` ficam na #583.
 - `CHANGELOG.md` — **updated**: entrada da correção em Corrigido.
 - `loxia/_spec/index.json` — regenerado por `make docs-index` (texto de `semantica.md`).
 - `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/tech/f4-emissor.md`,

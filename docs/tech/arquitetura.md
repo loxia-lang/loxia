@@ -494,8 +494,8 @@ from the call site.
   literais de container/tupla; `_ReturnProvenance`/`_compute_return_provenance` preservam
   view/alias no resultado de funções/métodos/callbacks (inclusive literais de retorno).
   Corpos de função/lambda herdam só a
-  proveniência de views (não o resto do fluxo). Alias por campo/objeto e narrowing `is`
-  seguem em #583/ADR-0170.
+  proveniência de views (não o resto do fluxo). Alias por campo/objeto, narrowing `is` e
+  retorno de agregado fresco em união/opcional seguem em #583/ADR-0170.
 - The runtime does not participate; `T?` remains erased.
 
 ## Interpolation
