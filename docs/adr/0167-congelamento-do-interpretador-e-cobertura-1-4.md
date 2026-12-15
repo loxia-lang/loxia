@@ -8,7 +8,8 @@
   módulo), [ADR-0157](0157-invocacao-e-distribuicao-do-thir-eval.md) (invocação do THIR eval),
   [ADR-0159](0159-harness-de-paridade-e-soak-do-thir-eval.md) (harness e soak),
   [ADR-0160](0160-escopo-e-janela-da-2-0-adiada-para-o-lts.md) (versão congelada no G4),
-  [ADR-0166](0166-term-kernel-capability.md) (último ADR antes deste)
+  [ADR-0166](0166-term-kernel-capability.md) (último ADR antes deste),
+  [ADR-0180](0180-resumos-de-efeito-de-escrita.md) (exceção de precisão P1.1)
 - **Implementação:** [`../spec/garantias.md`](../spec/garantias.md) (seção "Freeze"),
   [`../../CHANGELOG.md`](../../CHANGELOG.md), [`../../AGENTS.md`](../../AGENTS.md) §2 e a
   issue [#284](https://github.com/loxia-lang/loxia/issues/284) (F3/G4)
@@ -89,3 +90,18 @@ Python; a #322 (pré-declaração de campos/assinaturas) fica para depois da par
 THIR) espera o F5, conforme a exceção declarada no
 [ADR-0168](0168-g3-interpretar-e-o-avaliador-thir.md) §4. O G3, a única mudança de
 comportamento prevista neste ADR, fechou no ADR-0168.
+
+## Emenda 2026-12-15 — exceção aprovada de precisão P1.1 (#519)
+
+O dono aprovou explicitamente a fatia P1.1 ([#519](https://github.com/loxia-lang/loxia/issues/519),
+[ADR-0180](0180-resumos-de-efeito-de-escrita.md)) como exceção pontual ao congelamento para
+**precisão de fluxo**: chamada de usuário provadamente pura não derruba refino de
+campo/índice nem de variável capturada/global. A emenda alarga a aceitação de um falso
+positivo documentado do ADR-0142 e adiciona o golden
+`tests/cases/pure_method_field_refinement.lx` em `l6`, mantendo o resumo estritamente
+conservador (nenhum programa aceito hoje é recusado) e o `--check` dentro do ratchet de
+1,35×. A exceção fica registrada aqui, com o ADR-0180 e a #519; **não** muda a regra geral:
+outras mudanças de aceitação continuam reescopo pós-freeze (F6), e uma fatia futura sem dor
+real medida — como P1.4 ([#523](https://github.com/loxia-lang/loxia/issues/523), ADR-0181)
+— permanece recusada. O [`../spec/garantias.md`](../spec/garantias.md) registra a exceção na
+seção Freeze.
