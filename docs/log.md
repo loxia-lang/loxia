@@ -3509,3 +3509,49 @@ Intervalo: `b8613af9..HEAD` + este PR.
   mudou; o corpus ganhou `pure_method_field_refinement.lx`).
 
 <!-- triaged: b8613af9e303a22f94fe508fb713255bd2126545 -->
+
+## 2026-12-15 — CHK-P1.4 (#523, ponto fixo de laço: medido e recusado, ADR-0181)
+
+Intervalo: `b8613af9..HEAD` + este PR (triagem fecha o piso anterior; marcador final no
+`origin/dev` atual do clone, `99180685`, que integrou a #519). A fatia é docs-only e mantém a limitação
+declarada do ADR-0141: 348 arquivos válidos com 0 erros `E3007`/`E3002` ou refino
+perdido atribuível a laço, instrumentação #518 com 0 falhas/`allow = []`, 6 sondas
+construídas recusadas (não são corpus) e lower bound de dupla passada no
+`synthetic_1500` de ~26,6 ms (~1% do check in-process).
+
+- `docs/adr/0181-ponto-fixo-de-laco.md` + `docs/adr/README.md` — **novo/updated**: ADR
+  `rejected` com contexto, decisão de recusa, relatório de medida (corpus/cobertura,
+  sondas construídas, laços e custo), consequências, alternativas e critério de
+  revisita/reabertura; `docs/adr/0141-soundness-de-fluxo-do-checker.md` — **updated**:
+  cabeçalho aponta a reavaliação do ADR-0181 sem mudar a decisão original.
+- `docs/decisoes.md`, `CHANGELOG.md` — **updated**: resumo da decisão e entrada docs-only
+  da fatia.
+- `plano_checker.md` — **updated**: CHK-P1.4 decidida/recusada, ondas (§4), §6, grafo
+  (§11), DoD (§13) e tabela de issues (§14).
+- `tests/AGENTS.md` — **updated**: contagem de goldens aceitos da varredura de
+  instrumentação 274 → 275 (o caso `pure_method_field_refinement.lx` da #519 já estava
+  no corpus; correção de número no mesmo commit docs-only).
+- `docs/spec/erros.md` — **no-change**: nenhum código/mensagem de diagnóstico mudou;
+  commits `0e83fef4`/`a6d0b4b0`/`aaf256d7` só tocaram fluxo/efeitos/views do checker, sem
+  catálogo novo; a decisão #523 é docs-only.
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; níveis/corpus/backend/
+  runtime/determinismo não mudaram desde a página; `checker.py` de `0e83fef4` só removeu
+  defaults mortos; a fatia não altera o manifesto.
+- `docs/spec/semantica.md` — **no-change**: o texto já declara o merge sem fixpoint e a
+  limitação do ADR-0141; a recusa do ADR-0181 mantém o comportamento documentado.
+- `docs/stdlib/index.md`, `docs/stdlib/json.md` — **no-change**: `aaf256d7` mudou só o
+  narrow com `is` em `std/json.lx` (ADR-0179), sem mudança da API pública/documentação
+  gerada.
+- `docs/tech/f4-emissor.md` — **no-change**: `ec84c291` e `aaf256d7` registraram medição
+  F4/manifesto/cobertura; emissor, ABI e superfície C não mudaram.
+- `docs/tech/thir.md` — **no-change**: snapshots THIR/LL foram regravados pela formatação
+  do golden da #519; schema/contrato THIR inalterados e `write_effects` não entra no THIR.
+- `docs/tech/arquitetura.md` — **no-change**: sem módulo/contrato novo; o mapa já
+  descreve o fluxo de narrowing e a limitação declarada do ADR-0141.
+
+A integração do merge da #519 (`99180685`) não reabriu nenhuma das páginas acima:
+`docs/spec/erros.md`, `docs/tech/f4-emissor.md` e `docs/tech/thir.md` seguem
+**no-change** (o catálogo, o emissor/ABI e o schema do THIR não mudaram; o merge apenas
+trouxe o já triado na seção #519).
+
+<!-- triaged: 991806854fdec0f48f8691324753481ecd616e3f -->

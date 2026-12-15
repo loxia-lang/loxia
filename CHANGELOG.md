@@ -175,6 +175,25 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Mudado
 
+- **Ponto fixo de laço medido e recusado** ([#523](https://github.com/loxia-lang/loxia/issues/523),
+  CHK-P1.4, docs-only, [ADR-0181](docs/adr/0181-ponto-fixo-de-laco.md)): a limitação
+  declarada do [ADR-0141](docs/adr/0141-soundness-de-fluxo-do-checker.md) (corpo de
+  `while`/`for-in` checado uma vez, sem CFG nem fixpoint) permanece. A medição estrita
+  em 348 arquivos válidos (271 entradas de `LEVELS` sem expectativa de erro = 268
+  aceitos + 2 `requires: rust` limpos + 1 `expect exit: 3`; 30/31 de `std/` — só
+  `std/bytes.lx` isolado por mangling —; 10 exemplos; 2 `tests/lox/` e 34
+  self-hosted/bundled) teve **0 erros `E3007`/`E3002` ou refino perdido atribuível a
+  laço**; os 7 aceitos PENDING fora de `LEVELS` também são check-clean (268 + 7 = 275
+  aceitos), e a instrumentação #518 rodou 315 execuções (275 goldens + 30 `std/` + 10
+  exemplos) com 0 falhas/`allow = []`, e o sweep de soundness passou com 49 casos
+  check-clean e 5 entradas de valor. Seis sondas construídas em `/tmp` (refino carregado por
+  `while`/`for-in`/`elif`/`break`/`finally`) ainda recebem `E3007`; três padrões de
+  contador/refino invariante/saída por condição são aceitos. O lower bound de uma
+  segunda passada no `synthetic_1500` (300 `while` + 300 `for-in`) foi ~26,6 ms (~1% do
+  check in-process), mas sem ganho real o custo/risco de reescrever fluxo congelado
+  (ordem de diagnósticos/I3) não se justifica; `make bench-check` local mediu 1,36×
+  contra baseline de 2087,55 ms (baseline intocado; variação de ambiente). Sem mudança
+  de código, teste, snapshot ou corpus.
 - **Exaustividade de `match` por domínio literal** ([#520](https://github.com/loxia-lang/loxia/issues/520),
   CHK-P1.2, emenda): `match` sobre `Bool` com `true` e `false`, sobre um literal de
   `Int`/`String`/`nil`, sobre um `val` inicializado por literal e sobre `x == <literal>`

@@ -91,7 +91,7 @@ uninstantiated generics, `NativeFnTy`, `NativeModuleTy`, `EnumObjectTy` and `Lit
 signature, so native function values do not produce false alarms.
 
 The sweep runs in-process (no CLI subprocess per case, env var saved/restored):
-274 accepted golden cases (all `tests/cases/**/*.lx` without `# requires:`, without an
+275 accepted golden cases (all `tests/cases/**/*.lx` without `# requires:`, without an
 error/runtime-error expectation and with exit code 0), 30 `std/*.lx` modules executed
 directly (`std/bytes.lx` is skipped as an entry because its module-mangled names collide with
 the builtins in the snapshot context; it is covered through golden cases importing it) and

@@ -94,13 +94,13 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; P1.1 entregue em 2026-12-15; restam HRD.7 e as ondas 4–6.
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; P1.1 entregue e P1.4 decidida/recusada em 2026-12-15; restam HRD.7 e as ondas 4–6.
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | HRD.7 (HRD.3 e HRD.8 entregues) |
 | **4** | Arquitetura | ARQ.1, ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 |
-| **5** | Precisão (P1) | P1.2, P1.4, P1.5 → P1.3 (P1.1 entregue) |
+| **5** | Precisão (P1) | P1.2, P1.4 (decidida/recusada), P1.5 → P1.3 (P1.1 entregue) |
 | **6** | Longo prazo | ARQ.6, P1.3, CHK-P2 |
 
 Uma onda só começa quando as issues das ondas anteriores que a bloqueiam estiverem
@@ -131,7 +131,9 @@ ADR-0177) fechadas; P1.3 (#521) fechou no desenho com o ADR-0178 (proposto) e a
 implementação pós-freeze na #572. **Entregue em 2026-12-15 (P1.1):** #519 (ADR-0180) —
 resumo conservador de `escreve_heap` por função/método/lambda no passe do corpo,
 publicado em `CheckArtifacts.write_effects` e consultado em `_call_may_run_user_code`.
-Restam P1.4 (#523), com HRD.3/HRD.8 entregues.
+**Decidida em 2026-12-15 (P1.4):** #523 medida e explicitamente recusada (ADR-0181,
+docs-only), mantendo a limitação declarada do ADR-0141; HRD.3/HRD.8 entregues e usados
+na medição.
 
 ### CHK-P1.1 — Resumos de efeito de escrita
 
@@ -172,6 +174,14 @@ detalhe no [ADR-0177](docs/adr/0177-dominios-literais-internos.md).
 
 ### CHK-P1.4 — Ponto fixo de laço
 
+- **Decidida e recusada em 2026-12-15** ([#523](https://github.com/loxia-lang/loxia/issues/523),
+  [ADR-0181](docs/adr/0181-ponto-fixo-de-laco.md), docs-only): 348 arquivos válidos com
+  0 erros `E3007`/`E3002` ou refino perdido atribuível a laço; instrumentação #518 com
+  0 falhas e `allow = []`; 6 sondas construídas recusadas (não são corpus). O lower bound
+  de uma dupla passada no `synthetic_1500` (300 `while` + 300 `for-in`) foi ~26,6 ms
+  (~1% do check in-process), mas sem ganho real e com risco de ordem de diagnósticos
+  (I3)/manutenção no freeze; a limitação do ADR-0141 permanece. Nenhuma mudança de
+  código/teste/snapshot/corpus.
 - **Mãe:** CHK-P1 · **Tamanho:** M · **Freeze:** emenda ·
   **Bloqueado por:** CHK-HRD.3, CHK-HRD.8 · **Bloqueia:** —
 - **Contexto de decisão.** Não há CFG nem ponto fixo; o desenho compensa com dominância e kill
@@ -500,7 +510,8 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0, P1.1 e HRD.1/2/3/6/8 entregues; as arestas que os citavam estão satisfeitas.
+P0, P1.1 e HRD.1/2/3/6/8 entregues; P1.4 decidida/recusada (ADR-0181/ #523, sem aresta
+pendente); as arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
@@ -554,6 +565,7 @@ issue ou como critério:
 - [x] CHK-HRD.1/2/3 no CI (snapshot, ratchet, instrumentação).
 - [x] CHK-HRD.8 (benchmark local de `--check` com baseline e ratchet de 1,35×; não roda no CI).
 - [x] CHK-P1.1 entregue (#519, resumo conservador de escrita no contrato e na invalidação; ADR-0180).
+- [x] CHK-P1.4 medida e decidida (#523, recusada com relatório no ADR-0181; limitação do ADR-0141 mantida; docs-only).
 - [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
@@ -566,6 +578,7 @@ issue ou como critério:
 Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
 Entregues em 2026-12-14 (removidas da tabela): CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
 Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519).
+Decidida e recusada em 2026-12-15 (removida da tabela): CHK-P1.4 (#523, ADR-0181, docs-only).
 
 Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
@@ -574,7 +587,6 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 | --- | --- |
 | CHK-P1.2 | [#520](https://github.com/loxia-lang/loxia/issues/520) |
 | CHK-P1.3 | [#521](https://github.com/loxia-lang/loxia/issues/521) |
-| CHK-P1.4 | [#523](https://github.com/loxia-lang/loxia/issues/523) |
 | CHK-P1.5 | [#524](https://github.com/loxia-lang/loxia/issues/524) |
 | CHK-ARQ.1 | [#517](https://github.com/loxia-lang/loxia/issues/517) |
 | CHK-ARQ.2 | [#525](https://github.com/loxia-lang/loxia/issues/525) |
