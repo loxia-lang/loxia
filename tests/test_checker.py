@@ -4146,6 +4146,32 @@ CAST_STALE_READS = [
     'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\npair[0].push("b")\n',
     'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\n'
     'val inner = pair[0]\ninner.push("b")\n',
+    # #579 aggregate-alias review: a tuple/optional/list/map argument can carry
+    # the aliased container into the callee even when the local view did not escape
+    # as a direct argument.
+    "fn corrupt(pair: (List[Any], Int)) -> Nil { pair[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  val pair = (xs, 1)\n"
+    '  corrupt(pair)\n  join(strings, ",")\n}\nf()\n',
+    "fn corrupt(xs: List[Any]?) -> Nil { if xs != nil { xs.push(1) } }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  var maybe: List[Any]? = xs\n"
+    '  corrupt(maybe)\n  join(strings, ",")\n}\nf()\n',
+    "fn corrupt(outer: List[List[Any]]) -> Nil { outer[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  val outer: List[List[Any]] = [xs]\n"
+    '  corrupt(outer)\n  join(strings, ",")\n}\nf()\n',
+    'fn corrupt(outer: Map[String, List[Any]]) -> Nil { outer["k"].push(1) }\n'
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    '  val outer: Map[String, List[Any]] = {"k": xs}\n'
+    '  corrupt(outer)\n  join(strings, ",")\n}\nf()\n',
+    "fn wrap(xs: List[Any]) -> List[List[Any]] { return [xs] }\n"
+    "fn corrupt(outer: List[List[Any]]) -> Nil { outer[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  corrupt(wrap(xs))\n"
+    '  join(strings, ",")\n}\nf()\n',
 ]
 
 

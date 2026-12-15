@@ -490,8 +490,10 @@ from the call site.
   dispatch virtual pela hierarquia (classe/interface) e detecta sombreamento local de
   função/builtin; o check-time rastreia aliases de container via `_alias_sets`/
   `_view_aliases`, callbacks/closure, destructuring (`_PatternSource`/`_tuple_provenance`)
-  e índice de tupla; `_ReturnProvenance`/`_compute_return_provenance` preservam view/alias
-  no resultado de funções/métodos/callbacks. Corpos de função/lambda herdam só a
+  e índice de tupla, propagando por tupla, união/opcional, `List`/`Map` aninhados e
+  literais de container/tupla; `_ReturnProvenance`/`_compute_return_provenance` preservam
+  view/alias no resultado de funções/métodos/callbacks (inclusive literais de retorno).
+  Corpos de função/lambda herdam só a
   proveniência de views (não o resto do fluxo). Alias por campo/objeto e narrowing `is`
   seguem em #583/ADR-0170.
 - The runtime does not participate; `T?` remains erased.

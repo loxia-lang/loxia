@@ -3555,3 +3555,29 @@ A integração do merge da #519 (`99180685`) não reabriu nenhuma das páginas a
 trouxe o já triado na seção #519).
 
 <!-- triaged: 991806854fdec0f48f8691324753481ecd616e3f -->
+
+## 2026-12-15 — #579: view de cast em agregados/retornos (correção de soundness)
+
+Intervalo: `0b3d44f2` + este PR. O `--check` ainda aceitava views de `Any` escondidas em
+tupla, união/opcional, `List`/`Map` aninhados ou literais de container/tupla passados a
+função escritora e devolvidos por função (`return [xs]`), e o tree-walk morria com `R1000`.
+O checker agora propaga/intersecta aliases e chaves de view por esses agregados e literais
+de retorno; sem runtime/backend/THIR/ABI, sem diagnóstico novo, sem mudança de corpus ou
+snapshots.
+
+- `loxia_core/semantics/checker.py` — **updated**: propagação de alias/view por agregados
+  (tupla, união/opcional, literais de container/tupla, retorno) e invalidação no chamador.
+- `tests/test_checker.py` — **updated**: cinco regressões locais (tupla, opcional,
+  `List`/`Map` aninhados e retorno `return [xs]`) faltavam e agora dão `E3025` no check.
+- `docs/adr/0179-view-de-cast-de-any.md`, `docs/spec/semantica.md`,
+  `docs/tech/arquitetura.md` — **updated**: agregações/literais/retorno entram no alcance
+  documentado; a limitação #583 continua restrita a campo/objeto e narrowing `is`.
+- `CHANGELOG.md` — **updated**: entrada da correção em Corrigido.
+- `loxia/_spec/index.json` — regenerado por `make docs-index` (texto de `semantica.md`).
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/tech/f4-emissor.md`,
+  `docs/tech/thir.md` — **no-change**: sem código/mensagem de diagnóstico novo, sem
+  mudança de níveis/corpus, emissor/ABI ou schema THIR.
+- `docs/decisoes.md` — **no-change**: a decisão #579/ADR-0179 e a limitação #583 já estão
+  registradas; esta correção apenas amplia a propagação para agregados/literais/retorno.
+
+<!-- triaged: 0b3d44f2 -->
