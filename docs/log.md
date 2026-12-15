@@ -3648,7 +3648,7 @@ Intervalo: `673bf908..8d8af5f8` + este PR.
 
 ## 2026-12-15 — resultado puro do checker e borda de diagnóstico (#526)
 
-Intervalo: `7cecce15..eacbf516` + este PR.
+Intervalo: `7cecce15..be4df8b7` + este PR.
 
 - `docs/tech/arquitetura.md` — **updated**: `check_result.py` e `check_report.py` no mapa,
   o checker como kernel sem `ErrorReporter` e a borda que aplica `CheckMode`/`werror`/
@@ -3663,4 +3663,4 @@ Intervalo: `7cecce15..eacbf516` + este PR.
 - Sem ADR novo: refactor interno sem consequência externa, conforme o critério do
   [`docs/adr/README.md`](../adr/README.md).
 
-<!-- triaged: eacbf516 -->
+<!-- triaged: be4df8b7 -->
