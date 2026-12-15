@@ -1,0 +1,25 @@
+# CHK-P1.1 (#519): o método `registrar` só lê/calcula, então a chamada de usuário
+# não derruba o refino de `p.nome` guardado entre a chamada e o `len`.
+class Registro {
+  var nome: String?
+
+  init(nome: String?) {
+    this.nome = nome
+  }
+
+  fn registrar() -> Nil {
+    if (this.nome != nil) {
+      print(len(this.nome))  # expect: 3
+    }
+  }
+}
+
+fn executar() -> Nil {
+  val p = Registro("Ana")
+  if (p.nome != nil) {
+    p.registrar()
+    print(len(p.nome))  # expect: 3
+  }
+}
+
+executar()

@@ -3473,3 +3473,35 @@ Intervalo: `b8613af9..HEAD` + este PR.
   mudou, só o corpus migrado e `std/json.lx`.
 
 <!-- triaged: b8613af9 -->
+
+## 2026-12-15 — CHK-P1.1 (#519, resumos de efeito de escrita, ADR-0180)
+
+Intervalo: `b8613af9..HEAD` + este PR.
+
+- `docs/spec/semantica.md` — **updated**: chamadas de usuário consultam o resumo
+  conservador `escreve_heap` (função pura preserva refino de campo/índice e de
+  capturada/global; escritor/desconhecido/valor de função/lambda/callback/construtor/
+  override/`Any`/função tardia e iteração de usuário continuam invalidando), além da
+  nota de que chamadas puras também não invalidam views de cast.
+- `docs/adr/0180-resumos-de-efeito-de-escrita.md` + `docs/adr/README.md` —
+  **novo/updated**: ADR da emenda de precisão (reticulado de dois pontos no passe do
+  corpo, publicação em `CheckArtifacts.write_effects`, consulta em
+  `_call_may_run_user_code`, relação com o resumo de containers do ADR-0179, custo
+  medido e ausência de sintaxe/ABI/THIR).
+- `docs/decisoes.md` — **updated**: resumo da decisão dos resumos de escrita.
+- `docs/tech/arquitetura.md` — **updated**: `CheckArtifacts` com `write_effects` (não
+  consumido pelo THIR) e descrição do resumo/o que ele invalida.
+- `docs/spec/garantias.md`, `docs/tech/test-coverage.md` — **updated**: gerados do
+  manifesto; o caso aceito `pure_method_field_refinement.lx` move `l6` de 160 para 161
+  (319 → 320 casos).
+- `loxia/_spec/index.json` — regenerado por `make docs-sync` (linhas e texto de
+  `semantica.md` deslocados).
+- `CHANGELOG.md` e `plano_checker.md` — **updated**: entrada da fatia e CHK-P1.1
+  entregue (resumo, ondas, grafo, DoD e issues abertas).
+- `docs/spec/erros.md`, `docs/stdlib/index.md`, `docs/stdlib/json.md`,
+  `docs/tech/f4-emissor.md` e `docs/tech/thir.md` — **no-change**: nenhum diagnóstico,
+  código ou comportamento de stdlib mudou nesta fatia; o ADR-0179 já registrou a nota de
+  `std/json.lx`, o emissor/ABI não mudou (só o corpus ganhou o caso novo) e o contrato
+  do THIR/schema continua o mesmo, sem `write_effects`.
+
+<!-- triaged: b8613af9e303a22f94fe508fb713255bd2126545 -->

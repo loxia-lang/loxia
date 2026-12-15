@@ -188,6 +188,17 @@ def test_build_thir_takes_a_single_artifacts_object() -> None:
     assert "build_thir(statements, checker.artifacts(), source_path=self._file)" in engine
 
 
+def test_write_effects_stay_in_the_contract_without_a_thir_consumer() -> None:
+    """CHK-P1.1 (#519): o resumo é publicado no contrato, mas o THIR não o consome."""
+    import dataclasses
+
+    from loxia_core.semantics.check_artifacts import CheckArtifacts
+
+    assert "write_effects" in {field.name for field in dataclasses.fields(CheckArtifacts)}
+    source = (ROOT / "loxia_core" / "semantics" / "thir_build.py").read_text(encoding="utf-8")
+    assert "write_effects" not in source
+
+
 def _function(tree: ast.AST, name: str) -> ast.FunctionDef:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == name:

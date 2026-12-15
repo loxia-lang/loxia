@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,12 @@ from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.execution.interpreter import Interpreter
-from loxia_core.frontend.expr import Get, Variable
+from loxia_core.frontend.expr import Get, Lambda, Variable
 from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
+from loxia_core.frontend.stmt import Function
 from loxia_core.frontend.ty import INT, STRING, is_nilable
+from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
 from tests.inprocess import run_cli
@@ -4442,3 +4445,339 @@ def test_optional_value_is_not_unified_with_a_generic_parameter() -> None:
     )
 
     assert lox.reporter.had_error is True
+
+
+def _write_effects(source: str) -> dict[Function | Lambda, bool]:
+    lox = check(source)
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+    checker = lox.last_checker
+    assert checker is not None
+    artifacts = checker.artifacts()
+    assert isinstance(artifacts, CheckArtifacts)
+    return artifacts.write_effects
+
+
+def _effects_by_name(effects: dict[Function | Lambda, bool]) -> dict[str, bool]:
+    return {
+        node.name.lexeme: writes for node, writes in effects.items() if isinstance(node, Function)
+    }
+
+
+def test_pure_method_preserves_field_refinement() -> None:
+    """ADR-0142: método provadamente puro não derruba refino de campo."""
+    lox = check(
+        "class P {\n"
+        "  var nome: String?\n"
+        "  init(nome: String?) { this.nome = nome }\n"
+        "  fn registrar() -> Nil {\n"
+        "    if (this.nome != nil) { print(len(this.nome)) }\n"
+        "  }\n"
+        "}\n"
+        "fn run() -> Nil {\n"
+        '  val p = P("Ana")\n'
+        "  if (p.nome != nil) {\n"
+        "    p.registrar()\n"
+        "    print(len(p.nome))\n"
+        "  }\n"
+        "}\n"
+        "run()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_pure_user_and_native_calls_preserve_refinements() -> None:
+    source = (
+        'var g: String? = "a"\n'
+        'class P { var nome: String? = "a" }\n'
+        "fn leitor(p: P) -> Int {\n"
+        "  if (p.nome != nil) { return len(p.nome) }\n"
+        "  return 0\n"
+        "}\n"
+        "fn le_g() -> Int {\n"
+        "  if (g != nil) { return len(g) }\n"
+        "  return 0\n"
+        "}\n"
+        'fn write_g() -> Nil { g = "b" }\n'
+        "fn nativo(xs: List[Int], m: Map[String, Int]) -> Int {\n"
+        '  if (m.has("k")) { return m["k"] + len(xs) }\n'
+        "  return 0\n"
+        "}\n"
+        "fn run() -> Nil {\n"
+        "  val p = P()\n"
+        "  val xs: List[Int] = [1]\n"
+        '  val m: Map[String, Int] = { "k": 2 }\n'
+        "  if (p.nome != nil) {\n"
+        "    leitor(p)\n"
+        "    nativo(xs, m)\n"
+        "    print(len(p.nome))\n"
+        "  }\n"
+        "  if (g != nil) {\n"
+        "    le_g()\n"
+        "    print(len(g))\n"
+        "  }\n"
+        "}\n"
+        "run()\n"
+    )
+    lox = check(source)
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_write_effects_are_published_in_the_frozen_artifacts() -> None:
+    source = (
+        "class P {\n"
+        "  var nome: String\n"
+        "  init(nome: String) { this.nome = nome }\n"
+        "  fn pure_m() -> Int { return len(this.nome) }\n"
+        '  fn write_m() -> Nil { this.nome = "b" }\n'
+        "}\n"
+        "fn pure_fn(x: Int) -> Int { return x + 1 }\n"
+        'fn writes_field(p: P) -> Nil { p.nome = "b" }\n'
+        "fn writes_index(xs: List[Int]) -> Nil { xs[0] = 1 }\n"
+        "fn mutates_list(xs: List[Int]) -> Nil { xs.push(1) }\n"
+        "fn reads_container(xs: List[Int], m: Map[String, Int]) -> Int {\n"
+        '  if (m.has("k")) { return m["k"] + len(xs) }\n'
+        "  return 0\n"
+        "}\n"
+        "fn calls_writer(p: P) -> Nil { writes_field(p) }\n"
+        "fn calls_pure(x: Int) -> Int { return pure_fn(x) }\n"
+        "fn calls_pure_method(p: P) -> Int { return p.pure_m() }\n"
+        "fn uses_len(x: Int) -> Int { return len([x]) }\n"
+        "fn stores_lambda() -> fn(Int) -> Int { return fn(x: Int) => x + 1 }\n"
+        "fn pure_default(x: Int = 1) -> Int { return x }\n"
+        "val lam_pure = fn(x: Int) => x + 1\n"
+        "val lam_writer = fn(xs: List[Int]) { xs.push(1) }\n"
+    )
+    lox = check(source)
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+    checker = lox.last_checker
+    assert checker is not None
+    artifacts = checker.artifacts()
+
+    assert dataclasses.is_dataclass(CheckArtifacts)
+    assert "write_effects" in {field.name for field in dataclasses.fields(CheckArtifacts)}
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        artifacts.__setattr__("write_effects", {})
+
+    effects = artifacts.write_effects
+    by_name = _effects_by_name(effects)
+    assert by_name["init"] is True
+    assert by_name["pure_m"] is False
+    assert by_name["write_m"] is True
+    assert by_name["pure_fn"] is False
+    assert by_name["writes_field"] is True
+    assert by_name["writes_index"] is True
+    assert by_name["mutates_list"] is True
+    assert by_name["reads_container"] is False
+    assert by_name["calls_writer"] is True
+    assert by_name["calls_pure"] is False
+    assert by_name["calls_pure_method"] is False
+    assert by_name["uses_len"] is False
+    assert by_name["stores_lambda"] is False
+    assert by_name["pure_default"] is False
+    lambdas = [writes for node, writes in effects.items() if isinstance(node, Lambda)]
+    assert sorted(lambdas) == [False, False, True]
+
+
+_FIELD_WRITER_PRELUDE = (
+    "fn run() -> Nil {\n"
+    "  val p = P()\n"
+    "  if (p.nome != nil) {\n"
+    "    CALL\n"
+    "    print(len(p.nome))\n"
+    "  }\n"
+    "}\n"
+    "run()\n"
+)
+
+
+def _field_writer_source(prelude: str, call: str) -> str:
+    return (
+        'class P { var nome: String? = "a" }\n'
+        + prelude
+        + _FIELD_WRITER_PRELUDE.replace("CALL", call)
+    )
+
+
+FIELD_WRITER_CASES = [
+    ("direct_field", 'fn writer(p: P) -> Nil { p.nome = "b" }\n', "writer(p)"),
+    (
+        "alias_field",
+        'fn writer(p: P) -> Nil { val alias = p; alias.nome = "b" }\n',
+        "writer(p)",
+    ),
+    (
+        "index_write",
+        "fn writer(xs: List[Int]) -> Nil { xs[0] = 1 }\nval xs: List[Int] = [1]\n",
+        "writer(xs)",
+    ),
+    (
+        "container_push",
+        "fn writer(xs: List[Int]) -> Nil { xs.push(1) }\nval xs: List[Int] = [1]\n",
+        "writer(xs)",
+    ),
+    (
+        "container_pop",
+        "fn writer(xs: List[Int]) -> Int { return xs.pop() }\nval xs: List[Int] = [1]\n",
+        "writer(xs)",
+    ),
+    (
+        "container_remove",
+        'fn writer(m: Map[String, Int]) -> Int { return m.remove("k") }\n'
+        'val m: Map[String, Int] = { "k": 1 }\n',
+        "writer(m)",
+    ),
+    (
+        "indirect_writer",
+        'fn writer(p: P) -> Nil { p.nome = "b" }\nfn wrapper(p: P) -> Nil { writer(p) }\n',
+        "wrapper(p)",
+    ),
+    (
+        "function_value",
+        'fn writer(p: P) -> Nil { p.nome = "b" }\n'
+        "fn use_value(p: P) -> Nil {\n"
+        "  val fnv = writer\n"
+        "  fnv(p)\n"
+        "}\n",
+        "use_value(p)",
+    ),
+    (
+        "lambda_value",
+        "fn use_lambda(p: P) -> Nil {\n"
+        '  val fnv: fn(P) -> Nil = fn(q: P) { q.nome = "b" }\n'
+        "  fnv(p)\n"
+        "}\n",
+        "use_lambda(p)",
+    ),
+    (
+        "callback",
+        "fn apply(cb: fn(P) -> Nil, p: P) -> Nil { cb(p) }\n",
+        'apply(fn(q: P) { q.nome = "b" }, p)',
+    ),
+    (
+        "subclass_override",
+        "class Base { fn m(p: P) -> Nil {} }\n"
+        'class Sub(Base) { fn m(p: P) -> Nil { p.nome = "b" } }\n'
+        "val base: Base = Sub()\n",
+        "base.m(p)",
+    ),
+    (
+        "interface_override",
+        "interface I { fn m(p: P) -> Nil }\n"
+        'class C implements I { fn m(p: P) -> Nil { p.nome = "b" } }\n'
+        "val iface: I = C()\n",
+        "iface.m(p)",
+    ),
+    (
+        "constructor",
+        "class Q {\n"
+        "  var x: Int\n"
+        "  init() { this.x = 0 }\n"
+        "  fn m(p: P) -> Nil {}\n"
+        "}\n"
+        "fn build(p: P) -> Nil {\n"
+        "  val q = Q()\n"
+        "  q.m(p)\n"
+        "}\n",
+        "build(p)",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "prelude", "call"), FIELD_WRITER_CASES)
+def test_call_of_a_writer_drops_field_refinement(case: str, prelude: str, call: str) -> None:
+    lox = check(_field_writer_source(prelude, call))
+
+    assert lox.reporter.had_error is True, case
+    assert any(item.code is Code.INVALID_OPERANDS for item in lox.reporter.batch().diagnostics), (
+        case
+    )
+
+
+def test_call_to_later_declared_function_is_conservative() -> None:
+    source = (
+        'class P { var nome: String? = "a" }\n'
+        "fn run() -> Nil {\n"
+        "  val p = P()\n"
+        "  if (p.nome != nil) {\n"
+        "    late(p)\n"
+        "    print(len(p.nome))\n"
+        "  }\n"
+        "}\n"
+        "fn late(p: P, _x: Int = 1) -> Nil {}\n"
+        "run()\n"
+    )
+    lox = check(source)
+
+    assert lox.reporter.had_error is True
+    checker = lox.last_checker
+    assert checker is not None
+    by_name = _effects_by_name(checker.artifacts().write_effects)
+    assert by_name["run"] is True
+    assert by_name["late"] is False
+
+
+def test_later_declared_writer_with_default_is_not_optimistic() -> None:
+    source = (
+        'class P { var nome: String? = "a" }\n'
+        "fn run() -> Nil {\n"
+        "  val p = P()\n"
+        "  if (p.nome != nil) {\n"
+        "    late(p)\n"
+        "    print(len(p.nome))\n"
+        "  }\n"
+        "}\n"
+        'fn late(p: P, _x: Int = 1) -> Nil { p.nome = "b" }\n'
+        "run()\n"
+    )
+    lox = check(source)
+
+    assert lox.reporter.had_error is True
+    checker = lox.last_checker
+    assert checker is not None
+    by_name = _effects_by_name(checker.artifacts().write_effects)
+    assert by_name["run"] is True
+    assert by_name["late"] is True
+
+
+def test_captured_variable_write_is_observable() -> None:
+    lox = check(
+        "fn run() -> Nil {\n"
+        '  var x: String? = "a"\n'
+        '  fn write_x() -> Nil { x = "b" }\n'
+        "  if (x != nil) {\n"
+        "    write_x()\n"
+        "    print(len(x))\n"
+        "  }\n"
+        "}\n"
+        "run()\n"
+    )
+
+    assert lox.reporter.had_error is True
+    assert any(item.code is Code.INVALID_OPERANDS for item in lox.reporter.batch().diagnostics)
+
+
+def test_global_variable_write_is_observable() -> None:
+    lox = check(
+        'var g: String? = "a"\n'
+        'fn write_g() -> Nil { g = "b" }\n'
+        "fn run() -> Nil {\n"
+        "  if (g != nil) {\n"
+        "    write_g()\n"
+        "    print(len(g))\n"
+        "  }\n"
+        "}\n"
+        "run()\n"
+    )
+
+    assert lox.reporter.had_error is True
+    assert any(item.code is Code.INVALID_OPERANDS for item in lox.reporter.batch().diagnostics)

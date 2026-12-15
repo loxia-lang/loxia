@@ -36,5 +36,9 @@ class CheckArtifacts:
     generic_class_sites: dict[Call, ClassTy]
     type_aliases: dict[str, Ty]
     function_types: dict[Function | Lambda, FnTy]
+    # Resumo conservador de `escreve_heap` por função/método/lambda (#519): `true`
+    # quando o corpo pode escrever campo/índice, mutar container, escrever em
+    # capturada/global ou chamar algo não provadamente puro. Não consumido pelo THIR.
+    write_effects: dict[Function | Lambda, bool]
     entry: Function | None
     globals_scope: dict[str, Ty]
