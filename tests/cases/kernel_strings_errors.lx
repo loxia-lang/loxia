@@ -32,18 +32,6 @@ try {
 } except RuntimeError as e {
   print(e.message)
 }
-# A lista literais é boxada como Any; os dois casts apontam para o mesmo LoxList, então
-# o `push` de Int sobrevive e o kernel recusa o elemento (List[String] estático).
-val boxed: Any = ["a"]
-val strings = boxed as List[String]
-val anys = boxed as List[Any]
-anys.push(1)
-try {
-  print(join(strings, ","))
-} except RuntimeError as e {
-  print(e.message)
-  print(e.site)
-}
 print(join([], "-"))
 print(join(["a", "b"], ""))
 # expect: substr() index out of bounds.
@@ -54,7 +42,5 @@ print(join(["a", "b"], ""))
 # expect: tests/cases/kernel_strings_errors.lx:20:25
 # expect: fromCodePoint() expects a valid Unicode code point.
 # expect: fromCodePoint() expects a valid Unicode code point.
-# expect: join() expects List[String].
-# expect: tests/cases/kernel_strings_errors.lx:42:26
 # expect:
 # expect: ab

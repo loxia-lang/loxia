@@ -303,7 +303,9 @@ bench de check).
 — instrumentação transiente atrás de `LOX_TYPE_INSTRUMENT=1` (probes de
 binding/argumento/retorno/campo/índice), varredura golden+std+examples e ratchet
 `tests/checker_type_instrumentation_allow.toml`; achado real de alias/cast em
-[#579](https://github.com/loxia-lang/loxia/issues/579); e
+[#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
+[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) (view provisória + `E3025`, sem runtime
+novo) e a entrada correspondente saiu do ratchet de instrumentação; e
 [CHK-HRD.8 (#522)](https://github.com/loxia-lang/loxia/issues/522) — benchmark local de
 `--check` (`bench/check.py`, caso sintético de 1.500 funções, baseline versionado e ratchet
 de 1,35×; sem CI).

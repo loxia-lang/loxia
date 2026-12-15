@@ -39,6 +39,27 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Cast de `Any` para container mutável deixa de sobreviver à mutação por alias**
+  ([#579](https://github.com/loxia-lang/loxia/issues/579), achado da instrumentação de
+  [#518](https://github.com/loxia-lang/loxia/issues/518)): `val boxed: Any = ["a"]; val
+  strings = boxed as List[String]; val anys = boxed as List[Any]; anys.push(1);
+  join(strings, ",")` passava no `--check` e morria com `R1000` no oráculo. O cast
+  explícito de `Any` para `List`/`Map` vira uma view provisória do checker: mutar por ela
+  é `E3025`, e qualquer escrita/chamada que possa alcançá-la invalida a view — inclusive
+  por dispatch virtual (subclasse/interface), callback/closure, alias de container não-view
+  passado a função, sombreamento de função/builtin, retorno de função/callback que carrega
+  view/alias, braço de `match`, destructuring ou índice de tupla; a leitura posterior
+  também é `E3025` e exige novo `as` (no `--check` e no `run` gradual, nos três canais;
+  o novo `as` revalida em runtime e falha `R1011` se o container ficou errado). A leitura
+  pura continua aceita (`std_jsonrpc_data.lx`), `std/json.lx` estreita
+  com `is` antes do cast, `kernel_strings_errors.lx` perde o bloco do padrão e ganha o
+  caso de erro `errors/any_cast_alias_mutation.lx`. Mutar diretamente por um cast de `Any`
+  mesmo com tipo compatível passa a ser recusado (sem witness de runtime, o custo é
+  conservador). Sem mudança de runtime/backend/THIR; ver a
+  [ADR-0179](docs/adr/0179-view-de-cast-de-any.md); as limitações declaradas de alias
+  por campo/objeto e narrowing `is` estão na
+  [#583](https://github.com/loxia-lang/loxia/issues/583).
+
 - **Default de interface que lê um global declarado depois é recusado de forma fatal**
   ([#564](https://github.com/loxia-lang/loxia/issues/564)): o `E3003` era rebaixável, então
   `--check` saía 65, o `run` nativo compilava e emitia um `R1003` no ponto e o tree

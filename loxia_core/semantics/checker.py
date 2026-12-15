@@ -72,6 +72,7 @@ from loxia_core.frontend.stmt import (
     Destructure,
     EnumDecl,
     ErrorStmt,
+    ExceptClause,
     Expression,
     Field,
     ForIn,
@@ -102,6 +103,7 @@ from loxia_core.frontend.ty import (
     NIL,
     RANGE,
     STRING,
+    CastViewTy,
     ClassObjectTy,
     ClassTy,
     EnumObjectTy,
@@ -225,6 +227,31 @@ class GenericFnInstance:
     type_args: tuple[Ty, ...]
 
 
+@dataclass(frozen=True)
+class _ReturnProvenance:
+    """Origem conservadora do container retornado por uma função."""
+
+    view: bool = False
+    params: frozenset[int] = frozenset()
+    external: bool = False
+
+    def merge(self, other: _ReturnProvenance) -> _ReturnProvenance:
+        return _ReturnProvenance(
+            view=self.view or other.view,
+            params=self.params | other.params,
+            external=self.external or other.external,
+        )
+
+
+@dataclass(frozen=True)
+class _PatternSource:
+    """Proveniência de view/alias para um valor ou uma tupla destruturada."""
+
+    view: bool
+    aliases: frozenset[RefinementKey] = frozenset()
+    children: tuple[_PatternSource, ...] | None = None
+
+
 class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def __init__(
         self,
@@ -263,6 +290,32 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._captured_mutables: set[Token] = set(captured_mutables or ())
         self._captured_globals: set[str] = set(captured_globals or ())
         self._narrowings: RefinementState = {}
+        # Nós de expressão que produzem container mutável a partir de um `as` de `Any`.
+        self._cast_view_nodes: set[Expr] = set()
+        # Resumo sintático conservador de efeitos de escrita em container (para não
+        # invalidar views de cast em chamadas sabidamente puras, como `len`/`field`).
+        self._write_effects: dict[Function, bool] = {}
+        self._functions_by_name: dict[str, list[Function]] = {}
+        self._class_inits: dict[str, Function] = {}
+        self._methods_by_name: dict[str, list[Function]] = {}
+        self._methods_by_class: dict[tuple[str, str], list[Function]] = {}
+        self._enum_variants: set[str] = set()
+        self._nested_functions: set[Function] = set()
+        self._class_supers: dict[str, str | None] = {}
+        self._class_implements: dict[str, tuple[str, ...]] = {}
+        # Alias de containers: `val boxed: Any = xs` guarda xs no conjunto de `boxed`;
+        # um cast de `boxed` marca xs como container aliado de uma view. Serve para
+        # saber que passar `xs` a uma chamada escritora pode alcançar a view.
+        self._alias_sets: dict[RefinementKey, set[RefinementKey]] = {}
+        self._top_level_value_names: set[str] = set()
+        self._view_aliases: set[RefinementKey] = set()
+        self._cast_view_aliases: dict[Expr, set[RefinementKey]] = {}
+        self._alias_carrier_nodes: set[Expr] = set()
+        self._alias_carrier_keys: set[RefinementKey] = set()
+        self._return_provenance: dict[Function, _ReturnProvenance] = {}
+        self._tuple_provenance: dict[RefinementKey, _PatternSource] = {}
+        self._current_function: Function | None = None
+        self._current_function_params: tuple[Token, ...] = ()
         # Proveniência dos refinos derrubados: só alimenta a mensagem (ADR-0141).
         self._dropped: dict[RefinementKey, DroppedRefinement] = {}
         self._loops: list[LoopContext] = []
@@ -371,6 +424,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._predeclare_aliases(statements)
         self._check_duplicate_declarations(statements)
         self._predeclare_functions(statements)
+        self._compute_write_effects(statements)
+        self._compute_return_provenance(statements)
         self._detect_entry(statements)
         for statement in statements:
             self._check_stmt(statement)
@@ -707,6 +762,605 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._signatures[statement] = signature
             self._predeclared_by_name[statement.name.lexeme] = signature
 
+    def _compute_write_effects(self, statements: list[Stmt]) -> None:
+        """Resumo conservador: uma função chama algo que pode mutar um container?
+
+        O resumo é sintático e só decide se uma chamada de usuário **invalida views de
+        cast**. Um falso positivo é seguro (invalida mais); um falso negativo não pode:
+        chamada desconhecida/variável/função de primeira classe conta como escrita.
+        """
+        functions: list[Function] = []
+
+        def collect(node: object, class_name: str | None = None, in_function: bool = False) -> None:
+            if isinstance(node, Function):
+                functions.append(node)
+                if in_function:
+                    self._nested_functions.add(node)
+                if class_name is not None and node.name.lexeme == "init":
+                    self._class_inits[class_name] = node
+                    return
+                if class_name is not None:
+                    self._methods_by_name.setdefault(node.name.lexeme, []).append(node)
+                    self._methods_by_class.setdefault((class_name, node.name.lexeme), []).append(
+                        node
+                    )
+                else:
+                    self._functions_by_name.setdefault(node.name.lexeme, []).append(node)
+                for child in _ast_children(node):
+                    collect(child, class_name, True)
+                return
+            if isinstance(node, Class):
+                superclass = node.superclass.name.lexeme if node.superclass is not None else None
+                self._class_supers[node.name.lexeme] = superclass
+                self._class_implements[node.name.lexeme] = tuple(
+                    token.lexeme for token in node.implements
+                )
+                for child in _ast_children(node):
+                    collect(child, node.name.lexeme, in_function)
+                return
+            if isinstance(node, Interface):
+                for child in _ast_children(node):
+                    collect(child, node.name.lexeme, in_function)
+                return
+            if isinstance(node, EnumDecl):
+                self._enum_variants.update(variant.name.lexeme for variant in node.variants)
+            if isinstance(node, (list, tuple)):
+                for child in node:
+                    collect(child, class_name, in_function)
+                return
+            if is_dataclass(node) and not isinstance(node, (Token, Ty, type)):
+                for child in _ast_children(node):
+                    collect(child, class_name, in_function)
+
+        for statement in statements:
+            collect(statement)
+            if isinstance(statement, Var):
+                self._top_level_value_names.add(statement.name.lexeme)
+            elif isinstance(statement, Destructure):
+                self._top_level_value_names.update(
+                    token.lexeme for token in pattern_names(statement.pattern)
+                )
+        self._all_functions = functions
+
+        native_pure_methods = {"get", "has", "keys", "values"}
+        for module in self._native_modules.values():
+            native_pure_methods.update(module)
+        pure_calls = native_pure_methods | self._enum_variants | set(BUILTIN_NAMES)
+        direct: dict[Function, bool] = {}
+        edges: dict[Function, set[Function]] = {}
+        dependents: dict[Function, list[Function]] = {fn: [] for fn in functions}
+
+        for fn in functions:
+            write = False
+            targets: set[Function] = set()
+            local_names: set[str] = set()
+            nodes = _ast_nodes(fn)
+            for node in nodes:
+                if node is fn:
+                    continue
+                if isinstance(node, (Param, Var, ForIn, Function, Class, Interface)):
+                    local_names.add(node.name.lexeme)
+                elif isinstance(node, Destructure):
+                    local_names.update(token.lexeme for token in pattern_names(node.pattern))
+                elif isinstance(node, ExceptClause):
+                    local_names.add(node.binding.lexeme)
+            for node in nodes:
+                if isinstance(node, IndexSet):
+                    write = True
+                    continue
+                if not isinstance(node, Call):
+                    continue
+                callee = node.callee
+                if isinstance(callee, Variable):
+                    name = callee.name.lexeme
+                    if name in local_names or name in self._top_level_value_names:
+                        write = True
+                    elif name in self._functions_by_name:
+                        targets.update(self._functions_by_name[name])
+                    elif name in self._class_inits:
+                        targets.add(self._class_inits[name])
+                    elif name not in BUILTIN_NAMES:
+                        write = True
+                elif isinstance(callee, Get):
+                    method = callee.name.lexeme
+                    if method in ("push", "pop", "remove"):
+                        write = True
+                    elif method in self._methods_by_name:
+                        targets.update(self._methods_by_name[method])
+                    elif method not in pure_calls:
+                        write = True
+                else:
+                    write = True
+            direct[fn] = write
+            edges[fn] = targets
+            for target in targets:
+                dependents.setdefault(target, []).append(fn)
+
+        effects = dict(direct)
+        queue = [fn for fn, flag in effects.items() if flag]
+        while queue:
+            current = queue.pop()
+            for caller in dependents.get(current, []):
+                if not effects.get(caller, False):
+                    effects[caller] = True
+                    queue.append(caller)
+        self._write_effects = effects
+
+    def _compute_return_provenance(self, statements: list[Stmt]) -> None:
+        """Resumo sintático conservador do que uma função pode retornar.
+
+        Uma chamada que devolve view/alias de argumento/global/container derivado de cast
+        precisa continuar carregando a proveniência para quem chama. O resumo é monotônico
+        (view/params/external só crescem) e roda em ponto fixo pelas chamadas entre funções;
+        não substitui a checagem de corpo, apenas evita que o resultado de um helper abra um
+        buraco de alias.
+        """
+        functions: list[Function] = list(getattr(self, "_all_functions", ()))
+        if not functions:
+            for statement in statements:
+                for node in _ast_nodes(statement):
+                    if isinstance(node, Function):
+                        functions.append(node)
+        self._return_provenance = {fn: _ReturnProvenance() for fn in functions}
+
+        def summarize_expr(
+            expr: Expr,
+            env: dict[str, _ReturnProvenance],
+            local_names: set[str],
+            maybe_any: set[str],
+        ) -> _ReturnProvenance:
+            while isinstance(expr, Grouping):
+                expr = expr.expression
+            if isinstance(expr, Variable):
+                name = expr.name.lexeme
+                if name in env:
+                    return env[name]
+                return _ReturnProvenance(external=True)
+            if isinstance(expr, As):
+                source = summarize_expr(expr.left, env, local_names, maybe_any)
+                if isinstance(expr.target_type, (ListTy, MapTy)) and _expr_maybe_any(
+                    expr.left, maybe_any
+                ):
+                    return _ReturnProvenance(
+                        view=True, params=source.params, external=source.external
+                    )
+                return _ReturnProvenance()
+            if isinstance(expr, Conditional):
+                return summarize_expr(expr.then_branch, env, local_names, maybe_any).merge(
+                    summarize_expr(expr.else_branch, env, local_names, maybe_any)
+                )
+            if isinstance(expr, Logical):
+                return summarize_expr(expr.left, env, local_names, maybe_any).merge(
+                    summarize_expr(expr.right, env, local_names, maybe_any)
+                )
+            if isinstance(expr, Match):
+                result = _ReturnProvenance()
+                for arm in expr.arms:
+                    result = result.merge(summarize_expr(arm.body, env, local_names, maybe_any))
+                return result
+            if isinstance(expr, Assign):
+                return summarize_expr(expr.value, env, local_names, maybe_any)
+            if isinstance(expr, Call):
+                callee = expr.callee
+                if isinstance(callee, Variable):
+                    name = callee.name.lexeme
+                    if name in local_names or name in self._top_level_value_names:
+                        return _ReturnProvenance(view=True, external=True)
+                    if name in self._functions_by_name:
+                        result = _ReturnProvenance()
+                        for fn in self._functions_by_name[name]:
+                            result = result.merge(
+                                self._return_provenance.get(fn, _ReturnProvenance())
+                            )
+                        return result
+                    if (
+                        name in self._class_inits
+                        or name in BUILTIN_NAMES
+                        or name in self._enum_variants
+                    ):
+                        return _ReturnProvenance()
+                    return _ReturnProvenance(external=True)
+                if isinstance(callee, Get):
+                    method = callee.name.lexeme
+                    user_methods = self._methods_by_name.get(method, [])
+                    if user_methods:
+                        result = _ReturnProvenance()
+                        for fn in user_methods:
+                            result = result.merge(
+                                self._return_provenance.get(fn, _ReturnProvenance())
+                            )
+                        return result
+                    if method in ("push", "remove", "has", "keys", "values"):
+                        return _ReturnProvenance()
+                    if method in ("pop", "get"):
+                        return _ReturnProvenance(view=True, external=True)
+                    return _ReturnProvenance(view=True, external=True)
+                return _ReturnProvenance(view=True, external=True)
+            if isinstance(expr, (Literal, ListLiteral, MapLiteral, TupleLiteral)):
+                return _ReturnProvenance()
+            if isinstance(expr, (Unary, Binary, Is, Range, InterpolatedString)):
+                return _ReturnProvenance()
+            if isinstance(expr, (Lambda, This, Super)):
+                return _ReturnProvenance()
+            if isinstance(expr, (Index, Get)):
+                return _ReturnProvenance(external=True)
+            return _ReturnProvenance(external=True)
+
+        def collect_function(
+            fn: Function,
+        ) -> tuple[
+            list[Return],
+            dict[str, list[Expr]],
+            dict[str, list[Expr | None]],
+            set[str],
+        ]:
+            returns: list[Return] = []
+            assignments: dict[str, list[Expr]] = {}
+            declarations: dict[str, list[Expr | None]] = {}
+            declared_any: set[str] = set()
+
+            def walk(node: object) -> None:
+                if node is not fn and isinstance(node, (Function, Lambda)):
+                    return
+                if isinstance(node, (Token, Ty, type)):
+                    return
+                if isinstance(node, Return):
+                    returns.append(node)
+                elif isinstance(node, Var):
+                    declarations.setdefault(node.name.lexeme, []).append(node.initializer)
+                    if node.type_annotation is ANY:
+                        declared_any.add(node.name.lexeme)
+                    if node.initializer is not None:
+                        assignments.setdefault(node.name.lexeme, []).append(node.initializer)
+                elif isinstance(node, Assign):
+                    assignments.setdefault(node.name.lexeme, []).append(node.value)
+                elif isinstance(node, Destructure):
+                    return
+                if is_dataclass(node):
+                    for child in _ast_children(node):
+                        walk(child)
+
+            walk(fn)
+            return returns, assignments, declarations, declared_any
+
+        analyzed: dict[
+            Function,
+            tuple[
+                list[Return],
+                dict[str, list[Expr]],
+                dict[str, _ReturnProvenance],
+                set[str],
+                set[str],
+            ],
+        ] = {}
+        for fn in functions:
+            returns, assignments, declarations, declared_any = collect_function(fn)
+            env = {
+                param.name.lexeme: _ReturnProvenance(params=frozenset({index}))
+                for index, param in enumerate(fn.params)
+            }
+            local_names = set(env) | set(assignments)
+            maybe_any = {
+                param.name.lexeme
+                for param in fn.params
+                if param.type_annotation is None or param.type_annotation is ANY
+            }
+            maybe_any.update(declared_any)
+            changed_any = True
+            while changed_any:
+                changed_any = False
+                for name, decl_exprs in declarations.items():
+                    if name in maybe_any:
+                        continue
+                    for expr in decl_exprs:
+                        if expr is not None and _expr_maybe_any(expr, maybe_any):
+                            maybe_any.add(name)
+                            changed_any = True
+                            break
+                for name, assigned in assignments.items():
+                    if name in maybe_any:
+                        continue
+                    if any(_expr_maybe_any(expr, maybe_any) for expr in assigned):
+                        maybe_any.add(name)
+                        changed_any = True
+            analyzed[fn] = (returns, assignments, env, local_names, maybe_any)
+
+        changed = True
+        while changed:
+            changed = False
+            for fn in functions:
+                returns, assignments, env, local_names, maybe_any = analyzed[fn]
+                for _ in range(len(assignments) + 1):
+                    env_changed = False
+                    for name, assigned in assignments.items():
+                        merged = env.get(name, _ReturnProvenance())
+                        for expr in assigned:
+                            merged = merged.merge(summarize_expr(expr, env, local_names, maybe_any))
+                        if merged != env.get(name):
+                            env[name] = merged
+                            env_changed = True
+                    if not env_changed:
+                        break
+                result = _ReturnProvenance()
+                for stmt in returns:
+                    if stmt.value is None:
+                        continue
+                    result = result.merge(summarize_expr(stmt.value, env, local_names, maybe_any))
+                previous = self._return_provenance[fn]
+                if result != previous:
+                    self._return_provenance[fn] = previous.merge(result)
+                    changed = True
+
+    def _is_ancestor(self, ancestor: str, name: str) -> bool:
+        current: str | None = name
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            if current == ancestor:
+                return True
+            seen.add(current)
+            current = self._class_supers.get(current)
+        return False
+
+    def _implemented_interfaces(self, class_name: str) -> set[str]:
+        found: set[str] = set()
+        current: str | None = class_name
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            seen.add(current)
+            found.update(self._class_implements.get(current, ()))
+            current = self._class_supers.get(current)
+        return found
+
+    def _dispatch_methods(self, receiver_ty: ClassTy | InterfaceTy, method: str) -> list[Function]:
+        """Métodos que podem executar no dispatch virtual do receptor.
+
+        Conservador: inclui a hierarquia (ancestrais e subclasses) e, para interface,
+        todas as classes que a implementam e os defaults das interfaces envolvidas.
+        """
+        related: set[str] = {receiver_ty.name}
+        if isinstance(receiver_ty, InterfaceTy):
+            for cls in self._class_supers:
+                if receiver_ty.name in self._implemented_interfaces(cls):
+                    related.add(cls)
+            for cls in list(related):
+                related.update(self._implemented_interfaces(cls))
+        else:
+            for cls in self._class_supers:
+                if (
+                    cls == receiver_ty.name
+                    or self._is_ancestor(receiver_ty.name, cls)
+                    or self._is_ancestor(cls, receiver_ty.name)
+                ):
+                    related.add(cls)
+            for cls in list(related):
+                related.update(self._implemented_interfaces(cls))
+        found: list[Function] = []
+        for owner in sorted(related):
+            found.extend(self._methods_by_class.get((owner, method), ()))
+        return found
+
+    def _direct_function_callees(self, callee: Variable) -> list[Function] | None:
+        """Funções top-level/nomeadas que o binding atual de `callee` referencia.
+
+        Um local/top-level `val f = ...` que sombreia uma função homônima não é a
+        função direta: devolve `None` para o chamador tratar como valor de função
+        desconhecido (conservador).
+        """
+        name = callee.name.lexeme
+        functions = self._functions_by_name.get(name)
+        if not functions:
+            return None
+        found = self._find_decl(name)
+        if found is None:
+            if name in self._predeclared_by_name:
+                return functions
+            return None
+        token = self._decl_tokens[found[0]].get(name)
+        direct = [fn for fn in functions if fn.name is token]
+        return direct or None
+
+    def _direct_class_init(self, callee: Variable) -> Function | None:
+        name = callee.name.lexeme
+        init = self._class_inits.get(name)
+        if init is None:
+            return None
+        found = self._find_decl(name)
+        if found is not None:
+            ty = found[1]
+            if not (isinstance(ty, ClassObjectTy) and ty.name == name):
+                return None
+        return init
+
+    def _is_builtin_callee(self, callee: Variable) -> bool:
+        name = callee.name.lexeme
+        if name not in BUILTIN_NAMES:
+            return False
+        found = self._find_decl(name)
+        return found is None or found[0] == 0
+
+    def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool:
+        if self._is_view_expr(arg):
+            return True
+        if ty is ANY or ty is ERROR:
+            return ty is ANY
+        if isinstance(ty, (ListTy, MapTy)):
+            return self._is_view_alias_expr(arg) or self._is_alias_carrier_expr(arg)
+        if isinstance(ty, (FnTy, GenericFnTy, NativeFnTy)):
+            return True
+        if isinstance(ty, TupleTy):
+            return any(isinstance(item, (FnTy, GenericFnTy, NativeFnTy)) for item in ty.items)
+        if isinstance(ty, UnionTy):
+            return any(
+                member is ANY or isinstance(member, (FnTy, GenericFnTy, NativeFnTy))
+                for member in ty.members
+            )
+        return False
+
+    def _literal_element_reaches_view(self, expr: Expr) -> bool:
+        if self._is_view_expr(expr):
+            return True
+        ty = self.types.get(expr)
+        if ty is ANY or ty is ERROR:
+            return False
+        if isinstance(ty, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy)):
+            return True
+        if isinstance(ty, TupleTy):
+            return isinstance(expr, TupleLiteral) and self._fresh_literal_reaches_view(expr)
+        if isinstance(ty, UnionTy):
+            return any(
+                not (member is ANY or member is ERROR)
+                and isinstance(member, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy))
+                for member in ty.members
+            )
+        return False
+
+    def _fresh_literal_reaches_view(self, arg: Expr) -> bool:
+        if isinstance(arg, ListLiteral):
+            return any(self._literal_element_reaches_view(element) for element in arg.elements)
+        if isinstance(arg, TupleLiteral):
+            return any(self._literal_element_reaches_view(element) for element in arg.elements)
+        if isinstance(arg, MapLiteral):
+            return any(
+                self._literal_element_reaches_view(key) or self._literal_element_reaches_view(value)
+                for key, value in arg.entries
+            )
+        return False
+
+    def _call_return_provenance(self, expr: Call) -> _ReturnProvenance:
+        callee = expr.callee
+        if isinstance(callee, Variable):
+            direct = self._direct_function_callees(callee)
+            if direct:
+                result = _ReturnProvenance()
+                for fn in direct:
+                    result = result.merge(self._return_provenance.get(fn, _ReturnProvenance()))
+                return result
+            if self._direct_class_init(callee) is not None:
+                return _ReturnProvenance()
+            if self._is_builtin_callee(callee):
+                return _ReturnProvenance()
+            return _ReturnProvenance(external=True)
+        if isinstance(callee, Get):
+            receiver_ty = self.types.get(callee.object)
+            method = callee.name.lexeme
+            if isinstance(receiver_ty, (ListTy, MapTy)):
+                if method in ("push", "remove", "has", "keys"):
+                    return _ReturnProvenance()
+                if method in ("pop", "get", "values"):
+                    return _ReturnProvenance(external=True)
+                return _ReturnProvenance(external=True)
+            if isinstance(receiver_ty, (ClassTy, InterfaceTy)):
+                methods = self._dispatch_methods(receiver_ty, method)
+                if methods:
+                    result = _ReturnProvenance()
+                    for fn in methods:
+                        result = result.merge(self._return_provenance.get(fn, _ReturnProvenance()))
+                    return result
+            return _ReturnProvenance(external=True)
+        return _ReturnProvenance(external=True)
+
+    def _call_param_alias_keys(self, expr: Call, prov: _ReturnProvenance) -> set[RefinementKey]:
+        keys: set[RefinementKey] = set()
+        for index in prov.params:
+            if index < len(expr.arguments):
+                keys.update(self._expr_alias_keys(expr.arguments[index]))
+        return keys
+
+    def _call_param_carries_carrier(self, expr: Call, prov: _ReturnProvenance) -> bool:
+        for index in prov.params:
+            if index < len(expr.arguments):
+                argument = expr.arguments[index]
+                if (
+                    self._is_view_expr(argument)
+                    or self._is_view_alias_expr(argument)
+                    or self._is_alias_carrier_expr(argument)
+                ):
+                    return True
+        return False
+
+    def _mark_call_result(self, expr: Call, result: Ty | None) -> None:
+        if result is None or result is ERROR:
+            return
+        if not (self._is_mutable_container(result) or result is ANY):
+            return
+        prov = self._call_return_provenance(expr)
+        keys = self._call_param_alias_keys(expr, prov)
+        carries = self._call_param_carries_carrier(expr, prov)
+        if result is ANY:
+            if prov.view or prov.external or prov.params:
+                self._alias_carrier_nodes.add(expr)
+            return
+        view_result = prov.view or carries
+        if view_result:
+            self._cast_view_nodes.add(expr)
+            self._cast_view_aliases[expr] = keys
+        if view_result or prov.external or carries or bool(keys & self._view_aliases):
+            self._alias_carrier_nodes.add(expr)
+
+    def _call_reaches_all_views(self, expr: Call) -> bool:
+        """A chamada pode alcançar qualquer view viva (alias/closure/valor)?"""
+        callee = expr.callee
+        if isinstance(callee, Get):
+            receiver_ty = self.types.get(callee.object)
+            return not isinstance(receiver_ty, (ListTy, MapTy))
+        if isinstance(callee, Variable):
+            if self._is_builtin_callee(callee):
+                return False
+            direct = self._direct_function_callees(callee)
+            init = self._direct_class_init(callee)
+            if direct is None and init is None:
+                return True
+            if direct is not None and any(fn in self._nested_functions for fn in direct):
+                return True
+        else:
+            return True
+        if not expr.arguments:
+            return True
+        for arg in expr.arguments:
+            if isinstance(arg, (TupleLiteral, ListLiteral, MapLiteral)):
+                # Container novo não guarda alias de uma view existente, mas elementos
+                # podem guardar um container concreto/view/callback.
+                if self._fresh_literal_reaches_view(arg):
+                    return True
+                continue
+            if self._arg_can_alias_view(arg, self.types.get(arg)):
+                return True
+        return False
+
+    def _call_writes_containers(self, expr: Call) -> bool:
+        """A chamada pode mutar um container (invalida views de cast)?"""
+        callee = expr.callee
+        if isinstance(callee, Variable):
+            if self._is_builtin_callee(callee):
+                return False
+            direct = self._direct_function_callees(callee)
+            if direct is not None:
+                return any(self._write_effects.get(fn, True) for fn in direct)
+            init = self._direct_class_init(callee)
+            if init is not None:
+                return self._write_effects.get(init, True)
+            return True
+        if isinstance(callee, Get):
+            method = callee.name.lexeme
+            if method in ("push", "pop", "remove"):
+                return True
+            receiver_ty = self.types.get(callee.object)
+            if isinstance(receiver_ty, (ListTy, MapTy)):
+                return False
+            if isinstance(receiver_ty, NativeModuleTy):
+                return False
+            if isinstance(receiver_ty, EnumObjectTy):
+                return False
+            if isinstance(receiver_ty, (ClassTy, InterfaceTy)):
+                dispatched = self._dispatch_methods(receiver_ty, method)
+                if dispatched:
+                    return any(self._write_effects.get(fn, True) for fn in dispatched)
+            methods_by_name = self._methods_by_name.get(method)
+            if methods_by_name:
+                return any(self._write_effects.get(fn, True) for fn in methods_by_name)
+            return method not in ("get", "has", "keys", "values")
+        return True
+
     def _check_duplicate_declarations(self, statements: list[Stmt]) -> None:
         """Rejeita duas declarações de topo com valor e o mesmo nome (`E3027`).
 
@@ -801,6 +1455,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index]:
             del self._dropped[key]
+        for key in [key for key in self._alias_sets if key[0] == index]:
+            del self._alias_sets[key]
+        for key in [key for key in self._tuple_provenance if key[0] == index]:
+            del self._tuple_provenance[key]
+        self._alias_carrier_keys = {key for key in self._alias_carrier_keys if key[0] != index}
+        self._view_aliases = {key for key in self._view_aliases if key[0] != index}
         self._scopes.pop()
         self._decl_tokens.pop()
 
@@ -819,6 +1479,20 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index and key[1] == name.lexeme]:
             del self._dropped[key]
+        for key in [key for key in self._alias_sets if key[0] == index and key[1] == name.lexeme]:
+            del self._alias_sets[key]
+        for key in [
+            key for key in self._tuple_provenance if key[0] == index and key[1] == name.lexeme
+        ]:
+            del self._tuple_provenance[key]
+        self._alias_carrier_keys = {
+            key
+            for key in self._alias_carrier_keys
+            if not (key[0] == index and key[1] == name.lexeme)
+        }
+        self._view_aliases = {
+            key for key in self._view_aliases if not (key[0] == index and key[1] == name.lexeme)
+        }
 
     def _find_decl(self, name: str) -> tuple[int, Ty] | None:
         for index in range(len(self._scopes) - 1, -1, -1):
@@ -1036,6 +1710,342 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     del state[key]
             elif entry.kind == "captured":
                 self._invalidate_captured_state(state)
+            elif entry.kind == "views":
+                for key, value in list(state.items()):
+                    if not isinstance(value, CastViewTy) or value.stale:
+                        continue
+                    if self._view_affected(value.base, entry.keep_ty):
+                        state[key] = CastViewTy(value.base, stale=True)
+
+    @staticmethod
+    def _is_mutable_container(ty: Ty) -> bool:
+        return isinstance(ty, (ListTy, MapTy))
+
+    @staticmethod
+    def _is_tracked_container(ty: Ty) -> bool:
+        """Container mutável com promessa além de `Any` (leitura sensível a mutação)."""
+        if isinstance(ty, ListTy):
+            return ty.element is not ANY
+        if isinstance(ty, MapTy):
+            return ty.key is not ANY or ty.value is not ANY
+        return False
+
+    def _is_view_expr(self, expr: Expr) -> bool:
+        """A expressão carrega a confiança provisória de um cast de `Any`?"""
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, As):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Index):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Call):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return False
+            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            return isinstance(value, CastViewTy) and not value.stale
+        if isinstance(expr, Conditional):
+            return self._is_view_expr(expr.then_branch) or self._is_view_expr(expr.else_branch)
+        if isinstance(expr, Logical):
+            return self._is_view_expr(expr.left) or self._is_view_expr(expr.right)
+        if isinstance(expr, Match):
+            return any(self._is_view_expr(arm.body) for arm in expr.arms)
+        return False
+
+    def _expr_alias_keys(self, expr: Expr) -> set[RefinementKey]:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return set()
+            key = (found[0], expr.name.lexeme, ())
+            result = set(self._alias_sets.get(key, set()))
+            if self._is_mutable_container(found[1]):
+                result.add(key)
+            return result
+        if isinstance(expr, As):
+            if expr in self._cast_view_aliases:
+                return set(self._cast_view_aliases[expr])
+            return self._expr_alias_keys(expr.left)
+        if isinstance(expr, Conditional):
+            return self._expr_alias_keys(expr.then_branch) | self._expr_alias_keys(expr.else_branch)
+        if isinstance(expr, Logical):
+            return self._expr_alias_keys(expr.left) | self._expr_alias_keys(expr.right)
+        if isinstance(expr, ListLiteral):
+            elements: set[RefinementKey] = set()
+            for element in expr.elements:
+                elements.update(self._expr_alias_keys(element))
+            return elements
+        if isinstance(expr, MapLiteral):
+            entries: set[RefinementKey] = set()
+            for key_expr, value_expr in expr.entries:
+                entries.update(self._expr_alias_keys(key_expr))
+                entries.update(self._expr_alias_keys(value_expr))
+            return entries
+        if isinstance(expr, TupleLiteral):
+            items: set[RefinementKey] = set()
+            for element in expr.elements:
+                items.update(self._expr_alias_keys(element))
+            return items
+        if isinstance(expr, Call):
+            prov = self._call_return_provenance(expr)
+            return self._call_param_alias_keys(expr, prov)
+        if isinstance(expr, Index):
+            obj_ty = self.types.get(expr.object)
+            if isinstance(obj_ty, TupleTy):
+                source = self._tuple_source_for_expr(expr.object, obj_ty)
+                if source is not None and source.children is not None:
+                    literal = self._literal_int(expr.index)
+                    if literal is not None and 0 <= literal < len(source.children):
+                        return set(source.children[literal].aliases)
+                    return set().union(*(child.aliases for child in source.children))
+            return set()
+        return set()
+
+    def _tuple_source_for_expr(self, expr: Expr, ty: Ty) -> _PatternSource | None:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return None
+            return self._tuple_provenance.get((found[0], expr.name.lexeme, ()))
+        if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
+            return self._expr_provenance(expr, ty)
+        return None
+
+    def _mark_tuple_index_view(self, expr: Index, tuple_ty: TupleTy, result: Ty) -> None:
+        if not self._is_mutable_container(result):
+            return
+        source = self._tuple_source_for_expr(expr.object, tuple_ty)
+        if source is None or source.children is None:
+            return
+        literal = self._literal_int(expr.index)
+        if literal is not None and 0 <= literal < len(source.children):
+            selected: tuple[_PatternSource, ...] = (source.children[literal],)
+        elif literal is None:
+            selected = source.children
+        else:
+            return
+        view = any(child.view for child in selected)
+        aliases: set[RefinementKey] = set()
+        for child in selected:
+            aliases.update(child.aliases)
+        if view:
+            self._cast_view_nodes.add(expr)
+            self._cast_view_aliases[expr] = aliases
+        if view or any(child.aliases for child in selected):
+            self._alias_carrier_nodes.add(expr)
+
+    def _expr_provenance(self, expr: Expr, ty: Ty | None) -> _PatternSource:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is not None:
+                key = (found[0], expr.name.lexeme, ())
+                stored = self._tuple_provenance.get(key)
+                if stored is not None:
+                    return stored
+        aliases = frozenset(self._expr_alias_keys(expr))
+        view = ty is not None and self._is_mutable_container(ty) and self._is_view_expr(expr)
+        if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
+            children = tuple(
+                self._expr_provenance(element, item)
+                for element, item in zip(expr.elements, ty.items, strict=False)
+            )
+            return _PatternSource(view=False, aliases=aliases, children=children)
+        return _PatternSource(view=view, aliases=aliases)
+
+    def _destructure_provenance(
+        self,
+        pattern: DestructurePattern,
+        ty: Ty,
+        source: _PatternSource | None,
+    ) -> dict[str, _PatternSource]:
+        if isinstance(pattern, NamePattern):
+            return {pattern.name.lexeme: source} if source is not None else {}
+        token = first_token(pattern)
+        items = self._destructure_items(ty, token)
+        if items is None or len(items) != len(pattern.elements):
+            return {}
+        children = source.children if source is not None else None
+        result: dict[str, _PatternSource] = {}
+        for index, (element, item) in enumerate(zip(pattern.elements, items, strict=True)):
+            child = children[index] if children is not None and index < len(children) else None
+            result.update(self._destructure_provenance(element, item, child))
+        return result
+
+    def _bind_provenance(self, key: RefinementKey, ty: Ty, source: _PatternSource) -> None:
+        if source.view and self._is_mutable_container(ty):
+            self._mark_view_binding(key, ty)
+        if source.aliases:
+            self._alias_sets[key] = set(source.aliases)
+            self._alias_carrier_keys.add(key)
+            if source.view:
+                self._view_aliases.update(source.aliases)
+        if source.children is not None:
+            self._tuple_provenance[key] = source
+
+    def _record_alias_set(self, key: RefinementKey, expr: Expr, *, is_view: bool) -> None:
+        aliases = self._expr_alias_keys(expr)
+        if aliases:
+            self._alias_sets[key] = aliases
+            if is_view:
+                self._view_aliases.update(aliases)
+        else:
+            self._alias_sets.pop(key, None)
+
+    def _is_view_alias_expr(self, expr: Expr) -> bool:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if not isinstance(expr, Variable):
+            return False
+        found = self._find_decl(expr.name.lexeme)
+        if found is None:
+            return False
+        return (found[0], expr.name.lexeme, ()) in self._view_aliases
+
+    def _is_alias_carrier_expr(self, expr: Expr) -> bool:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if self._is_view_expr(expr):
+            return True
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return False
+            key = (found[0], expr.name.lexeme, ())
+            return key in self._view_aliases or key in self._alias_carrier_keys
+        if isinstance(expr, Call):
+            return expr in self._alias_carrier_nodes or expr in self._cast_view_nodes
+        if isinstance(expr, Index):
+            return expr in self._alias_carrier_nodes or expr in self._cast_view_nodes
+        if isinstance(expr, Conditional):
+            return self._is_alias_carrier_expr(expr.then_branch) or self._is_alias_carrier_expr(
+                expr.else_branch
+            )
+        if isinstance(expr, Logical):
+            return self._is_alias_carrier_expr(expr.left) or self._is_alias_carrier_expr(expr.right)
+        if isinstance(expr, Match):
+            return any(self._is_alias_carrier_expr(arm.body) for arm in expr.arms)
+        return False
+
+    def _mark_alias_carrier_binding(self, key: RefinementKey, ty: Ty, expr: Expr) -> None:
+        if (self._is_mutable_container(ty) or ty is ANY) and self._is_alias_carrier_expr(expr):
+            self._alias_carrier_keys.add(key)
+
+    def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
+        if self._is_mutable_container(ty):
+            self._narrowings[key] = CastViewTy(ty)
+
+    def _view_affected(self, base: Ty, keep_ty: Ty | None) -> bool:
+        """Uma escrita no tipo `keep_ty` pode invalidar uma view de `base`?"""
+        if not self._is_tracked_container(base):
+            return False
+        if keep_ty is None or keep_ty == base:
+            return keep_ty != base
+        if isinstance(keep_ty, ListTy):
+            return isinstance(base, ListTy)
+        if isinstance(keep_ty, MapTy):
+            return isinstance(base, MapTy)
+        return True
+
+    def _stale_views(
+        self,
+        *,
+        keep_ty: Ty | None = None,
+        token: Token | None = None,
+    ) -> None:
+        """Invalida a confiança de casts de `Any` após uma escrita que pode dar alias.
+
+        Views do mesmo tipo do receptor sobrevivem: a escrita é checada contra esse tipo
+        (container é invariante), então a promessa do mesmo container continua valendo.
+        O resto vira `stale` e a primeira leitura reporta `E3025` pedindo um novo cast.
+        """
+        self._record_invalidation(Invalidation("views", keep_ty=keep_ty))
+        for key, value in list(self._narrowings.items()):
+            if not isinstance(value, CastViewTy) or value.stale:
+                continue
+            if self._view_affected(value.base, keep_ty):
+                self._narrowings[key] = CastViewTy(value.base, stale=True)
+
+    def _stale_call_views(self, expr: Call, *, all_views: bool) -> None:
+        """Invalida views que uma chamada de usuário que escreve pode alcançar.
+
+        Argumentos passados como view (e variáveis globais/capturadas) podem ser
+        mutados pelo corpo chamado; uma view local que não escapou não é tocada. Em
+        chamadas de método sobre objeto, o receptor é tratado conservadoramente como
+        alcance de todas as views.
+        """
+        kinds: set[str] = set()
+        if all_views:
+            kinds = {"list", "map"}
+        else:
+            for arg in expr.arguments:
+                if not self._is_view_expr(arg):
+                    continue
+                arg_ty = self.types.get(arg)
+                if isinstance(arg_ty, ListTy):
+                    kinds.add("list")
+                elif isinstance(arg_ty, MapTy):
+                    kinds.add("map")
+                else:
+                    kinds = {"list", "map"}
+            for key, value in self._narrowings.items():
+                if not isinstance(value, CastViewTy) or value.stale:
+                    continue
+                if key[0] == 0 or self._is_captured_key(key):
+                    if isinstance(value.base, ListTy):
+                        kinds.add("list")
+                    elif isinstance(value.base, MapTy):
+                        kinds.add("map")
+        self._record_invalidation(Invalidation("views"))
+        for key, value in list(self._narrowings.items()):
+            if not isinstance(value, CastViewTy) or value.stale:
+                continue
+            if not self._is_tracked_container(value.base):
+                continue
+            kind = "list" if isinstance(value.base, ListTy) else "map"
+            reachable = kind in kinds or key[0] == 0 or self._is_captured_key(key)
+            if reachable:
+                self._narrowings[key] = CastViewTy(value.base, stale=True)
+
+    def _view_mutation_error(self, token: Token, ty: Ty) -> None:
+        self._error(
+            token,
+            f"Can't mutate a container obtained by casting from `Any` to {display(ty)}; "
+            "copy it into a fresh container first.",
+            code=Code.ANY_ACCESS,
+            lowerable=False,
+        )
+
+    def _after_call_effects(self, expr: Call, token: Token, result: Ty | None = None) -> None:
+        """Efeitos de escrita observáveis após uma chamada (invalidação de flow)."""
+        self._mark_call_result(expr, result)
+        callee = expr.callee
+        if isinstance(callee, Get):
+            receiver = callee.object
+            receiver_ty = self.types.get(receiver)
+            method = callee.name.lexeme
+            mutates = (isinstance(receiver_ty, ListTy) and method in ("push", "pop")) or (
+                isinstance(receiver_ty, MapTy) and method == "remove"
+            )
+            if mutates:
+                assert receiver_ty is not None
+                if self._is_view_expr(receiver):
+                    self._view_mutation_error(callee.name, receiver_ty)
+                else:
+                    self._stale_views(keep_ty=receiver_ty, token=token)
+                return
+        if self._call_may_run_user_code(expr):
+            self._invalidate_members(reason="call", token=token)
+            self._invalidate_captured(token=token)
+            if self._call_writes_containers(expr):
+                self._stale_call_views(expr, all_views=self._call_reaches_all_views(expr))
 
     def _apply_refinements(self, refinements: dict[RefinementKey, Ty]) -> None:
         self._narrowings.update(refinements)
@@ -1393,9 +2403,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # A mesma regra de `visit_call_expr`: nativa pura não derruba refino de campo
             # (ADR-0144). Antes esta passagem invalidava mesmo `len(...)` em contexto
             # esperado, divergindo do caminho de `_infer`.
-            if self._call_may_run_user_code(expr):
-                self._invalidate_members(reason="call", token=expr.paren)
-                self._invalidate_captured(token=expr.paren)
+            self._after_call_effects(expr, expr.paren, result=actual)
             if actual is ERROR:
                 return ERROR
             # `_check` não passa por `_infer`; o lowering lê o tipo de chamadas
@@ -2771,12 +3779,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # Iterador de usuário pode mutar o que quiser: invalidação conservadora.
             self._invalidate_members(reason="iteration", token=stmt.name)
             self._invalidate_captured(token=stmt.name)
+            self._stale_views(token=stmt.name)
         base = dict(self._narrowings)
         body_state: RefinementState = dict(base)
         context = LoopContext()
         self._loops.append(context)
         self._begin_scope()
         self._define(stmt.name, element)
+        if self._is_mutable_container(element) and self._is_view_expr(stmt.iterable):
+            self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), element)
         try:
             self._check_stmt(stmt.body)
             body_state = dict(self._narrowings)
@@ -3059,9 +4070,17 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         enclosing_narrowings = dict(self._narrowings)
         enclosing_dropped = dict(self._dropped)
         enclosing_loops = self._loops
+        enclosing_function = self._current_function
+        enclosing_function_params = self._current_function_params
         # Corpo de função/lambda tem fluxo próprio: não herda refinos nem laços do
         # chamador (ADR-0086; `break`/`continue` não atravessam a fronteira, ADR-0139).
-        self._narrowings = {}
+        # A proveniência de cast de `Any` é exceção: um global/capturado continua sendo
+        # uma view (com a mesma confiança) dentro do corpo.
+        self._narrowings = {
+            key: value
+            for key, value in enclosing_narrowings.items()
+            if isinstance(value, CastViewTy)
+        }
         self._dropped = {}
         self._loops = []
 
@@ -3073,6 +4092,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._current_return = NIL if is_init else signature.ret
         self._in_initializer = is_init
         self._return_collector = [] if collect_returns else None
+        self._current_function = stmt if isinstance(stmt, Function) else None
+        self._current_function_params = tuple(param.name for param in stmt.params)
 
         generic = bool(type_params)
         if generic:
@@ -3145,6 +4166,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._current_return = enclosing_return
             self._in_initializer = enclosing_init
             collected = self._return_collector or []
+            self._current_function = enclosing_function
+            self._current_function_params = enclosing_function_params
             self._return_collector = enclosing_collector
             self._narrowings = enclosing_narrowings
             self._dropped = enclosing_dropped
@@ -3193,6 +4216,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if target is ANY:
             return ANY
         if source is ANY or source is target:
+            if source is ANY and self._is_mutable_container(target):
+                self._cast_view_nodes.add(expr)
+                self._cast_view_aliases[expr] = self._expr_alias_keys(expr.left)
             return target
         if isinstance(target, FnTy):
             if isinstance(source, FnTy):
@@ -4186,8 +5212,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         else:
             actual = self._infer(stmt.value)
 
+        self._record_return_provenance(stmt.value)
         if self._return_collector is not None:
             self._return_collector.append(actual)
+
+    def _record_return_provenance(self, expr: Expr) -> None:
+        fn = self._current_function
+        if fn is None or not self._is_view_expr(expr):
+            return
+        current = self._return_provenance.get(fn, _ReturnProvenance())
+        self._return_provenance[fn] = current.merge(_ReturnProvenance(view=True))
 
     def _storage_annotation(self, ty: Ty, token: Token, what: str) -> Ty:
         """`Nil` não tem representação de slot no backend; recusa no check."""
@@ -4219,6 +5253,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if stmt.initializer is not None:
                 self._check(stmt.initializer, annotated, stmt.name, probe_site=SITE_BINDING)
             self._define(stmt.name, annotated)
+            if stmt.initializer is not None:
+                key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+                is_view = self._is_mutable_container(annotated) and self._is_view_expr(
+                    stmt.initializer
+                )
+                if is_view:
+                    self._mark_view_binding(key, annotated)
+                self._record_alias_set(key, stmt.initializer, is_view=is_view)
+                self._mark_alias_carrier_binding(key, annotated, stmt.initializer)
+                source = self._expr_provenance(stmt.initializer, annotated)
+                if source.children is not None:
+                    self._tuple_provenance[key] = source
             if not stmt.mutable and stmt.initializer is not None:
                 self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
             return
@@ -4247,6 +5293,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         self._define(stmt.name, inferred)
+        key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+        is_view = self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer)
+        if is_view:
+            self._mark_view_binding(key, inferred)
+        self._record_alias_set(key, stmt.initializer, is_view=is_view)
+        self._mark_alias_carrier_binding(key, inferred, stmt.initializer)
+        source = self._expr_provenance(stmt.initializer, inferred)
+        if source.children is not None:
+            self._tuple_provenance[key] = source
         if not stmt.mutable:
             self._seed_literal_domain(stmt.name, inferred, stmt.initializer)
 
@@ -4317,7 +5372,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             index = found[0]
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned is not ERROR:
-                self._narrowings[(index, expr.name.lexeme, ())] = assigned
+                key = (index, expr.name.lexeme, ())
+                is_view = self._is_mutable_container(assigned) and self._is_view_expr(expr.value)
+                if is_view:
+                    self._narrowings[key] = CastViewTy(assigned)
+                    self._view_aliases.update(self._expr_alias_keys(expr.value))
+                else:
+                    self._narrowings[key] = assigned
+                self._record_alias_set(key, expr.value, is_view=is_view)
+                self._mark_alias_carrier_binding(key, assigned, expr.value)
         return expected
 
     def visit_binary_expr(self, expr: Binary) -> Ty:
@@ -4468,12 +5531,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def visit_call_expr(self, expr: Call) -> Ty:
         result = self._infer_call(expr, None, expr.paren)
-        if self._call_may_run_user_code(expr):
-            # Nativas puras (`print`, `len`, `str`, `chars`, `range`, métodos de
-            # `List`/`Map`) não podem mutar campos; manter o refino evita um falso
-            # `E3025` em `if (c.x is T) { print(c.x.n); c.x.n = 5 }`.
-            self._invalidate_members(reason="call", token=expr.paren)
-            self._invalidate_captured(token=expr.paren)
+        # Nativas puras (`print`, `len`, `str`, `chars`, `range`, métodos de
+        # `List`/`Map`) não podem mutar campos; manter o refino evita um falso
+        # `E3025` em `if (c.x is T) { print(c.x.n); c.x.n = 5 }`. Uma chamada de
+        # usuário pode mutar containers por alias e invalida views de cast.
+        self._after_call_effects(expr, expr.paren, result=result)
+        callee = expr.callee
+        if (
+            isinstance(callee, Get)
+            and self._is_view_expr(callee.object)
+            and self._is_mutable_container(result)
+        ):
+            self._cast_view_nodes.add(expr)
         return result
 
     def _infer_call(self, expr: Call, expected: Ty | None, token: Token) -> Ty:
@@ -6188,11 +7257,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ty = self._infer(stmt.initializer)
             self._record_probe(stmt.initializer, ty, SITE_BINDING, token)
 
-        self._bind_pattern(stmt.pattern, ty)
+        source = self._expr_provenance(stmt.initializer, ty)
+        provenance = self._destructure_provenance(stmt.pattern, ty, source)
+        self._bind_pattern(stmt.pattern, ty, provenance)
 
-    def _bind_pattern(self, pattern: DestructurePattern, ty: Ty) -> None:
+    def _bind_pattern(
+        self,
+        pattern: DestructurePattern,
+        ty: Ty,
+        provenance: dict[str, _PatternSource],
+    ) -> None:
         if isinstance(pattern, NamePattern):
             self._define(pattern.name, ty)
+            source = provenance.get(pattern.name.lexeme)
+            if source is not None:
+                key = (len(self._scopes) - 1, pattern.name.lexeme, ())
+                self._bind_provenance(key, ty, source)
             return
 
         token = first_token(pattern)
@@ -6209,7 +7289,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         for element, item in zip(pattern.elements, items, strict=True):
-            self._bind_pattern(element, item)
+            self._bind_pattern(element, item, provenance)
 
     def _destructure_items(self, ty: Ty, token: Token) -> tuple[Ty, ...] | None:
         if ty is ANY:
@@ -6250,6 +7330,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._infer(expr.object)
             self._infer(expr.index)
             self._publish(expr, narrowed)
+            if self._is_mutable_container(narrowed) and self._is_view_expr(expr.object):
+                self._cast_view_nodes.add(expr)
             return narrowed
 
         obj = self._infer(expr.object)
@@ -6274,7 +7356,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             )
             return ERROR
         if isinstance(obj, TupleTy):
-            return self._tuple_index(obj, index, expr)
+            result = self._tuple_index(obj, index, expr)
+            self._mark_tuple_index_view(expr, obj, result)
+            return result
         if isinstance(obj, UnionTy) and all(isinstance(member, TupleTy) for member in obj.members):
             return union(
                 *(
@@ -6292,6 +7376,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.key, index),
                 )
+            if self._is_mutable_container(obj.value) and self._is_view_expr(expr.object):
+                self._cast_view_nodes.add(expr)
             return obj.value
         if obj is BYTES:
             self._check_index_type(index, expr, expr.index, owner="Bytes")
@@ -6301,10 +7387,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ERROR
 
         self._check_index_type(index, expr, expr.index)
+        if self._is_mutable_container(obj.element) and self._is_view_expr(expr.object):
+            self._cast_view_nodes.add(expr)
         return obj.element
 
     def visit_index_set_expr(self, expr: IndexSet) -> Ty:
         result = self._index_set(expr)
+        receiver_ty = self.types.get(expr.object)
+        if self._is_view_expr(expr.object):
+            if receiver_ty is not None and receiver_ty is not ERROR:
+                self._view_mutation_error(expr.bracket, receiver_ty)
+        else:
+            self._stale_views(keep_ty=receiver_ty, token=expr.bracket)
         base = self._refinement_path(expr.object)
         segment = self._literal_segment(expr.index)
         if base is not None and segment is not None:
@@ -6630,7 +7724,72 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 code=Code.UNDEFINED_NAME,
             )
             return ERROR
+        found = self._find_decl(expr.name.lexeme)
+        if found is not None:
+            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            if isinstance(value, CastViewTy) and value.stale:
+                self._error(
+                    expr.name,
+                    f"The cast from `Any` to {display(value.base)} is stale after a mutation; "
+                    "cast again with `as` before using it.",
+                    code=Code.ANY_ACCESS,
+                )
+                return ERROR
         return self._lookup(expr.name)
+
+
+def _ast_children(node: object) -> list[object]:
+    """Filhos diretos de um nó de AST, ignorando tokens/tipos."""
+    if isinstance(node, (Token, Ty, type)) or not is_dataclass(node):
+        return []
+    found: list[object] = []
+    for value in vars(node).values():
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                if is_dataclass(item) and not isinstance(item, (Token, Ty, type)):
+                    found.append(item)
+        elif is_dataclass(value) and not isinstance(value, (Token, Ty, type)):
+            found.append(value)
+    return found
+
+
+def _expr_maybe_any(expr: Expr, maybe_any: set[str]) -> bool:
+    """Heurística sintática: a expressão pode produzir um valor `Any`?"""
+    if isinstance(expr, Variable):
+        return expr.name.lexeme in maybe_any
+    if isinstance(expr, Grouping):
+        return _expr_maybe_any(expr.expression, maybe_any)
+    if isinstance(expr, Conditional):
+        return _expr_maybe_any(expr.then_branch, maybe_any) or _expr_maybe_any(
+            expr.else_branch, maybe_any
+        )
+    if isinstance(expr, Logical):
+        return _expr_maybe_any(expr.left, maybe_any) or _expr_maybe_any(expr.right, maybe_any)
+    if isinstance(expr, Match):
+        return any(_expr_maybe_any(arm.body, maybe_any) for arm in expr.arms)
+    if isinstance(expr, As):
+        return expr.target_type is ANY
+    if isinstance(expr, Assign):
+        return _expr_maybe_any(expr.value, maybe_any)
+    return False
+
+
+def _ast_nodes(root: object) -> list[object]:
+    """Todos os nós de AST sob `root` (iterativo, ordem determinística)."""
+    result: list[object] = []
+    stack: list[object] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (Token, Ty)):
+            continue
+        if not (is_dataclass(node) and not isinstance(node, type)):
+            if isinstance(node, (list, tuple)):
+                stack.extend(reversed(node))
+            continue
+        result.append(node)
+        children = _ast_children(node)
+        stack.extend(reversed(children))
+    return result
 
 
 def _short_name(name: str) -> str:

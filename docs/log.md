@@ -3442,4 +3442,34 @@ Intervalo: `40f83a1b..HEAD` + este PR.
 - `docs/tech/python-coverage.md` — **no-change**: o Makefile ganhou só os alvos locais
   `bench-check`/`bench-check-baseline`; `coverage*`, pisos e CI não mudaram.
 
-<!-- triaged: 40f83a1b -->
+## 2026-12-14 — soundness do cast de `Any` em container (#579, ADR-0179)
+
+Intervalo: `b8613af9..HEAD` + este PR.
+
+- `docs/spec/semantica.md` — **updated**: a view provisória do cast `Any as List/Map`, a
+  recusa de mutação por ela, a invalidação por escrita/chamada e o `E3025` de cast stale.
+- `docs/adr/0179-view-de-cast-de-any.md` + `docs/adr/README.md` — **novo/updated**: ADR
+  da view provisória, custos e alternativas (witness ADR-0170, `readonly` ADR-0178);
+  revisão cobre dispatch virtual, alias não-view/callback/closure, sombreamento de
+  função/builtin, `Match` e destructuring, retorno de função/callback e índice de tupla,
+  e declara a limitação de alias por campo/objeto e narrowing `is` na #583.
+- `docs/decisoes.md` — **updated**: resumo da decisão de #579.
+- `docs/tech/arquitetura.md` — **updated**: `CastViewTy` interno, invalidação,
+  resumo sintático de efeitos com dispatch virtual/sombreamento e rastreamento de alias
+  (`_alias_sets`/`_view_aliases`/`_tuple_provenance`).
+- `docs/spec/erros.md` — **no-change**: nenhum código novo; reutiliza `E3025` (`ANY_ACCESS`)
+  com mensagem de site.
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; os níveis e contagens do
+  corpus não mudaram (`kernel_strings_errors.lx` continua em `k0` e o caso novo de erro
+  não altera o bloco de níveis); `docs/stdlib/*` também ficou idêntico.
+- `loxia/_spec/index.json` — **updated**: regenerado por `make docs-index` (o trecho novo de
+  cast em `semantica.md` desloca as linhas das seções seguintes).
+- `docs/tech/thir.md` — **no-change**: o contrato do THIR não mudou; `CastViewTy` é apagado
+  antes dele e o manifesto foi regravado pelo caso migrado.
+- `plano_checker.md` — **updated**: nota do achado #579 fechado pelo ADR-0179 no CHK-HRD.3.
+- `tests/c_backend/coverage.json` + `manifest.json` — **updated**: medição `FIX579` no commit
+  de código `7dfb4b7b` (457/464 idênticos = 322 emitidos + 135 front-end, 7 recusas,
+  31/31, 0 divergências); `docs/tech/f4-emissor.md` — **no-change**: o emissor/ABI não
+  mudou, só o corpus migrado e `std/json.lx`.
+
+<!-- triaged: b8613af9 -->

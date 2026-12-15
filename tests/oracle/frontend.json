@@ -24,7 +24,7 @@
     "std/hash.lx": "5d5b62af759988c1bc6a907c46a05d6ee1860540fba21548c47652da685b9ec6",
     "std/io.lx": "5ab719af8115b343924eca8be3e7e00caa432ec92c8e710733e69d0d7a7accc7",
     "std/iter.lx": "6690965ff1146a4f6db27e51945f2bdd96a3e6f0cb18aeeb04849db91bd557dc",
-    "std/json.lx": "b9231d1e03cbbb2933a3d732a6ba531948767e3cdc95686dbe3d65f86c9b5440",
+    "std/json.lx": "60c6c716eaa61d2a641a64342e71cf3ef151ad9938944a6bd77f064571c70880",
     "std/jsonrpc.lx": "8ed29cbcd9a890d82af63b65bd91c4afc831e79eb45ee3a484465b67454f9e34",
     "std/lists.lx": "d99128ee00eba04e451df5a029c7fe0cccc9d03459e853a1a057e8742d882a89",
     "std/log.lx": "426c0b127beb681d0da7aac82438616c50335793cb3244409ebd706c6753f0b1",
@@ -112,6 +112,7 @@
     "tests/cases/enums.lx": "7d46c67b01c1b9323f912e25d896421bafe153e8b8d67a76b0d9e2dc8e86909b",
     "tests/cases/equality.lx": "8746702bfac2a8d2d9270089d46ce06cfd2adc8383a0c6e3d923863c1e335408",
     "tests/cases/errors/any_call.lx": "f8092f1eed8a0527a4444c0d15b7c9d45002c660db855db3671e68c5824a37f6",
+    "tests/cases/errors/any_cast_alias_mutation.lx": "860b88a76c59d0aa1aa76604f94d605f75ebea241a24396a51478ff429145b70",
     "tests/cases/errors/any_field_member.lx": "2aa8ff778221e33cca85c9e2d1c7c9fd17ad73d103e9af3032da63b2ba310db2",
     "tests/cases/errors/any_index.lx": "dfdf6a78fa4f63a75ef2e3b46c61db8cb40023c3f3ed8325884702aabe8c6cf7",
     "tests/cases/errors/any_interface_cast.lx": "2331751638837006aa5a085030738a009eda1c09036869e958cab0ccf0a18625",
@@ -293,7 +294,7 @@
     "tests/cases/is_union_parens.lx": "72cb05c5cab30e97774c874ba86d7eb6d6e9db7b8452d9b060a7d3cec86b72db",
     "tests/cases/kernel_io.lx": "9d72d4f0916d2615f68694df2bf0686c619f6b92b0d414cd68b934acb00dd4dc",
     "tests/cases/kernel_strings.lx": "c5205ec2cb73ba42f2637a10e0c96b5ec71b69ce4c89c2b1b7ad92fa512b0140",
-    "tests/cases/kernel_strings_errors.lx": "8a0c9f9002655bd1545530179bd77010856d977e6c9dfd4748e6146daef6f6dc",
+    "tests/cases/kernel_strings_errors.lx": "67e371b4c3b6edaf98041087ae61971f4e0e9955e31226a8b967a2ecc0e29660",
     "tests/cases/lambda_closures.lx": "417e51967bfe9db6d163fb862f710988a99e2fbcffdcb8f829c99631e27e6f49",
     "tests/cases/leading_operator_brackets.lx": "edd3c7b9689e8f09b3b60bd9f4a207bae2cbf524910900a19e9662444e6e5dac",
     "tests/cases/list_cycle.lx": "e8b6bb25cf80c92644d08f0eb53a122490ee6e54c3f909f7bf5c17126aa71dc6",
@@ -554,6 +555,28 @@
             "column": 9,
             "line": 3,
             "offset": 67
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_alias_mutation.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't mutate a container obtained by casting from `Any` to List[Any]; copy it into a fresh container first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 7,
+            "offset": 313
+          },
+          "file": "tests/cases/errors/any_cast_alias_mutation.lx",
+          "start": {
+            "column": 6,
+            "line": 7,
+            "offset": 309
           }
         }
       }
@@ -2819,6 +2842,28 @@
             "column": 9,
             "line": 3,
             "offset": 67
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_alias_mutation.lx": [
+      {
+        "code": "E3025",
+        "message": "Can't mutate a container obtained by casting from `Any` to List[Any]; copy it into a fresh container first.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 10,
+            "line": 7,
+            "offset": 313
+          },
+          "file": "tests/cases/errors/any_cast_alias_mutation.lx",
+          "start": {
+            "column": 6,
+            "line": 7,
+            "offset": 309
           }
         }
       }
@@ -6920,7 +6965,7 @@
     "std/hash.lx": "c2d28bbf3d352f59b615c15f6aae66389a844ec1c5fa74ae117fb84778c45636",
     "std/io.lx": "ae378633a590d1494da1c9507b4aec8ab4dec7361708c5349c6a2e0479fca2cf",
     "std/iter.lx": "29d306cc2fb091301342cab13c053546f73b80337d656295e337d26cf297b2f0",
-    "std/json.lx": "e95314ccd318919e6526cfc4438fbd1469b9b761cdef51a47accf10b5469e8cb",
+    "std/json.lx": "ff21c83cc01731eafaf9cff6337338a33132b40b6fb793a89ffd71575804b5e2",
     "std/jsonrpc.lx": "90c07f62ae5190e21b8714170a8e0da1f12466fef2276865198922f546ab5889",
     "std/lists.lx": "aeaf02fab054204a7d8c3ec4d1844471f600b9b7302984931cf1eac26849b484",
     "std/log.lx": "a10bdaf9bcc050ea92bfe97114d0ce882b0dafd1dfac4f839f995e1e8613eda5",
@@ -7008,6 +7053,7 @@
     "tests/cases/enums.lx": "2240f98b3715462bd5cd92fe99c092187c78c320f8a57531e653908922055619",
     "tests/cases/equality.lx": "5cfe1da8c3fb1941dfd529a39b948e630a3624e5d9199dd6a7b4bf77690c258e",
     "tests/cases/errors/any_call.lx": "5d366141857d92244b1ce0b75d51190b1c1dc71ed3402e03da9c938f8b9df1b5",
+    "tests/cases/errors/any_cast_alias_mutation.lx": "1cc1fa7072b50db7f36999b2553221b8c12ea01daa30194953e2b4e88a8cf0dc",
     "tests/cases/errors/any_field_member.lx": "1fd7e0b04b58c4b5e463441db64383e89ed07b6cdd55b3a77b935c9f16115373",
     "tests/cases/errors/any_index.lx": "eb030bf1373c3598711f1e6d0f957e1c5b95cba866bf38751dc6dd3c56cc850a",
     "tests/cases/errors/any_interface_cast.lx": "cd8d749158c419f29c0452e348464c8e44cb50ea2817453b134f081127c0b8e1",
@@ -7189,7 +7235,7 @@
     "tests/cases/is_union_parens.lx": "55670add95593a9b7faa02fea5cfff8ab2a22d35c8b168675e68b37472c2da08",
     "tests/cases/kernel_io.lx": "46b9cd7242fac52bb76693cf05f7a0fded40b3f41ccb60bfe40ddd056a45463b",
     "tests/cases/kernel_strings.lx": "5f961b1f3685a4c748261d0cec62355296dae776439eea95b0c0cf854166eca9",
-    "tests/cases/kernel_strings_errors.lx": "b35027f36f1e02d269f65d82b0687890b8b6df17226a51ec5abba225ab0e63e4",
+    "tests/cases/kernel_strings_errors.lx": "f318e7375cc626f05ecb3d9b9eacfe9146dadc34bb291c908cf79e144f3a7448",
     "tests/cases/lambda_closures.lx": "b8555e1bcdcb979ce61ff8b1092caf3f776e2adb63d39a8fed43fe1733e6eb26",
     "tests/cases/leading_operator_brackets.lx": "af27ce6b712eac901ee6708f3319d0cc68045ecb230e207fb4402a14febfddaf",
     "tests/cases/list_cycle.lx": "41c1970ad15280b5bbce1cbaecf6b103d9a00810236cbc235d7c4c0acba45bc4",

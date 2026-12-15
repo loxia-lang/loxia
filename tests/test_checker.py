@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from loxia.engine import Loxia
@@ -13,6 +15,7 @@ from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.ty import INT, STRING, is_nilable
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
+from tests.inprocess import run_cli
 
 
 def check(source: str) -> Loxia:
@@ -3971,6 +3974,236 @@ def test_cast_from_a_union_to_one_of_its_members_is_explicit() -> None:
     assert lox.reporter.had_error is False, [
         item.message for item in lox.reporter.batch().diagnostics
     ]
+
+
+CAST_READ_ONLY_USES = [
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nprint(xs[0])\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nprint(m["k"])\n',
+    'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
+    "val inner = outer[0]\nprint(inner[0])\n",
+    'val boxed: Any = ["a"]\nval xs = match 1 {\n  1 => boxed as List[String]\n'
+    "  _ => boxed as List[String]\n}\nprint(xs[0])\n",
+    'val boxed: Any = ["a"]\nval (xs, raw) = (boxed as List[String], boxed as List[Any])\n'
+    "print(xs[0])\nprint(raw)\n",
+    'val boxed: Any = ["a"]\nval pair = (boxed as List[String], boxed as List[Any])\n'
+    "val (xs, raw) = pair\nprint(xs[0])\nprint(raw)\n",
+    'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\nprint(pair[0][0])\n',
+]
+
+
+@pytest.mark.parametrize("source", CAST_READ_ONLY_USES)
+def test_cast_from_any_container_read_is_accepted(source: str) -> None:
+    lox = check(source)
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+CAST_VIEW_MUTATIONS = [
+    # Minimal #579: the broad alias mutates through the cast view.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\n'
+    'val anys = boxed as List[Any]\nanys.push(1)\njoin(xs, ",")\n',
+    # Mutation through the narrow cast itself is rejected as well.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nxs.push("b")\n',
+    # Index write on a cast list/map.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nxs[0] = "b"\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nm["k"] = "b"\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Int]\nm.remove("k")\n',
+    # Alias of the cast view keeps the restriction.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nval alias = xs\nalias.push("b")\n',
+    # Nested view obtained by indexing the cast container.
+    'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
+    'val inner = outer[0]\ninner.push("b")\n',
+]
+
+
+@pytest.mark.parametrize("source", CAST_VIEW_MUTATIONS)
+def test_cast_from_any_container_mutation_is_rejected(
+    source: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "Can't mutate a container obtained by casting from `Any`" in captured.err
+    diagnostic = next(
+        item
+        for item in lox.reporter.batch().diagnostics
+        if item.code is Code.ANY_ACCESS
+        and "Can't mutate a container obtained by casting from `Any`" in item.message
+    )
+    assert diagnostic.code is Code.ANY_ACCESS
+
+
+CAST_STALE_READS = [
+    'val xs: List[Any] = ["a"]\nval a: Any = xs\nval strings = a as List[String]\n'
+    'xs.push(1)\njoin(strings, ",")\n',
+    'val m: Map[String, Any] = {"k": "a"}\nval a: Any = m\n'
+    'val narrow = a as Map[String, String]\nm["k"] = 1\nprint(narrow["k"])\n',
+    'val xs: List[Any] = [["a"]]\nval a: Any = xs\n'
+    "val outer = a as List[List[String]]\nval inner = outer[0]\n"
+    "xs[0].push(1)\nprint(inner[0])\n",
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'val boxed: Any = ["a"]\nval strings = boxed as List[String]\n'
+    'corrupt(boxed as List[Any])\njoin(strings, ",")\n',
+    # #579 review: virtual dispatch (base pure, subclass override writes).
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\n"
+    "class Base { fn m() -> Nil {} }\n"
+    "class Sub(Base) { fn m() -> Nil { all.push(1) } }\n"
+    'val b: Base = Sub()\nb.m()\njoin(strings, ",")\n',
+    # #579 review: interface dispatch to an implementation that writes.
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\n"
+    "interface I { fn m() -> Nil }\n"
+    "class C implements I { fn m() -> Nil { all.push(1) } }\n"
+    'val i: I = C()\ni.m()\njoin(strings, ",")\n',
+    # #579 review: non-view container alias passed to a writing function.
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  corrupt(xs)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: callback/closure capturing the aliased container.
+    "fn apply(cb: fn() -> Nil) -> Nil { cb() }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  fn corrupt() -> Nil { xs.push(1) }\n  apply(corrupt)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: direct nested closure call (not via callback).
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  fn corrupt() -> Nil { xs.push(1) }\n  corrupt()\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: local value shadows a pure top-level function.
+    'fn pura() -> Nil {}\nfn f() -> Nil {\n  val xs: List[Any] = ["a"]\n'
+    "  val boxed: Any = xs\n  val strings = boxed as List[String]\n"
+    '  val pura = fn() => xs.push(1)\n  pura()\n  join(strings, ",")\n}\nf()\n',
+    # #579 review: shadowing reaches through the function write-effect summary.
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\nfn corrupt_real() -> Nil { all.push(1) }\n"
+    "fn pura() -> Nil {}\nfn f() -> Nil {\n  val pura = corrupt_real\n"
+    '  pura()\n}\nf()\njoin(strings, ",")\n',
+    # #579 review: local value shadows a pure builtin.
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  val len = fn(_x: Any) => xs.push(1)\n  len(0)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: Match arms carry cast views.
+    'fn f(k: Int) -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = match k {\n    1 => boxed as List[String]\n"
+    "    _ => boxed as List[String]\n  }\n  xs.push(1)\n"
+    '  join(strings, ",")\n}\nf(1)\n',
+    # #579 review: destructuring a tuple literal / tuple variable carries views.
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val (strings, anys) = (boxed as List[String], boxed as List[Any])\n"
+    '  xs.push(1)\n  join(strings, ",")\n  print(anys)\n}\nf()\n',
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = (boxed as List[String], boxed as List[Any])\n"
+    "  val (strings, anys) = pair\n  xs.push(1)\n"
+    '  join(strings, ",")\n  print(anys)\n}\nf()\n',
+    # #579 converge: function returning a cast view/alias must not lose the view.
+    "fn wider(b: Any) -> List[Any] { return b as List[Any] }\n"
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  corrupt(wider(boxed))\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "fn wider(b: Any) -> List[Any] { return b as List[Any] }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val anys = wider(boxed)\n"
+    '  anys.push(1)\n  join(strings, ",")\n}\nf()\n',
+    "fn narrow(b: Any) -> List[String] { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = narrow(boxed)\n  xs.push(1)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "fn wider(b: Any) -> Map[String, Any] { return b as Map[String, Any] }\n"
+    'fn corrupt(m: Map[String, Any]) -> Nil { m.remove("k") }\n'
+    'val boxed: Any = {"k": "a"}\nval view = boxed as Map[String, String]\n'
+    'corrupt(wider(boxed))\nprint(view["k"])\n',
+    # Function returning a parameter preserves the view/alias of the argument.
+    "fn id(xs: List[String]) -> List[String] { return xs }\n"
+    'val boxed: Any = ["a"]\nval strings = boxed as List[String]\n'
+    'val copy = id(strings)\ncopy.push("b")\n',
+    "fn id(xs: List[Any]) -> List[Any] { return xs }\n"
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  corrupt(id(xs))\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # Callback/closure returning a view.
+    "fn apply(cb: fn(Any) -> List[String], b: Any) -> List[String] { return cb(b) }\n"
+    "fn narrow(b: Any) -> List[String] { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  val copy = apply(narrow, boxed)\n"
+    '  xs.push(1)\n  join(copy, ",")\n}\nf()\n',
+    # Function returning a global view.
+    'val boxed: Any = ["a"]\nval strings = boxed as List[String]\n'
+    "fn get() -> List[String] { return strings }\nval copy = get()\n"
+    'copy.push("b")\n',
+    # Tuple index carries the view of the tuple element.
+    'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\npair[0].push("b")\n',
+    'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\n'
+    'val inner = pair[0]\ninner.push("b")\n',
+]
+
+
+@pytest.mark.parametrize("source", CAST_STALE_READS)
+def test_cast_from_any_container_trust_is_invalidated_by_mutation(
+    source: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "is stale after a mutation; cast again with `as`" in captured.err or (
+        "Can't mutate a container obtained by casting from `Any`" in captured.err
+    )
+    diagnostic = next(
+        item for item in lox.reporter.batch().diagnostics if item.code is Code.ANY_ACCESS
+    )
+    assert diagnostic.code is Code.ANY_ACCESS
+
+
+def test_cast_can_be_reapplied_after_invalidation(tmp_path: Path) -> None:
+    source = (
+        'val xs: List[Any] = ["a"]\n'
+        "val boxed: Any = xs\n"
+        "val strings = boxed as List[String]\n"
+        "print(strings[0])\n"
+        'xs.push("b")\n'
+        "val again = boxed as List[String]\n"
+        "print(again[1])\n"
+    )
+    path = tmp_path / "recast.lx"
+    path.write_text(source, encoding="utf-8")
+
+    checked = run_cli("--check", str(path))
+    assert checked.returncode == 0, checked.stderr
+
+    ran = run_cli("--engine=tree", str(path))
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == "a\nb\n"
+
+
+def test_cast_reapplied_after_invalidation_revalidates_at_runtime(tmp_path: Path) -> None:
+    source = (
+        'val xs: List[Any] = ["a"]\n'
+        "val boxed: Any = xs\n"
+        "val strings = boxed as List[String]\n"
+        "print(strings[0])\n"
+        "xs.push(1)\n"
+        "val again = boxed as List[String]\n"
+        "print(again[0])\n"
+    )
+    path = tmp_path / "recast_bad.lx"
+    path.write_text(source, encoding="utf-8")
+
+    checked = run_cli("--check", str(path))
+    assert checked.returncode == 0, checked.stderr
+
+    ran = run_cli("--engine=tree", str(path))
+    assert ran.returncode == 70
+    assert "error[R1011]: Can't cast value to List[String]." in ran.stderr
+    assert "recast_bad.lx:6:19" in ran.stderr
 
 
 def test_class_used_before_its_declaration_sees_the_methods() -> None:
