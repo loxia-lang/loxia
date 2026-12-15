@@ -532,7 +532,7 @@ issue ou como critério:
 - **`E4001` de leitura tipada × leitura aritmética**: é o cerne de **P0.2**.
 - **`test_checker_sweep` já é um ratchet**: base de **HRD.2** (não começar do zero).
 - **`Fix` com span errado**: **HRD.9**.
-- **`union` O(n²)**: entra no baseline de **HRD.8**.
+- **`union` O(n²)**: coberto pelo benchmark de `--check` de **HRD.8** (entregue).
 - **Drift da spec sobre promoção** e citação errada do ADR-0058 no comentário de
   `type_ops.py`: **DOC.3**.
 - **`Never` é "interno" no ADR-0039 mas está na gramática**: **P0.3**.

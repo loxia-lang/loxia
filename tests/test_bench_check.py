@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,80 @@ def test_committed_baseline_schema() -> None:
     assert type(value) in (int, float)
     assert math.isfinite(value)
     assert value > 0
+
+
+def test_missing_or_malformed_baseline_is_structured_and_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = bench_check.generate_source(4)
+
+    def runner(_path: Path) -> float:
+        return 100.0
+
+    missing = tmp_path / "missing.json"
+    rc = bench_check.main(
+        ["--repeat", "1", "--json"],
+        baseline_path=missing,
+        source_factory=lambda: source,
+        runner=runner,
+    )
+    assert rc == 1
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "caso": bench_check.CASE_NAME,
+            "mediana_ms": 100.0,
+            "minimo_ms": 100.0,
+            "baseline_ms": None,
+            "razao": None,
+            "tolerancia": bench_check.DEFAULT_TOLERANCE,
+            "status": "sem baseline",
+        }
+    ]
+
+    malformed = tmp_path / "malformed.json"
+    malformed.write_text("{not json", encoding="utf-8")
+    with pytest.raises(SystemExit, match="baseline inválido"):
+        bench_check.main(
+            ["--repeat", "1"],
+            baseline_path=malformed,
+            source_factory=lambda: source,
+            runner=runner,
+        )
+
+
+def test_update_records_the_requested_tolerance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = bench_check.generate_source(4)
+    baseline_path = tmp_path / "baseline.json"
+
+    def runner(_path: Path) -> float:
+        return 100.0
+
+    rc = bench_check.main(
+        ["--update", "--json", "--repeat", "1", "--tolerance", "2.0"],
+        baseline_path=baseline_path,
+        source_factory=lambda: source,
+        runner=runner,
+    )
+
+    assert rc == 0
+    data = json.loads(baseline_path.read_text(encoding="utf-8"))
+    assert data["tolerancia"] == 2.0
+    assert json.loads(capsys.readouterr().out)[0]["tolerancia"] == 2.0
+
+
+def test_run_timed_rejects_nonzero_exit_and_diagnostics() -> None:
+    with pytest.raises(SystemExit, match="falhou"):
+        bench_check._run_timed(
+            [sys.executable, "-c", "import sys; sys.exit(3)"],
+            "caso exit",
+        )
+    with pytest.raises(SystemExit, match="emitiu diagnóstico"):
+        bench_check._run_timed(
+            [sys.executable, "-c", "print('warning')"],
+            "caso diagnóstico",
+        )
 
 
 def test_makefile_targets_and_regen_allowlist() -> None:

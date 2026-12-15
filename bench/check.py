@@ -277,7 +277,10 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, float]:
     if not path.exists():
         return {}
 
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"baseline inválido em {path}: {error}") from None
     if not isinstance(raw, dict):
         raise SystemExit(f"baseline inválido em {path}: esperado objeto JSON")
     data = cast(dict[str, object], raw)
@@ -300,7 +303,7 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, float]:
     return result
 
 
-def save_baseline(path: Path, measurement: Measurement) -> None:
+def save_baseline(path: Path, measurement: Measurement, tolerance: float) -> None:
     payload: dict[str, object] = {
         "schema": 1,
         "gerado_em": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -308,7 +311,7 @@ def save_baseline(path: Path, measurement: Measurement) -> None:
         "plataforma": platform.platform(),
         "caso": measurement.name,
         "funcoes": DEFAULT_FUNCTIONS,
-        "tolerancia": DEFAULT_TOLERANCE,
+        "tolerancia": tolerance,
         "cases": {measurement.name: round(measurement.median_ms, 2)},
     }
     path.write_text(
@@ -342,7 +345,7 @@ def print_report(
     for measurement in measurements:
         ratio_value, status = compare(measurement, baseline, tolerance)
         ratio_text = f"{ratio_value:.2f}x" if ratio_value is not None else "—"
-        if status == "REGRESSÃO":
+        if status in {"REGRESSÃO", "sem baseline"}:
             regressions += 1
         print(
             f"{measurement.name:<{name_width}}  "
@@ -398,7 +401,7 @@ def main(
         measurement = measure(path, args.repeat, runner=runner)
 
     if args.update:
-        save_baseline(baseline_path, measurement)
+        save_baseline(baseline_path, measurement, args.tolerance)
         if args.json:
             payload = _updated_payload(measurement, args.tolerance)
             print(json.dumps([payload], indent=2, ensure_ascii=False))
@@ -408,12 +411,15 @@ def main(
 
     baseline = load_baseline(baseline_path)
     if not baseline:
-        print("sem baseline: rode com `make bench-check-baseline` para criar\n")
+        print(
+            "sem baseline: rode com `make bench-check-baseline` para criar",
+            file=sys.stderr,
+        )
 
     if args.json:
         payload = result_payload(measurement, baseline, args.tolerance)
         print(json.dumps([payload], indent=2, ensure_ascii=False))
-        return 1 if payload["status"] == "REGRESSÃO" else 0
+        return 1 if payload["status"] in {"REGRESSÃO", "sem baseline"} else 0
 
     return print_report([measurement], baseline, args.tolerance)
 
