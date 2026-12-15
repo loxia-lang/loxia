@@ -3467,5 +3467,9 @@ Intervalo: `b8613af9..HEAD` + este PR.
 - `docs/tech/thir.md` — **no-change**: o contrato do THIR não mudou; `CastViewTy` é apagado
   antes dele e o manifesto foi regravado pelo caso migrado.
 - `plano_checker.md` — **updated**: nota do achado #579 fechado pelo ADR-0179 no CHK-HRD.3.
+- `tests/c_backend/coverage.json` + `manifest.json` — **updated**: medição `FIX579` no commit
+  de código `7dfb4b7b` (457/464 idênticos = 322 emitidos + 135 front-end, 7 recusas,
+  31/31, 0 divergências); `docs/tech/f4-emissor.md` — **no-change**: o emissor/ABI não
+  mudou, só o corpus migrado e `std/json.lx`.
 
 <!-- triaged: b8613af9 -->
