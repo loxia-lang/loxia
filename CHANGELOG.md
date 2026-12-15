@@ -45,9 +45,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   strings = boxed as List[String]; val anys = boxed as List[Any]; anys.push(1);
   join(strings, ",")` passava no `--check` e morria com `R1000` no oráculo. O cast
   explícito de `Any` para `List`/`Map` vira uma view provisória do checker: mutar por ela
-  é `E3025`, e qualquer escrita/chamada que possa alcançá-la invalida a view; a leitura
-  posterior também é `E3025` e exige novo `as` (no `--check` e no `run` gradual, nos três
-  canais). A leitura pura continua aceita (`std_jsonrpc_data.lx`), `std/json.lx` estreita
+  é `E3025`, e qualquer escrita/chamada que possa alcançá-la invalida a view — inclusive
+  por dispatch virtual (subclasse/interface), callback/closure, alias de container não-view
+  passado a função, sombreamento de função/builtin, braço de `match` ou destructuring; a
+  leitura posterior também é `E3025` e exige novo `as` (no `--check` e no `run` gradual,
+  nos três canais). A leitura pura continua aceita (`std_jsonrpc_data.lx`), `std/json.lx` estreita
   com `is` antes do cast, `kernel_strings_errors.lx` perde o bloco do padrão e ganha o
   caso de erro `errors/any_cast_alias_mutation.lx`. Mutar diretamente por um cast de `Any`
   mesmo com tipo compatível passa a ser recusado (sem witness de runtime, o custo é

@@ -3449,10 +3449,13 @@ Intervalo: `b8613af9..HEAD` + este PR.
 - `docs/spec/semantica.md` — **updated**: a view provisória do cast `Any as List/Map`, a
   recusa de mutação por ela, a invalidação por escrita/chamada e o `E3025` de cast stale.
 - `docs/adr/0179-view-de-cast-de-any.md` + `docs/adr/README.md` — **novo/updated**: ADR
-  da view provisória, custos e alternativas (witness ADR-0170, `readonly` ADR-0178).
+  da view provisória, custos e alternativas (witness ADR-0170, `readonly` ADR-0178);
+  revisão cobre dispatch virtual, alias não-view/callback/closure, sombreamento de
+  função/builtin, `Match` e destructuring, e declara a limitação de alias por campo/objeto.
 - `docs/decisoes.md` — **updated**: resumo da decisão de #579.
-- `docs/tech/arquitetura.md` — **updated**: `CastViewTy` interno, invalidação e resumo
-  sintático de efeitos no checker.
+- `docs/tech/arquitetura.md` — **updated**: `CastViewTy` interno, invalidação,
+  resumo sintático de efeitos com dispatch virtual/sombreamento e rastreamento de alias
+  (`_alias_sets`/`_view_aliases`/`_tuple_provenance`).
 - `docs/spec/erros.md` — **no-change**: nenhum código novo; reutiliza `E3025` (`ANY_ACCESS`)
   com mensagem de site.
 - `docs/spec/garantias.md` — **no-change**: gerado do manifesto; os níveis e contagens do

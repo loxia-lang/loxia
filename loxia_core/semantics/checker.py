@@ -72,6 +72,7 @@ from loxia_core.frontend.stmt import (
     Destructure,
     EnumDecl,
     ErrorStmt,
+    ExceptClause,
     Expression,
     Field,
     ForIn,
@@ -226,6 +227,15 @@ class GenericFnInstance:
     type_args: tuple[Ty, ...]
 
 
+@dataclass(frozen=True)
+class _PatternSource:
+    """Proveniência de view/alias para um valor ou uma tupla destruturada."""
+
+    view: bool
+    aliases: frozenset[RefinementKey] = frozenset()
+    children: tuple[_PatternSource, ...] | None = None
+
+
 class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def __init__(
         self,
@@ -275,6 +285,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._methods_by_class: dict[tuple[str, str], list[Function]] = {}
         self._enum_variants: set[str] = set()
         self._nested_functions: set[Function] = set()
+        self._class_supers: dict[str, str | None] = {}
+        self._class_implements: dict[str, tuple[str, ...]] = {}
+        # Alias de containers: `val boxed: Any = xs` guarda xs no conjunto de `boxed`;
+        # um cast de `boxed` marca xs como container aliado de uma view. Serve para
+        # saber que passar `xs` a uma chamada escritora pode alcançar a view.
+        self._alias_sets: dict[RefinementKey, set[RefinementKey]] = {}
+        self._top_level_value_names: set[str] = set()
+        self._view_aliases: set[RefinementKey] = set()
+        self._cast_view_aliases: dict[Expr, set[RefinementKey]] = {}
+        self._tuple_provenance: dict[RefinementKey, _PatternSource] = {}
         # Proveniência dos refinos derrubados: só alimenta a mensagem (ADR-0141).
         self._dropped: dict[RefinementKey, DroppedRefinement] = {}
         self._loops: list[LoopContext] = []
@@ -748,6 +768,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     collect(child, class_name, True)
                 return
             if isinstance(node, Class):
+                superclass = node.superclass.name.lexeme if node.superclass is not None else None
+                self._class_supers[node.name.lexeme] = superclass
+                self._class_implements[node.name.lexeme] = tuple(
+                    token.lexeme for token in node.implements
+                )
                 for child in _ast_children(node):
                     collect(child, node.name.lexeme, in_function)
                 return
@@ -767,6 +792,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         for statement in statements:
             collect(statement)
+            if isinstance(statement, Var):
+                self._top_level_value_names.add(statement.name.lexeme)
+            elif isinstance(statement, Destructure):
+                self._top_level_value_names.update(
+                    token.lexeme for token in pattern_names(statement.pattern)
+                )
 
         native_pure_methods = {"get", "has", "keys", "values"}
         for module in self._native_modules.values():
@@ -779,6 +810,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         for fn in functions:
             write = False
             targets: set[Function] = set()
+            local_names: set[str] = set()
+            for node in _ast_nodes(fn):
+                if node is fn:
+                    continue
+                if isinstance(node, (Param, Var, ForIn, Function, Class, Interface)):
+                    local_names.add(node.name.lexeme)
+                elif isinstance(node, Destructure):
+                    local_names.update(token.lexeme for token in pattern_names(node.pattern))
+                elif isinstance(node, ExceptClause):
+                    local_names.add(node.binding.lexeme)
             for node in _ast_nodes(fn):
                 if isinstance(node, IndexSet):
                     write = True
@@ -788,7 +829,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 callee = node.callee
                 if isinstance(callee, Variable):
                     name = callee.name.lexeme
-                    if name in self._functions_by_name:
+                    if name in local_names or name in self._top_level_value_names:
+                        write = True
+                    elif name in self._functions_by_name:
                         targets.update(self._functions_by_name[name])
                     elif name in self._class_inits:
                         targets.add(self._class_inits[name])
@@ -819,18 +862,184 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     queue.append(caller)
         self._write_effects = effects
 
+    def _is_ancestor(self, ancestor: str, name: str) -> bool:
+        current: str | None = name
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            if current == ancestor:
+                return True
+            seen.add(current)
+            current = self._class_supers.get(current)
+        return False
+
+    def _implemented_interfaces(self, class_name: str) -> set[str]:
+        found: set[str] = set()
+        current: str | None = class_name
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            seen.add(current)
+            found.update(self._class_implements.get(current, ()))
+            current = self._class_supers.get(current)
+        return found
+
+    def _dispatch_methods(self, receiver_ty: ClassTy | InterfaceTy, method: str) -> list[Function]:
+        """Métodos que podem executar no dispatch virtual do receptor.
+
+        Conservador: inclui a hierarquia (ancestrais e subclasses) e, para interface,
+        todas as classes que a implementam e os defaults das interfaces envolvidas.
+        """
+        related: set[str] = {receiver_ty.name}
+        if isinstance(receiver_ty, InterfaceTy):
+            for cls in self._class_supers:
+                if receiver_ty.name in self._implemented_interfaces(cls):
+                    related.add(cls)
+            for cls in list(related):
+                related.update(self._implemented_interfaces(cls))
+        else:
+            for cls in self._class_supers:
+                if (
+                    cls == receiver_ty.name
+                    or self._is_ancestor(receiver_ty.name, cls)
+                    or self._is_ancestor(cls, receiver_ty.name)
+                ):
+                    related.add(cls)
+            for cls in list(related):
+                related.update(self._implemented_interfaces(cls))
+        found: list[Function] = []
+        for owner in sorted(related):
+            found.extend(self._methods_by_class.get((owner, method), ()))
+        return found
+
+    def _direct_function_callees(self, callee: Variable) -> list[Function] | None:
+        """Funções top-level/nomeadas que o binding atual de `callee` referencia.
+
+        Um local/top-level `val f = ...` que sombreia uma função homônima não é a
+        função direta: devolve `None` para o chamador tratar como valor de função
+        desconhecido (conservador).
+        """
+        name = callee.name.lexeme
+        functions = self._functions_by_name.get(name)
+        if not functions:
+            return None
+        found = self._find_decl(name)
+        if found is None:
+            if name in self._predeclared_by_name:
+                return functions
+            return None
+        token = self._decl_tokens[found[0]].get(name)
+        direct = [fn for fn in functions if fn.name is token]
+        return direct or None
+
+    def _direct_class_init(self, callee: Variable) -> Function | None:
+        name = callee.name.lexeme
+        init = self._class_inits.get(name)
+        if init is None:
+            return None
+        found = self._find_decl(name)
+        if found is not None:
+            ty = found[1]
+            if not (isinstance(ty, ClassObjectTy) and ty.name == name):
+                return None
+        return init
+
+    def _is_builtin_callee(self, callee: Variable) -> bool:
+        name = callee.name.lexeme
+        if name not in BUILTIN_NAMES:
+            return False
+        found = self._find_decl(name)
+        return found is None or found[0] == 0
+
+    def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool:
+        if self._is_view_expr(arg):
+            return True
+        if ty is ANY or ty is ERROR:
+            return ty is ANY
+        if isinstance(ty, (ListTy, MapTy)):
+            return self._is_view_alias_expr(arg)
+        if isinstance(ty, (FnTy, GenericFnTy, NativeFnTy)):
+            return True
+        if isinstance(ty, TupleTy):
+            return any(isinstance(item, (FnTy, GenericFnTy, NativeFnTy)) for item in ty.items)
+        if isinstance(ty, UnionTy):
+            return any(
+                member is ANY or isinstance(member, (FnTy, GenericFnTy, NativeFnTy))
+                for member in ty.members
+            )
+        return False
+
+    def _literal_element_reaches_view(self, expr: Expr) -> bool:
+        if self._is_view_expr(expr):
+            return True
+        ty = self.types.get(expr)
+        if ty is ANY or ty is ERROR:
+            return False
+        if isinstance(ty, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy)):
+            return True
+        if isinstance(ty, TupleTy):
+            return isinstance(expr, TupleLiteral) and self._fresh_literal_reaches_view(expr)
+        if isinstance(ty, UnionTy):
+            return any(
+                not (member is ANY or member is ERROR)
+                and isinstance(member, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy))
+                for member in ty.members
+            )
+        return False
+
+    def _fresh_literal_reaches_view(self, arg: Expr) -> bool:
+        if isinstance(arg, ListLiteral):
+            return any(self._literal_element_reaches_view(element) for element in arg.elements)
+        if isinstance(arg, TupleLiteral):
+            return any(self._literal_element_reaches_view(element) for element in arg.elements)
+        if isinstance(arg, MapLiteral):
+            return any(
+                self._literal_element_reaches_view(key) or self._literal_element_reaches_view(value)
+                for key, value in arg.entries
+            )
+        return False
+
+    def _call_reaches_all_views(self, expr: Call) -> bool:
+        """A chamada pode alcançar qualquer view viva (alias/closure/valor)?"""
+        callee = expr.callee
+        if isinstance(callee, Get):
+            receiver_ty = self.types.get(callee.object)
+            return not isinstance(receiver_ty, (ListTy, MapTy))
+        if isinstance(callee, Variable):
+            if self._is_builtin_callee(callee):
+                return False
+            direct = self._direct_function_callees(callee)
+            init = self._direct_class_init(callee)
+            if direct is None and init is None:
+                return True
+            if direct is not None and any(fn in self._nested_functions for fn in direct):
+                return True
+        else:
+            return True
+        if not expr.arguments:
+            return True
+        for arg in expr.arguments:
+            if isinstance(arg, (TupleLiteral, ListLiteral, MapLiteral)):
+                # Container novo não guarda alias de uma view existente, mas elementos
+                # podem guardar um container concreto/view/callback.
+                if self._fresh_literal_reaches_view(arg):
+                    return True
+                continue
+            if self._arg_can_alias_view(arg, self.types.get(arg)):
+                return True
+        return False
+
     def _call_writes_containers(self, expr: Call) -> bool:
         """A chamada pode mutar um container (invalida views de cast)?"""
         callee = expr.callee
         if isinstance(callee, Variable):
-            name = callee.name.lexeme
-            if name in self._functions_by_name:
-                return any(
-                    self._write_effects.get(fn, True) for fn in self._functions_by_name[name]
-                )
-            if name in self._class_inits:
-                return self._write_effects.get(self._class_inits[name], True)
-            return name not in BUILTIN_NAMES
+            if self._is_builtin_callee(callee):
+                return False
+            direct = self._direct_function_callees(callee)
+            if direct is not None:
+                return any(self._write_effects.get(fn, True) for fn in direct)
+            init = self._direct_class_init(callee)
+            if init is not None:
+                return self._write_effects.get(init, True)
+            return True
         if isinstance(callee, Get):
             method = callee.name.lexeme
             if method in ("push", "pop", "remove"):
@@ -842,17 +1051,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 return False
             if isinstance(receiver_ty, EnumObjectTy):
                 return False
-            if isinstance(receiver_ty, ClassTy):
-                exact = self._methods_by_class.get((receiver_ty.name, method))
-                if exact:
-                    return any(self._write_effects.get(fn, True) for fn in exact)
-            if isinstance(receiver_ty, InterfaceTy):
-                exact = self._methods_by_class.get((receiver_ty.name, method))
-                if exact:
-                    return any(self._write_effects.get(fn, True) for fn in exact)
-            methods = self._methods_by_name.get(method)
-            if methods:
-                return any(self._write_effects.get(fn, True) for fn in methods)
+            if isinstance(receiver_ty, (ClassTy, InterfaceTy)):
+                dispatched = self._dispatch_methods(receiver_ty, method)
+                if dispatched:
+                    return any(self._write_effects.get(fn, True) for fn in dispatched)
+            methods_by_name = self._methods_by_name.get(method)
+            if methods_by_name:
+                return any(self._write_effects.get(fn, True) for fn in methods_by_name)
             return method not in ("get", "has", "keys", "values")
         return True
 
@@ -950,6 +1155,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index]:
             del self._dropped[key]
+        for key in [key for key in self._alias_sets if key[0] == index]:
+            del self._alias_sets[key]
+        for key in [key for key in self._tuple_provenance if key[0] == index]:
+            del self._tuple_provenance[key]
+        self._view_aliases = {key for key in self._view_aliases if key[0] != index}
         self._scopes.pop()
         self._decl_tokens.pop()
 
@@ -968,6 +1178,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index and key[1] == name.lexeme]:
             del self._dropped[key]
+        for key in [key for key in self._alias_sets if key[0] == index and key[1] == name.lexeme]:
+            del self._alias_sets[key]
+        for key in [
+            key for key in self._tuple_provenance if key[0] == index and key[1] == name.lexeme
+        ]:
+            del self._tuple_provenance[key]
+        self._view_aliases = {
+            key for key in self._view_aliases if not (key[0] == index and key[1] == name.lexeme)
+        }
 
     def _find_decl(self, name: str) -> tuple[int, Ty] | None:
         for index in range(len(self._scopes) - 1, -1, -1):
@@ -1225,7 +1444,115 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return self._is_view_expr(expr.then_branch) or self._is_view_expr(expr.else_branch)
         if isinstance(expr, Logical):
             return self._is_view_expr(expr.left) or self._is_view_expr(expr.right)
+        if isinstance(expr, Match):
+            return any(self._is_view_expr(arm.body) for arm in expr.arms)
         return False
+
+    def _expr_alias_keys(self, expr: Expr) -> set[RefinementKey]:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return set()
+            key = (found[0], expr.name.lexeme, ())
+            result = set(self._alias_sets.get(key, set()))
+            if self._is_mutable_container(found[1]):
+                result.add(key)
+            return result
+        if isinstance(expr, As):
+            if expr in self._cast_view_aliases:
+                return set(self._cast_view_aliases[expr])
+            return self._expr_alias_keys(expr.left)
+        if isinstance(expr, Conditional):
+            return self._expr_alias_keys(expr.then_branch) | self._expr_alias_keys(expr.else_branch)
+        if isinstance(expr, Logical):
+            return self._expr_alias_keys(expr.left) | self._expr_alias_keys(expr.right)
+        if isinstance(expr, ListLiteral):
+            elements: set[RefinementKey] = set()
+            for element in expr.elements:
+                elements.update(self._expr_alias_keys(element))
+            return elements
+        if isinstance(expr, MapLiteral):
+            entries: set[RefinementKey] = set()
+            for key_expr, value_expr in expr.entries:
+                entries.update(self._expr_alias_keys(key_expr))
+                entries.update(self._expr_alias_keys(value_expr))
+            return entries
+        if isinstance(expr, TupleLiteral):
+            items: set[RefinementKey] = set()
+            for element in expr.elements:
+                items.update(self._expr_alias_keys(element))
+            return items
+        return set()
+
+    def _expr_provenance(self, expr: Expr, ty: Ty | None) -> _PatternSource:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is not None:
+                key = (found[0], expr.name.lexeme, ())
+                stored = self._tuple_provenance.get(key)
+                if stored is not None:
+                    return stored
+        aliases = frozenset(self._expr_alias_keys(expr))
+        view = ty is not None and self._is_mutable_container(ty) and self._is_view_expr(expr)
+        if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
+            children = tuple(
+                self._expr_provenance(element, item)
+                for element, item in zip(expr.elements, ty.items, strict=False)
+            )
+            return _PatternSource(view=False, aliases=aliases, children=children)
+        return _PatternSource(view=view, aliases=aliases)
+
+    def _destructure_provenance(
+        self,
+        pattern: DestructurePattern,
+        ty: Ty,
+        source: _PatternSource | None,
+    ) -> dict[str, _PatternSource]:
+        if isinstance(pattern, NamePattern):
+            return {pattern.name.lexeme: source} if source is not None else {}
+        token = first_token(pattern)
+        items = self._destructure_items(ty, token)
+        if items is None or len(items) != len(pattern.elements):
+            return {}
+        children = source.children if source is not None else None
+        result: dict[str, _PatternSource] = {}
+        for index, (element, item) in enumerate(zip(pattern.elements, items, strict=True)):
+            child = children[index] if children is not None and index < len(children) else None
+            result.update(self._destructure_provenance(element, item, child))
+        return result
+
+    def _bind_provenance(self, key: RefinementKey, ty: Ty, source: _PatternSource) -> None:
+        if source.view and self._is_mutable_container(ty):
+            self._mark_view_binding(key, ty)
+        if source.aliases:
+            self._alias_sets[key] = set(source.aliases)
+            if source.view:
+                self._view_aliases.update(source.aliases)
+        if source.children is not None:
+            self._tuple_provenance[key] = source
+
+    def _record_alias_set(self, key: RefinementKey, expr: Expr, *, is_view: bool) -> None:
+        aliases = self._expr_alias_keys(expr)
+        if aliases:
+            self._alias_sets[key] = aliases
+            if is_view:
+                self._view_aliases.update(aliases)
+        else:
+            self._alias_sets.pop(key, None)
+
+    def _is_view_alias_expr(self, expr: Expr) -> bool:
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if not isinstance(expr, Variable):
+            return False
+        found = self._find_decl(expr.name.lexeme)
+        if found is None:
+            return False
+        return (found[0], expr.name.lexeme, ()) in self._view_aliases
 
     def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
         if self._is_mutable_container(ty):
@@ -1333,18 +1660,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._invalidate_members(reason="call", token=token)
             self._invalidate_captured(token=token)
             if self._call_writes_containers(expr):
-                method_call = isinstance(callee, Get) and not isinstance(
-                    self.types.get(callee.object), (ListTy, MapTy)
-                )
-                closure_call = False
-                if isinstance(callee, Variable):
-                    name = callee.name.lexeme
-                    if name not in BUILTIN_NAMES and name not in self._class_inits:
-                        functions = self._functions_by_name.get(name)
-                        closure_call = not functions or any(
-                            fn in self._nested_functions for fn in functions
-                        )
-                self._stale_call_views(expr, all_views=method_call or closure_call)
+                self._stale_call_views(expr, all_views=self._call_reaches_all_views(expr))
 
     def _apply_refinements(self, refinements: dict[RefinementKey, Ty]) -> None:
         self._narrowings.update(refinements)
@@ -3511,6 +3827,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if source is ANY or source is target:
             if source is ANY and self._is_mutable_container(target):
                 self._cast_view_nodes.add(expr)
+                self._cast_view_aliases[expr] = self._expr_alias_keys(expr.left)
             return target
         if isinstance(target, FnTy):
             if isinstance(source, FnTy):
@@ -4537,12 +4854,17 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if stmt.initializer is not None:
                 self._check(stmt.initializer, annotated, stmt.name, probe_site=SITE_BINDING)
             self._define(stmt.name, annotated)
-            if (
-                stmt.initializer is not None
-                and self._is_mutable_container(annotated)
-                and self._is_view_expr(stmt.initializer)
-            ):
-                self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), annotated)
+            if stmt.initializer is not None:
+                key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+                is_view = self._is_mutable_container(annotated) and self._is_view_expr(
+                    stmt.initializer
+                )
+                if is_view:
+                    self._mark_view_binding(key, annotated)
+                self._record_alias_set(key, stmt.initializer, is_view=is_view)
+                source = self._expr_provenance(stmt.initializer, annotated)
+                if source.children is not None:
+                    self._tuple_provenance[key] = source
             if not stmt.mutable and stmt.initializer is not None:
                 self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
             return
@@ -4571,8 +4893,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         self._define(stmt.name, inferred)
-        if self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer):
-            self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), inferred)
+        key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+        is_view = self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer)
+        if is_view:
+            self._mark_view_binding(key, inferred)
+        self._record_alias_set(key, stmt.initializer, is_view=is_view)
+        source = self._expr_provenance(stmt.initializer, inferred)
+        if source.children is not None:
+            self._tuple_provenance[key] = source
         if not stmt.mutable:
             self._seed_literal_domain(stmt.name, inferred, stmt.initializer)
 
@@ -4644,10 +4972,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned is not ERROR:
                 key = (index, expr.name.lexeme, ())
-                if self._is_mutable_container(assigned) and self._is_view_expr(expr.value):
+                is_view = self._is_mutable_container(assigned) and self._is_view_expr(expr.value)
+                if is_view:
                     self._narrowings[key] = CastViewTy(assigned)
+                    self._view_aliases.update(self._expr_alias_keys(expr.value))
                 else:
                     self._narrowings[key] = assigned
+                self._record_alias_set(key, expr.value, is_view=is_view)
         return expected
 
     def visit_binary_expr(self, expr: Binary) -> Ty:
@@ -6524,11 +6855,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ty = self._infer(stmt.initializer)
             self._record_probe(stmt.initializer, ty, SITE_BINDING, token)
 
-        self._bind_pattern(stmt.pattern, ty)
+        source = self._expr_provenance(stmt.initializer, ty)
+        provenance = self._destructure_provenance(stmt.pattern, ty, source)
+        self._bind_pattern(stmt.pattern, ty, provenance)
 
-    def _bind_pattern(self, pattern: DestructurePattern, ty: Ty) -> None:
+    def _bind_pattern(
+        self,
+        pattern: DestructurePattern,
+        ty: Ty,
+        provenance: dict[str, _PatternSource],
+    ) -> None:
         if isinstance(pattern, NamePattern):
             self._define(pattern.name, ty)
+            source = provenance.get(pattern.name.lexeme)
+            if source is not None:
+                key = (len(self._scopes) - 1, pattern.name.lexeme, ())
+                self._bind_provenance(key, ty, source)
             return
 
         token = first_token(pattern)
@@ -6545,7 +6887,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         for element, item in zip(pattern.elements, items, strict=True):
-            self._bind_pattern(element, item)
+            self._bind_pattern(element, item, provenance)
 
     def _destructure_items(self, ty: Ty, token: Token) -> tuple[Ty, ...] | None:
         if ty is ANY:
@@ -7018,8 +7360,7 @@ def _ast_nodes(root: object) -> list[object]:
             if isinstance(node, (list, tuple)):
                 stack.extend(reversed(node))
             continue
-        if hasattr(node, "accept"):
-            result.append(node)
+        result.append(node)
         children = _ast_children(node)
         stack.extend(reversed(children))
     return result

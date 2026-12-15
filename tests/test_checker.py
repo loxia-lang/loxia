@@ -3978,6 +3978,12 @@ CAST_READ_ONLY_USES = [
     'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nprint(m["k"])\n',
     'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
     "val inner = outer[0]\nprint(inner[0])\n",
+    'val boxed: Any = ["a"]\nval xs = match 1 {\n  1 => boxed as List[String]\n'
+    "  _ => boxed as List[String]\n}\nprint(xs[0])\n",
+    'val boxed: Any = ["a"]\nval (xs, raw) = (boxed as List[String], boxed as List[Any])\n'
+    "print(xs[0])\nprint(raw)\n",
+    'val boxed: Any = ["a"]\nval pair = (boxed as List[String], boxed as List[Any])\n'
+    "val (xs, raw) = pair\nprint(xs[0])\nprint(raw)\n",
 ]
 
 
@@ -4037,6 +4043,61 @@ CAST_STALE_READS = [
     "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
     'val boxed: Any = ["a"]\nval strings = boxed as List[String]\n'
     'corrupt(boxed as List[Any])\njoin(strings, ",")\n',
+    # #579 review: virtual dispatch (base pure, subclass override writes).
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\n"
+    "class Base { fn m() -> Nil {} }\n"
+    "class Sub(Base) { fn m() -> Nil { all.push(1) } }\n"
+    'val b: Base = Sub()\nb.m()\njoin(strings, ",")\n',
+    # #579 review: interface dispatch to an implementation that writes.
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\n"
+    "interface I { fn m() -> Nil }\n"
+    "class C implements I { fn m() -> Nil { all.push(1) } }\n"
+    'val i: I = C()\ni.m()\njoin(strings, ",")\n',
+    # #579 review: non-view container alias passed to a writing function.
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  corrupt(xs)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: callback/closure capturing the aliased container.
+    "fn apply(cb: fn() -> Nil) -> Nil { cb() }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  fn corrupt() -> Nil { xs.push(1) }\n  apply(corrupt)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: direct nested closure call (not via callback).
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  fn corrupt() -> Nil { xs.push(1) }\n  corrupt()\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: local value shadows a pure top-level function.
+    'fn pura() -> Nil {}\nfn f() -> Nil {\n  val xs: List[Any] = ["a"]\n'
+    "  val boxed: Any = xs\n  val strings = boxed as List[String]\n"
+    '  val pura = fn() => xs.push(1)\n  pura()\n  join(strings, ",")\n}\nf()\n',
+    # #579 review: shadowing reaches through the function write-effect summary.
+    'var all: List[Any] = ["a"]\nval boxed: Any = all\n'
+    "val strings = boxed as List[String]\nfn corrupt_real() -> Nil { all.push(1) }\n"
+    "fn pura() -> Nil {}\nfn f() -> Nil {\n  val pura = corrupt_real\n"
+    '  pura()\n}\nf()\njoin(strings, ",")\n',
+    # #579 review: local value shadows a pure builtin.
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  val len = fn(_x: Any) => xs.push(1)\n  len(0)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 review: Match arms carry cast views.
+    'fn f(k: Int) -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = match k {\n    1 => boxed as List[String]\n"
+    "    _ => boxed as List[String]\n  }\n  xs.push(1)\n"
+    '  join(strings, ",")\n}\nf(1)\n',
+    # #579 review: destructuring a tuple literal / tuple variable carries views.
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val (strings, anys) = (boxed as List[String], boxed as List[Any])\n"
+    '  xs.push(1)\n  join(strings, ",")\n  print(anys)\n}\nf()\n',
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = (boxed as List[String], boxed as List[Any])\n"
+    "  val (strings, anys) = pair\n  xs.push(1)\n"
+    '  join(strings, ",")\n  print(anys)\n}\nf()\n',
 ]
 
 

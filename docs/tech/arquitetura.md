@@ -473,8 +473,11 @@ from the call site.
   `join_states` preserva a view e o `stale`. Mutar por uma view é `E3025`; escritas em
   container e chamadas de usuário com resumo sintático conservador de escrita
   (`_compute_write_effects`/`_call_writes_containers`) invalidam as views alcançáveis,
-  e a leitura de uma view `stale` reporta `E3025` pedindo novo `as`. Corpos de
-  função/lambda herdam só a proveniência de views (não o resto do fluxo).
+  e a leitura de uma view `stale` reporta `E3025` pedindo novo `as`. O resumo resolve
+  dispatch virtual pela hierarquia (classe/interface) e detecta sombreamento local de
+  função/builtin; o check-time rastreia aliases de container via `_alias_sets`/
+  `_view_aliases`, callbacks/closure e destructuring (`_PatternSource`/`_tuple_provenance`).
+  Corpos de função/lambda herdam só a proveniência de views (não o resto do fluxo).
 - The runtime does not participate; `T?` remains erased.
 
 ## Interpolation

@@ -71,19 +71,30 @@ Regras observáveis:
    `E3025` (`Can't mutate a container obtained by casting from \`Any\` to ...`), em todos os
    canais e também no modo gradual. A leitura (`xs[i]`, `m[k]`, `keys`, `for-in`, `join`,
    `len`, `get`/`has`) continua permitida.
-3. A view se propaga por alias (`val`/`var`/atribuição), `Grouping`, ternário/lógico, índice,
-   resultado de método e variável de `for-in`; proveniência de view global/capturada é
-   herdada por corpos de função/lambda, que não herdam o resto do fluxo (ADR-0086).
+3. A view se propaga por alias (`val`/`var`/atribuição), `Grouping`, ternário/lógico,
+   índice, resultado de método, variável de `for-in`, braços de `Match` e destructuring de
+   tupla (literal direto ou variável com proveniência de tupla); proveniência de view
+   global/capturada é herdada por corpos de função/lambda, que não herdam o resto do fluxo
+   (ADR-0086). Um alias de container em `Any` (`val boxed: Any = xs`) também é rastreado
+   por binding (`_alias_sets`), e o cast de `boxed` marca `xs` como container aliado
+   (`_view_aliases`).
 4. Uma escrita em container que não seja por uma view (`xs.push`, `xs[i] = v`,
    `m.remove(k)`) invalida as views do mesmo tipo de container cuja promessa pode mudar;
    views do mesmo tipo estático do receptor sobrevivem porque a escrita é checada contra
    esse tipo (containers são invariantes). Lista e mapa não se invalidam mutuamente.
-5. Uma chamada de usuário que pode escrever containers invalida as views alcançáveis: as
-   passadas como argumento, as globais/capturadas e, em chamada de método/closures, todas
-   as views do fluxo corrente. Para não invalidar em chamadas sabidamente puras (como
-   `field`/`nodeList` do compilador em Loxia), o checker pré-calcula um resumo sintático
-   conservador de escrita: `IndexSet`, métodos mutadores e chamadas a funções/métodos que
-   escrevem contam como escrita; chamada desconhecida/valor de função também conta.
+5. Uma chamada de usuário que pode escrever containers invalida todas as views vivas
+   quando pode alcançá-las por alias/closure: chamada de método de classe/interface (o
+   dispatch virtual inclui hierarquia e implementações, nunca só o método do tipo
+   estático), chamada de closure/valor de função/valor sombreado (inclusive um local que
+   sombreia função top-level ou builtin), chamada sem argumentos (pode mutar globais) ou
+   com argumento que pode carregar alias (`Any`, container concreto marcado como alias de
+   view, view, callback ou literal novo contendo um desses). Fora disso, invalida as
+   views de argumento, globais e capturadas. Para não invalidar em chamadas sabidamente
+   puras (como `field`/`nodeList` do compilador em Loxia), o checker pré-calcula um
+   resumo sintático conservador de escrita: `IndexSet`, métodos mutadores, chamadas a
+   funções/métodos que escrevem e nomes locais sombreados contam como escrita; chamada
+   desconhecida/valor de função também conta. Argumento de instância de classe/estrutura
+   que guarda o container fica fora do rastreamento de alias (limitação abaixo).
 6. Depois da invalidação, ler a view é `E3025`
    (`The cast from \`Any\` to ... is stale after a mutation; cast again with \`as\` ...`).
    Um novo `as` revalida os elementos no runtime e volta a ser uma view válida. Isso vale
@@ -136,7 +147,8 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   e gerar falso `E3025`. Um falso positivo é preferível a um furo; a precisão fina de
   efeitos/escape continua no CHK-P1.1 ([ADR-0107](0107-adiados-e-nao-objetivos.md)).
 - Alias por campo/estrutura externa (uma view guardada num campo e mutada por outra
-  função sem argumento/global/captura rastreada) e a mutação por narrowing `is` de `Any`
+  função cujo único caminho é o objeto/instância que a contém, ou por uma variável de
+  classe/estrutura passada como argumento) e a mutação por narrowing `is` de `Any`
   (`if a is Map[String, Any] { a["k"] = ... }`) não são cobertos por esta fatia; o
   witness de runtime do [ADR-0170](0170-witness-de-containers-adiado.md) e a #386 seguem
   como o fechamento completo da invariância de containers.
@@ -163,10 +175,12 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
 
 ## Como verificar
 
-- `tests/test_checker.py`: leitura de cast aceita (`List`, `Map`, aninhado); mutação direta,
-  por alias, índice `set`, `push`, `remove` e container aninhado recusadas com `E3025`;
-  view invalidada por `push`/`remove`/índice em container declarado ou por chamada de
-  função que escreve, com leitura posterior `E3025`.
+- `tests/test_checker.py`: leitura de cast aceita (`List`, `Map`, aninhado, `Match` e
+  destructuring); mutação direta, por alias, índice `set`, `push`, `remove` e container
+  aninhado recusadas com `E3025`; view invalidada por `push`/`remove`/índice em container
+  declarado, dispatch virtual (base pura, subclasse escrevendo; interface), alias não-view
+  passado a função, callback/closure, closure direta, sombreamento de função/builtin
+  (também no resumo de efeitos), `Match` e destructuring, com leitura posterior `E3025`.
 - `tests/cases/errors/any_cast_alias_mutation.lx`: o mínimo da #579 é erro de compilação
   (exit 65) e está em `COMPILE_ERRORS`; `tests/cases/kernel_strings_errors.lx` mantém os
   demais erros de kernel sem o bloco do cast.
