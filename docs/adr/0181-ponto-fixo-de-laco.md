@@ -41,11 +41,14 @@ sem qualquer programa real apontado como vítima da ausência de fixpoint.
    spec; o corpo de `while`/`for-in` continua sendo chequeado uma vez, com junção
    conservadora na saída. Não há mudança de código, teste, snapshot ou corpus.
 2. **A recusa é por falta de dor real medida, não por custo de performance.** Em 348
-   arquivos válidos policiados (incluindo 271 goldens aceitos de `LEVELS`, 30/31 de
-   `std/`, 10 `examples/`, 2 `tests/lox/` e 34 self-hosted/bundled) o `--check` estrito
-   teve **0 erros E3007/E3002 ou perda de refino atribuível a laço**; a instrumentação
-   #518 também observou **0 falhas** (`allow = []`). Os únicos padrões que recusam são
-   seis sondas **construídas** em `/tmp`, não programas reais do corpus.
+   arquivos válidos policiados (271 entradas de `LEVELS` sem expectativa de erro = 268
+   goldens aceitos + 2 `requires: rust` limpos + 1 `expect exit: 3`; 30/31 de `std/`, 10
+   `examples/`, 2 `tests/lox/` e 34 self-hosted/bundled) o `--check` estrito teve **0
+   erros E3007/E3002 ou perda de refino atribuível a laço**; os 7 goldens aceitos PENDING
+   fora de `LEVELS` também são check-clean e têm 0 laços (o total de aceitos na
+   instrumentação #518 é 268 + 7 = 275, com **0 falhas** e `allow = []`). Os únicos
+   padrões que recusam são seis sondas **construídas** em `/tmp`, não programas reais do
+   corpus.
 3. **O orçamento de performance não é o gargalo no caso sintético, mas o custo total e o
    risco de manutenção são desproporcionais ao ganho nulo.** O lower bound medido de uma
    segunda passada é ~26,6 ms (≈1% do check in-process do `synthetic_1500`), sem contar
@@ -54,15 +57,18 @@ sem qualquer programa real apontado como vítima da ausência de fixpoint.
    congelado, com risco de ordem de diagnósticos (I3) e manutenção dobrada até a
    reescrita/porta F6.
 4. **A regra de freeze decide a favor do status quo.** O
-   [ADR-0167](0167-congelamento-do-interpretador-e-cobertura-1-4.md) só admite emenda de
-   aceitação/ergonomia no Python congelado quando há correção de regressão ou ganho
-   concreto; a medição não mostrou programa real que precise de invariantes de laço.
+   [ADR-0167](0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela
+   interpretador, resolver e checker em 1.4: só correção de regressão/soundness que
+   mantenha o corpus byte-idêntico e hardening sem mudança observável é admitido;
+   ergonomia/aceitação não justifica emenda no Python congelado, e mudança de aceitação
+   é reescopo para a porta F6 após paridade. A medição não mostrou programa real que
+   precise de invariantes de laço.
 
 ## Relatório de medida
 
-Medição de 2026-12-15, no worktree `523` (base `ec84c291`). Scripts de medição viveram
-em `/tmp` e **não** alteraram o código versionado; o baseline de `--check` não foi
-regravado.
+Medição de 2026-12-15, no worktree `523` (base `99180685`; a árvore de `ec84c291` usada
+antes do merge da #519 é idêntica). Scripts de medição viveram em `/tmp` e **não**
+alteraram o código versionado; o baseline de `--check` não foi regravado.
 
 ### 1. Corpus e cobertura
 
@@ -73,13 +79,19 @@ como deliberadamente de erro.
 
 | Grupo | Arquivos checados | `--check` limpo | Com erro | Observação |
 | --- | ---: | ---: | ---: | --- |
-| `LEVELS` válidos (goldens aceitos; sem expectativa de erro) | 271 | 271 | 0 | 2 exigem `rust`; todos limpos |
-| `LEVELS` deliberadamente de erro (runtime error) | 49 | 49 | 0 | separados; o erro é intencional em runtime, não do checker |
+| `LEVELS` sem expectativa de erro | 271 | 271 | 0 | 268 aceitos + 2 `requires: rust` limpos + 1 `expect exit: 3` |
+| `LEVELS` com expectativa de runtime error | 49 | 49 | 0 | 48 não-`rust` + 1 `requires: rust`; separados do total válido; o erro é intencional em runtime, não do checker |
 | `std/**/*.lx` | 31 | 30 | 1 | `std/bytes.lx` isolado: `E3014`/`E3006` por mangling de nomes, limitação conhecida do ADR-0141, **não** é laço |
 | `examples/*.lx` | 10 | 10 | 0 | |
 | `tests/lox/**/*.lx` | 2 | 2 | 0 | `tests/lox/toml/{main,toml}.lx` |
 | self-hosted + bundled (`loxia_core/**/*.lx` + `bundled/regex.lx`) | 34 | 34 | 0 | 33 em `loxia_core/`, 1 em `bundled/` |
 | **Total válido (sem os 49 deliberados)** | **348** | **347** | **1** | única falha é o `std/bytes.lx` isolado, não atribuível a laço |
+
+Os 7 goldens aceitos PENDING fora de `LEVELS` também passam no `--check` e têm 0 laços;
+eles entram no total de 275 aceitos da instrumentação #518, não no recorte de 348. Dos
+65 casos `# expect runtime error:` (49 em `LEVELS`, 16 fora), 49 passam no `--check` (48
+em `LEVELS` + `never_raise.lx` fora); o sweep de soundness cobre esses 49 (os
+`requires:` ficam fora do sweep).
 
 Erros `E3007` (`INVALID_OPERANDS`) ou `E3002` (`ARITY_MISMATCH`) por perda de refino em
 laço: **0** nos 348 válidos. Nenhum caso do corpus precisou de entrada nova em ratchet.
@@ -138,8 +150,8 @@ funcionou como falso positivo real em qualquer um dos 348 arquivos válidos do c
   - `tests/lox/`: 23 `while` + 3 `for-in`;
   - self-hosted/bundled: 69 `while` + 255 `for-in`;
   - **total: 244 `while` + 389 `for-in` = 633 laços** em 348 arquivos.
-  - Separadamente, os 49 casos deliberadamente de erro somam 2 `while` + 3 `for-in`
-    (5 laços); com eles, todo o `LEVELS` teria 246 `while` + 392 `for-in`.
+  - Separadamente, os 65 casos com expectativa de runtime error somam 0 `while` + 3
+    `for-in`.
 - **Tempo nos visitantes de laço/corpo (instrumentação transitória em `/tmp`, sem
   editar o repositório):** monkeypatch de `Checker.visit_while_stmt` e
   `Checker.visit_for_in_stmt` em volta dos métodos originais, com `time.perf_counter`
