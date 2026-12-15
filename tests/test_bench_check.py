@@ -196,7 +196,9 @@ def test_missing_or_malformed_baseline_is_structured_and_fails(
         runner=runner,
     )
     assert rc == 1
-    assert json.loads(capsys.readouterr().out) == [
+    captured = capsys.readouterr()
+    assert "sem baseline" in captured.err
+    assert json.loads(captured.out) == [
         {
             "caso": bench_check.CASE_NAME,
             "mediana_ms": 100.0,
@@ -214,6 +216,15 @@ def test_missing_or_malformed_baseline_is_structured_and_fails(
         bench_check.main(
             ["--repeat", "1"],
             baseline_path=malformed,
+            source_factory=lambda: source,
+            runner=runner,
+        )
+    binary = tmp_path / "binary.json"
+    binary.write_bytes(b"\xff\xfe")
+    with pytest.raises(SystemExit, match="baseline inválido"):
+        bench_check.main(
+            ["--repeat", "1"],
+            baseline_path=binary,
             source_factory=lambda: source,
             runner=runner,
         )

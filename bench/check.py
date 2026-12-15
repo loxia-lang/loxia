@@ -279,7 +279,7 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, float]:
 
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise SystemExit(f"baseline inválido em {path}: {error}") from None
     if not isinstance(raw, dict):
         raise SystemExit(f"baseline inválido em {path}: esperado objeto JSON")
