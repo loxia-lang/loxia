@@ -907,6 +907,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             expr: Expr,
             env: dict[str, _ReturnProvenance],
             local_names: set[str],
+            maybe_any: set[str],
         ) -> _ReturnProvenance:
             while isinstance(expr, Grouping):
                 expr = expr.expression
@@ -916,27 +917,29 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     return env[name]
                 return _ReturnProvenance(external=True)
             if isinstance(expr, As):
-                source = summarize_expr(expr.left, env, local_names)
-                if isinstance(expr.target_type, (ListTy, MapTy)):
+                source = summarize_expr(expr.left, env, local_names, maybe_any)
+                if isinstance(expr.target_type, (ListTy, MapTy)) and _expr_maybe_any(
+                    expr.left, maybe_any
+                ):
                     return _ReturnProvenance(
                         view=True, params=source.params, external=source.external
                     )
                 return _ReturnProvenance()
             if isinstance(expr, Conditional):
-                return summarize_expr(expr.then_branch, env, local_names).merge(
-                    summarize_expr(expr.else_branch, env, local_names)
+                return summarize_expr(expr.then_branch, env, local_names, maybe_any).merge(
+                    summarize_expr(expr.else_branch, env, local_names, maybe_any)
                 )
             if isinstance(expr, Logical):
-                return summarize_expr(expr.left, env, local_names).merge(
-                    summarize_expr(expr.right, env, local_names)
+                return summarize_expr(expr.left, env, local_names, maybe_any).merge(
+                    summarize_expr(expr.right, env, local_names, maybe_any)
                 )
             if isinstance(expr, Match):
                 result = _ReturnProvenance()
                 for arm in expr.arms:
-                    result = result.merge(summarize_expr(arm.body, env, local_names))
+                    result = result.merge(summarize_expr(arm.body, env, local_names, maybe_any))
                 return result
             if isinstance(expr, Assign):
-                return summarize_expr(expr.value, env, local_names)
+                return summarize_expr(expr.value, env, local_names, maybe_any)
             if isinstance(expr, Call):
                 callee = expr.callee
                 if isinstance(callee, Variable):
@@ -983,9 +986,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 return _ReturnProvenance(external=True)
             return _ReturnProvenance(external=True)
 
-        def collect_function(fn: Function) -> tuple[list[Return], dict[str, list[Expr]]]:
+        def collect_function(
+            fn: Function,
+        ) -> tuple[
+            list[Return],
+            dict[str, list[Expr]],
+            dict[str, list[Expr | None]],
+            set[str],
+        ]:
             returns: list[Return] = []
             assignments: dict[str, list[Expr]] = {}
+            declarations: dict[str, list[Expr | None]] = {}
+            declared_any: set[str] = set()
 
             def walk(node: object) -> None:
                 if node is not fn and isinstance(node, (Function, Lambda)):
@@ -995,6 +1007,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 if isinstance(node, Return):
                     returns.append(node)
                 elif isinstance(node, Var):
+                    declarations.setdefault(node.name.lexeme, []).append(node.initializer)
+                    if node.type_annotation is ANY:
+                        declared_any.add(node.name.lexeme)
                     if node.initializer is not None:
                         assignments.setdefault(node.name.lexeme, []).append(node.initializer)
                 elif isinstance(node, Assign):
@@ -1006,32 +1021,61 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                         walk(child)
 
             walk(fn)
-            return returns, assignments
+            return returns, assignments, declarations, declared_any
 
         analyzed: dict[
             Function,
-            tuple[list[Return], dict[str, list[Expr]], dict[str, _ReturnProvenance], set[str]],
+            tuple[
+                list[Return],
+                dict[str, list[Expr]],
+                dict[str, _ReturnProvenance],
+                set[str],
+                set[str],
+            ],
         ] = {}
         for fn in functions:
-            returns, assignments = collect_function(fn)
+            returns, assignments, declarations, declared_any = collect_function(fn)
             env = {
                 param.name.lexeme: _ReturnProvenance(params=frozenset({index}))
                 for index, param in enumerate(fn.params)
             }
             local_names = set(env) | set(assignments)
-            analyzed[fn] = (returns, assignments, env, local_names)
+            maybe_any = {
+                param.name.lexeme
+                for param in fn.params
+                if param.type_annotation is None or param.type_annotation is ANY
+            }
+            maybe_any.update(declared_any)
+            changed_any = True
+            while changed_any:
+                changed_any = False
+                for name, decl_exprs in declarations.items():
+                    if name in maybe_any:
+                        continue
+                    for expr in decl_exprs:
+                        if expr is not None and _expr_maybe_any(expr, maybe_any):
+                            maybe_any.add(name)
+                            changed_any = True
+                            break
+                for name, assigned in assignments.items():
+                    if name in maybe_any:
+                        continue
+                    if any(_expr_maybe_any(expr, maybe_any) for expr in assigned):
+                        maybe_any.add(name)
+                        changed_any = True
+            analyzed[fn] = (returns, assignments, env, local_names, maybe_any)
 
         changed = True
         while changed:
             changed = False
             for fn in functions:
-                returns, assignments, env, local_names = analyzed[fn]
+                returns, assignments, env, local_names, maybe_any = analyzed[fn]
                 for _ in range(len(assignments) + 1):
                     env_changed = False
-                    for name, exprs in assignments.items():
+                    for name, assigned in assignments.items():
                         merged = env.get(name, _ReturnProvenance())
-                        for expr in exprs:
-                            merged = merged.merge(summarize_expr(expr, env, local_names))
+                        for expr in assigned:
+                            merged = merged.merge(summarize_expr(expr, env, local_names, maybe_any))
                         if merged != env.get(name):
                             env[name] = merged
                             env_changed = True
@@ -1041,7 +1085,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 for stmt in returns:
                     if stmt.value is None:
                         continue
-                    result = result.merge(summarize_expr(stmt.value, env, local_names))
+                    result = result.merge(summarize_expr(stmt.value, env, local_names, maybe_any))
                 previous = self._return_provenance[fn]
                 if result != previous:
                     self._return_provenance[fn] = previous.merge(result)
@@ -7707,6 +7751,27 @@ def _ast_children(node: object) -> list[object]:
         elif is_dataclass(value) and not isinstance(value, (Token, Ty, type)):
             found.append(value)
     return found
+
+
+def _expr_maybe_any(expr: Expr, maybe_any: set[str]) -> bool:
+    """Heurística sintática: a expressão pode produzir um valor `Any`?"""
+    if isinstance(expr, Variable):
+        return expr.name.lexeme in maybe_any
+    if isinstance(expr, Grouping):
+        return _expr_maybe_any(expr.expression, maybe_any)
+    if isinstance(expr, Conditional):
+        return _expr_maybe_any(expr.then_branch, maybe_any) or _expr_maybe_any(
+            expr.else_branch, maybe_any
+        )
+    if isinstance(expr, Logical):
+        return _expr_maybe_any(expr.left, maybe_any) or _expr_maybe_any(expr.right, maybe_any)
+    if isinstance(expr, Match):
+        return any(_expr_maybe_any(arm.body, maybe_any) for arm in expr.arms)
+    if isinstance(expr, As):
+        return expr.target_type is ANY
+    if isinstance(expr, Assign):
+        return _expr_maybe_any(expr.value, maybe_any)
+    return False
 
 
 def _ast_nodes(root: object) -> list[object]:
