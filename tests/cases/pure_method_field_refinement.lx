@@ -3,22 +3,22 @@
 class Registro {
   var nome: String?
 
-  init(nome: String?) {
+  fn init(nome: String?) {
     this.nome = nome
   }
 
   fn registrar() -> Nil {
-    if (this.nome != nil) {
-      print(len(this.nome))  # expect: 3
+    if this.nome != nil {
+      print(len(this.nome)) # expect: 3
     }
   }
 }
 
 fn executar() -> Nil {
   val p = Registro("Ana")
-  if (p.nome != nil) {
+  if p.nome != nil {
     p.registrar()
-    print(len(p.nome))  # expect: 3
+    print(len(p.nome)) # expect: 3
   }
 }
 

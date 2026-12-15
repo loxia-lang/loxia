@@ -366,7 +366,7 @@
     "tests/cases/print_bound_method.lx": "e72c252188d9468557edb81af22017ada9b3742e35e63027f393fcae2d450d41",
     "tests/cases/print_function.lx": "26c9ccf983504426cc89f735bd6b00502e4df102297bea8f923c7b1a7b4afefc",
     "tests/cases/property_failure_trace.lx": "276f9130eecb27e6729d15b385e9d85b5e279ec0a0fd9b88fdbab7c79c5185e1",
-    "tests/cases/pure_method_field_refinement.lx": "32890335935d40a1852f6fe3fc6c522ca477716ecddb520a12d0e138128e3e9a",
+    "tests/cases/pure_method_field_refinement.lx": "e1f2bd04161a41a75a74a279d6af31b2e17ce3a4e8dac07effd79f8773fcf07b",
     "tests/cases/range_inclusive.lx": "9a2df797013ed5f2418b96369ace5d11001b8d9f19504ff1d90825d608769dbf",
     "tests/cases/range_value.lx": "3e4b5b3fb31caf5eafbbda6d7f4051172a9451f9f15b9b8afb6b59171d2a3fe8",
     "tests/cases/raw_strings.lx": "573a36c09db3ff56cfa3ab2a130fe3800f3230580ffbfbf47482512fd7a45cf5",
