@@ -4690,6 +4690,18 @@ FIELD_WRITER_CASES = [
         "}\n",
         "build(p)",
     ),
+    (
+        "generic_writer",
+        'fn writer[T](p: P, x: T) -> Nil { p.nome = "b" }\n',
+        "writer(p, 1)",
+    ),
+    (
+        "interface_default_writer",
+        'interface I { fn m(p: P) -> Nil { p.nome = "b" } }\n'
+        "class C implements I {}\n"
+        "val c = C()\n",
+        "c.m(p)",
+    ),
 ]
 
 
@@ -4781,3 +4793,35 @@ def test_global_variable_write_is_observable() -> None:
 
     assert lox.reporter.had_error is True
     assert any(item.code is Code.INVALID_OPERANDS for item in lox.reporter.batch().diagnostics)
+
+
+def test_write_effects_cover_user_iteration_super_this_and_generic_targets() -> None:
+    source = (
+        "class P {\n"
+        '  var nome: String? = "a"\n'
+        '  fn set_this() -> Nil { this.nome = "b" }\n'
+        "}\n"
+        "class Iter {\n"
+        "  fn next() -> Int? { return nil }\n"
+        "}\n"
+        "class Seq {\n"
+        "  fn iter() -> Iter { return Iter() }\n"
+        "}\n"
+        "fn loop_seq(s: Seq) -> Int {\n"
+        "  var count: Int = 0\n"
+        "  for _x in s { count = count + 1 }\n"
+        "  return count\n"
+        "}\n"
+        'class Base { fn m(p: P) -> Nil { p.nome = "b" } }\n'
+        "class Sub(Base) { fn n(p: P) -> Nil { super.m(p) } }\n"
+        'interface I { fn m(p: P) -> Nil { p.nome = "b" } }\n'
+        "class C implements I {}\n"
+        'fn generic_writer[T](p: P, x: T) -> Nil { p.nome = "b" }\n'
+    )
+    by_name = _effects_by_name(_write_effects(source))
+
+    assert by_name["set_this"] is True
+    assert by_name["loop_seq"] is True
+    assert by_name["m"] is True
+    assert by_name["n"] is True
+    assert by_name["generic_writer"] is True

@@ -265,7 +265,6 @@ class _HeapEffectFrame:
     function: Function | Lambda
     scope_floor: int
     writes: bool = False
-    publishes: bool = True
 
 
 class Checker(ExprVisitor[Ty], StmtVisitor[None]):
@@ -315,7 +314,6 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         # `CheckArtifacts.write_effects`. `_write_effects` acima continua sendo o
         # resumo de containers que o #579 usa para views de cast.
         self._heap_effects: dict[Function | Lambda, bool] = {}
-        self._default_heap_effects: dict[Function | Lambda, bool] = {}
         self._heap_frames: list[_HeapEffectFrame] = []
         self._functions_by_name: dict[str, list[Function]] = {}
         self._class_inits: dict[str, Function] = {}
@@ -1714,9 +1712,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         function: Function | Lambda,
         *,
         scope_floor: int,
-        publish: bool = True,
     ) -> _HeapEffectFrame:
-        frame = _HeapEffectFrame(function, scope_floor, publishes=publish)
+        frame = _HeapEffectFrame(function, scope_floor)
         self._heap_frames.append(frame)
         return frame
 
@@ -1725,41 +1722,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._heap_frames.pop()
         else:
             self._heap_frames.remove(frame)
-        if frame.publishes:
-            # O resumo só é publicado quando o corpo termina: durante a checagem o
-            # alvo ainda é desconhecido (dependência para frente/recursiva ⇒ `true`).
-            self._heap_effects[frame.function] = (
-                self._heap_effects.get(frame.function, False)
-                or self._default_heap_effects.get(frame.function, False)
-                or frame.writes
-            )
-        else:
-            self._default_heap_effects[frame.function] = (
-                self._default_heap_effects.get(frame.function, False) or frame.writes
-            )
-
-    def _check_default_expr(
-        self,
-        function: Function | Lambda,
-        param_name: Token,
-        expression: Expr,
-        param_ty: Ty,
-    ) -> None:
-        """Checa um default como parte do resumo da função que o vai executar.
-
-        A expressão pode chamar código de usuário quando a chamada omite o argumento;
-        qualquer variável que ela alcance está fora do escopo local da função, então
-        toda atribuição nela conta como escrita observável.
-        """
-        frame = self._push_heap_frame(
-            function,
-            scope_floor=len(self._scopes),
-            publish=False,
+        # O resumo só é publicado quando o corpo termina: durante a checagem o alvo
+        # ainda é desconhecido (dependência para frente/recursiva ⇒ `true`).
+        self._heap_effects[frame.function] = (
+            self._heap_effects.get(frame.function, False) or frame.writes
         )
-        try:
-            self._check(expression, param_ty, param_name)
-        finally:
-            self._pop_heap_frame(frame)
 
     def _invalidate_captured(self, *, token: Token | None = None) -> None:
         """Chamadas podem executar closures que mutam `var` capturado (P2).
@@ -4127,7 +4094,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     )
 
                 if param.default is not None:
-                    self._check_default_expr(stmt, param.name, param.default, param_ty)
+                    self._check(param.default, param_ty, param.name)
                 else:
                     minimum += 1
 
@@ -4563,7 +4530,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 param_ty = variable
 
             if param.default is not None:
-                self._check_default_expr(expr, param.name, param.default, param_ty)
+                self._check(param.default, param_ty, param.name)
             else:
                 minimum += 1
 
@@ -4676,7 +4643,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 param_ty = ANY
 
             if param.default is not None:
-                self._check_default_expr(expr, param.name, param.default, param_ty)
+                self._check(param.default, param_ty, param.name)
 
             param_types.append(param_ty)
 

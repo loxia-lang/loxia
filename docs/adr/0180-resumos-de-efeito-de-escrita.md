@@ -58,13 +58,12 @@ representa o efeito de heap de uma função/método no passe do corpo nem respon
      função/lambda/callback/`Any`, dispatch virtual (classe/interface) cuja hierarquia
      inclua implementação não provadamente pura, ou função ainda não checada/declarada
      depois;
-   - efeitos de expressões de default de parâmetros da própria função (a chamada pode
-     executá-las quando o argumento é omitido).
 
    Só fica `false` o corpo que apenas lê/calcula e chama nativas puras atuais ou
    funções/métodos diretos já checados e também `false`. Dependência para frente ou
    recursiva é `true`: o resumo de uma função só é publicado quando o corpo termina (os
-   defaults ficam numa tabela pendente), nunca otimista por uma entrada incompleta.
+   defaults são literais constantes pelo parser e não executam código de usuário), nunca
+   otimista por uma entrada incompleta.
 
 2. **Publicação no contrato.** O resumo é publicado em
    `CheckArtifacts.write_effects: dict[Function | Lambda, bool]`, no objeto `frozen` do
@@ -129,7 +128,7 @@ dentro do ratchet de 1,35×) sem alterar `bench/check_baseline.json`.
 | Alternativa | Por que não |
 | --- | --- |
 | Fixed point global de efeitos antes do check | Inventaria resumo para função ainda não checada (dependência para frente otimista) e pagaria nova varredura; o passe do corpo já tem o acumulado barato. |
-| Reusar o resumo sintático de containers do #579 para heap | Ele não modela `Set`, escrita em capturada/global, construtor nem defaults, e trata recursos sem a precisão de corpo; manter as duas noções evita regressão nas views. |
+| Reusar o resumo sintático de containers do #579 para heap | Ele não modela `Set`, escrita em capturada/global nem construtor, e trata recursos sem a precisão de corpo; manter as duas noções evita regressão nas views. |
 | Considerar toda chamada de usuário pura ou não invalidar | Furo de soundness (escrita via alias/override/global/capturada); o reticulado nunca é otimista. |
 | Mover a decisão ao backend | Viola I4 (o checker é a fonte única) e não mudaria o `--check`/LSP; o resumo é decisão de fluxo do checker. |
 | Publicar no THIR (campo novo no schema) | Muda schema/THIR v1 sem consumidor; o resumo é do checker e o `build_thir` não o usa. |
@@ -139,8 +138,8 @@ dentro do ratchet de 1,35×) sem alterar `bench/check_baseline.json`.
 - `tests/test_checker.py`: método puro preserva refino (ADR-0142); função/capturada/global
   pura preserva refino; nativa pura vs usuário; negativos de escrita direta em campo/índice,
   alias, `push`/`pop`/`remove`, escrita indireta, valor de função, lambda, callback, override
-  de subclasse/interface, construtor, capturada/global, função declarada depois (com e sem
-  default); `CheckArtifacts.write_effects` publicado em objeto `frozen` com funções/métodos/
+  de subclasse/interface, construtor, capturada/global, função declarada depois;
+  `CheckArtifacts.write_effects` publicado em objeto `frozen` com funções/métodos/
   lambdas puros e escritores.
 - `tests/test_thir_boundary.py`: `write_effects` no contrato, sem leitor no `build_thir`.
 - `tests/cases/pure_method_field_refinement.lx`: golden aceito em `l6`, idêntico nos três

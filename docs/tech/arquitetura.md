@@ -471,7 +471,7 @@ from the call site.
   lambda o checker acumula `escreve_heap` num reticulado de dois pontos (`false < true`):
   `Set`/`IndexSet`, `push`/`pop`/`remove`, atribuição a capturada/global, iteração de tipo
   de usuário, chamada a escritor/construtor/valor de função/lambda/callback/desconhecido/
-  override/`Any`, função ainda não checada/tardia e efeitos dos defaults ⇒ `true`; só
+  override/`Any` e função ainda não checada/tardia ⇒ `true`; só
   leitura/cálculo e chamadas diretas de alvos já checados e `false` ⇒ `false`. O resumo é
   publicado em `CheckArtifacts.write_effects` (`dict[Function | Lambda, bool]`); o THIR
   não o consome, mantendo assinatura/schema. `_call_may_run_user_code` o consulta: chamada
