@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
-from tests.inprocess import run_cli
+from tests.inprocess import ENTRYPOINT, run_cli
 
 
 def check(source: str) -> Loxia:
@@ -251,7 +253,7 @@ def test_checker_diagnostic_codes_and_spans(
 
 
 def test_later_global_in_interface_default_refuses_in_all_engines(tmp_path: Path) -> None:
-    """#564: os três canais recusam o default que lê um global declarado depois."""
+    """#564: os quatro canais recusam o default que lê um global declarado depois."""
     case = tmp_path / "iface_global.lx"
     case.write_text(
         "interface I { fn f() -> Nil { print(g) } }\n"
@@ -265,10 +267,154 @@ def test_later_global_in_interface_default_refuses_in_all_engines(tmp_path: Path
         ("--check", str(case)),
         ("run", str(case)),
         ("run", "--engine=tree", str(case)),
+        ("run", "--engine=thir", str(case)),
     ):
         result = run_cli(*args)
         assert result.returncode == 65, (args, result.stderr)
         assert message in result.stderr, (args, result.stderr)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "fn f() -> Int { return g }\nvar g = 7\nprint(f())\n",
+            "Variable 'g' is declared after function 'f'; declare it before the "
+            "function so the body can read it.",
+        ),
+        (
+            "class C { fn m() -> Int { return g } }\nvar g = 7\nprint(C().m())\n",
+            "Variable 'g' is declared after method 'm'; declare it before the method "
+            "so the body can read it.",
+        ),
+        (
+            "val f = fn() => g\nvar g = 7\nprint(f())\n",
+            "Variable 'g' is declared after the lambda; declare it before the lambda "
+            "so its body can read it.",
+        ),
+        (
+            "fn outer() -> Int {\n"
+            "  fn inner() -> Int { return g }\n"
+            "  return inner()\n"
+            "}\n"
+            "var g = 7\n"
+            "print(outer())\n",
+            "Variable 'g' is declared after function 'inner'; declare it before the "
+            "function so the body can read it.",
+        ),
+        (
+            "fn f() -> Nil { g = 1 }\nvar g = 0\nf()\nprint(g)\n",
+            "Variable 'g' is declared after function 'f'; declare it before the "
+            "function so the body can read it.",
+        ),
+        (
+            "fn f() -> Int {\n  var t = (a, b)\n  return t[0]\n}\n"
+            "var (a, b) = (7, 8)\nprint(f())\n",
+            "Variable 'a' is declared after function 'f'; declare it before the "
+            "function so the body can read it.",
+        ),
+        (
+            "val f = fn() -> Any => f\nprint(f())\n",
+            "Variable 'f' is not visible to the lambda that reads it; a deferred body "
+            "only sees top-level globals declared before the declaration that contains "
+            "it.",
+        ),
+        (
+            "val (g, f) = (1, fn() -> Any => g)\nprint(f())\n",
+            "Variable 'g' is not visible to the lambda that reads it; a deferred body "
+            "only sees top-level globals declared before the declaration that contains "
+            "it.",
+        ),
+    ],
+)
+def test_unavailable_global_in_deferred_body_refuses_in_all_engines(
+    tmp_path: Path, source: str, message: str
+) -> None:
+    """#574: corpo diferido só lê globais anteriores; posterior ou da própria declaração é fatal."""
+    case = tmp_path / "deferred_global.lx"
+    case.write_text(source, encoding="utf-8")
+    for args in (
+        ("--check", str(case)),
+        ("run", str(case)),
+        ("run", "--engine=tree", str(case)),
+        ("run", "--engine=thir", str(case)),
+    ):
+        result = run_cli(*args)
+        assert result.returncode == 65, (args, result.stderr)
+        assert message in result.stderr, (args, result.stderr)
+
+
+def test_later_global_read_accepts_declaration_before_body(tmp_path: Path) -> None:
+    """O vizinho válido continua aceito: global declarado antes do corpo diferido."""
+    case = tmp_path / "declared_before.lx"
+    case.write_text(
+        "var g = 7\n"
+        "fn f() -> Int { return g }\n"
+        "class C { fn m() -> Int { return g } }\n"
+        "print(f())\n"
+        "print(C().m())\n",
+        encoding="utf-8",
+    )
+    for args in (
+        ("--check", str(case)),
+        ("run", "--engine=tree", str(case)),
+    ):
+        result = run_cli(*args)
+        assert result.returncode == 0, (args, result.stderr)
+
+
+def test_top_level_early_global_read_keeps_runtime_channel(tmp_path: Path) -> None:
+    """Leitura direta no topo antes da declaração continua rebaixável."""
+    case = tmp_path / "top_early.lx"
+    case.write_text("print(g)\nvar g = 7\n", encoding="utf-8")
+    checked = run_cli("--check", str(case))
+    assert checked.returncode == 65, checked.stderr
+    assert "Undefined variable 'g'." in checked.stderr, checked.stderr
+    runtime = run_cli("run", "--engine=tree", str(case))
+    assert runtime.returncode == 70, runtime.stderr
+    assert "Undefined variable 'g'." in runtime.stderr, runtime.stderr
+
+
+@pytest.mark.backend
+def test_early_global_and_declared_before_body_in_native_and_thir(tmp_path: Path) -> None:
+    """O caminho rebaixável e o vizinho válido se mantêm no nativo e no THIR."""
+
+    def run_process(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(ENTRYPOINT), *args],
+            cwd=ENTRYPOINT.parent,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    early = tmp_path / "top_early.lx"
+    early.write_text("print(g)\nvar g = 7\n", encoding="utf-8")
+    for args in (
+        ("run", str(early)),
+        ("run", "--engine=thir", str(early)),
+    ):
+        result = run_process(*args)
+        assert result.returncode == 70, (args, result.stderr)
+        assert "Undefined variable 'g'." in result.stderr, (args, result.stderr)
+
+    accepted = tmp_path / "declared_before.lx"
+    accepted.write_text(
+        "var g = 7\n"
+        "fn f() -> Int { return g }\n"
+        "class C { fn m() -> Int { return g } }\n"
+        "print(f())\n"
+        "print(C().m())\n",
+        encoding="utf-8",
+    )
+    for args in (
+        ("run", str(accepted)),
+        ("run", "--engine=thir", str(accepted)),
+    ):
+        result = run_process(*args)
+        assert result.returncode == 0, (args, result.stderr)
+        assert result.stdout == "7\n7\n", (args, result.stdout, result.stderr)
 
 
 def test_interface_intersection_meet_is_partial(capsys: pytest.CaptureFixture[str]) -> None:
