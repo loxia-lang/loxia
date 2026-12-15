@@ -108,3 +108,29 @@ mtime/ctime/inode/tamanho, mas o custo do walk ainda cresce com o workspace. O b
 foi regravado intencionalmente na fase 5 do #191 com os números pós-coalescing/cache; a
 tolerância é **1,5×** ([`lsp_baseline.json`](lsp_baseline.json)) e startup/recheck
 dominam, então variações de máquina aparecem primeiro neles.
+
+## `--check` (2026-12-14)
+
+`bench/check.py` (ou `make bench-check`) mede o `--check` real do CLI (`sys.executable
+main.py --check <tmp>`) em um caso sintético determinístico de 1500 funções gerado em
+runtime (até 16 classes; cada função cai num de cinco corpos: fluxo `if`/`else`/`while`
+com `val`/`var`, união `Int | String` com narrowing, opcional `Int?`, listas/mapas com
+`for-in` e classes com campos/métodos). A fonte não é versionada e é idêntica byte a byte
+entre execuções e máquinas.
+
+```bash
+make bench-check                         # compara com bench/check_baseline.json
+uv run python bench/check.py --repeat 7  # mais amostras
+uv run python bench/check.py --json
+make bench-check-baseline                # regrava o baseline (intencional)
+```
+
+O harness faz aquecimento + `--repeat` (default 5) amostras por processo e reporta caso,
+mediana, mínimo, razão vs baseline e status; sai diferente de zero quando a mediana passa
+de `--tolerance` (default 1,35×) do baseline. É um alvo local avulso como `make bench`:
+não entra no `check-fast` nem no CI, porque o ruído de runner domina. O baseline
+[`check_baseline.json`](check_baseline.json) (schema 1) guarda `gerado_em`, `python`,
+`plataforma`, `caso`, `funcoes`, `tolerancia` e `cases` (nome do caso → mediana em ms);
+`--update`/`make bench-check-baseline` só deve rodar quando a mudança de custo for
+intencional — regravar para passar esconde regressão. Mediana de 2026-12-14 nesta
+máquina: **2087,55 ms** (`synthetic_1500`, `--repeat 5`).

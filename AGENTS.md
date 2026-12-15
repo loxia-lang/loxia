@@ -239,6 +239,8 @@ make c-harness                  # F4 differential per compiler (~8-11 min on CI;
 make c-measure SLICE=S5d        # ONE corpus pass per slice; appends ledger+manifest
 make c-ledger                   # CI-only independent remeasure (~11-14 min; ALLOW_C_LEDGER=1)
 make bench                      # benchmarks vs baseline
+make bench-check                # benchmark of --check vs bench/check_baseline.json
+make bench-check-baseline       # rewrite the --check baseline (only when intentional)
 uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
 uv run main.py --emit=exe -o app prog.lx # native binary (needs libgc + cc)
@@ -386,6 +388,8 @@ native regex engine keeps handles in the process and a case must not inherit ano
 make bench                                  # compare against bench/baseline.json
 uv run python bench/run.py --repeat 7       # more samples
 make baseline                               # rewrite (only when intentional)
+make bench-check                            # compare the --check benchmark
+make bench-check-baseline                   # rewrite its baseline (only when intentional)
 ```
 
 **Before opening or updating a PR, run the cheap gates in this order.** The converge does not
@@ -421,7 +425,11 @@ belongs to CI (or a release/milestone, with `ALLOW_C_LEDGER=1`).
 
 Benchmarks measure the whole process (including ~40 ms Python boot), so cases should last
 >100 ms. Median of N runs; regression is >1.35× baseline. Benchmarks do **not** run on CI
-(runner noise). Updating the baseline to "make it green" is forbidden.
+(runner noise). Updating the baseline to "make it green" is forbidden. `make bench-check`
+applies the same rule to the real `--check` CLI on a deterministic synthetic ~1.5k-function
+case generated at runtime; it is a standalone local target like `make bench` (not in
+`check-fast` or CI), and `make bench-check-baseline` is the only intentional way to rewrite
+`bench/check_baseline.json`.
 
 ---
 
@@ -526,9 +534,9 @@ Loadable procedures (`.dsh/skills/`), for specific tasks:
 Automation:
 
 - `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
-  `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`,
-  `c-check`, `c-harness`, `c-measure`, `c-ledger` (the last one is CI-only, on push to
-  `dev`/`main`).
+  `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`,
+  `bench-check`, `bench-check-baseline`, `baseline`, `c-check`, `c-harness`, `c-measure`,
+  `c-ledger` (the last one is CI-only, on push to `dev`/`main`).
   `regen` is the single entry point for every generated artifact; a new writer is added to
   it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.

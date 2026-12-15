@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "gerado_em": "2026-12-14T21:37:57",
+  "python": "3.13.18",
+  "plataforma": "Linux-7.3.8-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "caso": "synthetic_1500",
+  "funcoes": 1500,
+  "tolerancia": 1.35,
+  "cases": {
+    "synthetic_1500": 2087.55
+  }
+}

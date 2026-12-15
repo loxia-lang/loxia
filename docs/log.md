@@ -3421,3 +3421,25 @@ Intervalo: `3854402c..HEAD` + este PR.
   `dev`/`main` e `c-check` sempre no PR.
 
 <!-- triaged: 3854402c -->
+
+## 2026-12-14 — CHK-HRD.8 (#522, benchmark de `--check`)
+
+Intervalo: `40f83a1b..HEAD` + este PR.
+
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
+  `docs/tech/mcp.md` e `docs/tech/thir.md` — **no-change**: as mudanças de fonte no
+  intervalo são da #518 (instrumentação transiente de debug atrás de
+  `LOX_TYPE_INSTRUMENT=1`); nenhum diagnóstico, veredito, semântica, corpus, contrato THIR
+  ou superfície MCP mudou, e a #522 acrescenta só um harness local de benchmark.
+- `bench/README.md` — **updated**: seção do benchmark de `--check` (caso sintético de 1.500
+  funções, schema do baseline, ratchet de 1,35×, alvo local fora do CI).
+- `AGENTS.md` — **updated**: comandos `make bench-check`/`bench-check-baseline` e nota do
+  ratchet local em §6.
+- `CHANGELOG.md` — **updated**: entrada da ferramenta em Adicionado.
+- `plano_checker.md` — **updated**: CHK-HRD.8 entregue (resumo, ondas, grafo, DoD e issues);
+  `docs/tech/arquitetura.md` — **no-change**: o harness vive em `bench/` e está documentado
+  em `bench/README.md`/`AGENTS.md`, sem módulo novo na árvore de arquitetura.
+- `docs/tech/python-coverage.md` — **no-change**: o Makefile ganhou só os alvos locais
+  `bench-check`/`bench-check-baseline`; `coverage*`, pisos e CI não mudaram.
+
+<!-- triaged: 40f83a1b -->
