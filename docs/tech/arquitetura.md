@@ -38,7 +38,8 @@ Debug type instrumentation (`LOX_TYPE_INSTRUMENT=1`, CHK-HRD.3) is transient and
 default: the checker records the expected type at a few `_check`/`assignable` points and the
 tree-walk observes dynamic values without changing diagnostics, output or exit codes. It is
 attached only to the tree-walk's gradual `run` check (`--engine=tree`); strict `--check` and
-the REPL never execute the program and therefore do not observe probes.
+the REPL do not attach or observe the instrumentation (strict `--check` does not execute the
+program; the REPL executes snippets but runs its advisory check without probes).
 
 On the backend path (`loxia run` by default and `--emit`,
 [ADR-0031](../adr/0031-backend-nativo.md), [ADR-0149](../adr/0149-motores-primarios-thir-e-congelamento.md))

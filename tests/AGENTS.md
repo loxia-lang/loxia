@@ -78,8 +78,9 @@ make the suite green — that is exactly the regression this ratchet exists to c
 `LOX_TYPE_INSTRUMENT=1` (a debug env var, never a CLI flag) and compares the transient probe
 failures with `tests/checker_type_instrumentation_allow.toml`. The instrumentation is only
 attached to the tree-walk's gradual `run` check (`--engine=tree`; in-process `Loxia.run`);
-strict `--check` and the REPL never execute the program, so they do not observe probes (the
-env var remains inert there). The checker records the
+strict `--check` and the REPL do not attach or observe the probes (the env var remains inert
+there; `--check` does not execute, and the REPL runs its advisory check without probes). The
+checker records the
 expected type at binding (annotated declaration, assignment and conservative destructuring),
 call argument (including variadic/spread), return, field write (`Set`) and index write
 (`IndexSet`); the interpreter observes each evaluated expression with `matches_type` and
