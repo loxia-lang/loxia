@@ -11,7 +11,7 @@
   issue [#284](https://github.com/loxia-lang/loxia/issues/284) (F3),
   issue [#322](https://github.com/loxia-lang/loxia/issues/322) (checker em duas fases)
 - **Implementação:** [`loxia_core/loader/loader.py`](../../loxia_core/loader/loader.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia/lsp.py`](../../loxia/lsp.py), `tests/test_modules.py`, `tests/test_lsp.py`;
   sem mudança no THIR, no runtime ou no backend.
 

@@ -11,7 +11,7 @@
   [`../spec/semantica.md`](../spec/semantica.md),
   [`../tech/arquitetura.md`](../tech/arquitetura.md),
   [`../../plano_checker.md`](../../plano_checker.md) §2/§6
-- **Implementação:** [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py)
+- **Implementação:** [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/)
   (`_HeapEffectFrame`, `_call_writes_heap`, `_call_may_run_user_code`),
   [`loxia_core/semantics/check_artifacts.py`](../../loxia_core/semantics/check_artifacts.py)
   (`CheckArtifacts.write_effects`),

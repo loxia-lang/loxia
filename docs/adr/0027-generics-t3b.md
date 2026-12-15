@@ -9,7 +9,7 @@
   [`../../TIPOS.md`](../../TIPOS.md) §2.1, [`../spec/sintaxe.md`](../spec/sintaxe.md),
   [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py), [`loxia_core/frontend/stmt.py`](../../loxia_core/frontend/stmt.py),
-  [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/frontend/ast_printer.py`](../../loxia_core/frontend/ast_printer.py),
   [`tests/test_checker.py`](../../tests/test_checker.py),
   [`tests/test_parser.py`](../../tests/test_parser.py),

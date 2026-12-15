@@ -12,7 +12,7 @@
   [ADR-0126](0126-modulo-nativo-embutido-sqlite.md) (SQLite), [ADR-0127](0127-pacotes-com-codigo-nativo.md)
   (pacotes nativos)
 - **Implementação:** `loxia_core/execution/lox_bytes.py`, `loxia_core/execution/numeric.py`
-  (helpers), `loxia_core/semantics/checker.py` (tipo `Bytes`), `loxia_core/backend/lower_bytes.py`,
+  (helpers), `loxia_core/semantics/checker/` (tipo `Bytes`), `loxia_core/backend/lower_bytes.py`,
   `runtime/bytes.c`, `std/bytes.lx`, `tests/cases/bytes/*.lx`, `tests/corpus_manifest.py`
 
 ## Contexto

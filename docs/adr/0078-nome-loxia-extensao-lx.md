@@ -9,7 +9,7 @@
   [ADR-0072](0072-stdlib-batteries.md) (batteries),
   [`../../TODO.md`](../../TODO.md) §14 (publicação), [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** `loxia/` (pacote do CLI), `loxia_core/loader/loader.py` (`SOURCE_SUFFIX`),
-  `loxia_core/execution/prelude.py`, `loxia_core/semantics/checker.py`,
+  `loxia_core/execution/prelude.py`, `loxia_core/semantics/checker/`,
   `runtime/core.c` (`lox_throw`), `tests/cases/*.lx`
 
 ## Contexto

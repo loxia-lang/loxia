@@ -6,7 +6,7 @@
   [`../spec/lexico.md`](../spec/lexico.md), [`../spec/sintaxe.md`](../spec/sintaxe.md),
   [`../spec/semantica.md`](../spec/semantica.md), [`../../TODO.md`](../../TODO.md) §1/§3
 - **Implementação:** `loxia_core/frontend/scanner.py`, `loxia_core/frontend/token_type.py`, `loxia_core/frontend/parser.py`,
-  `loxia_core/execution/numeric.py`, `loxia_core/execution/interpreter.py`, `loxia_core/semantics/checker.py`; testes em
+  `loxia_core/execution/numeric.py`, `loxia_core/execution/interpreter.py`, `loxia_core/semantics/checker/`; testes em
   `tests/test_scanner.py`, `tests/test_parser.py`, `tests/test_checker.py` e
   `tests/cases/*.lox`
 

@@ -12,7 +12,7 @@
   [`loxia_core/frontend/token_type.py`](../../loxia_core/frontend/token_type.py), [`loxia_core/frontend/expr.py`](../../loxia_core/frontend/expr.py),
   [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py), [`loxia_core/semantics/resolver.py`](../../loxia_core/semantics/resolver.py),
   [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
-  [`loxia_core/execution/lox_function.py`](../../loxia_core/execution/lox_function.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/execution/lox_function.py`](../../loxia_core/execution/lox_function.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/frontend/ast_printer.py`](../../loxia_core/frontend/ast_printer.py),
   [`tests/test_parser.py`](../../tests/test_parser.py),
   [`tests/test_checker.py`](../../tests/test_checker.py),

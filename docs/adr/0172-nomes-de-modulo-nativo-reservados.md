@@ -10,7 +10,7 @@
   issues [#403](https://github.com/loxia-lang/loxia/issues/403) e
   [#388](https://github.com/loxia-lang/loxia/issues/388)
 - **Implementação:** [`../../loxia_core/execution/prelude.py`](../../loxia_core/execution/prelude.py),
-  [`../../loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`../../loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`../../loxia/builtins_docs.py`](../../loxia/builtins_docs.py),
   [`../../tests/cases/errors/native_module_redeclare_val.lx`](../../tests/cases/errors/native_module_redeclare_val.lx),
   [`../../tests/cases/digest_local_shadow.lx`](../../tests/cases/digest_local_shadow.lx),

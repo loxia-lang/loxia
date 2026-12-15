@@ -515,13 +515,15 @@ def test_never_annotation_rejects_return_without_cascade(
 
 def test_checker_never_uses_the_semantic_error_fallback() -> None:
     root = Path(__file__).resolve().parents[1]
-    tree = ast.parse((root / "loxia_core/semantics/checker.py").read_text(encoding="utf-8"))
-
-    uses = [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and node.attr == "SEMANTIC_ERROR"
-    ]
+    package = root / "loxia_core/semantics/checker"
+    uses: list[str] = []
+    for path in sorted(package.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        uses.extend(
+            f"{path.name}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and node.attr == "SEMANTIC_ERROR"
+        )
     assert uses == []
 
 

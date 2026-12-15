@@ -9,7 +9,7 @@
 - **Implementação:** [`loxia_core/execution/prelude.py`](../../loxia_core/execution/prelude.py),
   [`loxia_core/execution/natives/str.py`](../../loxia_core/execution/natives/str.py),
   [`loxia_core/execution/natives/repr.py`](../../loxia_core/execution/natives/repr.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py), [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/), [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
   [`tests/cases/str_repr.lox`](../../tests/cases/str_repr.lx),
   [`tests/cases/builtin_shadow_local.lox`](../../tests/cases/builtin_shadow_local.lx)
 

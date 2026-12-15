@@ -9,7 +9,7 @@
   [`../spec/semantica.md`](../spec/semantica.md),
   [`../spec/sintaxe.md`](../spec/sintaxe.md), [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py), [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py), [`tests/test_parser.py`](../../tests/test_parser.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/), [`tests/test_parser.py`](../../tests/test_parser.py),
   [`tests/test_checker.py`](../../tests/test_checker.py)
 
 ## Contexto

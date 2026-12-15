@@ -48,7 +48,7 @@ whenToUse: Ao implementar nova sintaxe, operador, statement ou nó de AST; ao mu
 - Nome embutido novo (prelúdio, checker, backend) **não** leva a marca da linguagem:
   `RuntimeError`, não `LoxiaError` ([ADR-0078](../../../docs/adr/0078-nome-loxia-extensao-lx.md)).
   Ao adicionar um nome, atualize os três pontos: `loxia_core/execution/prelude.py`
-  (`BUILTIN_NAMES`), `loxia_core/semantics/checker.py` (classe pré-declarada) e o lowering.
+  (`BUILTIN_NAMES`), `loxia_core/semantics/checker/` (classe pré-declarada) e o lowering.
 - Stringify vem de `loxia_core/execution/values.py::stringify`; não duplique formatação.
 - Erro de sintaxe → `self.reporter.error(...)` + `ParseError`; erro de runtime →
   `raise LoxRuntimeError(token, msg)`. **Atenção às camadas** (ADR-0078): essa é a classe

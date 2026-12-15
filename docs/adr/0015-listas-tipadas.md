@@ -8,7 +8,7 @@
   [ADR-0010](0010-tipagem-estatica.md), [ADR-0014](0014-identidade-e-invariantes.md),
   [`../spec/semantica.md`](../spec/semantica.md), [`TODO.md`](../../TODO.md) §1
 - **Implementação:** [`loxia_core/execution/lox_list.py`](../../loxia_core/execution/lox_list.py),
-  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`docs/spec/semantica.md`](../spec/semantica.md),
   [`tests/cases/list_*.lox`](../../tests/cases)
 

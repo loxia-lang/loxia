@@ -8,7 +8,7 @@
   [ADR-0014](0014-identidade-e-invariantes.md) (portão),
   [`../spec/sintaxe.md`](../spec/sintaxe.md), [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** `loxia_core/frontend/{expr,parser,ast_printer}.py`,
-  `loxia_core/semantics/checker.py`, `loxia_core/execution/interpreter.py`,
+  `loxia_core/semantics/checker/`, `loxia_core/execution/interpreter.py`,
   `loxia_core/backend/lower_enums.py`, `loxia/formatter/printer.py`,
   `tests/cases/match_literals.lx`, `tests/cases/errors/match_literal_float.lx`
 

@@ -9,7 +9,7 @@
   [ADR-0015](0015-listas-tipadas.md), [`../spec/semantica.md`](../spec/semantica.md),
   [`TODO.md`](../../TODO.md) §1 e §11
 - **Implementação:** [`loxia_core/execution/lox_map.py`](../../loxia_core/execution/lox_map.py),
-  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`docs/spec/semantica.md`](../spec/semantica.md),
   [`tests/cases/map_*.lox`](../../tests/cases)
 

@@ -7,7 +7,7 @@
   [ADR-0040](0040-generics-classes-desenho.md),
   [ADR-0048](0048-abi-classes-l5.md), [ADR-0049](0049-any-boxeado-spike-l6.md),
   [`../../TODO.md`](../../TODO.md) §0/§2/§6.11
-- **Implementação:** [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+- **Implementação:** [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/backend/lower_generics.py`](../../loxia_core/backend/lower_generics.py),
   [`loxia_core/backend/lower_class_layout.py`](../../loxia_core/backend/lower_class_layout.py),
   [`loxia_core/backend/lower_class_codegen.py`](../../loxia_core/backend/lower_class_codegen.py),

@@ -9,7 +9,7 @@
   [`../spec/semantica.md`](../spec/semantica.md), [`../spec/sintaxe.md`](../spec/sintaxe.md),
   [`../spec/semantica.md`](../spec/semantica.md), [`../spec/erros.md`](../spec/erros.md)
 - **Implementação:** [`loxia_core/frontend/expr.py`](../../loxia_core/frontend/expr.py), [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py), [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/), [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
   [`loxia_core/execution/numeric.py`](../../loxia_core/execution/numeric.py), [`loxia_core/execution/native_module.py`](../../loxia_core/execution/native_module.py),
   [`loxia_core/execution/natives/parse.py`](../../loxia_core/execution/natives/parse.py),
   [`loxia_core/execution/natives/math.py`](../../loxia_core/execution/natives/math.py),

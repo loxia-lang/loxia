@@ -7,7 +7,7 @@
   [ADR-0014](0014-identidade-e-invariantes.md), [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** [`loxia_core/frontend/scanner.py`](../../loxia_core/frontend/scanner.py),
   [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py), [`loxia_core/frontend/expr.py`](../../loxia_core/frontend/expr.py),
-  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`tests/cases/interpolation.lox`](../../tests/cases/interpolation.lx)
 
 ## Contexto

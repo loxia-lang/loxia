@@ -8,7 +8,7 @@
   [ADR-0032](0032-narrowing-campos-indices.md),
   [ADR-0066](0066-orcamento-e-gate-sintatico.md)
 - **Implementação:** `loxia_core/frontend/scanner.py`, `loxia_core/frontend/keywords.py`,
-  `loxia_core/frontend/parser.py`, `loxia_core/semantics/checker.py`, `loxia_core/execution/interpreter.py`,
+  `loxia_core/frontend/parser.py`, `loxia_core/semantics/checker/`, `loxia_core/execution/interpreter.py`,
   `loxia_core/backend/lower.py`; casos `tests/cases/unary.lox`, `precedence.lox`,
   `bang_removed.lox`; testes em `tests/test_scanner.py`, `tests/test_parser.py` e
   `tests/test_checker.py`

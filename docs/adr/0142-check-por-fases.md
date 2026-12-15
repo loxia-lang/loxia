@@ -9,7 +9,7 @@
   [ADR-0141](0141-soundness-de-fluxo-do-checker.md),
   [`../spec/garantias.md`](../spec/garantias.md),
   [`../spec/erros.md`](../spec/erros.md), #160
-- **Implementação (fase 1):** `loxia_core/semantics/checker.py` (`gradual`),
+- **Implementação (fase 1):** `loxia_core/semantics/checker/` (`gradual`),
   `loxia/engine.py`, `loxia/cli_args.py` (`check --gradual`, `test --no-check`),
   `loxia/test_runner.py` (`_precheck`), `tests/test_check_gradual.py`,
   `tests/test_cli.py`, `tests/test_test_runner.py`, `docs/spec/erros.md`

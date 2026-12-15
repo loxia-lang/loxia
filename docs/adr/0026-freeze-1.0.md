@@ -12,7 +12,7 @@
   [`../../TODO.md`](../../TODO.md) §11, [`../spec/semantica.md`](../spec/semantica.md),
   [`../spec/garantias.md`](../spec/garantias.md)
 - **Implementação:** [`loxia_core/execution/prelude.py`](../../loxia_core/execution/prelude.py),
-  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`tests/test_official_suite.py`](../../tests/test_official_suite.py),
   [`tests/test_checker.py`](../../tests/test_checker.py),
   [`tests/test_interpreter.py`](../../tests/test_interpreter.py)

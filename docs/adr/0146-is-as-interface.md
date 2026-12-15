@@ -8,7 +8,7 @@
   [ADR-0055](0055-l6-any-casts.md) (`Any` boxeado), [ADR-0025](0025-is-e-narrowing.md) /
   [ADR-0029](0029-conversoes-math.md) (`is`/`as`), [ADR-0048](0048-abi-classes-l5.md) (ABI de
   classes), issue [#213](https://github.com/loxia-lang/loxia/issues/213)
-- **Implementação:** `loxia_core/semantics/checker.py` (`_validate_is_type`,
+- **Implementação:** `loxia_core/semantics/checker/` (`_validate_is_type`,
   `_validate_as_target`, `visit_as_expr`, `_resolve_test_type`),
   `loxia_core/execution/type_test.py`, `lox_class.py`/`lox_instance.py`
   (`implements_interface`), `loxia_core/execution/interpreter.py` (`_runtime_type`),

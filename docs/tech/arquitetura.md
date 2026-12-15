@@ -64,7 +64,7 @@ Packages by phase (dependency only downward):
 | --- | --- |
 | [`loxia_core/frontend/`](../../loxia_core/frontend) | lexing → tokens → AST → parser; annotation types (`ty.py`), `ast_printer` (debug) and `ast_json` (oracle, ADR-0129) |
 | [`loxia_core/thir/`](../../loxia_core/thir) | THIR model (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
-| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), gradual `checker` and `thir_build` (AST + checker tables → THIR) |
+| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), `checker/` (gradual checker split by judgment; CHK-ARQ.4/#527) and `thir_build` (AST + checker tables → THIR) |
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
@@ -167,7 +167,21 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
 | [`loxia_core/semantics/check_mode.py`](../../loxia_core/semantics/check_mode.py) | `CheckMode` (`STRICT`/`RUN`/`CHECK_GRADUAL`/`ADVISORY`) with the `any_consistent`, `missing_annotation`, `blocking` and `lowerable` policies (ADR-0142 amendment #525) |
 | [`loxia_core/semantics/check_result.py`](../../loxia_core/semantics/check_result.py) | pure checker result (`CheckResult`: artifacts + raw `CheckDiagnostic`s) and `CheckDiagnosticPolicy` consulted by the kernel guards (CHK-ARQ.3/#526) |
-| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`check(...) -> CheckResult`, no `ErrorReporter`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumos de efeitos de escrita/containers, ADR-0179/ADR-0180) |
+| [`loxia_core/semantics/checker/__init__.py`](../../loxia_core/semantics/checker/__init__.py) | checker facade: `Checker` composes the judgment mixins; `check(...) -> CheckResult`, no `ErrorReporter` (CHK-ARQ.4/#527) |
+| [`loxia_core/semantics/checker/base.py`](../../loxia_core/semantics/checker/base.py) | kernel state, `__init__`, artifacts/public accessors, `check` orchestration and diagnostic accumulation |
+| [`loxia_core/semantics/checker/contract.py`](../../loxia_core/semantics/checker/contract.py) | typed contract (abstract base) for shared state and cross-module operations; keeps the mixins under mypy strict without rewriting method bodies |
+| [`loxia_core/semantics/checker/model.py`](../../loxia_core/semantics/checker/model.py) | shared checker constants, pure helpers and internal provenance/effect dataclasses |
+| [`loxia_core/semantics/checker/program.py`](../../loxia_core/semantics/checker/program.py) | program-level pass: type aliases, writes/heap effects, return provenance, duplicate declarations and entry detection |
+| [`loxia_core/semantics/checker/scopes.py`](../../loxia_core/semantics/checker/scopes.py) | scopes, lookup, builtin names and type-parameter environment |
+| [`loxia_core/semantics/checker/types.py`](../../loxia_core/semantics/checker/types.py) | type dispatch, expected types, resolution, assignability and publication (`_check`/`_infer`/`_publish`) |
+| [`loxia_core/semantics/checker/stmt.py`](../../loxia_core/semantics/checker/stmt.py) | statement judgments (blocks, loops, conditionals, try/raise, return, vars, destructuring and iteration) |
+| [`loxia_core/semantics/checker/expr.py`](../../loxia_core/semantics/checker/expr.py) | expression judgments (operators, literals, `is`/`as`, match, index, conditionals, sets, ranges and variables) |
+| [`loxia_core/semantics/checker/call.py`](../../loxia_core/semantics/checker/call.py) | call/member judgments: inference, native/math calls, generics and constructors, property access |
+| [`loxia_core/semantics/checker/class_.py`](../../loxia_core/semantics/checker/class_.py) | class/interface judgments: declarations, conformance, overrides, initialization flow and fixes |
+| [`loxia_core/semantics/checker/enum_.py`](../../loxia_core/semantics/checker/enum_.py) | enum declaration, constructors and enum match |
+| [`loxia_core/semantics/checker/lambda_.py`](../../loxia_core/semantics/checker/lambda_.py) | functions and lambdas: predeclaration, signatures and body checking |
+| [`loxia_core/semantics/checker/views.py`](../../loxia_core/semantics/checker/views.py) | alias/cast views, write effects, invalidation and provenance |
+| [`loxia_core/semantics/checker/flow_checks.py`](../../loxia_core/semantics/checker/flow_checks.py) | refinements, narrowing, termination and exception-flow checks; the policy itself stays in `flow.py` |
 | [`loxia_core/semantics/definite_assignment.py`](../../loxia_core/semantics/definite_assignment.py) | definite assignment for locals and globals (`E3029`; ADR-0174/0175) |
 | [`loxia_core/semantics/type_instrumentation.py`](../../loxia_core/semantics/type_instrumentation.py) | transient type probes and deterministic failure report for the corpus ratchet (`LOX_TYPE_INSTRUMENT=1`; CHK-HRD.3) |
 | [`loxia_core/semantics/invariants.py`](../../loxia_core/semantics/invariants.py) | debug invariants of the checker kernel (CHK-HRD.6) |
@@ -550,6 +564,9 @@ from the call site.
   `loxia/check_report.py` applies `CheckMode`/`werror`/`defer_lowerable` and feeds
   `ErrorReporter`; the two internal guards that need "would this be an error?" consult a
   pure `CheckDiagnosticPolicy` built from the mode and the reporter flags (CHK-ARQ.3/#526).
+  The kernel body is split by judgment in `loxia_core/semantics/checker/` (program, stmt,
+  expr, call, class_, enum_, lambda_) with shared state in `base.py`; the flow policy
+  remains centralized in `flow.py` (CHK-ARQ.4/#527).
 - Exit codes: 65 (compilation), 70 (runtime), 66 (file).
 - Structured diagnostics ([ADR-0075](../adr/0075-diagnosticos-estruturados.md)):
   `Diagnostic` with code, phase, span, `labels`/`notes`/`help` and `trace`;
