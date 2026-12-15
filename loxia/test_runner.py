@@ -38,6 +38,7 @@ from loxia_core.diagnostics.render import render_short
 from loxia_core.loader.loader import ModuleError
 from loxia_core.loader.manifest import ManifestError, discover_manifest, parse_manifest
 from loxia_core.native_build import compiler_binary
+from loxia_core.semantics.check_mode import CheckMode
 
 if TYPE_CHECKING:
     import argparse
@@ -948,7 +949,9 @@ def _precheck(files: list[Path], args: argparse.Namespace) -> dict[Path, str]:
             max_errors=5,
             # `--native` compila com o checker estrito; o precheck tem que ser estrito
             # também, senão o build falha depois de o precheck ter aprovado.
-            gradual=not getattr(args, "native", False),
+            check_mode=(
+                CheckMode.STRICT if getattr(args, "native", False) else CheckMode.CHECK_GRADUAL
+            ),
             frozen=getattr(args, "frozen", False),
             offline=getattr(args, "offline", False),
             cache_dir=getattr(args, "cache_dir", None),

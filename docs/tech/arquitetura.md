@@ -30,9 +30,12 @@ Scanner ───────────────► list[Token]
 ```
 
 Each phase depends only on the previous one. The **resolver** is mandatory: without it, the
-interpreter does not know the distance of local variables. The **checker** is strict under
-`--check`, `run` (AOT) and `build`; `run --engine=tree` keeps the gradual mode (a real type
-error blocks, missing annotations are silent). Types are erased before execution.
+interpreter does not know the distance of local variables. The **checker** runs in one of
+four `CheckMode`s (ADR-0142, amendment #525): `--check`, `build` and `run` (AOT) use
+`STRICT`; `check --gradual` and the default `loxia test` precheck use `CHECK_GRADUAL`;
+`run --engine=tree` and `run --engine=thir` use `RUN` (a real type error blocks, missing
+annotations are silent, `lowerable` is deferred); the REPL uses `ADVISORY` (warnings only).
+Types are erased before execution.
 
 Debug type instrumentation (`LOX_TYPE_INSTRUMENT=1`, CHK-HRD.3) is transient and off by
 default: the checker records the expected type at a few `_check`/`assignable` points and the
@@ -61,7 +64,7 @@ Packages by phase (dependency only downward):
 | --- | --- |
 | [`loxia_core/frontend/`](../../loxia_core/frontend) | lexing → tokens → AST → parser; annotation types (`ty.py`), `ast_printer` (debug) and `ast_json` (oracle, ADR-0129) |
 | [`loxia_core/thir/`](../../loxia_core/thir) | THIR model (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
-| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), gradual `checker` and `thir_build` (AST + checker tables → THIR) |
+| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), gradual `checker` and `thir_build` (AST + checker tables → THIR) |
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
@@ -161,6 +164,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
+| [`loxia_core/semantics/check_mode.py`](../../loxia_core/semantics/check_mode.py) | `CheckMode` (`STRICT`/`RUN`/`CHECK_GRADUAL`/`ADVISORY`) with the `any_consistent`, `missing_annotation`, `blocking` and `lowerable` policies (ADR-0142 amendment #525) |
 | [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumos de efeitos de escrita/containers, ADR-0179/ADR-0180) |
 | [`loxia_core/semantics/definite_assignment.py`](../../loxia_core/semantics/definite_assignment.py) | definite assignment for locals and globals (`E3029`; ADR-0174/0175) |
 | [`loxia_core/semantics/type_instrumentation.py`](../../loxia_core/semantics/type_instrumentation.py) | transient type probes and deterministic failure report for the corpus ratchet (`LOX_TYPE_INSTRUMENT=1`; CHK-HRD.3) |

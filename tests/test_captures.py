@@ -12,6 +12,7 @@ from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.execution.interpreter import Interpreter
 from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
+from loxia_core.semantics.check_mode import CheckMode
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
 from loxia_core.semantics.thir_build import build_thir
@@ -25,7 +26,7 @@ def _module(source: str) -> TModule:
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter, gradual=True, warn_missing=False)
+    checker = Checker(reporter, mode=CheckMode.RUN)
     checker.check(statements)
     assert not reporter.had_fatal_error, "erro fatal no caso de teste"
     return build_thir(statements, checker.artifacts(), source_path="case.lx")

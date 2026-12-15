@@ -55,12 +55,12 @@ class TypeOps:
         self,
         decls: DeclTable,
         *,
-        gradual: bool,
+        any_consistent: bool,
         error: ErrorCallback,
         native_signature: NativeSignature,
     ) -> None:
         self._decls = decls
-        self._gradual = gradual
+        self._any_consistent = any_consistent
         self._error = error
         self._native_signature = native_signature
 
@@ -73,9 +73,9 @@ class TypeOps:
             return True
         if actual is NEVER:
             return True
-        # No modo gradual o `Any` é consistente com qualquer tipo (o programa roda no
-        # tree-walk, sem lowering); o `as` continua obrigatório no `--check` estrito.
-        if self._gradual and actual is ANY:
+        # Na política gradual o `Any` é consistente com qualquer tipo (o programa roda
+        # no tree-walk, sem lowering); o `as` continua obrigatório no `--check` estrito.
+        if self._any_consistent and actual is ANY:
             return True
         if expected == actual:
             return True
@@ -178,7 +178,7 @@ class TypeOps:
             if isinstance(actual, TyVar) and actual == expected:
                 return True
             if actual is ANY:
-                if self._gradual:
+                if self._any_consistent:
                     # Sem anotação, o argumento é `Any`: instancia com `Any` e segue.
                     bindings[expected] = ANY
                     return True
@@ -432,7 +432,7 @@ class TypeOps:
         return False
 
     def satisfies_bound(self, actual: Ty, bound: str) -> bool:
-        if self._gradual and actual is ANY:
+        if self._any_consistent and actual is ANY:
             # `Any` é consistente com qualquer constraint no modo gradual.
             return True
         if isinstance(actual, TyVar):
