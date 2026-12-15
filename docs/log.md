@@ -3626,3 +3626,22 @@ Intervalo: `e610ac25..732ace55` + este PR.
 - `loxia/_spec/index.json` — regenerado por `make docs-index` (texto de `semantica.md`).
 
 <!-- triaged: 732ace55 -->
+
+## 2026-12-15 — modos do checker em enum (#525)
+
+Intervalo: `673bf908..8d8af5f8` + este PR.
+
+- `docs/adr/0142-check-por-fases.md` — **updated**: emenda #525 (CHK-ARQ.2) com a matriz
+  `CheckMode` (STRICT/RUN/CHECK_GRADUAL/ADVISORY × `any_consistent`,
+  `missing_annotation`, `blocking`, `lowerable`), os contextos de cada modo e a
+  fronteira com o `defer_lowerable` do pipeline.
+- `docs/tech/arquitetura.md` — **updated**: descrição dos quatro modos do checker e
+  módulo `check_mode.py` no mapa.
+- `docs/decisoes.md` — **updated**: registra a decisão #525.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
+  `docs/tech/f4-emissor.md`, `docs/tech/mcp.md`, `docs/tech/test-report.md`,
+  `docs/tech/thir.md` — **no-change**: refactor interno sem mudança de comportamento
+  (snapshot de diagnósticos idêntico, corpus e garantias inalterados), sem contrato
+  THIR/emissor/ABI, MCP ou relatório de testes novos.
+
+<!-- triaged: 8d8af5f8 -->
