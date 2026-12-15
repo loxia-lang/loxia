@@ -1701,23 +1701,44 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if declaration is None or name.lexeme in self._scopes[0]:
             return False
         kind, body_name = body
-        if kind == "interface":
+        if declaration.file == name.file and declaration.offset < name.offset:
+            label = {
+                "interface": f"interface '{body_name}'",
+                "method": f"method '{body_name}'",
+                "lambda": "lambda",
+                "function": f"function '{body_name}'",
+            }[kind]
+            message = (
+                f"Variable '{name.lexeme}' is not visible to the {label} that reads it; "
+                "a deferred body only sees top-level globals declared before the "
+                "declaration that contains it."
+            )
+            help_text = "Declare the global before the body (or its containing declaration)."
+        elif kind == "interface":
             after = f"interface '{body_name}'"
             advice = "declare it before the interface so the default body can read it."
+            message = f"Variable '{name.lexeme}' is declared after {after}; {advice}"
+            help_text = "A deferred body can run after a later top-level declaration."
         elif kind == "method":
             after = f"method '{body_name}'"
             advice = "declare it before the method so the body can read it."
+            message = f"Variable '{name.lexeme}' is declared after {after}; {advice}"
+            help_text = "A deferred body can run after a later top-level declaration."
         elif kind == "lambda":
             after = "the lambda"
             advice = "declare it before the lambda so its body can read it."
+            message = f"Variable '{name.lexeme}' is declared after {after}; {advice}"
+            help_text = "A deferred body can run after a later top-level declaration."
         else:
             after = f"function '{body_name}'"
             advice = "declare it before the function so the body can read it."
+            message = f"Variable '{name.lexeme}' is declared after {after}; {advice}"
+            help_text = "A deferred body can run after a later top-level declaration."
         self._error(
             name,
-            f"Variable '{name.lexeme}' is declared after {after}; {advice}",
+            message,
             code=Code.UNDEFINED_NAME,
-            help="A deferred body can run after a later top-level declaration.",
+            help=help_text,
             label_tokens=((declaration, "declared here"),),
         )
         return True

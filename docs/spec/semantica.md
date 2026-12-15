@@ -206,13 +206,15 @@ itself prints `{"self": {...}}`. Outside a list/map, a string remains unquoted.
   ([ADR-0175](../adr/0175-atribuicao-definitiva-de-globais.md)). `var a: Any` without an
   initializer is readable because the type admits `nil`.
 - Inside a deferred body (a top-level or nested function, a method, a lambda or an
-  interface default), a top-level `val`/`var` binding — including a destructuring binding —
-  declared **after** the declaration that contains the body is `E3003` fatal (exit 65),
-  even when the body is only called after the declaration. The checker and the THIR have
-  no slot for the later global, so accepting the body would compile a panic that the tree
-  does not raise; accepting requires call-order/effect analysis (CHK-P1.1), not an
-  exemption. A direct top-level read before the declaration is not a deferred body: it is
-  a lowerable error (`--check` reports `E3003`; the engines raise `R1003` at runtime).
+  interface default), only top-level `val`/`var` bindings — including destructuring
+  bindings — declared **before** the declaration that contains the body are visible. A
+  binding declared after it, or by the same declaration (for example `val f = fn() => f`),
+  is `E3003` fatal (exit 65), even when the body is only called after the declaration.
+  The checker and the THIR have no slot for the unavailable global, so accepting the body
+  would compile a panic that the tree does not raise; accepting requires call-order/effect
+  analysis (CHK-P1.1), not an exemption. A direct top-level read before the declaration is
+  not a deferred body: it is a lowerable error (`--check` reports `E3003`; the engines
+  raise `R1003` at runtime).
   ([ADR-0175](../adr/0175-atribuicao-definitiva-de-globais.md), #564/#574.)
 - In a local scope (block, function, `for`), redeclaring the same name in the same scope is a
   compile error: `Already a variable with this name in this scope.` (applies to `val` and `var`).

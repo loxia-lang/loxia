@@ -156,10 +156,13 @@ ficam.
 > **Emenda (#574, 2026-12-15):** a mesma regra vale para **todo corpo diferido**: função
 > de topo ou aninhada, método, lambda e default de interface só enxergam `val`/`var` de
 > topo (incluindo bindings de destructuring) declarados **antes** da declaração que contém
-> o corpo. Um global declarado depois é `E3003` **fatal** (exit 65), para leitura ou
-> atribuição no corpo, porque o corpo pode executar depois da declaração e os canais
-> divergiam (`--check` 65, tree 0, nativo/THIR panic `R1003` no `UNRESOLVED`). A recusa é
-> conservadora como a do #564: uma função criada antes do global é recusada mesmo que só
-> seja chamada depois. Aceitar continua exigindo análise de ordem de chamada/efeitos
-> (CHK-P1.1), não uma isenção. A leitura direta no topo antes da declaração permanece
-> rebaixável (`--check` 65, engines `R1003`).
+> o corpo. Um global declarado depois — ou pela própria declaração que contém o corpo,
+> como `val f = fn() => f` e um destructuring cuja lambda lê um irmão — é `E3003`
+> **fatal** (exit 65), para leitura ou atribuição no corpo, porque o corpo pode executar
+> depois da declaração e os canais divergiam (`--check` 65, tree 0, nativo/THIR panic
+> `R1003` no `UNRESOLVED`). A recusa é conservadora como a do #564: uma função criada
+> antes do global é recusada mesmo que só seja chamada depois; no caso da própria
+> declaração, a mensagem fala em binding não visível, não em declaração posterior.
+> Aceitar continua exigindo análise de ordem de chamada/efeitos (CHK-P1.1), não uma
+> isenção. A leitura direta no topo antes da declaração permanece rebaixável (`--check`
+> 65, engines `R1003`).
