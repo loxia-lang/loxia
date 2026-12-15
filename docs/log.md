@@ -3567,8 +3567,10 @@ snapshots.
 
 - `loxia_core/semantics/checker.py` — **updated**: propagação de alias/view por agregados
   (tupla, união/opcional, literais de container/tupla, retorno) e invalidação no chamador.
-- `tests/test_checker.py` — **updated**: cinco regressões locais (tupla, opcional,
-  `List`/`Map` aninhados e retorno `return [xs]`) faltavam e agora dão `E3025` no check.
+- `tests/test_checker.py` — **updated**: regressões locais para tupla/opcional/`List`/`Map`
+  aninhados, retorno `return [xs]` e de tupla (índice e destructuring), opcional vindo de
+  função e `wrap(boxed)`; a leitura posterior dá `E3025`, e mutar o container externo novo
+  de `wrap(boxed)` continua aceito.
 - `docs/adr/0179-view-de-cast-de-any.md`, `docs/spec/semantica.md`,
   `docs/tech/arquitetura.md` — **updated**: agregações/literais/retorno entram no alcance
   documentado; a limitação #583 continua restrita a campo/objeto e narrowing `is`.

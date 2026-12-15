@@ -4172,6 +4172,28 @@ CAST_STALE_READS = [
     'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
     "  val strings = boxed as List[String]\n  corrupt(wrap(xs))\n"
     '  join(strings, ",")\n}\nf()\n',
+    # #579 final converge: a tuple return and an optional/union binding propagate
+    # the cast view; a fresh outer container carrying a view element remains mutable.
+    "fn make(b: Any) -> (List[String], Int) { return (b as List[String], 1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val inner = pair[0]\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> (List[String], Int) { return (b as List[String], 1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val (inner, n) = make(boxed)\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  var maybe: List[String]? = strings\n"
+    '  xs.push(1)\n  if maybe != nil { print(join(maybe, ",")) }\n}\nf()\n',
+    "fn maybe(b: Any) -> List[String]? { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  val m = maybe(boxed)\n"
+    '  xs.push(1)\n  if m != nil { print(join(m, ",")) }\n}\nf()\n',
+    "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val strings = boxed as List[String]\n'
+    "  val outer = wrap(boxed)\n  val inner = outer[0]\n"
+    "  val anys = boxed as List[Any]\n  anys.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
 ]
 
 
@@ -4211,6 +4233,24 @@ def test_cast_can_be_reapplied_after_invalidation(tmp_path: Path) -> None:
     ran = run_cli("--engine=tree", str(path))
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout == "a\nb\n"
+
+
+def test_wrap_container_with_view_element_can_mutate_outer() -> None:
+    """O container novo devolvido pode mutar; a view está no elemento, não nele."""
+    lox = check(
+        "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
+        "fn f() -> Nil {\n"
+        '  val boxed: Any = ["a"]\n'
+        "  val strings = boxed as List[String]\n"
+        "  val outer = wrap(boxed)\n"
+        "  outer.push([1])\n"
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
 
 
 def test_cast_reapplied_after_invalidation_revalidates_at_runtime(tmp_path: Path) -> None:
