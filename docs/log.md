@@ -3664,3 +3664,23 @@ Intervalo: `7cecce15..be4df8b7` + este PR.
   [`docs/adr/README.md`](adr/README.md).
 
 <!-- triaged: be4df8b7 -->
+
+## 2026-12-15 — checker em módulos por juízo (#527)
+
+Intervalo: `06df8ec7..dd200c81` + este PR.
+
+- `docs/tech/arquitetura.md` — **updated**: mapa do pacote `loxia_core/semantics/checker/`
+  (fachada, kernel, contrato, apoio e juízos `program`/`stmt`/`expr`/`call`/`class_`/
+  `enum_`/`lambda_`) e descrição do kernel puro dividido por juízo (CHK-ARQ.4).
+- `docs/tech/python-coverage.md` — **updated**: o ratchet agora lista os pisos dos módulos
+  do pacote `checker/` em vez do antigo `checker.py`.
+- `docs/spec/erros.md`, `docs/spec/garantias.md` — **updated** apenas no `sources:` para o
+  glob `loxia_core/semantics/checker/**`; comportamento inalterado.
+- `docs/adr/*.md` (46 arquivos) — **updated** só nos links/menções ao caminho antigo
+  `checker.py`, agora apontando para o pacote `checker/`; decisões históricas inalteradas.
+- `docs/spec/semantica.md`, `docs/decisoes.md` — **no-change**: extração mecânica sem
+  mudança de regra, diagnóstico ou contrato; snapshot de diagnósticos idêntico.
+- Sem ADR novo: refactor interno sem consequência externa, conforme o critério do
+  [`docs/adr/README.md`](adr/README.md).
+
+<!-- triaged: dd200c81 -->
