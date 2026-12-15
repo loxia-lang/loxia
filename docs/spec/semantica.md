@@ -705,11 +705,14 @@ val d = anyValue as Dog   # runtime check
   ([ADR-0179](../adr/0179-view-de-cast-de-any.md)): ler o container é permitido, mas mutá-lo
   por essa view (`push`/`pop`/`remove`, `xs[i] = v`, `m[k] = v`) é `E3025`. Qualquer escrita
   em container ou chamada de usuário que possa alcançar a view (argumento, global/captura,
-  closure, dispatch virtual e nome de função sombreado) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
+  closure, dispatch virtual, nome de função sombreado e retorno de função/callback que
+  carrega view/alias) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
   e exige um novo `as` (que revalida os elementos em runtime). Uma escrita tipada no mesmo
   tipo estático do receptor preserva as views desse tipo; listas e mapas não se invalidam
   mutuamente. Views `List[Any]`/`Map[Any, Any]` não perdem a leitura (o elemento é `Any`),
-  mas também não podem mutar. A regra vale no `--check` e no `run`.
+  mas também não podem mutar. Alias por campo/objeto e mutação por narrowing `is` ficam
+  para [#583](https://github.com/loxia-lang/loxia/issues/583) (witness do ADR-0170/#386).
+  A regra vale no `--check` e no `run`.
 - A string does not become a number through a cast; use `parse`.
 
 ```lox

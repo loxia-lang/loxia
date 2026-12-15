@@ -26,7 +26,8 @@
 - **Issues:** [#579](https://github.com/loxia-lang/loxia/issues/579) (origem
   [#518](https://github.com/loxia-lang/loxia/issues/518)); o padrão irmão de
   [#386](https://github.com/loxia-lang/loxia/issues/386) com `is`/view declarada continua
-  aberto no witness do ADR-0170.
+  aberto no witness do ADR-0170; [#583](https://github.com/loxia-lang/loxia/issues/583)
+  acompanha as limitações declaradas de alias por campo/objeto e narrowing `is`.
 
 ## Contexto
 
@@ -72,12 +73,12 @@ Regras observáveis:
    canais e também no modo gradual. A leitura (`xs[i]`, `m[k]`, `keys`, `for-in`, `join`,
    `len`, `get`/`has`) continua permitida.
 3. A view se propaga por alias (`val`/`var`/atribuição), `Grouping`, ternário/lógico,
-   índice, resultado de método, variável de `for-in`, braços de `Match` e destructuring de
-   tupla (literal direto ou variável com proveniência de tupla); proveniência de view
-   global/capturada é herdada por corpos de função/lambda, que não herdam o resto do fluxo
-   (ADR-0086). Um alias de container em `Any` (`val boxed: Any = xs`) também é rastreado
-   por binding (`_alias_sets`), e o cast de `boxed` marca `xs` como container aliado
-   (`_view_aliases`).
+   índice (inclusive índice de tupla), resultado de método, variável de `for-in`, braços de
+   `Match` e destructuring de tupla (literal direto ou variável com proveniência de tupla);
+   proveniência de view global/capturada é herdada por corpos de função/lambda, que não
+   herdam o resto do fluxo (ADR-0086). Um alias de container em `Any`
+   (`val boxed: Any = xs`) também é rastreado por binding (`_alias_sets`), e o cast de
+   `boxed` marca `xs` como container aliado (`_view_aliases`).
 4. Uma escrita em container que não seja por uma view (`xs.push`, `xs[i] = v`,
    `m.remove(k)`) invalida as views do mesmo tipo de container cuja promessa pode mudar;
    views do mesmo tipo estático do receptor sobrevivem porque a escrita é checada contra
@@ -93,8 +94,12 @@ Regras observáveis:
    puras (como `field`/`nodeList` do compilador em Loxia), o checker pré-calcula um
    resumo sintático conservador de escrita: `IndexSet`, métodos mutadores, chamadas a
    funções/métodos que escrevem e nomes locais sombreados contam como escrita; chamada
-   desconhecida/valor de função também conta. Argumento de instância de classe/estrutura
-   que guarda o container fica fora do rastreamento de alias (limitação abaixo).
+   desconhecida/valor de função também conta. O retorno de função também carrega view/alias
+   (`_ReturnProvenance`): função que devolve `b as List`/`Map`, parâmetro (inclusive
+   callback/closure) ou global/derivado de cast mantém a view/alias no resultado da chamada;
+   chamada que recebe view/alias carrier continua invalidando todas as views quando o
+   alvo escreve. Argumento de instância de classe/estrutura que guarda o container fica
+   fora do rastreamento de alias (limitação abaixo).
 6. Depois da invalidação, ler a view é `E3025`
    (`The cast from \`Any\` to ... is stale after a mutation; cast again with \`as\` ...`).
    Um novo `as` revalida os elementos no runtime e volta a ser uma view válida. Isso vale
@@ -149,9 +154,12 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
 - Alias por campo/estrutura externa (uma view guardada num campo e mutada por outra
   função cujo único caminho é o objeto/instância que a contém, ou por uma variável de
   classe/estrutura passada como argumento) e a mutação por narrowing `is` de `Any`
-  (`if a is Map[String, Any] { a["k"] = ... }`) não são cobertos por esta fatia; o
-  witness de runtime do [ADR-0170](0170-witness-de-containers-adiado.md) e a #386 seguem
-  como o fechamento completo da invariância de containers.
+  (`if a is Map[String, Any] { a["k"] = ... }`) não são cobertos por esta fatia — a
+  limitação é rastreada em
+  [#583](https://github.com/loxia-lang/loxia/issues/583); o witness de runtime do
+  [ADR-0170](0170-witness-de-containers-adiado.md) e a
+  [#386](https://github.com/loxia-lang/loxia/issues/386) seguem como o fechamento
+  completo da invariância de containers.
 - O `--check` paga um passe sintático extra para o resumo de efeitos (pequeno, mas não
   zero).
 
@@ -175,12 +183,15 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
 
 ## Como verificar
 
-- `tests/test_checker.py`: leitura de cast aceita (`List`, `Map`, aninhado, `Match` e
-  destructuring); mutação direta, por alias, índice `set`, `push`, `remove` e container
-  aninhado recusadas com `E3025`; view invalidada por `push`/`remove`/índice em container
-  declarado, dispatch virtual (base pura, subclasse escrevendo; interface), alias não-view
-  passado a função, callback/closure, closure direta, sombreamento de função/builtin
-  (também no resumo de efeitos), `Match` e destructuring, com leitura posterior `E3025`.
+- `tests/test_checker.py`: leitura de cast aceita (`List`, `Map`, aninhado, `Match`,
+  destructuring e índice de tupla); mutação direta, por alias, índice `set`, `push`,
+  `remove` e container aninhado recusadas com `E3025`; view invalidada por
+  `push`/`remove`/índice em container declarado, dispatch virtual (base pura, subclasse
+  escrevendo; interface), alias não-view passado a função, callback/closure, closure
+  direta, sombreamento de função/builtin (também no resumo de efeitos), retorno de
+  função/callback/global view, `Match`, destructuring e índice de tupla, com leitura
+  posterior `E3025`. O recast positivo é aceito e um recast com lista errada falha
+  `R1011` no `as` em runtime.
 - `tests/cases/errors/any_cast_alias_mutation.lx`: o mínimo da #579 é erro de compilação
   (exit 65) e está em `COMPILE_ERRORS`; `tests/cases/kernel_strings_errors.lx` mantém os
   demais erros de kernel sem o bloco do cast.

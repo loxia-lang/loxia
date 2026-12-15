@@ -3451,7 +3451,8 @@ Intervalo: `b8613af9..HEAD` + este PR.
 - `docs/adr/0179-view-de-cast-de-any.md` + `docs/adr/README.md` — **novo/updated**: ADR
   da view provisória, custos e alternativas (witness ADR-0170, `readonly` ADR-0178);
   revisão cobre dispatch virtual, alias não-view/callback/closure, sombreamento de
-  função/builtin, `Match` e destructuring, e declara a limitação de alias por campo/objeto.
+  função/builtin, `Match` e destructuring, retorno de função/callback e índice de tupla,
+  e declara a limitação de alias por campo/objeto e narrowing `is` na #583.
 - `docs/decisoes.md` — **updated**: resumo da decisão de #579.
 - `docs/tech/arquitetura.md` — **updated**: `CastViewTy` interno, invalidação,
   resumo sintático de efeitos com dispatch virtual/sombreamento e rastreamento de alias
