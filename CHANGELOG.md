@@ -14,6 +14,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **Benchmark local de `--check`** ([#522](https://github.com/loxia-lang/loxia/issues/522),
+  CHK-HRD.8): `bench/check.py` (`make bench-check`) mede o `--check` real do CLI em um caso
+  sintético determinístico de 1500 funções gerado em runtime (fluxo, `val`/`var`,
+  união/narrowing, opcional, listas/mapas e classes), com aquecimento + mediana de
+  `--repeat` amostras e baseline versionado em
+  [`bench/check_baseline.json`](bench/check_baseline.json) (mediana inicial de ~2,09 s nesta
+  máquina). O ratchet é 1,35× e só `make bench-check-baseline` regrava o baseline; é um alvo
+  local avulso como `make bench`, fora do `check-fast` e do CI.
 - **Instrumentação transiente de tipos atrás de `LOX_TYPE_INSTRUMENT=1`**
   ([#518](https://github.com/loxia-lang/loxia/issues/518), CHK-HRD.3): o checker registra o
   tipo esperado em binding, argumento de chamada, retorno, escrita de campo e escrita de

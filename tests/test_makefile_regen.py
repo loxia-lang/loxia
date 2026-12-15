@@ -22,6 +22,7 @@ WRITER = re.compile(r"--(?:write|update)\b")
 # `make regen` não pode tocá-los (ADR-0133: baseline atualizado esconde regressão).
 NAO_DERIVADOS = {
     "baseline": "benchmark: regravar esconde regressão (ADR-0133)",
+    "bench-check-baseline": "benchmark do --check: regravar esconde regressão (CHK-HRD.8)",
     "coverage-update": "sobe os pisos a partir da medição",
     "coverage-update-backend": "idem, para o backend",
 }

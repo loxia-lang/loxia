@@ -58,7 +58,7 @@ uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q
 
 Mais, conforme a fatia: `make check-snapshot` (nova), `make c-check` (sempre que THIR
 mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `make bench`
-(`--check`/CLI).
+(CLI/interpretador) e `make bench-check` (`--check`, local).
 
 ### 2.3 O que pode mudar de veredito
 
@@ -94,11 +94,11 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3 entregue em 2026-12-14; restam HRD.7 e as ondas 4–6.
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; restam HRD.7 e as ondas 4–6.
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
-| **3** | Instrumentar | HRD.7 (HRD.3 entregue) |
+| **3** | Instrumentar | HRD.7 (HRD.3 e HRD.8 entregues) |
 | **4** | Arquitetura | ARQ.1, ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 |
 | **5** | Precisão (P1) | P1.1, P1.2, P1.4, P1.5 → P1.3 |
 | **6** | Longo prazo | ARQ.6, P1.3, CHK-P2 |
@@ -128,8 +128,8 @@ recusadas com justificativa).
 
 **Entregue em 2026-12-13 (subonda A).** P1.5 (#524, ADR-0176 + #567) e P1.2 (#520,
 ADR-0177) fechadas; P1.3 (#521) fechou no desenho com o ADR-0178 (proposto) e a
-implementação pós-freeze na #572. Restam P1.1 (#519) e P1.4 (#523), dependentes de
-ARQ.1/HRD.8 (HRD.3 entregue).
+implementação pós-freeze na #572. Restam P1.1 (#519), dependente de ARQ.1, e P1.4 (#523),
+com HRD.3/HRD.8 entregues.
 
 ### CHK-P1.1 — Resumos de efeito de escrita
 
@@ -297,13 +297,16 @@ tornam as regras **observáveis e policiadas**.
 **Fecha quando:** todas as subs fechadas e o CI tem os novos jobs (snapshot, ratchet, fuzz,
 bench de check).
 
-**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3 (#518).
+**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3 (#518), HRD.8 (#522).
 
 **Entregue em 2026-12-14:** [CHK-HRD.3 (#518)](https://github.com/loxia-lang/loxia/issues/518)
 — instrumentação transiente atrás de `LOX_TYPE_INSTRUMENT=1` (probes de
 binding/argumento/retorno/campo/índice), varredura golden+std+examples e ratchet
 `tests/checker_type_instrumentation_allow.toml`; achado real de alias/cast em
-[#579](https://github.com/loxia-lang/loxia/issues/579).
+[#579](https://github.com/loxia-lang/loxia/issues/579); e
+[CHK-HRD.8 (#522)](https://github.com/loxia-lang/loxia/issues/522) — benchmark local de
+`--check` (`bench/check.py`, caso sintético de 1.500 funções, baseline versionado e ratchet
+de 1,35×; sem CI).
 
 ### CHK-HRD.4 — Verificador THIR
 
@@ -341,18 +344,6 @@ binding/argumento/retorno/campo/índice), varredura golden+std+examples e ratche
   `make fuzz`.
 - **Aceite.** Um harness `fuzz/fuzz_checker.py`; nenhum crash em N execuções; achados viram
   caso de regressão.
-
-### CHK-HRD.8 — Benchmark de `--check`
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-P1.4
-- **Contexto de decisão.** O ADR-0142 mediu ~4% de custo; não há baseline que impeça regressão
-  quadrática (`union` é O(n²) por `candidate not in members`; `join_states` merece olhar). O
-  `make bench` mede o interpretador, não o `--check`.
-- **Escopo (alto nível).** Caso sintético de ~1.5k funções, baseline versionado, ratchet de
-  1.35× como o do runtime.
-- **Aceite.** `make bench-check` no CI local; alteração > 1.35× falha; baseline atualizado só
-  intencionalmente.
 
 ### CHK-HRD.9 — Varredura de fixes
 
@@ -499,14 +490,13 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0 e HRD.1/2/3/6 entregues; as arestas que os citavam estão satisfeitas.
+P0 e HRD.1/2/3/6/8 entregues; as arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
 | HRD.4 | ARQ.1, HRD.6 | — |
 | HRD.5 | — | — |
 | HRD.7 | HRD.3 | — |
-| HRD.8 | HRD.1 | P1.4 |
 | HRD.9 | HRD.1 | — |
 | HRD.10 | — | — |
 | HRD.11 | ARQ.3 | — |
@@ -542,7 +532,7 @@ issue ou como critério:
 - **`E4001` de leitura tipada × leitura aritmética**: é o cerne de **P0.2**.
 - **`test_checker_sweep` já é um ratchet**: base de **HRD.2** (não começar do zero).
 - **`Fix` com span errado**: **HRD.9**.
-- **`union` O(n²)**: entra no baseline de **HRD.8**.
+- **`union` O(n²)**: coberto pelo benchmark de `--check` de **HRD.8** (entregue).
 - **Drift da spec sobre promoção** e citação errada do ADR-0058 no comentário de
   `type_ops.py`: **DOC.3**.
 - **`Never` é "interno" no ADR-0039 mas está na gramática**: **P0.3**.
@@ -553,6 +543,7 @@ issue ou como critério:
 
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
 - [x] CHK-HRD.1/2/3 no CI (snapshot, ratchet, instrumentação).
+- [x] CHK-HRD.8 (benchmark local de `--check` com baseline e ratchet de 1,35×; não roda no CI).
 - [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
@@ -563,7 +554,7 @@ issue ou como critério:
 ## 14. Issues abertas
 
 Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
-Entregue em 2026-12-14 (removida da tabela): CHK-HRD.3 (#518).
+Entregues em 2026-12-14 (removidas da tabela): CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
 
 Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
@@ -585,7 +576,6 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 | CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
 | CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
 | CHK-HRD.7 | [#533](https://github.com/loxia-lang/loxia/issues/533) |
-| CHK-HRD.8 | [#522](https://github.com/loxia-lang/loxia/issues/522) |
 | CHK-HRD.9 | [#534](https://github.com/loxia-lang/loxia/issues/534) |
 | CHK-HRD.10 | [#535](https://github.com/loxia-lang/loxia/issues/535) |
 | CHK-HRD.11 | [#536](https://github.com/loxia-lang/loxia/issues/536) |
