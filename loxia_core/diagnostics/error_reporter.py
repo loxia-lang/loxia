@@ -5,8 +5,9 @@ O reporter não imprime: ele acumula `Diagnostic`s e o `Lox` decide quando e com
 renderizar. Isso torna o diagnóstico testável sem capturar stderr, permite ordenar e
 deduplicar antes de sair e deixa o mesmo modelo alimentar texto e JSON.
 
-Não há estado global: cada `Lox.run` cria a sua instância e a injeta no scanner, no parser,
-no resolver, no checker e no interpretador.
+Não há estado global: cada execução cria a sua instância e a injeta no scanner, no parser,
+no resolver e no interpretador; o checker devolve `CheckResult` e a borda
+`loxia/check_report.py` alimenta o reporter.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from loxia.check_report import report_check_result
 from loxia_core.diagnostics.codes import Code
-from loxia_core.diagnostics.diagnostic import Severity
+from loxia_core.diagnostics.diagnostic import Position, Severity, Span
 from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.execution.interpreter import Interpreter
 from loxia_core.frontend.parser import Parser
@@ -13,6 +13,7 @@ from loxia_core.frontend.scanner import Scanner
 from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.semantics.check_mode import CheckMode
 from loxia_core.semantics.check_result import (
+    CheckDiagnostic,
     CheckDiagnosticPolicy,
     CheckResult,
 )
@@ -95,3 +96,26 @@ def test_policy_guards_match_reporter_state_rules() -> None:
     assert warning_as_error.counts_as_error(annotation)
     assert warning_as_error.counts_for_error_count(annotation)
     assert warning_as_error.is_fatal(annotation)
+
+
+def test_adapter_preserves_order_dedupe_sort_and_max_errors() -> None:
+    result = _result("print(1)\n")
+    span_a = Span("x.lx", Position(1, 1, 0), Position(1, 2, 1))
+    span_b = Span("x.lx", Position(2, 1, 2), Position(2, 2, 3))
+    span_c = Span("x.lx", Position(3, 1, 4), Position(3, 2, 5))
+    diagnostics = (
+        CheckDiagnostic(Code.INVALID_OPERANDS, "first", span_b),
+        CheckDiagnostic(Code.INVALID_OPERANDS, "duplicate-later", span_b),
+        CheckDiagnostic(Code.INVALID_OPERANDS, "second", span_a),
+        CheckDiagnostic(Code.INVALID_OPERANDS, "third", span_c),
+    )
+    reporter = ErrorReporter(max_errors=2)
+    report_check_result(
+        CheckResult(artifacts=result.artifacts, diagnostics=diagnostics),
+        reporter=reporter,
+        mode=CheckMode.STRICT,
+    )
+
+    batch = reporter.batch()
+    assert [item.message for item in batch.diagnostics] == ["second", "first"]
+    assert batch.suppressed == 1
