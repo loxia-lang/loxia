@@ -30,6 +30,13 @@ Python **interpreter and resolver** (`loxia_core/execution/interpreter.py`,
 features, only regression fixes that keep the corpus byte-identical (I1) and hardening with
 no observable change. New features are Loxia code (F5+), not changes to the oracle.
 
+One owner-approved exception is recorded in the
+[ADR-0167 amendment of 2026-12-15](../adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md):
+P1.1 ([#519](https://github.com/loxia-lang/loxia/issues/519), ADR-0180) widens flow precision
+so a provably pure user call keeps field/index and captured/global refinements; it is
+conservative (no accepted program is refused) and other acceptance changes remain
+post-freeze (F6).
+
 The **frozen corpus** — `tests/cases/`, `tests/official/`, the snapshots (`thir`, `ll`,
 `ast`, `oracle`) and the differential suite — is the executable specification of that
 surface; the tree-walk is its reference implementation, not a place to grow.

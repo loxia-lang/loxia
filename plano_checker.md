@@ -24,7 +24,7 @@ resta (ARQ, HRD restante, DOC, P2).
 P1.2 (#520, ADR-0177) e P1.5 (#524, ADR-0176) entregues; P1.3 (#521, ADR-0178) com a
 implementação pós-freeze na #572; P1.4 (#523, ADR-0181) medida e recusada. O achado #579
 (cast de `Any` para container mutável, ADR-0179) foi corrigido; a #583 fica aberta para
-alias por campo/objeto e narrowing `is`. Restam HRD.7, as ondas 4–6 e os follow-ups
+alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional. Restam HRD.7, as ondas 4–6 e os follow-ups
 pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
@@ -141,7 +141,7 @@ recusadas com justificativa).
 ([#523](https://github.com/loxia-lang/loxia/issues/523), medida e recusada, ADR-0181),
 além do achado [#579](https://github.com/loxia-lang/loxia/issues/579) (ADR-0179).
 [#583](https://github.com/loxia-lang/loxia/issues/583) permanece aberta para alias por
-campo/objeto e narrowing `is`.
+campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional.
 
 ---
 
@@ -486,7 +486,8 @@ issue ou como critério:
 - **`Never` é "interno" no ADR-0039 mas está na gramática**: **P0.3**.
 - **Cast de `Any` para container mutável (#579, ADR-0179)**: achado real do #518; view
   provisória/`CastViewTy`, invalidação e `E3025`, sem runtime novo. A #583 segue aberta
-  para alias por campo/objeto e narrowing `is` (pós-freeze).
+  para alias por campo/objeto, narrowing `is` e retorno de agregado fresco em
+  união/opcional (pós-freeze).
 
 ---
 
@@ -509,7 +510,7 @@ Entregues em 2026-12-13/14 (removidas da tabela): CHK-P1.2 (#520), CHK-P1.3 (#52
 Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519).
 Decidida e recusada em 2026-12-15 (removida da tabela): CHK-P1.4 (#523, ADR-0181, docs-only).
 
-Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
+Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) (fechada) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
 
 | ID | Issue |
@@ -536,8 +537,9 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 
 Fora do plano (achados/follow-ups): [#579](https://github.com/loxia-lang/loxia/issues/579)
 corrigido no [ADR-0179](docs/adr/0179-view-de-cast-de-any.md);
-[#583](https://github.com/loxia-lang/loxia/issues/583) aberta (alias por campo/objeto e
-narrowing `is`); [#567](https://github.com/loxia-lang/loxia/issues/567) e
+[#583](https://github.com/loxia-lang/loxia/issues/583) aberta (alias por campo/objeto,
+narrowing `is` e retorno de agregado fresco em união/opcional);
+[#567](https://github.com/loxia-lang/loxia/issues/567) e
 [#572](https://github.com/loxia-lang/loxia/issues/572) são as implementações pós-freeze de
 P1.5 e P1.3.
 

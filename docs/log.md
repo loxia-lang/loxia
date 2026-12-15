@@ -3583,4 +3583,26 @@ snapshots.
 - `docs/decisoes.md` — **no-change**: a decisão #579/ADR-0179 e a limitação #583 já estão
   registradas; esta correção apenas amplia a propagação para agregados/literais/retorno.
 
-<!-- triaged: 0b3d44f2 -->
+## 2026-12-15 — fechamento da onda do checker (plano, exceção P1.1 e contagem)
+
+Intervalo: `99180685..a6e0765c` + este PR. O merge da correção #579 (#588, `a6e0765c`) entrou antes deste fechamento; as páginas que ele tocou já estão triadas na seção #579 acima e o marcador final foi avançado.
+
+- `plano_checker.md` — **updated**: fechamento da onda com CHK-P1 decidida (P1.1/P1.2/P1.5
+  entregues; P1.3/#572 pós-freeze; P1.4 medida/recusada no ADR-0181), #579 corrigido
+  (ADR-0179) e #583 como follow-up; seções entregues removidas, §4/§11/§13/§14 e tabela
+  de issues atualizados, CHK-P0 (#504) marcada como fechada.
+- `docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md` — **updated**: emenda de
+  2026-12-15 registra a exceção pontual aprovada pelo dono para a precisão P1.1 (#519,
+  ADR-0180), mantendo a regra geral (mudanças de aceitação seguem pós-freeze/F6; P1.4 foi
+  recusada no ADR-0181).
+- `docs/spec/garantias.md` — **updated**: nota da exceção aprovada na seção Freeze (sem
+  mudança no bloco gerado de níveis/garantias); `loxia/_spec/index.json` — regenerado por
+  `make docs-index`.
+- `CHANGELOG.md` — **updated**: a varredura de instrumentação passa de 274 para 275 goldens
+  aceitos (contagem após o caso `pure_method_field_refinement.lx` da #519).
+- `docs/decisoes.md` — **updated**: registra a exceção pontual de P1.1 ao congelamento na
+  emenda de 2026-12-15 do ADR-0167; a decisão P1.4/ADR-0181 permanece recusada.
+- `docs/spec/erros.md`, `docs/tech/f4-emissor.md`, `docs/tech/thir.md` — **no-change**: os
+  merges da #519/#523 não mudaram catálogo de erros, emissor/ABI nem schema do THIR.
+
+<!-- triaged: a6e0765c -->

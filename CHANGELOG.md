@@ -47,7 +47,7 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   mudar stdout/stderr/exit code nem o veredito; só o `run` gradual do tree-walk (`--engine=tree`)
   observa (strict `--check` não executa e o REPL não anexa/observa a instrumentação). Com a env
   var desligada (default) nada muda.
-  A varredura in-process cobre 274 golden aceitos, 30 módulos `std/` e 10 exemplos,
+  A varredura in-process cobre 275 golden aceitos, 30 módulos `std/` e 10 exemplos,
   e é policiada pelo ratchet monotônico
   [`tests/checker_type_instrumentation_allow.toml`](tests/checker_type_instrumentation_allow.toml);
   o achado real de alias/cast `Any -> List[T]` está registrado com a issue
