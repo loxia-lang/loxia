@@ -23,7 +23,7 @@ Hoje uma função nativa tem até **quatro definições independentes**:
 
 1. o corpo Python que serve de oráculo (`loxia_core/execution/natives/*.py`);
 2. a assinatura no checker (`_define_builtins` e `_native_modules` em
-   [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py));
+   [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/));
 3. o caso especial de lowering no backend ([`../../loxia_core/backend/lower_calls.py`](../../loxia_core/backend/lower_calls.py));
 4. o símbolo e o corpo em C ([`../../runtime/kernel.c`](../../runtime/kernel.c)).
 

@@ -8,7 +8,7 @@ sources:
   - loxia_core/frontend/parser.py
   - loxia_core/frontend/source_index.py
   - loxia_core/semantics/resolver.py
-  - loxia_core/semantics/checker.py
+  - loxia_core/semantics/checker/**
   - loxia_core/loader/loader.py
   - runtime/**
   - loxia/cli.py

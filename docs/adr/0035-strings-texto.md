@@ -11,7 +11,7 @@
   [`../spec/lexico.md`](../spec/lexico.md)
 - **Implementação:** [`loxia_core/execution/natives/chars.py`](../../loxia_core/execution/natives/chars.py),
   [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py),
   [`runtime/strings.c`](../../runtime/strings.c),
   [`tests/test_checker.py`](../../tests/test_checker.py),

@@ -14,7 +14,7 @@
   [`loxia_core/frontend/stmt.py`](../../loxia_core/frontend/stmt.py),
   [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py),
   [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/semantics/resolver.py`](../../loxia_core/semantics/resolver.py),
   [`loxia_core/execution/lox_tuple.py`](../../loxia_core/execution/lox_tuple.py),
   [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py),

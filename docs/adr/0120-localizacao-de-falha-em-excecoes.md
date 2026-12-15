@@ -8,7 +8,7 @@
   [ADR-0042](0042-excecoes.md) (exceções), [ADR-0014](0014-identidade-e-invariantes.md)
   (I1–I3), issue [#11](https://github.com/loxia-lang/loxia/issues/11)
 - **Implementação:** `loxia_core/execution/lox_exception.py`,
-  `loxia_core/execution/interpreter.py`, `loxia_core/semantics/checker.py`,
+  `loxia_core/execution/interpreter.py`, `loxia_core/semantics/checker/`,
   `loxia_core/backend/lower_exceptions.py`, `runtime/core.c`,
   `runtime/lox_runtime.h`, `std/test.lx`, `loxia/test_runner.py`,
   `tests/test_std_test.py`, `tests/test_backend.py`

@@ -7,7 +7,7 @@
   diagnóstico e `notes`), [ADR-0090](0090-lsp-escopo-e-hospedagem.md) (spans de
   expressão/`SourceIndex`), [`../../TODO.md`](../../TODO.md) §3.1
 - **Implementação:** `loxia_core/frontend/source_index.py`,
-  `loxia_core/semantics/checker.py`, `loxia/cli.py`,
+  `loxia_core/semantics/checker/`, `loxia/cli.py`,
   `tests/test_provenance.py` e `tests/test_source_index.py`
 
 ## Contexto

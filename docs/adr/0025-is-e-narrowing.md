@@ -10,7 +10,7 @@
   [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** [`loxia_core/frontend/expr.py`](../../loxia_core/frontend/expr.py), [`loxia_core/frontend/parser.py`](../../loxia_core/frontend/parser.py),
   [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py), [`loxia_core/execution/type_test.py`](../../loxia_core/execution/type_test.py),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py), [`loxia_core/frontend/ast_printer.py`](../../loxia_core/frontend/ast_printer.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/), [`loxia_core/frontend/ast_printer.py`](../../loxia_core/frontend/ast_printer.py),
   [`tests/test_checker.py`](../../tests/test_checker.py),
   [`tests/test_interpreter.py`](../../tests/test_interpreter.py)
 

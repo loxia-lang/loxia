@@ -9,7 +9,7 @@
   [ADR-0014](0014-identidade-e-invariantes.md) (invariantes), [ADR-0031](0031-backend-nativo.md)
   (backend), [ADR-0066](0066-orcamento-e-gate-sintatico.md) (gate de sintaxe; não se aplica),
   issue [#142](https://github.com/loxia-lang/loxia/issues/142)
-- **Implementação:** `loxia_core/semantics/checker.py` (`_detect_entry`),
+- **Implementação:** `loxia_core/semantics/checker/` (`_detect_entry`),
   `loxia_core/execution/interpreter.py` (`interpret(entry=...)`/`_finish_entry`),
   `loxia_core/backend/lower.py` (`_call_entry`), `runtime/core.c`
   (`lox_unhandled_result`), `loxia/engine.py` (entry no run/check/build),

@@ -10,7 +10,7 @@
   (gate de sintaxe), [ADR-0107](0107-adiados-e-nao-objetivos.md),
   [ADR-0148](0148-ponto-de-entrada-main-result.md) (borda do processo)
 - **Implementação:** `std/*.lx` (migração), `tests/test_stdlib_error_policy.py` (ratchet),
-  `loxia_core/semantics/checker.py` + `execution/interpreter.py` + `backend/lower.py` (borda,
+  `loxia_core/semantics/checker/` + `execution/interpreter.py` + `backend/lower.py` (borda,
   ADR-0148), `docs/spec/semantica.md` §Execution
 
 ## Contexto

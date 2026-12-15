@@ -59,7 +59,8 @@ the missing lines and `coverage html` for the annotated source.
 ## Ratchet
 
 `coverage-baseline.toml` stores an integer floor per selected module: parser, scanner,
-resolver, checker, interpreter, numeric, the value objects (`list`, `map`, `class`,
+resolver, the checker package modules (`loxia_core/semantics/checker/`), interpreter,
+numeric, the value objects (`list`, `map`, `class`,
 `exception`, `instance`), the loader, host primitives, `source_index`, the CLI/engine, `test_runner` and
 `test_selection`. `make coverage-ratchet` runs
 the measurement, converts the report to `.coverage.json` and fails when a module is below
@@ -80,8 +81,8 @@ not in the CI matrix because `macos-latest` availability made the required `CI s
 flaky.
 
 The selection is intentionally [the hot path and the compiler
-surface](../../coverage-baseline.toml), not every file. `checker` is the most sensitive
-floor: a diagnostic branch without a test fails the ratchet.
+surface](../../coverage-baseline.toml), not every file. The checker package floors are the
+most sensitive: a diagnostic branch without a test fails the ratchet.
 
 ## Backend
 

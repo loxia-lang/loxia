@@ -6,7 +6,7 @@
 - **Relacionados:** [ADR-0093](0093-cli-agent-friendly-e-reparo.md) (schema de reparo),
   [ADR-0009](0009-defaults-e-campos.md) (campos e defaults),
   [ADR-0075](0075-diagnosticos-estruturados.md) (diagnósticos), #281, #46
-- **Implementação:** `loxia_core/semantics/checker.py`
+- **Implementação:** `loxia_core/semantics/checker/`
   (`_initialization_fixes`/`_check_field_initialization`), `loxia/fixer.py` (um diagnóstico
   `safe` por rodada, `--max-iterations` 64, rechecagem final), `loxia/lsp.py` (guarda de
   edições zero-width no `source.fixAll`), `tests/test_fix.py`, `tests/test_lsp.py`,
@@ -111,5 +111,5 @@ consumidores.
 ## Referências
 
 - #281 (a issue), #46 (quickfix no editor), ADR-0093, ADR-0009, ADR-0075
-- `loxia_core/semantics/checker.py`, `tests/test_fix.py`, `tests/test_lsp.py`,
+- `loxia_core/semantics/checker/`, `tests/test_fix.py`, `tests/test_lsp.py`,
   [`../tech/fixes.md`](../tech/fixes.md), `examples/dto_models.lx`

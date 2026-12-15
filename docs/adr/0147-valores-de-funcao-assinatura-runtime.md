@@ -14,7 +14,7 @@
   `loxia_core/backend/lower_model.py` (`_CLOSURE`/`FnSig`, `merge_callable_metadata`),
   `lower_functions.py`, `lower_class_codegen.py` (bound methods/interface thunks),
   `lower_calls.py`, `lower_variables.py`, `lower_optionals.py`,
-  `loxia_core/semantics/checker.py` (`FnTy` por declaração, `visit_as_expr`/`visit_is_expr`),
+  `loxia_core/semantics/checker/` (`FnTy` por declaração, `visit_as_expr`/`visit_is_expr`),
   `loxia_core/execution/lox_function.py` (assinatura), `interpreter.py`,
   `tests/cases/fn_*.lx`, `tests/test_checker.py`, `tests/test_backend.py`
 

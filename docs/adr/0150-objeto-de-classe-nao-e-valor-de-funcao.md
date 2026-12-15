@@ -13,7 +13,7 @@
   [#219](https://github.com/loxia-lang/loxia/issues/219) e
   [#247](https://github.com/loxia-lang/loxia/issues/247)
 - **Implementação:** `loxia_core/semantics/type_ops.py` (`assignable`),
-  `loxia_core/semantics/checker.py` (`_mismatch_message`, `_assignable_value`),
+  `loxia_core/semantics/checker/` (`_mismatch_message`, `_assignable_value`),
   `tests/cases/class_object_value.lx`, `tests/cases/errors/class_object_to_fn.lx`,
   `tests/cases/errors/class_object_in_fn_map.lx`,
   `tests/cases/errors/class_object_from_any.lx`, `tests/test_checker.py`

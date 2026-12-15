@@ -10,7 +10,7 @@
   (campos-container), [ADR-0087](0087-heap-cap-e-self-hosting.md) (self-hosting),
   [ADR-0045](0045-narrowing-representacao.md) (narrowing e tipos de representação)
 - **Implementação:** `loxia_core/diagnostics/codes.py` (`E3025`),
-  `loxia_core/semantics/checker.py` (get/set/call/index), `loxia_core/backend/lower_optionals.py`
+  `loxia_core/semantics/checker/` (get/set/call/index), `loxia_core/backend/lower_optionals.py`
   (`_narrowed`), `loxia_core/backend/lower_instances.py`, `lower_containers.py`,
   `lower_calls.py`, `lower_range.py`, `lower_strings.py`, `loxia/engine.py` (publica
   `checker.types` como `flow_types`), `tests/cases/any_narrowing.lx`,

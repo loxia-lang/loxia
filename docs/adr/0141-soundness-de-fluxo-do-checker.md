@@ -14,7 +14,7 @@
 - **Implementação:** [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py)
   (chave, merge, `LoopContext`, política), `loxia_core/semantics/type_ops.py`
   (atribuição, unificação, substituição), `loxia_core/semantics/decl_table.py`
-  (classes/enums/interfaces e hierarquia), `loxia_core/semantics/checker.py`,
+  (classes/enums/interfaces e hierarquia), `loxia_core/semantics/checker/`,
   [`tests/test_checker_flow.py`](../../tests/test_checker_flow.py),
   [`tests/test_checker_sweep.py`](../../tests/test_checker_sweep.py),
   `tests/cases/break_narrowing.lx`, `tests/cases/break_finally.lx`,

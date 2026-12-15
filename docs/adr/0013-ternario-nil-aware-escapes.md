@@ -6,7 +6,7 @@
   [`../spec/sintaxe.md`](../spec/sintaxe.md), [`../spec/semantica.md`](../spec/semantica.md),
   [`../spec/lexico.md`](../spec/lexico.md), [`../spec/erros.md`](../spec/erros.md)
 - **Implementação:** `loxia_core/frontend/expr.py`, `loxia_core/frontend/parser.py`, `loxia_core/frontend/scanner.py`,
-  `loxia_core/semantics/checker.py`, `loxia_core/execution/interpreter.py`, `loxia_core/frontend/ast_printer.py`, `loxia_core/frontend/ty.py`;
+  `loxia_core/semantics/checker/`, `loxia_core/execution/interpreter.py`, `loxia_core/frontend/ast_printer.py`, `loxia_core/frontend/ty.py`;
   testes em `tests/cases/ternary.lox`, `tests/cases/nil_aware.lox`,
   `tests/test_scanner.py`, `tests/test_parser.py`, `tests/test_checker.py`
 

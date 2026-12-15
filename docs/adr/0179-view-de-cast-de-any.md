@@ -16,7 +16,7 @@
   [`../../plano_checker.md`](../../plano_checker.md) §2.3/§8
 - **Implementação:** [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py)
   (`CastViewTy` interno), [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py)
-  (`join_states`/`Invalidation`), [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py)
+  (`join_states`/`Invalidation`), [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/)
   (view de cast, invalidação e resumo de efeitos),
   [`std/json.lx`](../../std/json.lx) (guard positivo em `_finish`),
   [`tests/test_checker.py`](../../tests/test_checker.py),

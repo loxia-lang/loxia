@@ -5,7 +5,7 @@ sources:
   - tests/test_determinism.py
   - loxia_core/backend/**
   - runtime/**
-  - loxia_core/semantics/checker.py
+  - loxia_core/semantics/checker/**
 ---
 
 # Guarantees — what the language promises

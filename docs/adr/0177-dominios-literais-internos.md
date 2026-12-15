@@ -14,7 +14,7 @@
   [`../spec/semantica.md`](../spec/semantica.md)
 - **Implementação:** [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py)
   (`LiteralSetTy`, `literal_set`, `erase_literals`, `INTERNAL_TY_NAMES`),
-  [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py),
+  [`loxia_core/semantics/checker/`](../../loxia_core/semantics/checker/),
   [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py),
   [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py),
   [`tests/test_checker_literal_domains.py`](../../tests/test_checker_literal_domains.py),
