@@ -3676,11 +3676,11 @@ Intervalo: `06df8ec7..dd200c81` + este PR.
   do pacote `checker/` em vez do antigo `checker.py`.
 - `docs/spec/erros.md`, `docs/spec/garantias.md` — **updated** apenas no `sources:` para o
   glob `loxia_core/semantics/checker/**`; comportamento inalterado.
-- `docs/adr/*.md` (46 arquivos) — **updated** só nos links/menções ao caminho antigo
+- `docs/adr/*.md` (47 arquivos) — **updated** só nos links/menções ao caminho antigo
   `checker.py`, agora apontando para o pacote `checker/`; decisões históricas inalteradas.
 - `docs/spec/semantica.md`, `docs/decisoes.md` — **no-change**: extração mecânica sem
   mudança de regra, diagnóstico ou contrato; snapshot de diagnósticos idêntico.
 - Sem ADR novo: refactor interno sem consequência externa, conforme o critério do
   [`docs/adr/README.md`](adr/README.md).
 
-<!-- triaged: dd200c81 -->
+<!-- triaged: db53b867 -->
