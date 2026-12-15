@@ -6,12 +6,4 @@
 # both fail the sweep (`tests/test_checker_type_instrumentation.py`). Add or remove an
 # entry in the same PR as the finding/fix.
 
-[[allow]]
-case = "tests/cases/kernel_strings_errors.lx"
-line = 42
-column = 14
-site = "argument"
-expected = "List[String]"
-actual = "List"
-issue = 579
-reason = "value-dependent alias through Any: `boxed as List[String]` is validated at the cast, then `anys.push(1)` mutates the same list; the checker still sees List[String] at join(strings, \",\") (ADR-0141 aliasing limit)"
+allow = []
