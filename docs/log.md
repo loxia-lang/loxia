@@ -3606,3 +3606,23 @@ Intervalo: `99180685..a6e0765c` + este PR. O merge da correção #579 (#588, `a6
   merges da #519/#523 não mudaram catálogo de erros, emissor/ABI nem schema do THIR.
 
 <!-- triaged: a6e0765c -->
+
+## 2026-12-15 — globais indisponíveis em corpos diferidos (#574)
+
+Intervalo: `e610ac25..732ace55` + este PR.
+
+- `docs/spec/semantica.md` — **updated**: corpo diferido (função de topo/aninhada,
+  método, lambda, default de interface) só enxerga `val`/`var` de topo declarados antes
+  da declaração que o contém; global posterior ou da própria declaração é `E3003` fatal.
+  Leitura direta no topo antes da declaração continua rebaixável.
+- `docs/decisoes.md` — **updated**: emenda #574 do ADR-0175 estende a regra do #564 e
+  registra o caso da própria declaração.
+- `docs/adr/0175-atribuicao-definitiva-de-globais.md` — **updated**: emenda #574 com o
+  escopo (incluindo `val f = fn() => f`) e a fórmula conservadora; a mensagem não diz
+  "declared after" para a própria declaração.
+- `docs/spec/erros.md`, `docs/spec/garantias.md` — **no-change**: sem código/mensagem
+  novo de diagnóstico (reusa `E3003`), sem mudança de níveis/corpus/garantias; é
+  hardening do checker.
+- `loxia/_spec/index.json` — regenerado por `make docs-index` (texto de `semantica.md`).
+
+<!-- triaged: 732ace55 -->
