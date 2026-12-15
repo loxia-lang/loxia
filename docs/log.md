@@ -3503,5 +3503,9 @@ Intervalo: `b8613af9..HEAD` + este PR.
   código ou comportamento de stdlib mudou nesta fatia; o ADR-0179 já registrou a nota de
   `std/json.lx`, o emissor/ABI não mudou (só o corpus ganhou o caso novo) e o contrato
   do THIR/schema continua o mesmo, sem `write_effects`.
+- `tests/c_backend/coverage.json` + `manifest.json` — **updated**: medição `P1.1` no commit
+  de código `0e83fef4` (458/465 idênticos = 323 emitidos + 135 front-end, 7 recusas,
+  31/31, 0 divergências); `docs/tech/f4-emissor.md` — **no-change** (emissor/ABI não
+  mudou; o corpus ganhou `pure_method_field_refinement.lx`).
 
 <!-- triaged: b8613af9e303a22f94fe508fb713255bd2126545 -->
