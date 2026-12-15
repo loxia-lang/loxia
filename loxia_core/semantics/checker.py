@@ -234,12 +234,48 @@ class _ReturnProvenance:
     view: bool = False
     params: frozenset[int] = frozenset()
     external: bool = False
+    # Literal de container/tupla novo: o container em si não é view/alias, mas seus
+    # elementos podem carregar uma. O nível do container fica separado dos filhos.
+    fresh: bool = False
+    element: _ReturnProvenance | None = None
+    children: tuple[_ReturnProvenance, ...] | None = None
 
     def merge(self, other: _ReturnProvenance) -> _ReturnProvenance:
+        if self.is_empty():
+            return other
+        if other.is_empty():
+            return self
+        children: tuple[_ReturnProvenance, ...] | None = None
+        if (
+            self.children is not None
+            and other.children is not None
+            and len(self.children) == len(other.children)
+        ):
+            children = tuple(
+                left.merge(right) for left, right in zip(self.children, other.children, strict=True)
+            )
+        element: _ReturnProvenance | None
+        if self.element is not None and other.element is not None:
+            element = self.element.merge(other.element)
+        else:
+            element = self.element if self.element is not None else other.element
         return _ReturnProvenance(
             view=self.view or other.view,
             params=self.params | other.params,
             external=self.external or other.external,
+            fresh=self.fresh and other.fresh,
+            element=element,
+            children=children,
+        )
+
+    def is_empty(self) -> bool:
+        return (
+            not self.view
+            and not self.params
+            and not self.external
+            and not self.fresh
+            and self.element is None
+            and self.children is None
         )
 
 
@@ -307,6 +343,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._narrowings: RefinementState = {}
         # Nós de expressão que produzem container mutável a partir de um `as` de `Any`.
         self._cast_view_nodes: set[Expr] = set()
+        # Chamadas que devolvem container novo cujos elementos carregam view/alias.
+        self._element_view_nodes: set[Expr] = set()
         # Resumo sintático conservador de efeitos de escrita em container (para não
         # invalidar views de cast em chamadas sabidamente puras, como `len`/`field`).
         self._write_effects: dict[Function, bool] = {}
@@ -997,8 +1035,28 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                         return _ReturnProvenance(view=True, external=True)
                     return _ReturnProvenance(view=True, external=True)
                 return _ReturnProvenance(view=True, external=True)
-            if isinstance(expr, (Literal, ListLiteral, MapLiteral, TupleLiteral)):
+            if isinstance(expr, Literal):
                 return _ReturnProvenance()
+            if isinstance(expr, ListLiteral):
+                element: _ReturnProvenance | None = None
+                for item in expr.elements:
+                    part = summarize_expr(item, env, local_names, maybe_any)
+                    element = part if element is None else element.merge(part)
+                return _ReturnProvenance(fresh=True, element=element)
+            if isinstance(expr, MapLiteral):
+                element = None
+                for key_expr, value_expr in expr.entries:
+                    for item in (key_expr, value_expr):
+                        part = summarize_expr(item, env, local_names, maybe_any)
+                        element = part if element is None else element.merge(part)
+                return _ReturnProvenance(fresh=True, element=element)
+            if isinstance(expr, TupleLiteral):
+                return _ReturnProvenance(
+                    fresh=True,
+                    children=tuple(
+                        summarize_expr(item, env, local_names, maybe_any) for item in expr.elements
+                    ),
+                )
             if isinstance(expr, (Unary, Binary, Is, Range, InterpolatedString)):
                 return _ReturnProvenance()
             if isinstance(expr, (Lambda, This, Super)):
@@ -1200,42 +1258,64 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return found is None or found[0] == 0
 
     def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool:
-        if self._is_view_expr(arg):
+        if self._is_view_expr(arg) or self._is_view_alias_expr(arg):
             return True
-        if ty is ANY or ty is ERROR:
-            return ty is ANY
-        if isinstance(ty, (ListTy, MapTy)):
-            return self._is_view_alias_expr(arg) or self._is_alias_carrier_expr(arg)
+        if ty is ERROR:
+            return False
+        if ty is ANY:
+            return True
+        if self._is_alias_carrier_expr(arg):
+            return True
+        if self._expr_alias_keys(arg) & self._view_aliases:
+            return True
+        if ty is not None and self._type_may_carry_alias(ty):
+            return True
+        if isinstance(arg, (ListLiteral, MapLiteral, TupleLiteral)):
+            return self._fresh_literal_reaches_view(arg)
+        return False
+
+    @staticmethod
+    def _type_may_carry_alias(ty: Ty) -> bool:
+        """O tipo pode esconder uma view/alias em `Any` ou callback?"""
+        if ty is ANY:
+            return True
         if isinstance(ty, (FnTy, GenericFnTy, NativeFnTy)):
             return True
         if isinstance(ty, TupleTy):
-            return any(isinstance(item, (FnTy, GenericFnTy, NativeFnTy)) for item in ty.items)
+            return any(Checker._type_may_carry_alias(item) for item in ty.items)
         if isinstance(ty, UnionTy):
-            return any(
-                member is ANY or isinstance(member, (FnTy, GenericFnTy, NativeFnTy))
-                for member in ty.members
-            )
+            return any(Checker._type_may_carry_alias(member) for member in ty.members)
         return False
 
     def _literal_element_reaches_view(self, expr: Expr) -> bool:
-        if self._is_view_expr(expr):
+        if self._is_view_expr(expr) or self._is_alias_carrier_expr(expr):
             return True
         ty = self.types.get(expr)
-        if ty is ANY or ty is ERROR:
+        if ty is ERROR:
             return False
+        if ty is ANY:
+            return True
         if isinstance(ty, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy)):
             return True
         if isinstance(ty, TupleTy):
-            return isinstance(expr, TupleLiteral) and self._fresh_literal_reaches_view(expr)
+            return (
+                isinstance(expr, TupleLiteral) and self._fresh_literal_reaches_view(expr)
+            ) or self._type_may_carry_alias(ty)
         if isinstance(ty, UnionTy):
             return any(
-                not (member is ANY or member is ERROR)
-                and isinstance(member, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy))
+                member is ANY
+                or (
+                    member is not ERROR
+                    and isinstance(member, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy))
+                )
+                or self._type_may_carry_alias(member)
                 for member in ty.members
             )
         return False
 
     def _fresh_literal_reaches_view(self, arg: Expr) -> bool:
+        while isinstance(arg, Grouping):
+            arg = arg.expression
         if isinstance(arg, ListLiteral):
             return any(self._literal_element_reaches_view(element) for element in arg.elements)
         if isinstance(arg, TupleLiteral):
@@ -1295,6 +1375,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     self._is_view_expr(argument)
                     or self._is_view_alias_expr(argument)
                     or self._is_alias_carrier_expr(argument)
+                    or bool(self._expr_alias_keys(argument) & self._view_aliases)
                 ):
                     return True
         return False
@@ -1302,7 +1383,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def _mark_call_result(self, expr: Call, result: Ty | None) -> None:
         if result is None or result is ERROR:
             return
-        if not (self._is_mutable_container(result) or result is ANY):
+        if not (
+            self._is_mutable_container(result)
+            or result is ANY
+            or isinstance(result, (TupleTy, UnionTy))
+        ):
             return
         prov = self._call_return_provenance(expr)
         keys = self._call_param_alias_keys(expr, prov)
@@ -1311,12 +1396,50 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if prov.view or prov.external or prov.params:
                 self._alias_carrier_nodes.add(expr)
             return
+        if not self._is_mutable_container(result):
+            if prov.fresh:
+                if self._return_provenance_may_alias(prov):
+                    self._alias_carrier_nodes.add(expr)
+                return
+            if prov.view or carries or prov.external or prov.params or keys:
+                if prov.view or carries:
+                    self._cast_view_nodes.add(expr)
+                    self._cast_view_aliases[expr] = keys
+                self._alias_carrier_nodes.add(expr)
+            return
         view_result = prov.view or carries
+        if prov.fresh and not view_result:
+            if self._return_provenance_may_alias(prov.element):
+                self._alias_carrier_nodes.add(expr)
+                if prov.element is not None and prov.element.view:
+                    self._element_view_nodes.add(expr)
+            return
         if view_result:
             self._cast_view_nodes.add(expr)
             self._cast_view_aliases[expr] = keys
         if view_result or prov.external or carries or bool(keys & self._view_aliases):
             self._alias_carrier_nodes.add(expr)
+
+    def _return_provenance_may_alias(self, prov: _ReturnProvenance | None) -> bool:
+        """A proveniência de retorno (inclusive aninhada) pode carregar view/alias?"""
+        if prov is None:
+            return False
+        if prov.view or prov.params or prov.external:
+            return True
+        if self._return_provenance_may_alias(prov.element):
+            return True
+        if prov.children is not None:
+            return any(self._return_provenance_may_alias(child) for child in prov.children)
+        return False
+
+    def _return_provenance_params(self, prov: _ReturnProvenance) -> set[int]:
+        params = set(prov.params)
+        if prov.element is not None:
+            params.update(self._return_provenance_params(prov.element))
+        if prov.children is not None:
+            for child in prov.children:
+                params.update(self._return_provenance_params(child))
+        return params
 
     def _call_reaches_all_views(self, expr: Call) -> bool:
         """A chamada pode alcançar qualquer view viva (alias/closure/valor)?"""
@@ -1823,6 +1946,32 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ty.key is not ANY or ty.value is not ANY
         return False
 
+    @classmethod
+    def _is_view_storage(cls, ty: Ty) -> bool:
+        """O slot promete um container concreto, inclusive wrapper opcional/união?"""
+        if cls._is_mutable_container(ty):
+            return True
+        if isinstance(ty, UnionTy):
+            return any(cls._is_view_storage(member) for member in ty.members)
+        return False
+
+    @classmethod
+    def _view_kinds(cls, ty: Ty) -> set[str]:
+        kinds: set[str] = set()
+        if isinstance(ty, ListTy) and cls._is_tracked_container(ty):
+            kinds.add("list")
+        elif isinstance(ty, MapTy) and cls._is_tracked_container(ty):
+            kinds.add("map")
+        elif isinstance(ty, UnionTy):
+            for member in ty.members:
+                kinds.update(cls._view_kinds(member))
+        return kinds
+
+    @classmethod
+    def _is_view_binding_type(cls, ty: Ty) -> bool:
+        """O binding pode guardar a view (container mutável direto ou opcional/união)."""
+        return cls._is_mutable_container(ty) or cls._is_view_storage(ty)
+
     def _is_view_expr(self, expr: Expr) -> bool:
         """A expressão carrega a confiança provisória de um cast de `Any`?"""
         while isinstance(expr, Grouping):
@@ -1856,7 +2005,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 return set()
             key = (found[0], expr.name.lexeme, ())
             result = set(self._alias_sets.get(key, set()))
-            if self._is_mutable_container(found[1]):
+            if self._is_mutable_container(found[1]) or found[1] is ANY:
                 result.add(key)
             return result
         if isinstance(expr, As):
@@ -1867,6 +2016,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return self._expr_alias_keys(expr.then_branch) | self._expr_alias_keys(expr.else_branch)
         if isinstance(expr, Logical):
             return self._expr_alias_keys(expr.left) | self._expr_alias_keys(expr.right)
+        if isinstance(expr, Match):
+            matched: set[RefinementKey] = set()
+            for arm in expr.arms:
+                matched.update(self._expr_alias_keys(arm.body))
+            return matched
+        if isinstance(expr, Assign):
+            return self._expr_alias_keys(expr.value)
         if isinstance(expr, ListLiteral):
             elements: set[RefinementKey] = set()
             for element in expr.elements:
@@ -1885,7 +2041,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return items
         if isinstance(expr, Call):
             prov = self._call_return_provenance(expr)
-            return self._call_param_alias_keys(expr, prov)
+            keys = self._call_param_alias_keys(expr, prov)
+            for index in self._return_provenance_params(prov):
+                if index < len(expr.arguments):
+                    keys.update(self._expr_alias_keys(expr.arguments[index]))
+            return keys
         if isinstance(expr, Index):
             obj_ty = self.types.get(expr.object)
             if isinstance(obj_ty, TupleTy):
@@ -1895,6 +2055,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     if literal is not None and 0 <= literal < len(source.children):
                         return set(source.children[literal].aliases)
                     return set().union(*(child.aliases for child in source.children))
+            if isinstance(obj_ty, (ListTy, MapTy)):
+                return self._expr_alias_keys(expr.object)
             return set()
         return set()
 
@@ -1906,6 +2068,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if found is None:
                 return None
             return self._tuple_provenance.get((found[0], expr.name.lexeme, ()))
+        if isinstance(expr, Call) and isinstance(ty, TupleTy):
+            return self._expr_provenance(expr, ty)
+        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+            return self._expr_provenance(expr, ty)
         if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
             return self._expr_provenance(expr, ty)
         return None
@@ -1951,7 +2117,48 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 for element, item in zip(expr.elements, ty.items, strict=False)
             )
             return _PatternSource(view=False, aliases=aliases, children=children)
+        if isinstance(expr, Call) and isinstance(ty, TupleTy):
+            prov = self._call_return_provenance(expr)
+            if prov.children is not None:
+                children = tuple(self._return_child_source(expr, child) for child in prov.children)
+                return _PatternSource(view=False, aliases=aliases, children=children)
+        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+            obj_ty = self.types.get(expr.object)
+            source = (
+                self._tuple_source_for_expr(expr.object, obj_ty)
+                if isinstance(obj_ty, TupleTy)
+                else None
+            )
+            literal = self._literal_int(expr.index)
+            if (
+                source is not None
+                and source.children is not None
+                and literal is not None
+                and 0 <= literal < len(source.children)
+            ):
+                child = source.children[literal]
+                return _PatternSource(
+                    view=False,
+                    aliases=child.aliases,
+                    children=child.children,
+                )
+            return _PatternSource(view=False, aliases=aliases)
         return _PatternSource(view=view, aliases=aliases)
+
+    def _return_child_source(self, expr: Call, child: _ReturnProvenance) -> _PatternSource:
+        """Converte a proveniência de um filho de tupla retornada em `_PatternSource`."""
+        aliases: set[RefinementKey] = set()
+        for index in child.params:
+            if index < len(expr.arguments):
+                aliases.update(self._expr_alias_keys(expr.arguments[index]))
+        children: tuple[_PatternSource, ...] | None = None
+        if child.children is not None:
+            children = tuple(self._return_child_source(expr, sub) for sub in child.children)
+        return _PatternSource(
+            view=child.view,
+            aliases=frozenset(aliases),
+            children=children,
+        )
 
     def _destructure_provenance(
         self,
@@ -2012,7 +2219,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if found is None:
                 return False
             key = (found[0], expr.name.lexeme, ())
-            return key in self._view_aliases or key in self._alias_carrier_keys
+            return (
+                key in self._view_aliases
+                or key in self._alias_carrier_keys
+                or bool(self._alias_sets.get(key))
+            )
         if isinstance(expr, Call):
             return expr in self._alias_carrier_nodes or expr in self._cast_view_nodes
         if isinstance(expr, Index):
@@ -2028,15 +2239,22 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return False
 
     def _mark_alias_carrier_binding(self, key: RefinementKey, ty: Ty, expr: Expr) -> None:
-        if (self._is_mutable_container(ty) or ty is ANY) and self._is_alias_carrier_expr(expr):
+        if ty is ANY:
+            self._alias_carrier_keys.add(key)
+            return
+        if (self._is_mutable_container(ty) or isinstance(ty, (TupleTy, UnionTy))) and (
+            self._is_alias_carrier_expr(expr) or bool(self._expr_alias_keys(expr))
+        ):
             self._alias_carrier_keys.add(key)
 
     def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
-        if self._is_mutable_container(ty):
+        if self._is_view_binding_type(ty):
             self._narrowings[key] = CastViewTy(ty)
 
     def _view_affected(self, base: Ty, keep_ty: Ty | None) -> bool:
         """Uma escrita no tipo `keep_ty` pode invalidar uma view de `base`?"""
+        if isinstance(base, UnionTy):
+            return any(self._view_affected(member, keep_ty) for member in base.members)
         if not self._is_tracked_container(base):
             return False
         if keep_ty is None or keep_ty == base:
@@ -2092,18 +2310,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 if not isinstance(value, CastViewTy) or value.stale:
                     continue
                 if key[0] == 0 or self._is_captured_key(key):
-                    if isinstance(value.base, ListTy):
-                        kinds.add("list")
-                    elif isinstance(value.base, MapTy):
-                        kinds.add("map")
+                    kinds.update(self._view_kinds(value.base))
         self._record_invalidation(Invalidation("views"))
         for key, value in list(self._narrowings.items()):
             if not isinstance(value, CastViewTy) or value.stale:
                 continue
-            if not self._is_tracked_container(value.base):
+            view_kinds = self._view_kinds(value.base)
+            if not view_kinds:
                 continue
-            kind = "list" if isinstance(value.base, ListTy) else "map"
-            reachable = kind in kinds or key[0] == 0 or self._is_captured_key(key)
+            reachable = bool(view_kinds & kinds) or key[0] == 0 or self._is_captured_key(key)
             if reachable:
                 self._narrowings[key] = CastViewTy(value.base, stale=True)
 
@@ -2141,8 +2356,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._stale_call_views(expr, all_views=self._call_reaches_all_views(expr))
 
     def _apply_refinements(self, refinements: dict[RefinementKey, Ty]) -> None:
-        self._narrowings.update(refinements)
-        for key in refinements:
+        for key, refined in refinements.items():
+            previous = self._narrowings.get(key)
+            if isinstance(previous, CastViewTy) and self._is_view_binding_type(refined):
+                self._narrowings[key] = CastViewTy(refined, stale=previous.stale)
+            else:
+                self._narrowings[key] = refined
             self._dropped.pop(key, None)
 
     def _error(
@@ -5360,7 +5579,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._define(stmt.name, annotated)
             if stmt.initializer is not None:
                 key = (len(self._scopes) - 1, stmt.name.lexeme, ())
-                is_view = self._is_mutable_container(annotated) and self._is_view_expr(
+                is_view = self._is_view_binding_type(annotated) and self._is_view_expr(
                     stmt.initializer
                 )
                 if is_view:
@@ -5399,7 +5618,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         self._define(stmt.name, inferred)
         key = (len(self._scopes) - 1, stmt.name.lexeme, ())
-        is_view = self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer)
+        is_view = self._is_view_binding_type(inferred) and self._is_view_expr(stmt.initializer)
         if is_view:
             self._mark_view_binding(key, inferred)
         self._record_alias_set(key, stmt.initializer, is_view=is_view)
@@ -5483,9 +5702,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned is not ERROR:
                 key = (index, expr.name.lexeme, ())
-                is_view = self._is_mutable_container(assigned) and self._is_view_expr(expr.value)
+                is_view = self._is_view_binding_type(assigned) and self._is_view_expr(expr.value)
+                view_ty = expected if self._is_view_binding_type(expected) else assigned
                 if is_view:
-                    self._narrowings[key] = CastViewTy(assigned)
+                    self._narrowings[key] = CastViewTy(view_ty)
                     self._view_aliases.update(self._expr_alias_keys(expr.value))
                 else:
                     self._narrowings[key] = assigned
@@ -7487,7 +7707,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.key, index),
                 )
-            if self._is_mutable_container(obj.value) and self._is_view_expr(expr.object):
+            if self._is_mutable_container(obj.value) and (
+                self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
+            ):
                 self._cast_view_nodes.add(expr)
             return obj.value
         if obj is BYTES:
@@ -7498,7 +7720,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ERROR
 
         self._check_index_type(index, expr, expr.index)
-        if self._is_mutable_container(obj.element) and self._is_view_expr(expr.object):
+        if self._is_mutable_container(obj.element) and (
+            self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
+        ):
             self._cast_view_nodes.add(expr)
         return obj.element
 
@@ -7839,7 +8063,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ERROR
         found = self._find_decl(expr.name.lexeme)
         if found is not None:
-            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            key = (found[0], expr.name.lexeme, ())
+            value = self._narrowings.get(key)
             if isinstance(value, CastViewTy) and value.stale:
                 self._error(
                     expr.name,
@@ -7848,7 +8073,46 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     code=Code.ANY_ACCESS,
                 )
                 return ERROR
+            current = self._lookup(expr.name)
+            if isinstance(value, CastViewTy):
+                # Um cast novo (não-stale) já validou a promessa; só aliases sem
+                # CastViewTy próprio (ex.: opcional/união) consultam o grafo de views.
+                return current
+            stale_alias = self._stale_alias_view(key, current)
+            if stale_alias is not None:
+                self._error(
+                    expr.name,
+                    f"The cast from `Any` to {display(stale_alias.base)} is stale after a mutation; "
+                    "cast again with `as` before using it.",
+                    code=Code.ANY_ACCESS,
+                )
+                return ERROR
+            return current
         return self._lookup(expr.name)
+
+    def _is_promise_type(self, ty: Ty) -> bool:
+        """Tipo que ainda promete um container concreto (não `Any`/`List[Any]`)."""
+        if ty is ANY or ty is ERROR or ty is NIL:
+            return False
+        if self._is_tracked_container(ty):
+            return True
+        if isinstance(ty, UnionTy):
+            return any(self._is_promise_type(member) for member in ty.members)
+        return False
+
+    def _stale_alias_view(self, key: RefinementKey, current: Ty) -> CastViewTy | None:
+        """Leitura de um alias/opcional de view já invalidada (ADR-0179)."""
+        if not self._is_promise_type(current):
+            return None
+        aliases = self._alias_sets.get(key)
+        if not aliases:
+            return None
+        for view_key, value in self._narrowings.items():
+            if not isinstance(value, CastViewTy) or not value.stale:
+                continue
+            if view_key in aliases or bool(self._alias_sets.get(view_key, set()) & aliases):
+                return value
+        return None
 
 
 def _ast_children(node: object) -> list[object]:

@@ -4018,6 +4018,10 @@ CAST_VIEW_MUTATIONS = [
     # Nested view obtained by indexing the cast container.
     'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
     'val inner = outer[0]\ninner.push("b")\n',
+    # Optional view binding keeps the same mutation restriction.
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  var anys: List[Any]? = boxed as List[Any]\n"
+    "  if anys != nil { anys.push(1) }\n}\nf()\n",
 ]
 
 
@@ -4146,6 +4150,72 @@ CAST_STALE_READS = [
     'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\npair[0].push("b")\n',
     'val boxed: Any = ["a"]\nval pair = (boxed as List[String], 1)\n'
     'val inner = pair[0]\ninner.push("b")\n',
+    # #579 aggregate-alias review: a tuple/optional/list/map argument can carry
+    # the aliased container into the callee even when the local view did not escape
+    # as a direct argument.
+    "fn corrupt(pair: (List[Any], Int)) -> Nil { pair[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  val pair = (xs, 1)\n"
+    '  corrupt(pair)\n  join(strings, ",")\n}\nf()\n',
+    "fn corrupt(xs: List[Any]?) -> Nil { if xs != nil { xs.push(1) } }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  var maybe: List[Any]? = xs\n"
+    '  corrupt(maybe)\n  join(strings, ",")\n}\nf()\n',
+    "fn corrupt(outer: List[List[Any]]) -> Nil { outer[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    "  val outer: List[List[Any]] = [xs]\n"
+    '  corrupt(outer)\n  join(strings, ",")\n}\nf()\n',
+    'fn corrupt(outer: Map[String, List[Any]]) -> Nil { outer["k"].push(1) }\n'
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n"
+    '  val outer: Map[String, List[Any]] = {"k": xs}\n'
+    '  corrupt(outer)\n  join(strings, ",")\n}\nf()\n',
+    "fn wrap(xs: List[Any]) -> List[List[Any]] { return [xs] }\n"
+    "fn corrupt(outer: List[List[Any]]) -> Nil { outer[0].push(1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  corrupt(wrap(xs))\n"
+    '  join(strings, ",")\n}\nf()\n',
+    # #579 final converge: a tuple return and an optional/union binding propagate
+    # the cast view; a fresh outer container carrying a view element remains mutable.
+    "fn make(b: Any) -> (List[String], Int) { return (b as List[String], 1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val inner = pair[0]\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> (List[String], Int) { return (b as List[String], 1) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val (inner, n) = make(boxed)\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  var maybe: List[String]? = strings\n"
+    '  xs.push(1)\n  if maybe != nil { print(join(maybe, ",")) }\n}\nf()\n',
+    "fn maybe(b: Any) -> List[String]? { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val strings = boxed as List[String]\n  val m = maybe(boxed)\n"
+    '  xs.push(1)\n  if m != nil { print(join(m, ",")) }\n}\nf()\n',
+    "fn maybe(b: Any) -> List[String]? { return b as List[String] }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val m = maybe(boxed)\n  xs.push(1)\n"
+    '  if m != nil { print(join(m, ",")) }\n}\nf()\n',
+    "fn wrap(xs: List[String]) -> List[List[String]] { return [xs] }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val strings = boxed as List[String]\n  val outer = wrap(strings)\n"
+    "  val inner = outer[0]\n  broad.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> ((List[String], Int), Int) { return ((b as List[String], 1), 2) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val inner = pair[0][0]\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> ((List[String], Int), Int) { return ((b as List[String], 1), 2) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val ip = pair[0]\n  val inner = ip[0]\n"
+    "  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val strings = boxed as List[String]\n'
+    "  val outer = wrap(boxed)\n  val inner = outer[0]\n"
+    "  val anys = boxed as List[Any]\n  anys.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
 ]
 
 
@@ -4185,6 +4255,65 @@ def test_cast_can_be_reapplied_after_invalidation(tmp_path: Path) -> None:
     ran = run_cli("--engine=tree", str(path))
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout == "a\nb\n"
+
+
+def test_wrap_container_with_view_element_can_mutate_outer() -> None:
+    """O container novo devolvido pode mutar; a view está no elemento, não nele."""
+    lox = check(
+        "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
+        "fn f() -> Nil {\n"
+        '  val boxed: Any = ["a"]\n'
+        "  val strings = boxed as List[String]\n"
+        "  val outer = wrap(boxed)\n"
+        "  outer.push([1])\n"
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_wrap_fresh_inner_element_can_mutate_without_aliasing_view() -> None:
+    """Índice de um container retornado só é view se o elemento aliases a view."""
+    lox = check(
+        'fn wrap(xs: List[String]) -> List[List[String]] { return [["f"], xs] }\n'
+        "fn f() -> Nil {\n"
+        '  val broad: List[Any] = ["a"]\n'
+        "  val boxed: Any = broad\n"
+        "  val strings = boxed as List[String]\n"
+        "  val outer = wrap(strings)\n"
+        '  outer[0].push("x")\n'
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_optional_cast_can_be_reapplied_after_invalidation() -> None:
+    """Um novo `as` em binding opcional revalida a view (não herda staleness antigo)."""
+    lox = check(
+        "fn f() -> Nil {\n"
+        '  val xs: List[Any] = ["a"]\n'
+        "  val boxed: Any = xs\n"
+        "  val strings = boxed as List[String]\n"
+        "  print(strings[0])\n"
+        '  xs.push("b")\n'
+        "  val again = boxed as List[String]\n"
+        "  print(again[1])\n"
+        "  var again2: List[String]? = boxed as List[String]\n"
+        "  if again2 != nil { print(again2[0]) }\n"
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
 
 
 def test_cast_reapplied_after_invalidation_revalidates_at_runtime(tmp_path: Path) -> None:

@@ -89,14 +89,17 @@ Regras observáveis:
    estático), chamada de closure/valor de função/valor sombreado (inclusive um local que
    sombreia função top-level ou builtin), chamada sem argumentos (pode mutar globais) ou
    com argumento que pode carregar alias (`Any`, container concreto marcado como alias de
-   view, view, callback ou literal novo contendo um desses). Fora disso, invalida as
+   view, view, callback, literal novo contendo um desses, ou agregado — tupla, união/
+   opcional, `List`/`Map` aninhados e literais de container/tupla — que contenha o alias).
+   Fora disso, invalida as
    views de argumento, globais e capturadas. Para não invalidar em chamadas sabidamente
    puras (como `field`/`nodeList` do compilador em Loxia), o checker pré-calcula um
    resumo sintático conservador de escrita: `IndexSet`, métodos mutadores, chamadas a
    funções/métodos que escrevem e nomes locais sombreados contam como escrita; chamada
    desconhecida/valor de função também conta. O retorno de função também carrega view/alias
    (`_ReturnProvenance`): função que devolve `b as List`/`Map`, parâmetro (inclusive
-   callback/closure) ou global/derivado de cast mantém a view/alias no resultado da chamada;
+   callback/closure), global/derivado de cast ou literal de container/tupla contendo um
+   desses mantém a view/alias no resultado da chamada;
    chamada que recebe view/alias carrier continua invalidando todas as views quando o
    alvo escreve. Argumento de instância de classe/estrutura que guarda o container fica
    fora do rastreamento de alias (limitação abaixo).
@@ -160,6 +163,12 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   [ADR-0170](0170-witness-de-containers-adiado.md) e a
   [#386](https://github.com/loxia-lang/loxia/issues/386) seguem como o fechamento
   completo da invariância de containers.
+- Alias por tupla, união/opcional, `List`/`Map` aninhados e literais de container/tupla
+  em argumento e retorno direto (`return [xs]`) é coberto pelo rastreamento desta fatia.
+  View escondida em agregado **fresco** devolvido como união/opcional
+  (`fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }` ou
+  `List[List[String]]?`) ainda é limitação declarada na
+  [#583](https://github.com/loxia-lang/loxia/issues/583).
 - O `--check` paga um passe sintático extra para o resumo de efeitos (pequeno, mas não
   zero).
 
@@ -190,7 +199,9 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   escrevendo; interface), alias não-view passado a função, callback/closure, closure
   direta, sombreamento de função/builtin (também no resumo de efeitos), retorno de
   função/callback/global view, `Match`, destructuring e índice de tupla, com leitura
-  posterior `E3025`. O recast positivo é aceito e um recast com lista errada falha
+  posterior `E3025`; argumentos agregados e retornos diretos (tupla, opcional local,
+  `List`/`Map` aninhados e `return [xs]`) também; retorno de agregado fresco em
+  união/opcional fica na #583. O recast positivo é aceito e um recast com lista errada falha
   `R1011` no `as` em runtime.
 - `tests/cases/errors/any_cast_alias_mutation.lx`: o mínimo da #579 é erro de compilação
   (exit 65) e está em `COMPILE_ERRORS`; `tests/cases/kernel_strings_errors.lx` mantém os

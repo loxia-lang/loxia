@@ -705,9 +705,12 @@ val d = anyValue as Dog   # runtime check
   ([ADR-0179](../adr/0179-view-de-cast-de-any.md)): ler o container é permitido, mas mutá-lo
   por essa view (`push`/`pop`/`remove`, `xs[i] = v`, `m[k] = v`) é `E3025`. Qualquer escrita
   em container ou chamada de usuário que possa alcançar a view (argumento, global/captura,
-  closure, dispatch virtual, nome de função sombreado e retorno de função/callback que
-  carrega view/alias) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
-  e exige um novo `as` (que revalida os elementos em runtime). Uma escrita tipada no mesmo
+  closure, dispatch virtual, nome de função sombreado, retorno de função/callback que
+  carrega view/alias e agregados — tupla, união/opcional, `List`/`Map` aninhados e
+  literais de container/tupla — contendo o alias; retorno de agregado fresco em
+  união/opcional fica na #583) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
+  e exige um novo `as` (que revalida os elementos em runtime; um novo `as` em binding
+  opcional/união também revalida a view mais recente). Uma escrita tipada no mesmo
   tipo estático do receptor preserva as views desse tipo; listas e mapas não se invalidam
   mutuamente. Views `List[Any]`/`Map[Any, Any]` não perdem a leitura (o elemento é `Any`),
   mas também não podem mutar. Alias por campo/objeto e mutação por narrowing `is` ficam
