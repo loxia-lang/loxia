@@ -53,7 +53,7 @@ help:
 	@echo "make c-abi                     regrava a tabela de ABI gerada (precisa de cc+libgc)"
 	@echo "make c-harness                 diferencial do F4 por compilador (flags estritas, UBSan, O0/O2)"
 	@echo "make c-measure SLICE=S5d       UMA passada do corpus por fatia; anexa ledger+manifesto"
-	@echo "make c-ledger                  SÓ CI: remede o corpus inteiro (~8 min; ALLOW_C_LEDGER=1 local)"
+	@echo "make c-ledger                  SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)"
 	@echo "make fuzz                      fuzz com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
@@ -142,9 +142,9 @@ SLICE ?=
 c-coverage:
 	uv run python tools/c_coverage.py
 
-# Barato e obrigatório em todo PR que toca o F4: valida schema/monotonicidade do ledger e
-# a consistência com o manifesto, sem recompilar o corpus. É o substituto local do
-# `c-ledger` (que roda só no CI).
+# Barato e obrigatório em todo PR: valida schema/monotonicidade do ledger e a
+# consistência com o manifesto, sem recompilar o corpus. É o substituto local do
+# `c-ledger` (que roda no CI só depois do merge, em push dev/main).
 c-check:
 	uv run pytest tests/test_c_coverage.py -q
 
@@ -154,13 +154,13 @@ c-abi:
 c-harness:
 	uv run pytest -o addopts="" -m "c_harness and not c_ledger" -n $(TEST_JOBS) -q
 
-# CI-only: recompila e executa o corpus inteiro para validar o ledger/manifesto. Rodar
-# isso localmente em todo PR duplica o `c-measure` e custa ~8 min; use `make c-check`
-# (1 s) + `make c-harness` (diferencial) no loop local. `ALLOW_C_LEDGER=1` libera uma
-# rodada de release/milestone.
+# CI-only (push dev/main): recompila e executa o corpus inteiro para validar o
+# ledger/manifesto. Rodar isso localmente em todo PR duplica o `c-measure` e custa
+# ~11-14 min; use `make c-check` (1 s) + `make c-harness` (diferencial) no loop local.
+# `ALLOW_C_LEDGER=1` libera uma rodada de release/milestone.
 c-ledger:
 	@if [ "$${CI:-}" != "true" ] && [ -z "$${ALLOW_C_LEDGER:-}" ]; then \
-		echo "c-ledger é CI-only (~8 min recompilando o corpus inteiro)."; \
+		echo "c-ledger é CI-only (~11-14 min recompilando o corpus inteiro)."; \
 		echo "local: make c-check (schema/manifesto, ~1 s) e make c-harness (diferencial)"; \
 		echo "release/milestone: ALLOW_C_LEDGER=1 make c-ledger"; \
 		exit 2; \

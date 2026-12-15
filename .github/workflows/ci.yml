@@ -28,6 +28,9 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv lock --check
       - run: uv run pre-commit validate-config
+      # ~1 s, sem compilador: a honestidade do ledger/manifesto do F4 não pode
+      # depender de o PR ter tocado em C (o harness e o c-ledger são caros e têm job).
+      - run: make c-check
 
   typecheck:
     name: Type check
@@ -103,6 +106,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
+      native: ${{ steps.filter.outputs.native }}
+      c_backend: ${{ steps.filter.outputs.c_backend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,19 +118,48 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          all=false
+          if [ "$EVENT" = "pull_request" ]; then
+            changed="$(git diff --name-only "$BASE" "$HEAD")"
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            changed="$(git diff --name-only "$BEFORE" "$SHA")"
+          else
+            all=true
           fi
-          if git diff --name-only "$BASE" "$HEAD" | grep -Eq '(^loxia_core/backend/|^tests/test_backend.*\.py$|^tests/inprocess\.py$|^tests/conftest\.py$|^coverage-baseline-backend\.toml$|^tools/coverage_ratchet\.py$)'; then
+          matches() {
+            if [ "$all" = true ]; then
+              return 0
+            fi
+            printf '%s\n' "$changed" | grep -Eq "$1"
+          }
+          if matches '(^loxia_core/backend/|^tests/test_backend.*\.py$|^tests/inprocess\.py$|^tests/conftest\.py$|^coverage-baseline-backend\.toml$|^tools/coverage_ratchet\.py$)'; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=false" >> "$GITHUB_OUTPUT"
           fi
+          # Backend nativo funcional: qualquer código/teste que possa mudar o
+          # binário ou o contrato I1. Docs, site e bumps só de actions não pagam.
+          if matches '(^loxia_core/|^loxia/|^runtime/|^std/|^native/|^tests/|^pyproject\.toml$|^uv\.lock$|^main\.py$|^schema/)'; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Superfície C (F4): o compilador em Loxia, o front end/checker que publica
+          # o THIR, o runtime/std, o corpus e o harness. Só esses caminhos pagam a
+          # matriz de compiladores e a remediação do ledger.
+          if matches '(^loxia_core/|^loxia/|^runtime/|^std/|^native/|^tests/cases/|^tests/c_backend/|^tests/c_backend_harness\.py$|^tests/test_c_.*\.py$|^tests/corpus_manifest\.py$|^tests/thir_support\.py$|^tools/c_.*\.py$|^pyproject\.toml$|^uv\.lock$)'; then
+            echo "c_backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "c_backend=false" >> "$GITHUB_OUTPUT"
+          fi
 
   backend:
     name: Native backend
+    if: needs.changes.outputs.native == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -208,10 +242,12 @@ jobs:
 
   c-surface:
     name: C surface (${{ matrix.label }})
-    # A matriz de `cc` da F4 (ADR-0171/ADR-0173): gcc 11 e clang 14 são as versões mínimas;
-    # as últimas entram para pegar warning/regressão cedo. Hoje o job constrói o compilador
-    # em Loxia (stage0) e roda o pipe da S1; o S2 acrescenta as flags estritas
-    # (-Wall -Wextra -Wconversion -Werror) sobre o C gerado.
+    # A matriz de `cc` da F4 (ADR-0171/ADR-0173) no PR: gcc 11 e clang 14, as versões
+    # mínimas. As últimas ficam no `c-surface-latest`, que roda em push (dev/main) para
+    # pegar warning/regressão cedo sem multiplicar o custo de todo PR. Só caminhos da
+    # superfície C pagam o harness; docs/site/actions não.
+    if: needs.changes.outputs.c_backend == 'true'
+    needs: changes
     runs-on: ubuntu-${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -220,6 +256,49 @@ jobs:
         include:
           - { os: "22.04", label: "gcc 11", cc: gcc }
           - { os: "22.04", label: "clang 14", cc: clang }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install Boehm GC and ${{ matrix.cc }}
+        run: sudo apt-get update && sudo apt-get install -y libgc-dev ${{ matrix.cc }}
+      # S7d: the harness links the std_regex/* cases against the Rust staticlib.
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - run: uv sync --locked --all-groups --extra llvm
+      - name: Cache the F4 compiler
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lox-build-cache
+          key: c-backend-${{ runner.os }}-${{ matrix.cc }}-${{ hashFiles('loxia_core/c_backend/**', 'std/**', 'runtime/**', 'pyproject.toml', 'uv.lock') }}
+          restore-keys: |
+            c-backend-${{ runner.os }}-${{ matrix.cc }}-
+      - name: F4 compiler pipe on ${{ matrix.label }}
+        env:
+          CC: ${{ matrix.cc }}
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: uv run pytest tests/test_c_backend.py tests/test_c_abi.py -q
+      - name: F4 verification harness on ${{ matrix.label }}
+        env:
+          CC: ${{ matrix.cc }}
+          LOX_REQUIRE_LLVM: "1"
+          LOX_BUILD_CACHE: ${{ runner.temp }}/lox-build-cache
+        run: make c-harness
+
+  c-surface-latest:
+    name: C surface latest (${{ matrix.label }})
+    # Versões mais novas de gcc/clang: pegaram warnings que fecham o gate antes do
+    # release. Rodam depois do merge (push em dev/main) e em dispatch, não em todo PR.
+    if: needs.changes.outputs.c_backend == 'true' && github.event_name != 'pull_request'
+    needs: changes
+    runs-on: ubuntu-${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { os: "latest", label: "gcc latest", cc: gcc }
           - { os: "latest", label: "clang latest", cc: clang }
     steps:
@@ -255,10 +334,13 @@ jobs:
 
   c-ledger:
     name: C ledger
-    # A medição e o manifesto não dependem do compilador; rodam uma vez, em vez de quatro
-    # (a matriz `c-surface` fica com o diferencial, que é o que ela de fato policia).
-    # S7d: o corpus emite os std_regex/* e linka o archive Rust, então o job também
-    # paga o crate; 20 min cobre o pior caso com cache frio.
+    # A remediação independente do ledger/manifesto roda uma vez depois do merge
+    # (push em dev/main), não em todo PR: no PR, `make c-check` (lint, ~1 s) valida a
+    # consistência e o `c-surface` roda o diferencial. A medição também não depende do
+    # compilador. S7d: o corpus emite os std_regex/* e linka o archive Rust, então o job
+    # também paga o crate; 20 min cobre o pior caso com cache frio.
+    if: needs.changes.outputs.c_backend == 'true' && github.event_name != 'pull_request'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -407,7 +489,7 @@ jobs:
     name: CI success
     if: always()
     needs:
-      [lint, typecheck, unit, changes, backend, backend-coverage, c-surface, c-ledger, thir-eval-smoke, docs, site, package, commits, dogfood]
+      [lint, typecheck, unit, changes, backend, backend-coverage, c-surface, c-surface-latest, c-ledger, thir-eval-smoke, docs, site, package, commits, dogfood]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs

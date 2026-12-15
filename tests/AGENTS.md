@@ -168,9 +168,10 @@ tree exit: `build` is gradual (ADR-0031), so a lowerable `<error>` node can reac
 emitter and be refused with `E4001`; that is still `front_end`, never a declared refusal.
 Only a clean-check `E4001` counts as a coverage gap (#485). `tests/test_c_backend_harness.py` is the pytest wrapper, marked `c_harness` and
 excluded from `make check`/`make test` by addopts. `make c-harness` (xdist) runs only the
-compiler-dependent part on the gcc/clang matrix; the two `c_ledger` tests (whole-corpus
-measurement + digest manifest) do not depend on the compiler and run once in the `c-ledger`
-CI job. `classify()` captures the digest in the same emission the measurement already does,
+compiler-dependent part on the minimum gcc/clang matrix (latest on push to `dev`/`main`);
+the two `c_ledger` tests (whole-corpus measurement + digest manifest) do not depend on the
+compiler and run once in the `c-ledger` CI job on push to `dev`/`main`, never on a PR.
+`classify()` captures the digest in the same emission the measurement already does,
 so the ledger does not re-emit the corpus. The digest manifest is
 `tests/c_backend/manifest.json` and the measured ledger entry is written by
 `make c-measure`, never by hand.
@@ -182,9 +183,10 @@ goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update
 **Local F4 loop (do not duplicate the corpus pass):** run `make c-check` (ledger schema +
 monotonicity + manifest, ~1 s, no compiler) on every PR, and `make c-harness` (gcc and
 clang) when the emitter/ABI changed. `make c-measure SLICE=<slice>` is a **once-per-slice**
-deliverable at the final code commit; `make c-ledger` is CI-only (`ALLOW_C_LEDGER=1` for a
-release/milestone). Docs/test-only commits after the measurement do not justify another run:
-the ledger records the code commit and the prose lives in `docs/tech/f4-emissor.md`/ADR.
+deliverable at the final code commit; `make c-ledger` is CI-only on push to `dev`/`main`
+(`ALLOW_C_LEDGER=1` for a release/milestone). Docs/test-only commits after the measurement
+do not justify another run: the ledger records the code commit and the prose lives in
+`docs/tech/f4-emissor.md`/ADR.
 
 `tests/c_backend/constructs.lx` is the fixture of the
 31 S2+S3+S4a+S4b+S5a+S5c+S5d+S6 constructs (S4c adds no marker; S5a adds `classes`; S5b adds

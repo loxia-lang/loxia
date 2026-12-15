@@ -235,9 +235,9 @@ make check                      # full gate: lint + format + types + tests (~30 
 make check-serial               # same gate serial (investigate a failure)
 make check-fast                 # local loop: lint + format + types + tests + backend smoke
 make c-check                    # F4 ledger+manifest honesty, no compiler (~1 s; every PR)
-make c-harness                  # F4 differential per compiler (~2-3 min; every emitter change)
+make c-harness                  # F4 differential per compiler (~8-11 min on CI; every emitter change)
 make c-measure SLICE=S5d        # ONE corpus pass per slice; appends ledger+manifest
-make c-ledger                   # CI-only independent remeasure (~8 min; ALLOW_C_LEDGER=1)
+make c-ledger                   # CI-only independent remeasure (~11-14 min; ALLOW_C_LEDGER=1)
 make bench                      # benchmarks vs baseline
 uv sync --extra llvm            # enable the native backend of `run` (llvmlite)
 uv run main.py --emit=ll prog.lx         # LLVM IR (inspection)
@@ -250,24 +250,27 @@ manifest are evidence, not a per-PR ritual:
 | Situation | Run | Cost |
 | --- | --- | --- |
 | Any PR touching `loxia_core/c_backend/**` or the harness | `make c-check` | ~1 s, no compiler |
-| Emitter/`c_type`/runtime ABI changed | `make c-harness` (both gcc and clang) | ~2–3 min per compiler |
+| Emitter/`c_type`/runtime ABI changed | `make c-harness` (both gcc and clang) | ~8–11 min per compiler |
 | F4 **slice** changes emitted coverage or constructs | `make c-measure SLICE=<slice>` **once**, at the final code commit | ~12–15 min |
-| CI only (never local) | `make c-ledger` | ~8 min |
+| CI only (never local) | `make c-ledger` | ~11–14 min |
 
 - `make c-check` (test `tests/test_c_coverage.py`) validates the ledger schema,
   monotonicity and that the manifest is the one from the latest measured entry. It needs
   no compiler, so a docs/test-only commit after the measurement does **not** require
   another pass.
-- `make c-ledger` is a full independent remeasure; it is the `c-ledger` CI job. The target
-  refuses to run locally unless `ALLOW_C_LEDGER=1` (release/milestone).
+- `make c-ledger` is a full independent remeasure; it is the `c-ledger` CI job, which runs
+  only after merge on push to `dev`/`main` (and manual dispatch) when the C surface changed,
+  never on a PR. The target refuses to run locally unless `ALLOW_C_LEDGER=1`
+  (release/milestone).
 - `make c-measure` is the slice deliverable: it appends the ledger entry and rewrites the
   manifest in the same pass. Do not run a "baseline" measurement, do not run it twice for
   the same slice, and record the **code** commit in the ledger even if docs follow.
 - Ledger `notes` are the historical record of that run; prose corrections go to
   `docs/tech/f4-emissor.md`/ADR and do not justify another measurement.
 - `make c-harness` is the per-PR differential gate (all emitted corpus cases, strict
-  flags, UBSan, `-O0`/`-O2`). The CI `c-surface` matrix still runs gcc/clang; run clang
-  locally when the emitter changes because gcc alone hides clang warnings.
+  flags, UBSan, `-O0`/`-O2`). On a PR, CI's `c-surface` runs it on the minimum compilers
+  gcc 11/clang 14; the latest gcc/clang run in `c-surface-latest` on push to `dev`/`main`.
+  Run clang locally when the emitter changes because gcc alone hides clang warnings.
 
 Environment rules:
 
@@ -524,7 +527,8 @@ Automation:
 
 - `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
   `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`, `baseline`,
-  `c-check`, `c-harness`, `c-measure`, `c-ledger` (the last one is CI-only).
+  `c-check`, `c-harness`, `c-measure`, `c-ledger` (the last one is CI-only, on push to
+  `dev`/`main`).
   `regen` is the single entry point for every generated artifact; a new writer is added to
   it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.

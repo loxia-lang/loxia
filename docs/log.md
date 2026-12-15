@@ -3406,3 +3406,18 @@ Intervalo: `3854402c..HEAD` + este PR.
 - `docs/spec/garantias.md` — **no-change**: gerado do manifesto; o corpus não mudou.
 
 <!-- triaged: 3854402c -->
+
+## 2026-12-14 — CI C mais barato
+
+Intervalo: `3854402c..HEAD` + este PR.
+
+- `.github/workflows/ci.yml` — **updated**: `c-surface` e `c-ledger` só rodam quando a
+  superfície C muda; no PR a matriz fica com gcc 11/clang 14 e o `c-ledger` roda em push
+  para `dev`/`main`; gcc/clang latest ganham `c-surface-latest` no push; o backend nativo
+  também é filtrado por caminho; `make c-check` roda sempre no lint.
+- `AGENTS.md`, `tests/AGENTS.md`, `Makefile` — **updated**: custos reais do `c-harness`
+  (~8–11 min por compilador) e do `c-ledger` (~11–14 min) e a nova política de CI.
+- `docs/tech/f4-emissor.md` — **updated**: matriz mínima no PR, latest/ledger em push
+  `dev`/`main` e `c-check` sempre no PR.
+
+<!-- triaged: 3854402c -->

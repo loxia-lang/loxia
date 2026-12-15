@@ -1,5 +1,6 @@
 ---
 sources:
+  - .github/workflows/ci.yml
   - loxia_core/c_backend/**
   - loxia/c_backend.py
   - loxia/cli_commands.py
@@ -729,15 +730,18 @@ The verification harness is a deliverable, not a good intention:
   break the generated C compilation ([`tests/test_c_abi.py`](../../tests/test_c_abi.py)).
 
 The harness is marked `c_harness` and excluded from `make check`/`make test`; the
-compiler-dependent part runs in `make c-harness` (xdist) and in the `c-surface` CI matrix
-(gcc 11, clang 14, latest). The whole-corpus measurement and the digest manifest are
-`c_ledger` and run once in the `c-ledger` CI job with gcc plus the pinned Rust toolchain
-(the `std_regex/*` build needs `runtime/regex.c` and the static archive since S7d);
-`classify()` reuses its own emission to fill the manifest, so the ledger has a single pass.
+compiler-dependent part runs in `make c-harness` (xdist) and, when the C surface changed,
+in the `c-surface` CI matrix on the minimum compilers (gcc 11, clang 14). The latest
+gcc/clang run on push to `dev`/`main` in `c-surface-latest`. The whole-corpus measurement
+and the digest manifest are `c_ledger` and run once in the `c-ledger` CI job on push to
+`dev`/`main` (not on a PR) with gcc plus the pinned Rust toolchain (the `std_regex/*` build
+needs `runtime/regex.c` and the static archive since S7d); `classify()` reuses its own
+emission to fill the manifest, so the ledger has a single pass. A PR always runs the cheap
+`make c-check` in the lint job.
 
 **Local loop (do not buy a corpus pass twice).** `make c-check` validates the ledger schema,
 monotonicity and the manifest against the last measured entry in ~1 s, with no compiler;
-`make c-harness` is the differential gate (~2–3 min per compiler). `make c-measure
+`make c-harness` is the differential gate (~8–11 min per compiler on CI). `make c-measure
 SLICE=<slice>` is a once-per-slice deliverable at the final **code** commit (it appends the
 ledger and rewrites the manifest in the same pass). `make c-ledger` is CI-only; locally it
 requires `ALLOW_C_LEDGER=1` and is reserved for a release/milestone. A docs/test-only commit
@@ -763,7 +767,7 @@ make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-measure SLICE=S5d  # UMA passada por fatia; anexa ledger + manifesto
-make c-ledger     # SÓ CI: remede o corpus inteiro (~8 min; ALLOW_C_LEDGER=1 local)
+make c-ledger     # SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)
 make c-coverage   # imprime o ledger
 ```
 
