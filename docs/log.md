@@ -3513,7 +3513,7 @@ Intervalo: `b8613af9..HEAD` + este PR.
 ## 2026-12-15 — CHK-P1.4 (#523, ponto fixo de laço: medido e recusado, ADR-0181)
 
 Intervalo: `b8613af9..HEAD` + este PR (triagem fecha o piso anterior; marcador final no
-`origin/dev` atual do clone, `aaf256d7`). A fatia é docs-only e mantém a limitação
+`origin/dev` atual do clone, `99180685`, que integrou a #519). A fatia é docs-only e mantém a limitação
 declarada do ADR-0141: 348 arquivos válidos com 0 erros `E3007`/`E3002` ou refino
 perdido atribuível a laço, instrumentação #518 com 0 falhas/`allow = []`, 6 sondas
 construídas recusadas (não são corpus) e lower bound de dupla passada no
@@ -3549,4 +3549,9 @@ construídas recusadas (não são corpus) e lower bound de dupla passada no
 - `docs/tech/arquitetura.md` — **no-change**: sem módulo/contrato novo; o mapa já
   descreve o fluxo de narrowing e a limitação declarada do ADR-0141.
 
-<!-- triaged: aaf256d7417798db263db5d6db6daff8b89fb341 -->
+A integração do merge da #519 (`99180685`) não reabriu nenhuma das páginas acima:
+`docs/spec/erros.md`, `docs/tech/f4-emissor.md` e `docs/tech/thir.md` seguem
+**no-change** (o catálogo, o emissor/ABI e o schema do THIR não mudaram; o merge apenas
+trouxe o já triado na seção #519).
+
+<!-- triaged: 991806854fdec0f48f8691324753481ecd616e3f -->
