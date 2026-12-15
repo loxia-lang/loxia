@@ -820,6 +820,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._top_level_value_names.update(
                     token.lexeme for token in pattern_names(statement.pattern)
                 )
+        self._all_functions = functions
 
         native_pure_methods = {"get", "has", "keys", "values"}
         for module in self._native_modules.values():
@@ -833,7 +834,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             write = False
             targets: set[Function] = set()
             local_names: set[str] = set()
-            for node in _ast_nodes(fn):
+            nodes = _ast_nodes(fn)
+            for node in nodes:
                 if node is fn:
                     continue
                 if isinstance(node, (Param, Var, ForIn, Function, Class, Interface)):
@@ -842,7 +844,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     local_names.update(token.lexeme for token in pattern_names(node.pattern))
                 elif isinstance(node, ExceptClause):
                     local_names.add(node.binding.lexeme)
-            for node in _ast_nodes(fn):
+            for node in nodes:
                 if isinstance(node, IndexSet):
                     write = True
                     continue
@@ -893,11 +895,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         não substitui a checagem de corpo, apenas evita que o resultado de um helper abra um
         buraco de alias.
         """
-        functions: list[Function] = []
-        for statement in statements:
-            for node in _ast_nodes(statement):
-                if isinstance(node, Function):
-                    functions.append(node)
+        functions: list[Function] = list(getattr(self, "_all_functions", ()))
+        if not functions:
+            for statement in statements:
+                for node in _ast_nodes(statement):
+                    if isinstance(node, Function):
+                        functions.append(node)
         self._return_provenance = {fn: _ReturnProvenance() for fn in functions}
 
         def summarize_expr(
@@ -7693,14 +7696,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
 def _ast_children(node: object) -> list[object]:
     """Filhos diretos de um nó de AST, ignorando tokens/tipos."""
-    if not is_dataclass(node) or isinstance(node, type):
+    if isinstance(node, (Token, Ty, type)) or not is_dataclass(node):
         return []
     found: list[object] = []
-    for field in fields(node):
-        value = getattr(node, field.name)
+    for value in vars(node).values():
         if isinstance(value, (list, tuple)):
-            found.extend(value)
-        elif is_dataclass(value):
+            for item in value:
+                if is_dataclass(item) and not isinstance(item, (Token, Ty, type)):
+                    found.append(item)
+        elif is_dataclass(value) and not isinstance(value, (Token, Ty, type)):
             found.append(value)
     return found
 
