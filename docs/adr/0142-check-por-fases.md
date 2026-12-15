@@ -193,3 +193,22 @@ nunca reintroduzir o `--no-check`.
 - [`../spec/garantias.md`](../spec/garantias.md) (I4), [`../spec/erros.md`](../spec/erros.md)
 - [ADR-0020](0020-assinaturas-explicitas.md) (anotações obrigatórias sob check),
   [ADR-0059](0059-i4-check-limpo-compila.md)
+
+> **Emenda (#525, 2026-12-15 — CHK-ARQ.2):** os três booleanos do `Checker`
+> (`gradual`, `warn_missing`, `warn_only`) viram o enum `CheckMode` em
+> `loxia_core/semantics/check_mode.py`, com as políticas em propriedades. Os quatro modos
+> reais e a matriz:
+>
+> | Modo | Contextos | `any_consistent` | `missing_annotation` | `blocking` | `lowerable` |
+> | --- | --- | --- | --- | --- | --- |
+> | `STRICT` | `--check` estrito, build/`run` nativo, LSP/`_check_parsed`, precheck do `loxia test --native` | false | `ERROR` | true | `ERROR` |
+> | `RUN` | `run --engine=tree`, `run --engine=thir` | true | `SILENT` | true | `DEFERRED` |
+> | `CHECK_GRADUAL` | `check --gradual`, precheck default do `loxia test` | true | `WARNING` | true | `ERROR` |
+> | `ADVISORY` | REPL | true | `WARNING` | false | `WARNING` |
+>
+> `Checker` recebe `mode: CheckMode = CheckMode.STRICT`; `TypeOps` recebe só a política
+> de consistência de `Any` (`any_consistent`). O adiamento de `lowerable` no reporter
+> continua sendo política do pipeline: build/nativo e `loxia test` o ligam explicitamente
+> (o build precisa rebaixar `lowerable` a panic site, ADR-0031), enquanto `RUN` declara o
+> padrão `DEFERRED`. `Loxia`, `prepare_thir` e `_thir_payload` passam o modo em vez de
+> `gradual`. Sem mudança observável: snapshot de diagnósticos idêntico.

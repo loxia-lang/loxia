@@ -70,6 +70,7 @@ from loxia_core.loader.manifest import (
     ManifestError,
     discover_manifest,
 )
+from loxia_core.semantics.check_mode import CheckMode
 
 if TYPE_CHECKING:
     from loxia.formatter.engine import Formatted
@@ -131,7 +132,9 @@ def make_loxia(args: argparse.Namespace) -> Loxia:
         offline=getattr(args, "offline", False),
         cache_dir=getattr(args, "cache_dir", None),
         sandbox=getattr(args, "sandbox", False),
-        gradual=getattr(args, "gradual", False),
+        check_mode=(
+            CheckMode.CHECK_GRADUAL if getattr(args, "gradual", False) else CheckMode.STRICT
+        ),
     )
 
 
@@ -520,16 +523,16 @@ def _thir_payload(
     source: str,
     *,
     command: str = "run",
-    gradual: bool = True,
+    mode: CheckMode = CheckMode.RUN,
     warn_unused: bool = False,
 ) -> Path | None:
     """Escreve o payload `canonical` do programa num arquivo `0600` de vida curta.
 
     O arquivo existe só para o motor ler: stdin/stdout continuam do programa
     (ADR-0157 §3). `--keep-thir PATH` grava no caminho pedido e o mantém para debug;
-    o caminho em si nunca entra na saída (I3). `command`/`gradual`/`warn_unused` são do
-    caminho que pede o payload: `run --engine=thir` é gradual como o tree-walk (ADR-0169),
-    `build --emit=c` é estrito como o `build --emit=thir`.
+    o caminho em si nunca entra na saída (I3). `command`/`mode`/`warn_unused` são do
+    caminho que pede o payload: `run --engine=thir` usa `CheckMode.RUN` como o tree-walk
+    (ADR-0169), `build --emit=c` é estrito como o `build --emit=thir`.
     """
     from loxia_core.thir.serialize import ThirFormatError
     from loxia_core.thir.serialize import canonical as dump_payload
@@ -538,7 +541,7 @@ def _thir_payload(
     if statements is None:
         lox.flush(command, exit_code=65, always=True)
         return None
-    module = lox.prepare_thir(statements, command=command, warn_unused=warn_unused, gradual=gradual)
+    module = lox.prepare_thir(statements, command=command, warn_unused=warn_unused, mode=mode)
     if module is None:
         return None
     try:
@@ -714,7 +717,7 @@ def _build_c(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
             args,
             source,
             command="build",
-            gradual=False,
+            mode=CheckMode.STRICT,
             warn_unused=True,
         )
         if payload is None:

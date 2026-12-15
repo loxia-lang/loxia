@@ -130,6 +130,7 @@ from loxia_core.frontend.ty import (
     union,
 )
 from loxia_core.semantics.check_artifacts import CheckArtifacts
+from loxia_core.semantics.check_mode import CheckMode, MissingAnnotationPolicy
 from loxia_core.semantics.decl_table import (
     ClassInfo,
     DeclTable,
@@ -311,9 +312,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         captured_mutables: set[Token] | None = None,
         captured_globals: set[str] | None = None,
         source_index: SourceIndex | None = None,
-        gradual: bool = False,
-        warn_missing: bool = True,
-        warn_only: bool = False,
+        mode: CheckMode = CheckMode.STRICT,
         decls: DeclTable | None = None,
         seed_globals: dict[str, Ty] | None = None,
         alias_targets: dict[str, Ty] | None = None,
@@ -330,12 +329,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self.entry: Function | None = None
         self._source_index = source_index
         self._predeclaring = False
-        # Modo gradual (ADR-0142): anotação ausente vira aviso e o tipo é `Any`.
-        # `warn_missing=False` deixa o `run` silencioso; `warn_only` transforma todo
-        # diagnóstico em aviso (REPL, que nunca bloqueia).
-        self._gradual = gradual
-        self._warn_missing = warn_missing
-        self._warn_only = warn_only
+        # Modo de checagem (ADR-0142, emenda #525): as políticas vivem no enum.
+        self._mode = mode
         self._scopes: list[dict[str, Ty]] = [{}]
         self._decl_tokens: list[dict[str, Token]] = [{}]
         self._captured_mutables: set[Token] = set(captured_mutables or ())
@@ -381,7 +376,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._decls = decls if decls is not None else DeclTable()
         self._types = TypeOps(
             self._decls,
-            gradual=gradual,
+            any_consistent=mode.any_consistent,
             error=self._error,
             native_signature=self._native_signature,
         )
@@ -2419,12 +2414,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         `lowerable=True` para os erros que o interpretador também levantaria em runtime
         (operandos de tipo errado): o backend os rebaixa a panic site (ADR-0031). No modo
-        gradual, anotação ausente vira aviso: o tipo já caiu para `Any` e o programa roda.
+        gradual, a política de anotação ausente do `CheckMode` decide aviso/silêncio.
         """
         if self._predeclaring:
             # Assinaturas são pré-declaradas sem diagnóstico: a passagem real reporta.
             return
-        if self._warn_only:
+        mode = self._mode
+        if not mode.blocking:
             self._reporter.warning(
                 token,
                 message,
@@ -2435,8 +2431,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 fixes=fixes,
             )
             return
-        if self._gradual and code is Code.MISSING_ANNOTATION:
-            if self._warn_missing:
+        if code is Code.MISSING_ANNOTATION:
+            if mode.missing_annotation is MissingAnnotationPolicy.WARNING:
                 self._reporter.warning(
                     token,
                     message,
@@ -2446,7 +2442,9 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     label_tokens=label_tokens,
                     fixes=fixes,
                 )
-            return
+                return
+            if mode.missing_annotation is MissingAnnotationPolicy.SILENT:
+                return
         self._reporter.error(
             token,
             message,
@@ -6479,7 +6477,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         result = self._substitute(result_template, bindings)
         unbound = self._unbound_type_vars(result, fresh)
         if unbound:
-            if not self._gradual:
+            if not self._mode.any_consistent:
                 names = ", ".join(f"'{member.name}'" for member in unbound)
                 self._error(
                     token,
@@ -6592,7 +6590,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         result = self._substitute(signature.ret, bindings)
         unbound = self._unbound_type_vars(result, instance.type_params)
         if unbound:
-            if not self._gradual:
+            if not self._mode.any_consistent:
                 names = ", ".join(f"'{variable.name}'" for variable in unbound)
                 self._error(
                     token,

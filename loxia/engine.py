@@ -48,6 +48,7 @@ from loxia_core.loader.manifest import (
 )
 from loxia_core.loader.module_cache import ModuleCache
 from loxia_core.native_build import TOOLCHAIN_MESSAGE, cargo_binary
+from loxia_core.semantics.check_mode import CheckMode
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.decl_table import DeclTable
 from loxia_core.semantics.layers import REGEX_PRIMITIVES, named_uses, native_only_uses
@@ -109,7 +110,7 @@ class Loxia:
         offline: bool = False,
         cache_dir: str | None = None,
         sandbox: bool = False,
-        gradual: bool = False,
+        check_mode: CheckMode = CheckMode.STRICT,
         check_on_run: bool = True,
     ) -> None:
         self.reporter = ErrorReporter(max_errors=max_errors, werror=werror)
@@ -127,7 +128,7 @@ class Loxia:
         self.frozen = frozen
         self.offline = offline
         self.cache_dir = Path(cache_dir).resolve() if cache_dir is not None else None
-        self.gradual = gradual
+        self.check_mode = check_mode
         self._check_on_run = check_on_run
         # Estado consultivo da sessão REPL: o check de cada snippet enxerga o anterior.
         self._repl_decls = DeclTable()
@@ -386,7 +387,8 @@ class Loxia:
         levantaria (`lowerable`) é adiado e vira `Rxxxx` no runtime, preservando a
         mensagem e o exit 70; só o erro que o runtime não pega bloqueia (exit 65).
         """
-        self.reporter.defer_lowerable = True
+        mode = CheckMode.RUN
+        self.reporter.defer_lowerable = mode.defer_lowerable
         instrumentation = TypeInstrumentation() if instrumentation_enabled() else None
         try:
             checker = Checker(
@@ -394,8 +396,7 @@ class Loxia:
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
                 source_index=self.last_source_index,
-                gradual=True,
-                warn_missing=False,
+                mode=mode,
                 entry_file=self._file,
                 instrumentation=instrumentation,
             )
@@ -432,8 +433,7 @@ class Loxia:
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
-            gradual=True,
-            warn_only=True,
+            mode=CheckMode.ADVISORY,
             decls=self._repl_decls,
             seed_globals=seed,
             alias_targets=self._repl_alias_targets,
@@ -571,6 +571,7 @@ class Loxia:
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
                 source_index=self.last_source_index,
+                mode=CheckMode.STRICT,
                 entry_file=self._file,
             )
             checker.check(statements)
@@ -689,7 +690,7 @@ class Loxia:
                         captured_mutables=resolver.captured_mutables,
                         captured_globals=resolver.captured_global_names,
                         source_index=self.last_source_index,
-                        gradual=self.gradual,
+                        mode=self.check_mode,
                         entry_file=self._file,
                     )
                     checker.check(statements)
@@ -756,7 +757,7 @@ class Loxia:
         *,
         command: str = "build",
         warn_unused: bool = True,
-        gradual: bool = False,
+        mode: CheckMode = CheckMode.STRICT,
     ) -> "TModule | None":
         """Resolver + checker + THIR, sem lowering; vem de `prepare`.
 
@@ -769,7 +770,7 @@ class Loxia:
         emite warnings e o stderr tem que bater com o do interpretador (I1). O
         `build` mantém os avisos, que são úteis para quem está compilando.
 
-        `gradual=True` é a aceitação do `run --engine=thir` (ADR-0169): o programa
+        `mode=CheckMode.RUN` é a aceitação do `run --engine=thir` (ADR-0169): o programa
         pode não ter anotações e o THIR carrega `Any`, como no tree-walk. O
         `build --emit=thir`/`--emit` continua estrito.
         """
@@ -787,8 +788,7 @@ class Loxia:
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
-            gradual=gradual,
-            warn_missing=not gradual,
+            mode=mode,
             entry_file=self._file,
         )
         checker.check(statements)

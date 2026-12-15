@@ -6,27 +6,28 @@ from __future__ import annotations
 from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Severity
+from loxia_core.semantics.check_mode import CheckMode
 
 UNANNOTATED = "fn f(x) { return x }\nprint(f(1))\n"
 TYPE_ERROR = 'fn f(x: Int) -> Int { return x }\nprint(f("a"))\n'
 
 
-def check(source: str, *, gradual: bool) -> Loxia:
-    lox = Loxia(max_errors=0, gradual=gradual)
+def check(source: str, *, mode: CheckMode) -> Loxia:
+    lox = Loxia(max_errors=0, check_mode=mode)
     lox.use_file("gradual.lx")
     lox.check(source)
     return lox
 
 
 def test_strict_check_rejects_missing_annotations() -> None:
-    lox = check(UNANNOTATED, gradual=False)
+    lox = check(UNANNOTATED, mode=CheckMode.STRICT)
 
     assert lox.reporter.had_error is True
     assert any(item.code is Code.MISSING_ANNOTATION for item in lox.reporter.batch().diagnostics)
 
 
 def test_gradual_check_warns_and_keeps_checking() -> None:
-    lox = check(UNANNOTATED, gradual=True)
+    lox = check(UNANNOTATED, mode=CheckMode.CHECK_GRADUAL)
 
     assert lox.reporter.had_error is False
     diagnostics = lox.reporter.batch().diagnostics
@@ -36,7 +37,7 @@ def test_gradual_check_warns_and_keeps_checking() -> None:
 
 
 def test_gradual_check_still_rejects_real_type_errors() -> None:
-    lox = check(TYPE_ERROR, gradual=True)
+    lox = check(TYPE_ERROR, mode=CheckMode.CHECK_GRADUAL)
 
     assert lox.reporter.had_error is True
     assert any(item.code is Code.TYPE_MISMATCH for item in lox.reporter.batch().diagnostics)
@@ -48,7 +49,7 @@ UNBOUND_GENERIC = "fn empty[T]() -> List[T] { return [] }\nval xs = empty()\npri
 
 
 def test_gradual_treats_any_as_consistent_with_concrete_types() -> None:
-    lox = check(ANY_TO_CONCRETE, gradual=True)
+    lox = check(ANY_TO_CONCRETE, mode=CheckMode.CHECK_GRADUAL)
 
     assert lox.reporter.had_error is False, [
         item.message for item in lox.reporter.batch().diagnostics
@@ -56,13 +57,13 @@ def test_gradual_treats_any_as_consistent_with_concrete_types() -> None:
 
 
 def test_strict_check_still_requires_a_cast_from_any() -> None:
-    lox = check(ANY_TO_CONCRETE, gradual=False)
+    lox = check(ANY_TO_CONCRETE, mode=CheckMode.STRICT)
 
     assert lox.reporter.had_error is True
 
 
 def test_gradual_binds_generic_arguments_from_any() -> None:
-    lox = check(GENERIC_FROM_ANY, gradual=True)
+    lox = check(GENERIC_FROM_ANY, mode=CheckMode.CHECK_GRADUAL)
 
     assert lox.reporter.had_error is False, [
         item.message for item in lox.reporter.batch().diagnostics
@@ -70,7 +71,7 @@ def test_gradual_binds_generic_arguments_from_any() -> None:
 
 
 def test_gradual_binds_unbound_generic_arguments_to_any() -> None:
-    lox = check(UNBOUND_GENERIC, gradual=True)
+    lox = check(UNBOUND_GENERIC, mode=CheckMode.CHECK_GRADUAL)
 
     assert lox.reporter.had_error is False, [
         item.message for item in lox.reporter.batch().diagnostics
@@ -78,6 +79,6 @@ def test_gradual_binds_unbound_generic_arguments_to_any() -> None:
 
 
 def test_strict_check_still_rejects_unbound_generic_arguments() -> None:
-    lox = check(UNBOUND_GENERIC, gradual=False)
+    lox = check(UNBOUND_GENERIC, mode=CheckMode.STRICT)
 
     assert lox.reporter.had_error is True

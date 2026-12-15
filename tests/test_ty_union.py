@@ -84,7 +84,7 @@ PERMUTATION_FIXTURE: tuple[Ty, ...] = (
 def _type_ops() -> TypeOps:
     return TypeOps(
         DeclTable(),
-        gradual=False,
+        any_consistent=False,
         error=lambda *args, **kwargs: None,
         native_signature=lambda name: None,
     )
