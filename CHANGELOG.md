@@ -12,6 +12,23 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 > ([ADR-0167](docs/adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)). As quebras da
 > 1.3.0 continuam documentadas na seção dela.
 
+### Adicionado
+
+- **Instrumentação transiente de tipos atrás de `LOX_TYPE_INSTRUMENT=1`**
+  ([#518](https://github.com/loxia-lang/loxia/issues/518), CHK-HRD.3): o checker registra o
+  tipo esperado em binding, argumento de chamada, retorno, escrita de campo e escrita de
+  índice; o tree-walk compara o valor dinâmico via `matches_type` e acumula um relatório
+  determinístico (`file:line:column: site: expected X, found Y`) sem diagnóstico público, sem
+  mudar stdout/stderr/exit code nem o veredito; só o `run` gradual do tree-walk (`--engine=tree`)
+  observa (strict `--check` não executa e o REPL não anexa/observa a instrumentação). Com a env
+  var desligada (default) nada muda.
+  A varredura in-process cobre 274 golden aceitos, 30 módulos `std/` e 10 exemplos,
+  e é policiada pelo ratchet monotônico
+  [`tests/checker_type_instrumentation_allow.toml`](tests/checker_type_instrumentation_allow.toml);
+  o achado real de alias/cast `Any -> List[T]` está registrado com a issue
+  [#579](https://github.com/loxia-lang/loxia/issues/579) (o ratchet de soundness antigo
+  continua com cinco entradas). Sem flag nova na CLI, sem código `E4xxx` e sem ADR.
+
 ### Corrigido
 
 - **Default de interface que lê um global declarado depois é recusado de forma fatal**

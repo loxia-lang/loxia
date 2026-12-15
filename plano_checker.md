@@ -94,11 +94,11 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); restam as ondas 3–6.
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3 entregue em 2026-12-14; restam HRD.7 e as ondas 4–6.
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
-| **3** | Instrumentar | HRD.3 → HRD.7 |
+| **3** | Instrumentar | HRD.7 (HRD.3 entregue) |
 | **4** | Arquitetura | ARQ.1, ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 |
 | **5** | Precisão (P1) | P1.1, P1.2, P1.4, P1.5 → P1.3 |
 | **6** | Longo prazo | ARQ.6, P1.3, CHK-P2 |
@@ -129,7 +129,7 @@ recusadas com justificativa).
 **Entregue em 2026-12-13 (subonda A).** P1.5 (#524, ADR-0176 + #567) e P1.2 (#520,
 ADR-0177) fechadas; P1.3 (#521) fechou no desenho com o ADR-0178 (proposto) e a
 implementação pós-freeze na #572. Restam P1.1 (#519) e P1.4 (#523), dependentes de
-HRD.3/HRD.8.
+ARQ.1/HRD.8 (HRD.3 entregue).
 
 ### CHK-P1.1 — Resumos de efeito de escrita
 
@@ -297,22 +297,13 @@ tornam as regras **observáveis e policiadas**.
 **Fecha quando:** todas as subs fechadas e o CI tem os novos jobs (snapshot, ratchet, fuzz,
 bench de check).
 
-**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546). As subs abaixo são as que restam.
+**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3 (#518).
 
-### CHK-HRD.3 — Instrumentação de tipos (transiente)
-
-- **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1, CHK-HRD.2 · **Bloqueia:** CHK-P1.1, CHK-P1.4, CHK-HRD.7
-- **Contexto de decisão.** A soundness do checker é argumento, não medida. `matches_type` já é a
-  ponte estática→dinâmica; um passe que envolve os pontos onde o checker aplica `assignable`
-  (binding, argumento, retorno, escrita de campo) com uma checagem transiente e roda o corpus
-  transforma "Aceito ⊋ Roda" em **lista de casos**. É a coisa mais "Loxia" que existe: o
-  oráculo como juiz, sem dependência nova.
-- **Escopo (alto nível).** Passe de instrumentação atrás de env var de debug (não flag
-  pública), checagem transiente, execução no corpus (golden + std + examples), relatório de
-  falhas.
-- **Aceite.** Toda falha vira entrada do ratchet (ou bug corrigido); custo de teste aceitável;
-  nenhuma flag nova na CLI pública.
+**Entregue em 2026-12-14:** [CHK-HRD.3 (#518)](https://github.com/loxia-lang/loxia/issues/518)
+— instrumentação transiente atrás de `LOX_TYPE_INSTRUMENT=1` (probes de
+binding/argumento/retorno/campo/índice), varredura golden+std+examples e ratchet
+`tests/checker_type_instrumentation_allow.toml`; achado real de alias/cast em
+[#579](https://github.com/loxia-lang/loxia/issues/579).
 
 ### CHK-HRD.4 — Verificador THIR
 
@@ -508,11 +499,10 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0 e HRD.1/2/6 entregues; as arestas que os citavam estão satisfeitas.
+P0 e HRD.1/2/3/6 entregues; as arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
-| HRD.3 | HRD.1, HRD.2 | P1.1, P1.4, HRD.7 |
 | HRD.4 | ARQ.1, HRD.6 | — |
 | HRD.5 | — | — |
 | HRD.7 | HRD.3 | — |
@@ -562,7 +552,7 @@ issue ou como critério:
 ## 13. Definition of done do plano
 
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
-- [x] CHK-HRD.1/2 no CI (snapshot, ratchet); [ ] CHK-HRD.3 (instrumentação).
+- [x] CHK-HRD.1/2/3 no CI (snapshot, ratchet, instrumentação).
 - [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
@@ -573,6 +563,7 @@ issue ou como critério:
 ## 14. Issues abertas
 
 Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
+Entregue em 2026-12-14 (removida da tabela): CHK-HRD.3 (#518).
 
 Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
@@ -591,7 +582,6 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) · CHK-P1 [
 | CHK-ARQ.5 | [#528](https://github.com/loxia-lang/loxia/issues/528) |
 | CHK-ARQ.6 | [#529](https://github.com/loxia-lang/loxia/issues/529) |
 | CHK-ARQ.7 | [#530](https://github.com/loxia-lang/loxia/issues/530) |
-| CHK-HRD.3 | [#518](https://github.com/loxia-lang/loxia/issues/518) |
 | CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
 | CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
 | CHK-HRD.7 | [#533](https://github.com/loxia-lang/loxia/issues/533) |

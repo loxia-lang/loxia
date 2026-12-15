@@ -148,6 +148,14 @@ from loxia_core.semantics.flow import (
     write_affects,
 )
 from loxia_core.semantics.invariants import assert_published, type_vars
+from loxia_core.semantics.type_instrumentation import (
+    SITE_ARGUMENT,
+    SITE_BINDING,
+    SITE_FIELD_WRITE,
+    SITE_INDEX_WRITE,
+    SITE_RETURN,
+    TypeInstrumentation,
+)
 from loxia_core.semantics.type_ops import TypeOps
 
 RESERVED_TYPE_PARAM_NAMES = frozenset(
@@ -233,8 +241,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         alias_targets: dict[str, Ty] | None = None,
         alias_resolved: dict[str, Ty] | None = None,
         entry_file: str | None = None,
+        instrumentation: TypeInstrumentation | None = None,
     ) -> None:
         self._reporter = reporter
+        # CHK-HRD.3 (#518): instrumentação de debug, independente do veredito.
+        self._instrumentation = instrumentation
         # Arquivo de entrada do `run`/`build`: só o `main` de topo dele é o entry
         # point (ADR-0148). `None` no REPL e em quem checa uma árvore solta.
         self._entry_file = entry_file
@@ -1339,6 +1350,33 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ClassTy(self._current_class.name, self._current_class.type_params)
         return None
 
+    def _record_probe(
+        self,
+        expr: Expr,
+        expected: Ty,
+        site: str,
+        token: Token | None = None,
+    ) -> None:
+        """Registra o tipo esperado no ponto de checagem (só com a env var ligada)."""
+        instrumentation = self._instrumentation
+        if instrumentation is None:
+            return
+        anchor = token if token is not None else self._expr_token(expr)
+        instrumentation.record(expr, expected, site, anchor, self._reporter.file)
+
+    def _record_argument_probe(
+        self,
+        expr: Call | None,
+        index: int,
+        expected: Ty,
+        token: Token,
+    ) -> None:
+        if expr is None or self._instrumentation is None or index - 1 >= len(expr.arguments):
+            return
+        argument = expr.arguments[index - 1]
+        anchor = self._expr_token(argument) or token
+        self._record_probe(argument, expected, SITE_ARGUMENT, anchor)
+
     def _check(
         self,
         expr: Expr,
@@ -1346,7 +1384,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         token: Token,
         *,
         notes: tuple[str, ...] = (),
+        probe_site: str | None = None,
     ) -> Ty:
+        if probe_site is not None:
+            self._record_probe(expr, expected, probe_site, token)
         if isinstance(expr, Call):
             actual = self._infer_call(expr, expected, token)
             # A mesma regra de `visit_call_expr`: nativa pura não derruba refino de campo
@@ -2105,7 +2146,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     field_ty = ANY
 
                 if field_decl.initializer is not None:
-                    self._check(field_decl.initializer, field_ty, field_decl.name)
+                    self._check(
+                        field_decl.initializer,
+                        field_ty,
+                        field_decl.name,
+                        probe_site=SITE_BINDING,
+                    )
 
                 info.fields[field_decl.name.lexeme] = FieldBinding(
                     field_ty, field_decl.mutable, field_decl.name
@@ -4131,7 +4177,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         if self._current_return is not None:
-            actual = self._check(stmt.value, self._current_return, stmt.keyword)
+            actual = self._check(
+                stmt.value,
+                self._current_return,
+                stmt.keyword,
+                probe_site=SITE_RETURN,
+            )
         else:
             actual = self._infer(stmt.value)
 
@@ -4166,7 +4217,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._resolve_type(stmt.type_annotation, stmt.name), stmt.name, "Variables"
             )
             if stmt.initializer is not None:
-                self._check(stmt.initializer, annotated, stmt.name)
+                self._check(stmt.initializer, annotated, stmt.name, probe_site=SITE_BINDING)
             self._define(stmt.name, annotated)
             if not stmt.mutable and stmt.initializer is not None:
                 self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
@@ -4260,7 +4311,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def visit_assign_expr(self, expr: Assign) -> Ty:
         expected = self._lookup_declared(expr.name)
-        assigned = self._check(expr.value, expected, expr.name)
+        assigned = self._check(expr.value, expected, expr.name, probe_site=SITE_BINDING)
         found = self._find_decl(expr.name.lexeme)
         if found is not None:
             index = found[0]
@@ -4447,6 +4498,16 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             expected_param = (
                 self._expected_element(expected_ty) if expected_ty is not None else None
             )
+            if expected_ty is not None and not (expr.spread and index == len(expr.arguments) - 1):
+                # Instrumentação (#518): o argumento normal é checado contra o
+                # parâmetro em `_check_call`/`_call_native`, mas o valor só existe
+                # no runtime. Registra aqui para cobrir também nativas e literais.
+                self._record_probe(
+                    argument,
+                    expected_ty,
+                    SITE_ARGUMENT,
+                    self._expr_token(argument) or expr.paren,
+                )
 
             if isinstance(argument, (Lambda, Match)) and expected_ty is not None:
                 arguments.append(self._check(argument, expected_ty, expr.paren))
@@ -4718,6 +4779,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         expressions: list[Expr],
     ) -> Ty:
         for index, argument in enumerate(arguments):
+            if index < len(expressions):
+                self._record_probe(
+                    expressions[index],
+                    union(INT, FLOAT),
+                    SITE_ARGUMENT,
+                    self._expr_token(expressions[index]) or token,
+                )
             if argument is ANY:
                 continue
             if argument is INT or argument is FLOAT:
@@ -4785,11 +4853,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 if isinstance(argument, GenericFnTy):
                     self._generic_value_error(token, argument.name)
                     continue
+                self._record_argument_probe(expr, index, signature.params[index - 1], token)
                 if not self._assignable(signature.params[index - 1], argument):
                     self._argument_error(
                         token, index, signature.params[index - 1], argument, call=expr
                     )
             expected_list = ListTy(signature.params[-1])
+            self._record_argument_probe(expr, count, expected_list, token)
             if not self._assignable(expected_list, arguments[-1]):
                 self._argument_error(token, count, expected_list, arguments[-1], call=expr)
             return
@@ -4810,6 +4880,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 expected = (
                     signature.params[index - 1] if index - 1 < fixed else signature.params[-1]
                 )
+                self._record_argument_probe(expr, index, expected, token)
                 if not self._assignable(expected, argument):
                     self._argument_error(token, index, expected, argument, call=expr)
             return
@@ -4866,6 +4937,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if isinstance(argument, GenericFnTy):
                 self._generic_value_error(token, argument.name)
                 continue
+            self._record_argument_probe(expr, index, param, token)
             if not self._assignable(param, argument):
                 self._argument_error(token, index, param, argument, call=expr)
 
@@ -4942,7 +5014,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 template = signature.params[index]
                 parameter_type = self._substitute(template, bindings)
                 actual = self._check_generic_argument(
-                    argument, parameter_type, bindings, token, index + 1, template
+                    argument,
+                    parameter_type,
+                    bindings,
+                    token,
+                    index + 1,
+                    template,
+                    probe_site=SITE_ARGUMENT,
                 )
                 if actual is ERROR:
                     return ERROR
@@ -5047,7 +5125,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     template = signature.params[index]
                 parameter_type = self._substitute(template, bindings)
                 actual = self._check_generic_argument(
-                    argument, parameter_type, bindings, token, index + 1, template
+                    argument,
+                    parameter_type,
+                    bindings,
+                    token,
+                    index + 1,
+                    template,
+                    probe_site=SITE_ARGUMENT,
                 )
                 if actual is ERROR:
                     return ERROR
@@ -5110,6 +5194,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         token: Token,
         index: int,
         template: Ty | None = None,
+        *,
+        probe_site: str | None = None,
     ) -> Ty:
         """Checa um argumento contra `expected` (já substituído).
 
@@ -5132,10 +5218,23 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 )
                 return ERROR
             self._record_origins(bindings, before, index)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return actual
 
         if not self._has_any_type_var(resolved):
-            return self._check(expr, resolved, token, notes=self._origin_notes(template))
+            return self._check(
+                expr,
+                resolved,
+                token,
+                notes=self._origin_notes(template),
+                probe_site=probe_site,
+            )
 
         if isinstance(expr, ListLiteral) and isinstance(resolved, ListTy):
             element = resolved.element
@@ -5152,6 +5251,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # O argumento contextual também não passa por `_infer`: publica aqui para
             # o THIR não receber o literal sem tipo (issue #516).
             self._publish(expr, result)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return result
 
         if isinstance(expr, MapLiteral) and isinstance(resolved, MapTy):
@@ -5174,6 +5280,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._substitute(resolved.value, bindings),
             )
             self._publish(expr, result)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return result
 
         if isinstance(expr, Lambda) and isinstance(resolved, FnTy):
@@ -5186,6 +5299,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._record_origins(bindings, before, index)
             concrete = self._substitute(actual, bindings)
             self._publish(expr, concrete)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return actual
 
         if isinstance(expr, Call):
@@ -5201,6 +5321,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # `_infer_call` não publica; sem isso a chamada aninhada em argumento
             # genérico (`sort(slice(...), cmp)`) fica ausente do mapa (issue #516).
             self._publish(expr, actual)
+            if probe_site is not None:
+                self._record_probe(
+                    expr,
+                    self._substitute(resolved, bindings),
+                    probe_site,
+                    self._expr_token(expr) or token,
+                )
             return actual
 
         actual = self._infer(expr)
@@ -5212,6 +5339,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._argument_error(token, index, resolved, actual, notes=self._origin_notes(template))
             return ERROR
         self._record_origins(bindings, before, index)
+        if probe_site is not None:
+            self._record_probe(
+                expr,
+                self._substitute(resolved, bindings),
+                probe_site,
+                self._expr_token(expr) or token,
+            )
 
         return actual
 
@@ -6048,10 +6182,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         token = first_token(stmt.pattern)
         if stmt.type_annotation is not None:
             declared = self._resolve_type(stmt.type_annotation, token)
-            self._check(stmt.initializer, declared, token)
+            self._check(stmt.initializer, declared, token, probe_site=SITE_BINDING)
             ty = declared
         else:
             ty = self._infer(stmt.initializer)
+            self._record_probe(stmt.initializer, ty, SITE_BINDING, token)
 
         self._bind_pattern(stmt.pattern, ty)
 
@@ -6189,6 +6324,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if obj is ERROR:
             return ERROR
         if isinstance(obj, MapTy):
+            self._record_probe(
+                expr.index,
+                obj.key,
+                SITE_INDEX_WRITE,
+                self._expr_token(expr.index) or expr.bracket,
+            )
+            self._record_probe(
+                expr.value,
+                obj.value,
+                SITE_INDEX_WRITE,
+                self._expr_token(expr.value) or expr.bracket,
+            )
             if not self._assignable(obj.key, index):
                 self._error(
                     expr.bracket,
@@ -6210,6 +6357,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._error(expr.bracket, "Only lists and maps can be indexed.", code=Code.INVALID_LIST)
             return value
 
+        self._record_probe(
+            expr.index,
+            INT,
+            SITE_INDEX_WRITE,
+            self._expr_token(expr.index) or expr.bracket,
+        )
+        self._record_probe(
+            expr.value,
+            obj.element,
+            SITE_INDEX_WRITE,
+            self._expr_token(expr.value) or expr.bracket,
+        )
         self._check_index_type(index, expr, expr.index)
         if not self._assignable(obj.element, value):
             self._error(
@@ -6367,6 +6526,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             expr.value,
             self._substitute(field_info.ty, self._class_bindings(obj)),
             expr.name,
+            probe_site=SITE_FIELD_WRITE,
         )
 
         path = self._refinement_path(expr.object)

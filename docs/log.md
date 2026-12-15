@@ -3389,3 +3389,20 @@ Intervalo: `eccfe1c7..HEAD` + este PR.
   digest do manifesto é a prova do corpus no HEAD final.
 
 <!-- triaged: eccfe1c7 -->
+
+## 2026-12-14 — CHK-HRD.3 (#518, instrumentação de tipos)
+
+Intervalo: `3854402c..HEAD` + este PR.
+
+- `docs/tech/arquitetura.md` — **updated**: novo módulo
+  `loxia_core/semantics/type_instrumentation.py`, observador do tree-walk e nota sobre a
+  instrumentação transiente de debug.
+- `tests/AGENTS.md` — **updated**: ratchet da instrumentação (schema, filtro da varredura,
+  env var `LOX_TYPE_INSTRUMENT` e como rodar).
+- `docs/spec/semantica.md` — **no-change**: a instrumentação é debug e só observa; nenhum
+  veredito, diagnóstico, saída ou tipo de superfície mudou.
+- `docs/spec/erros.md` — **no-change**: nenhum código de diagnóstico novo (`E4xxx`/catálogo
+  intactos).
+- `docs/spec/garantias.md` — **no-change**: gerado do manifesto; o corpus não mudou.
+
+<!-- triaged: 3854402c -->
