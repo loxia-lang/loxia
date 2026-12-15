@@ -2079,10 +2079,10 @@ def test_storage_type_ignores_narrowing() -> None:
     assert statements is not None
 
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter)
-    checker.check(statements)
+    checker = Checker()
+    result = checker.check(statements)
 
-    assert reporter.had_error is False
+    assert not result.diagnostics
     variables = [
         node for node in checker.types if isinstance(node, Variable) and node.name.lexeme == "x"
     ]
@@ -2108,10 +2108,10 @@ def test_storage_type_of_narrowed_field_is_declared() -> None:
     assert statements is not None
 
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter)
-    checker.check(statements)
+    checker = Checker()
+    result = checker.check(statements)
 
-    assert reporter.had_error is False
+    assert not result.diagnostics
     fields = [
         node for node in checker.types if isinstance(node, Get) and node.name.lexeme == "nome"
     ]

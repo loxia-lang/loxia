@@ -11,7 +11,7 @@ no resolver, no checker e no interpretador.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from loxia_core.diagnostics.codes import CODE_PHASE, Code
 from loxia_core.diagnostics.diagnostic import (
@@ -145,15 +145,11 @@ class ErrorReporter:
             self._span_of_token(target) if isinstance(target, Token) else self._span_of_line(target)
         )
         labels = tuple(Label(self._span_of_token(token), text) for token, text in label_tokens)
-        severity = Severity.ERROR if self.werror else Severity.WARNING
-        if self.werror:
-            self.had_error = True
-            self.had_fatal_error = True
-        self._diagnostics.append(
+        self.warning_diagnostic(
             Diagnostic(
                 code=code,
                 phase=CODE_PHASE[code],
-                severity=severity,
+                severity=Severity.WARNING,
                 message=message,
                 span=span,
                 labels=labels,
@@ -162,6 +158,18 @@ class ErrorReporter:
                 fixes=fixes,
             )
         )
+
+    def warning_diagnostic(self, diagnostic: Diagnostic) -> None:
+        """Registra um `Diagnostic` pronto como warning (ou erro com `-Werror`)."""
+        severity = Severity.ERROR if self.werror else Severity.WARNING
+        if self.werror:
+            self.had_error = True
+            self.had_fatal_error = True
+        self._diagnostics.append(replace(diagnostic, severity=severity))
+
+    def error_diagnostic(self, diagnostic: Diagnostic, *, lowerable: bool = False) -> None:
+        """Registra um `Diagnostic` pronto (fase/severidade já decididas pela borda)."""
+        self._record_ready(diagnostic, lowerable=lowerable)
 
     def runtime_error(self, error: LoxRuntimeError) -> None:
         """Erro de runtime; o trace é capturado pelo interpretador no ponto mais interno."""
@@ -325,7 +333,9 @@ class ErrorReporter:
             help=help,
             fixes=fixes,
         )
+        self._record_ready(diagnostic, lowerable=lowerable)
 
+    def _record_ready(self, diagnostic: Diagnostic, *, lowerable: bool) -> None:
         if not lowerable:
             self.had_fatal_error = True
         elif self.defer_lowerable:

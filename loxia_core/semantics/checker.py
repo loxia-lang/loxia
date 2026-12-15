@@ -15,10 +15,10 @@ from loxia_core.diagnostics.diagnostic import (
     Applicability,
     Edit,
     Fix,
+    Label,
     Position,
     Span,
 )
-from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.execution.bytes_api import BYTES_METHODS, BYTES_STATICS
 from loxia_core.execution.prelude import BUILTIN_NAMES
 from loxia_core.execution.primitives import PRIMITIVES
@@ -130,7 +130,13 @@ from loxia_core.frontend.ty import (
     union,
 )
 from loxia_core.semantics.check_artifacts import CheckArtifacts
-from loxia_core.semantics.check_mode import CheckMode, MissingAnnotationPolicy
+from loxia_core.semantics.check_mode import CheckMode
+from loxia_core.semantics.check_result import (
+    CheckDiagnostic,
+    CheckDiagnosticPolicy,
+    CheckResult,
+    token_span,
+)
 from loxia_core.semantics.decl_table import (
     ClassInfo,
     DeclTable,
@@ -307,12 +313,13 @@ class _HeapEffectFrame:
 class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def __init__(
         self,
-        reporter: ErrorReporter,
         *,
         captured_mutables: set[Token] | None = None,
         captured_globals: set[str] | None = None,
         source_index: SourceIndex | None = None,
         mode: CheckMode = CheckMode.STRICT,
+        diagnostic_policy: CheckDiagnosticPolicy | None = None,
+        source_file: str = "<stdin>",
         decls: DeclTable | None = None,
         seed_globals: dict[str, Ty] | None = None,
         alias_targets: dict[str, Ty] | None = None,
@@ -320,7 +327,6 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         entry_file: str | None = None,
         instrumentation: TypeInstrumentation | None = None,
     ) -> None:
-        self._reporter = reporter
         # CHK-HRD.3 (#518): instrumentação de debug, independente do veredito.
         self._instrumentation = instrumentation
         # Arquivo de entrada do `run`/`build`: só o `main` de topo dele é o entry
@@ -331,6 +337,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._predeclaring = False
         # Modo de checagem (ADR-0142, emenda #525): as políticas vivem no enum.
         self._mode = mode
+        # Os guardas internos consultam esta política pura; a emissão/severidade
+        # fica na borda (`loxia/check_report.py`).
+        self._policy = diagnostic_policy or CheckDiagnosticPolicy(mode=mode)
+        self._source_file = source_file
+        self._diagnostics: list[CheckDiagnostic] = []
+        self._had_error = False
+        self._error_count = 0
         self._scopes: list[dict[str, Ty]] = [{}]
         self._decl_tokens: list[dict[str, Token]] = [{}]
         self._captured_mutables: set[Token] = set(captured_mutables or ())
@@ -469,7 +482,10 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def _interfaces(self) -> dict[str, InterfaceInfo]:
         return self._decls.interfaces
 
-    def check(self, statements: list[Stmt]) -> None:
+    def check(self, statements: list[Stmt]) -> CheckResult:
+        self._diagnostics = []
+        self._had_error = False
+        self._error_count = 0
         self._module_globals = {}
         for statement in statements:
             if isinstance(statement, Var):
@@ -495,7 +511,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         # type check e só com a árvore limpa — um programa que já tem erro de
         # tipo não precisa de um segundo diagnóstico em cascata. Em modo
         # advisory (REPL) `_error` já rebaixa para warning; nos demais é erro.
-        if not self._reporter.had_error:
+        if not self._had_error:
             check_definite_assignment(
                 statements,
                 lambda token, message: self._error(
@@ -505,6 +521,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 ),
                 self.type_aliases(),
             )
+        return CheckResult(artifacts=self.artifacts(), diagnostics=tuple(self._diagnostics))
 
     # --- infraestrutura ---
 
@@ -1673,7 +1690,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 f"Replace with '{suggestion}'.",
                 (
                     Edit(
-                        span_of_token(token, self._reporter.file),
+                        span_of_token(token, self._source_file),
                         suggestion,
                     ),
                 ),
@@ -2410,51 +2427,28 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         label_tokens: tuple[tuple[Token, str], ...] = (),
         fixes: tuple[Fix, ...] = (),
     ) -> None:
-        """Reporta erro de tipo.
-
-        `lowerable=True` para os erros que o interpretador também levantaria em runtime
-        (operandos de tipo errado): o backend os rebaixa a panic site (ADR-0031). No modo
-        gradual, a política de anotação ausente do `CheckMode` decide aviso/silêncio.
-        """
+        """Acumula um diagnóstico cru; a política fica na borda (CHK-ARQ.3, #526)."""
         if self._predeclaring:
             # Assinaturas são pré-declaradas sem diagnóstico: a passagem real reporta.
             return
-        mode = self._mode
-        if not mode.blocking:
-            self._reporter.warning(
-                token,
-                message,
-                code=code,
-                notes=notes,
-                help=help,
-                label_tokens=label_tokens,
-                fixes=fixes,
-            )
-            return
-        if code is Code.MISSING_ANNOTATION:
-            if mode.missing_annotation is MissingAnnotationPolicy.WARNING:
-                self._reporter.warning(
-                    token,
-                    message,
-                    code=code,
-                    notes=notes,
-                    help=help,
-                    label_tokens=label_tokens,
-                    fixes=fixes,
-                )
-                return
-            if mode.missing_annotation is MissingAnnotationPolicy.SILENT:
-                return
-        self._reporter.error(
-            token,
-            message,
+        diagnostic = CheckDiagnostic(
             code=code,
-            lowerable=lowerable,
+            message=message,
+            span=token_span(token, self._source_file),
+            labels=tuple(
+                Label(token_span(label_token, self._source_file), text)
+                for label_token, text in label_tokens
+            ),
             notes=notes,
             help=help,
-            label_tokens=label_tokens,
             fixes=fixes,
+            lowerable=lowerable,
         )
+        self._diagnostics.append(diagnostic)
+        if self._policy.counts_as_error(diagnostic):
+            self._had_error = True
+        if self._policy.counts_for_error_count(diagnostic):
+            self._error_count += 1
 
     def _mismatch_message(self, expected: Ty, actual: Ty) -> str:
         if (
@@ -2721,7 +2715,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if instrumentation is None:
             return
         anchor = token if token is not None else self._expr_token(expr)
-        instrumentation.record(expr, expected, site, anchor, self._reporter.file)
+        instrumentation.record(expr, expected, site, anchor, self._source_file)
 
     def _record_argument_probe(
         self,
@@ -2769,14 +2763,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return actual
 
         if isinstance(expr, Match):
-            errors_before = self._reporter.error_count
+            errors_before = self._error_count
             actual = self._match(expr, expected)
             self._publish(expr, actual)
             if actual is ERROR:
                 return ERROR
             if (
                 not self._assignable_value(expected, actual, expr)
-                and self._reporter.error_count == errors_before
+                and self._error_count == errors_before
             ):
                 self._error(
                     token,
@@ -3627,7 +3621,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                         f"Rename the method to '{replacement}'.",
                         (
                             Edit(
-                                span_of_token(token, self._reporter.file),
+                                span_of_token(token, self._source_file),
                                 replacement,
                             ),
                         ),
@@ -3737,7 +3731,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ()
         if isinstance(ty, TyVar) or self._has_any_type_var(ty):
             return ()
-        span = span_of_token(token, self._reporter.file)
+        span = span_of_token(token, self._source_file)
         point = Span(span.file, span.end, span.end)
         rendered = display(ty)
         message = (
@@ -3808,13 +3802,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return max(0, (token.column or 1) - 1)
 
     def _insertion_span(self, token: Token) -> Span:
-        span = span_of_token(token, self._reporter.file)
+        span = span_of_token(token, self._source_file)
         return Span(span.file, span.start, span.start)
 
     def _param_end_span(self, param: Param) -> Span:
         # Called only for the last parameter of a signature without optional
         # parameters, so the default branch is unreachable here.
-        file = self._reporter.file
+        file = self._source_file
         name_span = span_of_token(param.name, file)
         end = Position(
             name_span.start.line,
@@ -3827,7 +3821,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def _default_initialization_fix(self, field: Field, default: str) -> Fix:
         assert field.end is not None
-        span = span_of_token(field.end, self._reporter.file)
+        span = span_of_token(field.end, self._source_file)
         point = span.start if field.end.lexeme == ";" else span.end
         at = Span(span.file, point, point)
         return Fix(
@@ -3866,7 +3860,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             + " " * base
         )
         if (stmt.end.column or 0) == base + 1:
-            span = span_of_token(stmt.end, self._reporter.file)
+            span = span_of_token(stmt.end, self._source_file)
             start = Position(span.start.line, 1, (span.start.offset or 0) - base)
             at = Span(span.file, start, span.start)
         else:
@@ -4511,7 +4505,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     default = self._default_value(signature.ret)
                     fixes: tuple[Fix, ...] = ()
                     if default is not None and stmt.end is not None:
-                        span = span_of_token(stmt.end, self._reporter.file)
+                        span = span_of_token(stmt.end, self._source_file)
                         at = Span(span.file, span.start, span.start)
                         fixes = (
                             Fix(
@@ -6351,8 +6345,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ):
                 start = expr.commas[maximum - 1]
                 end = expr.arg_ends[-1]
-                start_span = span_of_token(start, self._reporter.file)
-                end_span = span_of_token(end, self._reporter.file)
+                start_span = span_of_token(start, self._source_file)
+                end_span = span_of_token(end, self._source_file)
                 fixes = (
                     Fix(
                         Applicability.UNSAFE,

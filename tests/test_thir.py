@@ -78,9 +78,9 @@ def _analyze(source: str) -> tuple[list[Stmt], Checker]:
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter, entry_file="<stdin>")
-    checker.check(statements)
-    assert not reporter.had_fatal_error, "erro fatal no caso de teste"
+    checker = Checker(entry_file="<stdin>")
+    result = checker.check(statements)
+    assert not result.diagnostics, "erro no caso de teste"
     return statements, checker
 
 
@@ -257,9 +257,9 @@ def test_unresolved_name_stays_unresolved() -> None:
     statements = Parser(Scanner("print(nope)", reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter, entry_file="<stdin>")
-    checker.check(statements)
-    assert reporter.had_error, "o caso de teste precisa de um nome indefinido"
+    checker = Checker(entry_file="<stdin>")
+    result = checker.check(statements)
+    assert result.diagnostics, "o caso de teste precisa de um nome indefinido"
 
     module = build_thir(statements, checker.artifacts(), source_path="case.lx")
     refs = {ref.name: ref for ref in _refs(module)}
@@ -303,8 +303,9 @@ def test_global_declared_later_is_not_called_builtin() -> None:
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter, entry_file="<stdin>")
-    checker.check(statements)
+    checker = Checker(entry_file="<stdin>")
+    result = checker.check(statements)
+    assert result.diagnostics
 
     module = build_thir(statements, checker.artifacts(), source_path="case.lx")
     refs = {ref.name: ref for ref in _refs(module)}

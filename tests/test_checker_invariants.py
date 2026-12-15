@@ -68,14 +68,14 @@ def check(source: str) -> Checked:
     resolver.resolve(statements)
     assert not lox.reporter.had_error
     checker = Checker(
-        lox.reporter,
         captured_mutables=resolver.captured_mutables,
         captured_globals=resolver.captured_global_names,
         source_index=lox.last_source_index,
+        source_file="invariants.lx",
         entry_file="invariants.lx",
     )
-    checker.check(statements)
-    assert not lox.reporter.had_error
+    result = checker.check(statements)
+    assert not result.diagnostics
     return Checked(statements, checker)
 
 
