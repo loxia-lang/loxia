@@ -2,8 +2,9 @@
 """Harness pytest do compilador F4, S2-S6d (marcador `c_harness`).
 
 Fora de `make check`/`make test` (addopts exclui `c_harness`); roda em `make c-harness`
-e no job `c-surface` da matriz `cc`. Cada caso diferencial é um teste próprio para o
-xdist distribuir as compilações; a medição agregada é um teste separado.
+e no job `c-surface` da matriz `cc` (gcc 11/clang 14 no PR; latest em push dev/main).
+Cada caso diferencial é um teste próprio para o xdist distribuir as compilações; a medição
+agregada é um teste separado.
 """
 
 from __future__ import annotations
