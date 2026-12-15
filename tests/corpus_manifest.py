@@ -116,6 +116,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/enums.lx",
         "tests/cases/match_literals.lx",
         "tests/cases/match_literal_domains.lx",
+        "tests/cases/pure_method_field_refinement.lx",
         "tests/cases/match_statement_void.lx",
         "tests/cases/match_arm_flow.lx",
         "tests/cases/result_match_inference.lx",

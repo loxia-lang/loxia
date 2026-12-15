@@ -14,6 +14,23 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **Resumos conservadores de efeito de escrita** ([#519](https://github.com/loxia-lang/loxia/issues/519),
+  CHK-P1.1, [ADR-0180](docs/adr/0180-resumos-de-efeito-de-escrita.md)): o checker acumula
+  `escreve_heap` no passe do corpo de cada função/método/lambda e o publica em
+  `CheckArtifacts.write_effects` (`dict[Function | Lambda, bool]`, campo do objeto
+  `frozen`; o THIR não o consome). `_call_may_run_user_code` passa a consultar o resumo:
+  uma chamada de usuário provadamente pura (só lê/calcula e chama alvos diretos já
+  checados e puros ou nativas puras atuais) preserva refinos de campo/índice e de `var`
+  capturado/global — limpando o falso positivo do [ADR-0142](docs/adr/0142-check-por-fases.md)
+  (`if (p.nome != nil) { p.registrar(); print(len(p.nome)) }`). O resumo nunca é otimista:
+  escrita em campo/índice, `push`/`pop`/`remove`, escrita em capturada/global, iteração de
+  tipo de usuário, chamada a escritor/construtor/valor de função/lambda/callback/
+  desconhecido/override/`Any` e função declarada depois/ainda não checada continuam
+  invalidando. Nativas puras atuais e métodos de `List`/`Map` mantêm o comportamento; o
+  resumo sintático de containers do [#579](https://github.com/loxia-lang/loxia/issues/579)
+  continua sendo o das views de cast. Sem sintaxe, ABI, backend/runtime, THIR ou
+  diagnóstico novo; o corpus ganha o caso aceito `pure_method_field_refinement.lx` (`l6`)
+  e o `--check` segue dentro do ratchet de 1,35× (~1,25× do baseline).
 - **Benchmark local de `--check`** ([#522](https://github.com/loxia-lang/loxia/issues/522),
   CHK-HRD.8): `bench/check.py` (`make bench-check`) mede o `--check` real do CLI em um caso
   sintético determinístico de 1500 funções gerado em runtime (fluxo, `val`/`var`,

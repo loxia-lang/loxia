@@ -114,8 +114,8 @@ Packages by phase (dependency only downward):
 | [`loxia_core/loader/deps.py`](../../loxia_core/loader/deps.py) | dependency resolution: `.lx` tree hash, lock generation, `--frozen` verification, `fetch`, git mirror/checkout cache and `C0002` |
 | [`loxia_core/loader/gitenv.py`](../../loxia_core/loader/gitenv.py) | clean environment for the `git` calls Loxia spawns (product and tests) |
 | [`loxia_core/backend/control_ir/`](../../loxia_core/backend/control_ir) | backend-internal control IR (ADR-0153): blocks, phi, terminators, cleanup depth and the C1-C7 verifier |
-| [`loxia_core/semantics/check_artifacts.py`](../../loxia_core/semantics/check_artifacts.py) | `CheckArtifacts`: the frozen contract the checker publishes to the THIR producer (`types`, `flow_types`, instantiations, aliases, function types and entry) — CHK-ARQ.1; the boundary is the compilation route, while the editor/LSP still read `checker.types` for tooling |
-| [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of `CheckArtifacts`; assigns `DeclId`, resolves bindings/captures and preserves spans |
+| [`loxia_core/semantics/check_artifacts.py`](../../loxia_core/semantics/check_artifacts.py) | `CheckArtifacts`: the frozen contract the checker publishes to the THIR producer (`types`, `flow_types`, instantiations, aliases, function types, `write_effects` and entry) — CHK-ARQ.1/CHK-P1.1; `write_effects` is the conservative `escreve_heap` summary per function/method/lambda (ADR-0180) not consumed by the THIR; the boundary is the compilation route, while the editor/LSP still read `checker.types` for tooling |
+| [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of `CheckArtifacts`; assigns `DeclId`, resolves bindings/captures and preserves spans; does not consume `write_effects` |
 | [`loxia_core/thir/model.py`](../../loxia_core/thir/model.py) | THIR nodes, `Decl`/`Ref`/`Storage`, `TModule`; documented in [`thir.md`](thir.md) |
 | [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file); no language ABI |
 | [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py) | lowering coordination: program, statements, expressions, arithmetic and control flow |
@@ -161,7 +161,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
-| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumo de efeitos de escrita, ADR-0179) |
+| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumos de efeitos de escrita/containers, ADR-0179/ADR-0180) |
 | [`loxia_core/semantics/definite_assignment.py`](../../loxia_core/semantics/definite_assignment.py) | definite assignment for locals and globals (`E3029`; ADR-0174/0175) |
 | [`loxia_core/semantics/type_instrumentation.py`](../../loxia_core/semantics/type_instrumentation.py) | transient type probes and deterministic failure report for the corpus ratchet (`LOX_TYPE_INSTRUMENT=1`; CHK-HRD.3) |
 | [`loxia_core/semantics/invariants.py`](../../loxia_core/semantics/invariants.py) | debug invariants of the checker kernel (CHK-HRD.6) |
@@ -467,6 +467,19 @@ from the call site.
   system; `matches_type` exists only for `is`.
 - `_invalidate` removes the name from all active levels when there is an assignment. It is
   conservative: losing a refinement is safe; keeping an invalid refinement would not be.
+- Resumo de escrita de heap (#519, ADR-0180): no passe de cada corpo de função/método/
+  lambda o checker acumula `escreve_heap` num reticulado de dois pontos (`false < true`):
+  `Set`/`IndexSet`, `push`/`pop`/`remove`, atribuição a capturada/global, iteração de tipo
+  de usuário, chamada a escritor/construtor/valor de função/lambda/callback/desconhecido/
+  override/`Any` e função ainda não checada/tardia ⇒ `true`; só
+  leitura/cálculo e chamadas diretas de alvos já checados e `false` ⇒ `false`. O resumo é
+  publicado em `CheckArtifacts.write_effects` (`dict[Function | Lambda, bool]`); o THIR
+  não o consome, mantendo assinatura/schema. `_call_may_run_user_code` o consulta: chamada
+  de usuário provadamente pura não invalida refinos de campo/índice nem de `var`
+  capturado/global; escritor/desconhecido continua invalidando. Nativas puras atuais
+  (`NativeFnTy`) e métodos não mutadores de `List`/`Map` mantêm o comportamento anterior;
+  o resumo sintático de containers do ADR-0179 (`_compute_write_effects`/
+  `_call_writes_containers`) permanece para a invalidação das views de cast.
 - `CastViewTy(base, stale)` é um tipo interno (como `LiteralSetTy`) guardado só em
   `_narrowings` para a view de um `as` explícito de `Any` para `List`/`Map` (#579,
   ADR-0179): `erase_literals`/`_lookup`/`_publish` apagam a marca antes do THIR;

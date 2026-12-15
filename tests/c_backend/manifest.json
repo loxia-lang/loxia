@@ -217,6 +217,7 @@
     "tests/cases/print_bound_method.lx": "de58c5f4af6f85a83ee3044b50cc247c1228fd0021e2dd86a10f4982b7fca157",
     "tests/cases/print_function.lx": "1608328ab0374eff7cee9a2bfe5685431edc8c7909d624ed4e5242bda8503cbc",
     "tests/cases/property_failure_trace.lx": "b27d9d2a308b00bc702059d764b79626e4acfc787f04852505cc592f4341213c",
+    "tests/cases/pure_method_field_refinement.lx": "3f29d1c30cef86ecb9a0e3e0270b2fdd60c3aab53ef81b020cf333612ec142a7",
     "tests/cases/range_inclusive.lx": "f9b2da373928ea04b8e5b34f14a7bf19acdad60abecb9741e550ef41dd4e4a11",
     "tests/cases/range_value.lx": "1621682d08249aa75e33ae509caeb73e0b079e1197208309b384155ea2c5371e",
     "tests/cases/raw_strings.lx": "8cdf198e983bfca6c994253bc7d8d712266645830c85d57108fb02eb72e3cb01",

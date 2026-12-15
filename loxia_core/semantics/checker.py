@@ -252,6 +252,21 @@ class _PatternSource:
     children: tuple[_PatternSource, ...] | None = None
 
 
+@dataclass
+class _HeapEffectFrame:
+    """Acúmulo do resumo de escrita de heap enquanto o corpo é checado (#519).
+
+    O efeito é monotônico no reticulado de dois pontos: começa em `false` e vira
+    `true` no primeiro `Set`/`IndexSet`, escrita em capturada/global, método mutador,
+    iteração de tipo de usuário ou chamada não provadamente pura. Dependência para
+    frente (função ainda não checada) é tratada como escritora pelo chamador.
+    """
+
+    function: Function | Lambda
+    scope_floor: int
+    writes: bool = False
+
+
 class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def __init__(
         self,
@@ -295,6 +310,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         # Resumo sintático conservador de efeitos de escrita em container (para não
         # invalidar views de cast em chamadas sabidamente puras, como `len`/`field`).
         self._write_effects: dict[Function, bool] = {}
+        # Resumo de `escreve_heap` (#519) acumulado no passe do corpo e publicado em
+        # `CheckArtifacts.write_effects`. `_write_effects` acima continua sendo o
+        # resumo de containers que o #579 usa para views de cast.
+        self._heap_effects: dict[Function | Lambda, bool] = {}
+        self._heap_frames: list[_HeapEffectFrame] = []
         self._functions_by_name: dict[str, list[Function]] = {}
         self._class_inits: dict[str, Function] = {}
         self._methods_by_name: dict[str, list[Function]] = {}
@@ -388,6 +408,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             generic_class_sites=self.generic_class_sites,
             type_aliases=self.type_aliases(),
             function_types=self.function_types,
+            write_effects=self._heap_effects,
             entry=self.entry,
             globals_scope=self.global_scope,
         )
@@ -1620,11 +1641,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 self._drop(key, "assign", token)
 
     def _call_may_run_user_code(self, expr: Call) -> bool:
-        """Chamadas nativas puras não executam closures do usuário.
+        """A chamada pode escrever estado observável pelo chamador?
 
-        `print`, `len`, `str`, `repr`, `chars`, `range` e métodos de `List`/`Map` são
-        nativos; o resto (função, método de classe, construtor, valor de função) pode
-        executar código do usuário e invalidar `var` capturado.
+        Nativas puras atuais e métodos de `List`/`Map` mantêm o comportamento anterior;
+        para chamadas de usuário, consulta o resumo conservador `escreve_heap` (#519).
+        Só alvos diretos já checados e provadamente puros preservam refinos; escritor,
+        construtor, valor de função/lambda/callback/`Any`, dispatch com override ou
+        função desconhecida/ainda não checada ainda invalidam.
         """
         callee = self.types.get(expr.callee)
         if isinstance(callee, NativeFnTy):
@@ -1633,7 +1656,77 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             receiver = self.types.get(expr.callee.object)
             if isinstance(receiver, (ListTy, MapTy)):
                 return False
+        return self._call_writes_heap(expr, callee)
+
+    def _call_writes_heap(self, expr: Call, callee: Ty | None = None) -> bool:
+        """A chamada pode escrever estado observável (`escreve_heap`, #519)?
+
+        O resumo é consultado só para alvos diretos de usuário já checados; alvo
+        desconhecido, valor de função/lambda/callback, construtor, dispatch virtual
+        com implementação ausente/escritora e função ainda não checada contam como
+        escritores. Nativas puras atuais (`NativeFnTy`) e métodos não mutadores de
+        `List`/`Map` continuam sem efeito; `push`/`pop`/`remove` são escritores.
+        """
+        if callee is None:
+            callee = self.types.get(expr.callee)
+        if isinstance(callee, NativeFnTy):
+            return False
+        node = expr.callee
+        if isinstance(node, Variable):
+            if self._direct_class_init(node) is not None:
+                return True
+            direct = self._direct_function_callees(node)
+            if direct is None:
+                return True
+            return any(self._heap_effects.get(fn, True) for fn in direct)
+        if isinstance(node, Get):
+            receiver = self.types.get(node.object)
+            method = node.name.lexeme
+            if isinstance(receiver, (ListTy, MapTy)):
+                return method in ("push", "pop", "remove")
+            if isinstance(receiver, (ClassTy, InterfaceTy)):
+                dispatched = self._dispatch_methods(receiver, method)
+                concrete = [fn for fn in dispatched if not getattr(fn, "abstract", False)]
+                if not concrete:
+                    return True
+                return any(self._heap_effects.get(fn, True) for fn in concrete)
+            return True
         return True
+
+    def _record_call_heap_effect(self, expr: Call, callee: Ty) -> None:
+        """Acumula o efeito da chamada no corpo corrente, sem trabalho se já escreve."""
+        if not self._heap_frames:
+            return
+        frame = self._heap_frames[-1]
+        if frame.writes:
+            return
+        if self._call_writes_heap(expr, callee):
+            frame.writes = True
+
+    def _mark_heap_effect(self) -> None:
+        if self._heap_frames:
+            self._heap_frames[-1].writes = True
+
+    def _push_heap_frame(
+        self,
+        function: Function | Lambda,
+        *,
+        scope_floor: int,
+    ) -> _HeapEffectFrame:
+        frame = _HeapEffectFrame(function, scope_floor)
+        self._heap_frames.append(frame)
+        return frame
+
+    def _pop_heap_frame(self, frame: _HeapEffectFrame) -> None:
+        if self._heap_frames and self._heap_frames[-1] is frame:
+            self._heap_frames.pop()
+        else:
+            self._heap_frames.remove(frame)
+        # O resumo só é publicado quando o corpo termina: durante a checagem o alvo
+        # ainda é desconhecido (dependência para frente/recursiva ⇒ `true`).
+        self._heap_effects[frame.function] = (
+            self._heap_effects.get(frame.function, False) or frame.writes
+        )
 
     def _invalidate_captured(self, *, token: Token | None = None) -> None:
         """Chamadas podem executar closures que mutam `var` capturado (P2).
@@ -3773,6 +3866,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def visit_for_in_stmt(self, stmt: ForIn) -> None:
         iterable = self._infer(stmt.iterable)
+        if not (
+            iterable is RANGE
+            or iterable is STRING
+            or iterable is BYTES
+            or isinstance(iterable, (ListTy, MapTy, TupleTy))
+        ):
+            # `iter`/`next` de tipo de usuário (ou `Any`/desconhecido) podem escrever.
+            self._mark_heap_effect()
         element = self.element_type(iterable, stmt.name)
 
         if isinstance(iterable, (ClassTy, InterfaceTy)) or iterable is ANY:
@@ -4117,7 +4218,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     ListTy(param_ty) if param.variadic else param_ty,
                 )
 
-            self._check_sequence(stmt.body)
+            frame = self._push_heap_frame(stmt, scope_floor=len(self._scopes) - 1)
+            try:
+                self._check_sequence(stmt.body)
+            finally:
+                self._pop_heap_frame(frame)
 
             if check_return_paths and isinstance(stmt, Function) and not is_init:
                 kind = (
@@ -5368,6 +5473,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         expected = self._lookup_declared(expr.name)
         assigned = self._check(expr.value, expected, expr.name, probe_site=SITE_BINDING)
         found = self._find_decl(expr.name.lexeme)
+        if self._heap_frames and not self._heap_frames[-1].writes:
+            frame = self._heap_frames[-1]
+            if found is None or found[0] < frame.scope_floor:
+                # Escrita em capturada/global é observável pelo chamador.
+                frame.writes = True
         if found is not None:
             index = found[0]
             self._invalidate(expr.name.lexeme, index, token=expr.name)
@@ -5547,6 +5657,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def _infer_call(self, expr: Call, expected: Ty | None, token: Token) -> Ty:
         callee = self._infer(expr.callee)
+        self._record_call_heap_effect(expr, callee)
         if isinstance(callee, GenericFnTy):
             return self._infer_generic_call(expr, callee, expected, token)
         if isinstance(callee, ClassObjectTy):
@@ -7392,6 +7503,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return obj.element
 
     def visit_index_set_expr(self, expr: IndexSet) -> Ty:
+        self._mark_heap_effect()
         result = self._index_set(expr)
         receiver_ty = self.types.get(expr.object)
         if self._is_view_expr(expr.object):
@@ -7582,6 +7694,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return RANGE
 
     def visit_set_expr(self, expr: Set) -> Ty:
+        self._mark_heap_effect()
         obj = self._infer(expr.object)
 
         if obj is ANY:
