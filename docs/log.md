@@ -3661,6 +3661,6 @@ Intervalo: `7cecce15..be4df8b7` + este PR.
   garantias inalterados), sem código/mensagem de diagnóstico novo, sem mudança no
   emissor/ABI, MCP ou relatório de testes.
 - Sem ADR novo: refactor interno sem consequência externa, conforme o critério do
-  [`docs/adr/README.md`](../adr/README.md).
+  [`docs/adr/README.md`](adr/README.md).
 
 <!-- triaged: be4df8b7 -->
