@@ -1949,7 +1949,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     @classmethod
     def _is_view_storage(cls, ty: Ty) -> bool:
         """O slot promete um container concreto, inclusive wrapper opcional/união?"""
-        if cls._is_tracked_container(ty):
+        if cls._is_mutable_container(ty):
             return True
         if isinstance(ty, UnionTy):
             return any(cls._is_view_storage(member) for member in ty.members)
@@ -2070,6 +2070,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return self._tuple_provenance.get((found[0], expr.name.lexeme, ()))
         if isinstance(expr, Call) and isinstance(ty, TupleTy):
             return self._expr_provenance(expr, ty)
+        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+            return self._expr_provenance(expr, ty)
         if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
             return self._expr_provenance(expr, ty)
         return None
@@ -2091,8 +2093,6 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         aliases: set[RefinementKey] = set()
         for child in selected:
             aliases.update(child.aliases)
-        if aliases & self._view_aliases:
-            view = True
         if view:
             self._cast_view_nodes.add(expr)
             self._cast_view_aliases[expr] = aliases
@@ -2122,6 +2122,27 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if prov.children is not None:
                 children = tuple(self._return_child_source(expr, child) for child in prov.children)
                 return _PatternSource(view=False, aliases=aliases, children=children)
+        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+            obj_ty = self.types.get(expr.object)
+            source = (
+                self._tuple_source_for_expr(expr.object, obj_ty)
+                if isinstance(obj_ty, TupleTy)
+                else None
+            )
+            literal = self._literal_int(expr.index)
+            if (
+                source is not None
+                and source.children is not None
+                and literal is not None
+                and 0 <= literal < len(source.children)
+            ):
+                child = source.children[literal]
+                return _PatternSource(
+                    view=False,
+                    aliases=child.aliases,
+                    children=child.children,
+                )
+            return _PatternSource(view=False, aliases=aliases)
         return _PatternSource(view=view, aliases=aliases)
 
     def _return_child_source(self, expr: Call, child: _ReturnProvenance) -> _PatternSource:
@@ -7687,9 +7708,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     help=self._any_cast_help(obj.key, index),
                 )
             if self._is_mutable_container(obj.value) and (
-                self._is_view_expr(expr.object)
-                or expr.object in self._element_view_nodes
-                or bool(self._expr_alias_keys(expr.object) & self._view_aliases)
+                self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
             ):
                 self._cast_view_nodes.add(expr)
             return obj.value
@@ -7702,9 +7721,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
         self._check_index_type(index, expr, expr.index)
         if self._is_mutable_container(obj.element) and (
-            self._is_view_expr(expr.object)
-            or expr.object in self._element_view_nodes
-            or bool(self._expr_alias_keys(expr.object) & self._view_aliases)
+            self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
         ):
             self._cast_view_nodes.add(expr)
         return obj.element

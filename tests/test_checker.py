@@ -4018,6 +4018,10 @@ CAST_VIEW_MUTATIONS = [
     # Nested view obtained by indexing the cast container.
     'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
     'val inner = outer[0]\ninner.push("b")\n',
+    # Optional view binding keeps the same mutation restriction.
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  var anys: List[Any]? = boxed as List[Any]\n"
+    "  if anys != nil { anys.push(1) }\n}\nf()\n",
 ]
 
 
@@ -4198,6 +4202,15 @@ CAST_STALE_READS = [
     "  val strings = boxed as List[String]\n  val outer = wrap(strings)\n"
     "  val inner = outer[0]\n  broad.push(1)\n"
     '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> ((List[String], Int), Int) { return ((b as List[String], 1), 2) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val inner = pair[0][0]\n  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
+    "fn make(b: Any) -> ((List[String], Int), Int) { return ((b as List[String], 1), 2) }\n"
+    'fn f() -> Nil {\n  val xs: List[Any] = ["a"]\n  val boxed: Any = xs\n'
+    "  val pair = make(boxed)\n  val ip = pair[0]\n  val inner = ip[0]\n"
+    "  xs.push(1)\n"
+    '  print(join(inner, ","))\n}\nf()\n',
     "fn wrap(b: Any) -> List[List[Any]] { return [b as List[Any]] }\n"
     'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val strings = boxed as List[String]\n'
     "  val outer = wrap(boxed)\n  val inner = outer[0]\n"
@@ -4253,6 +4266,25 @@ def test_wrap_container_with_view_element_can_mutate_outer() -> None:
         "  val strings = boxed as List[String]\n"
         "  val outer = wrap(boxed)\n"
         "  outer.push([1])\n"
+        "}\n"
+        "f()\n"
+    )
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+def test_wrap_fresh_inner_element_can_mutate_without_aliasing_view() -> None:
+    """Índice de um container retornado só é view se o elemento aliases a view."""
+    lox = check(
+        'fn wrap(xs: List[String]) -> List[List[String]] { return [["f"], xs] }\n'
+        "fn f() -> Nil {\n"
+        '  val broad: List[Any] = ["a"]\n'
+        "  val boxed: Any = broad\n"
+        "  val strings = boxed as List[String]\n"
+        "  val outer = wrap(strings)\n"
+        '  outer[0].push("x")\n'
         "}\n"
         "f()\n"
     )
