@@ -16,6 +16,8 @@ from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.stmt import Stmt
 from loxia_core.native_build import compiler_binary
+from loxia_core.semantics.check_mode import CheckMode
+from loxia_core.semantics.check_result import CheckDiagnosticPolicy
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
 from loxia_core.semantics.thir_build import build_thir
@@ -68,9 +70,12 @@ def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], C
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
     Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(reporter, entry_file=file)
-    checker.check(statements)
-    assert not reporter.had_fatal_error, "erro fatal no caso de teste"
+    checker = Checker(source_file=file, entry_file=file)
+    result = checker.check(statements)
+    policy = CheckDiagnosticPolicy(mode=CheckMode.STRICT)
+    assert not any(policy.is_fatal(item) for item in result.diagnostics), (
+        "erro fatal no caso de teste"
+    )
     return statements, checker
 
 
@@ -94,13 +99,13 @@ def analyze_case(case: str) -> tuple[list[Stmt], Checker]:
     resolver = Resolver(engine.interpreter, engine.reporter)
     resolver.resolve(statements)
     checker = Checker(
-        engine.reporter,
         captured_mutables=resolver.captured_mutables,
         captured_globals=resolver.captured_global_names,
+        source_file=engine.reporter.file,
         entry_file=str(path),
     )
-    checker.check(statements)
-    assert not engine.reporter.had_error, f"{case}: corpus deveria passar no check"
+    result = checker.check(statements)
+    assert not result.diagnostics, f"{case}: corpus deveria passar no check"
     return statements, checker
 
 

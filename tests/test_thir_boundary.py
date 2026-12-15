@@ -185,7 +185,7 @@ def test_build_thir_takes_a_single_artifacts_object() -> None:
     assert signature.parameters["source_path"].kind is inspect.Parameter.KEYWORD_ONLY
 
     engine = (ROOT / "loxia" / "engine.py").read_text(encoding="utf-8")
-    assert "build_thir(statements, checker.artifacts(), source_path=self._file)" in engine
+    assert "build_thir(statements, result.artifacts, source_path=self._file)" in engine
 
 
 def test_write_effects_stay_in_the_contract_without_a_thir_consumer() -> None:

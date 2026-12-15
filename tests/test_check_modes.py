@@ -7,6 +7,7 @@ import inspect
 
 import pytest
 
+from loxia.check_report import check_policy, report_check_result
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Severity
 from loxia_core.diagnostics.error_reporter import ErrorReporter
@@ -36,7 +37,8 @@ def _check(source: str, mode: CheckMode, *, defer_lowerable: bool = False) -> Er
     assert not reporter.had_error
     Resolver(Interpreter(reporter), reporter).resolve(statements)
     assert not reporter.had_error
-    Checker(reporter, mode=mode).check(statements)
+    checker = Checker(mode=mode, diagnostic_policy=check_policy(reporter, mode))
+    report_check_result(checker.check(statements), reporter=reporter, mode=mode)
     return reporter
 
 
@@ -86,6 +88,7 @@ def test_check_mode_matrix(mode: CheckMode, expected: tuple[object, ...]) -> Non
 def test_checker_constructor_has_no_mode_booleans() -> None:
     parameters = inspect.signature(Checker.__init__).parameters
     assert parameters["mode"].default is CheckMode.STRICT
+    assert "reporter" not in parameters
     for removed in ("gradual", "warn_missing", "warn_only"):
         assert removed not in parameters
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO, cast
 
 from loxia import __version__
+from loxia.check_report import check_policy, report_check_result
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import DiagnosticBatch, Span
 from loxia_core.diagnostics.error_reporter import ErrorReporter
@@ -392,15 +393,17 @@ class Loxia:
         instrumentation = TypeInstrumentation() if instrumentation_enabled() else None
         try:
             checker = Checker(
-                self.reporter,
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
                 source_index=self.last_source_index,
                 mode=mode,
+                diagnostic_policy=check_policy(self.reporter, mode),
+                source_file=self._file,
                 entry_file=self._file,
                 instrumentation=instrumentation,
             )
-            checker.check(statements)
+            result = checker.check(statements)
+            report_check_result(result, reporter=self.reporter, mode=mode)
         finally:
             self.reporter.defer_lowerable = False
         self.last_checker = checker
@@ -429,17 +432,19 @@ class Loxia:
         advisory = ErrorReporter(max_errors=self.reporter.max_errors)
         advisory.file = self._file
         checker = Checker(
-            advisory,
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
             mode=CheckMode.ADVISORY,
+            diagnostic_policy=check_policy(advisory, CheckMode.ADVISORY),
+            source_file=self._file,
             decls=self._repl_decls,
             seed_globals=seed,
             alias_targets=self._repl_alias_targets,
             alias_resolved=self._repl_alias_resolved,
         )
-        checker.check(statements)
+        result = checker.check(statements)
+        report_check_result(result, reporter=advisory, mode=CheckMode.ADVISORY)
         self._publish_checker(checker)
         self._repl_globals = checker.global_scope
         self._repl_alias_targets = checker.alias_targets
@@ -567,14 +572,16 @@ class Loxia:
         self.last_resolver = resolver
         if not self.reporter.had_error:
             checker = Checker(
-                self.reporter,
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
                 source_index=self.last_source_index,
                 mode=CheckMode.STRICT,
+                diagnostic_policy=check_policy(self.reporter, CheckMode.STRICT),
+                source_file=self._file,
                 entry_file=self._file,
             )
-            checker.check(statements)
+            result = checker.check(statements)
+            report_check_result(result, reporter=self.reporter, mode=CheckMode.STRICT)
             self.last_checker = checker
             self._publish_checker(checker)
 
@@ -686,14 +693,16 @@ class Loxia:
                 self.reporter.defer_lowerable = defer_lowerable
                 try:
                     checker = Checker(
-                        self.reporter,
                         captured_mutables=resolver.captured_mutables,
                         captured_globals=resolver.captured_global_names,
                         source_index=self.last_source_index,
                         mode=self.check_mode,
+                        diagnostic_policy=check_policy(self.reporter, self.check_mode),
+                        source_file=self._file,
                         entry_file=self._file,
                     )
-                    checker.check(statements)
+                    result = checker.check(statements)
+                    report_check_result(result, reporter=self.reporter, mode=self.check_mode)
                     self.last_checker = checker
                 finally:
                     self.reporter.defer_lowerable = False
@@ -784,14 +793,16 @@ class Loxia:
         # o build e não é impresso agora — vira `lox_panic` no ponto (ADR-0031).
         self.reporter.defer_lowerable = True
         checker = Checker(
-            self.reporter,
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
             source_index=self.last_source_index,
             mode=mode,
+            diagnostic_policy=check_policy(self.reporter, mode),
+            source_file=self._file,
             entry_file=self._file,
         )
-        checker.check(statements)
+        result = checker.check(statements)
+        report_check_result(result, reporter=self.reporter, mode=mode)
         if self.reporter.had_fatal_error:
             self.flush(command, exit_code=65, always=True)
             return None
@@ -801,7 +812,7 @@ class Loxia:
         from loxia_core.semantics.thir_build import ThirBuildError, build_thir
 
         try:
-            return build_thir(statements, checker.artifacts(), source_path=self._file)
+            return build_thir(statements, result.artifacts, source_path=self._file)
         except ThirBuildError as error:
             self.reporter.backend_error(
                 None, f"internal THIR error: {error}", code=Code.BACKEND_INTERNAL

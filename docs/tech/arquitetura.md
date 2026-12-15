@@ -80,6 +80,7 @@ Packages by phase (dependency only downward):
 | [`loxia/cli_args.py`](../../loxia/cli_args.py) | CLI surface: `COMMANDS`, `build_parser`/`_build_subcommand_parser`, option groups, per-command help and `_validate*` |
 | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | subcommand runners (`run`, `check`, `build`, `fmt`, `doc`, `lock`, `fetch`, `capabilities`, ...), timeout/watch and the `HANDLERS` table |
 | [`loxia/engine.py`](../../loxia/engine.py) | `Loxia` engine: parse + modules, resolver, checker, execution, `prepare`/`compile_prepared` (build) and diagnostic flushing |
+| [`loxia/check_report.py`](../../loxia/check_report.py) | border adapter for the checker result: applies `CheckMode`, `-Werror` and `defer_lowerable` and feeds `ErrorReporter` (CHK-ARQ.3/#526) |
 | [`loxia/native_cache.py`](../../loxia/native_cache.py) | content-addressed binary cache for `run`/`test --native` (ADR-0152): closure key, toolchain fingerprint with a memoized `cc` identity, atomic store, size limit and `prune` |
 | [`loxia/thir_eval.py`](../../loxia/thir_eval.py) | THIR eval front door (F3, ADR-0157): locates `loxia_core/thir_eval/main.lx`, builds it with the native backend and caches the binary by the evaluator's own closure (never by the user program) |
 | [`loxia/c_backend.py`](../../loxia/c_backend.py) | F4 compiler front door (ADR-0171/ADR-0173): builds `loxia_core/c_backend/main.lx` with the Python backend (stage0), caches it by the compiler's own closure and invokes it with the THIR payload |
@@ -165,7 +166,8 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
 | [`loxia_core/semantics/check_mode.py`](../../loxia_core/semantics/check_mode.py) | `CheckMode` (`STRICT`/`RUN`/`CHECK_GRADUAL`/`ADVISORY`) with the `any_consistent`, `missing_annotation`, `blocking` and `lowerable` policies (ADR-0142 amendment #525) |
-| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumos de efeitos de escrita/containers, ADR-0179/ADR-0180) |
+| [`loxia_core/semantics/check_result.py`](../../loxia_core/semantics/check_result.py) | pure checker result (`CheckResult`: artifacts + raw `CheckDiagnostic`s) and `CheckDiagnosticPolicy` consulted by the kernel guards (CHK-ARQ.3/#526) |
+| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`check(...) -> CheckResult`, no `ErrorReporter`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumos de efeitos de escrita/containers, ADR-0179/ADR-0180) |
 | [`loxia_core/semantics/definite_assignment.py`](../../loxia_core/semantics/definite_assignment.py) | definite assignment for locals and globals (`E3029`; ADR-0174/0175) |
 | [`loxia_core/semantics/type_instrumentation.py`](../../loxia_core/semantics/type_instrumentation.py) | transient type probes and deterministic failure report for the corpus ratchet (`LOX_TYPE_INSTRUMENT=1`; CHK-HRD.3) |
 | [`loxia_core/semantics/invariants.py`](../../loxia_core/semantics/invariants.py) | debug invariants of the checker kernel (CHK-HRD.6) |
@@ -542,6 +544,12 @@ from the call site.
   [ADR-0003](../adr/0003-diagnosticos-por-execucao.md)).
 - Syntax/scope: `reporter.error(token, message)`; the parser recovers and the resolver
   continues. Runtime: `raise LoxRuntimeError` and `interpret` catches it.
+- The checker is a pure kernel: `Checker.check(statements)` returns
+  `CheckResult(artifacts, diagnostics)` with raw `CheckDiagnostic` records (span, labels,
+  notes, help, fixes and `lowerable`), without touching the reporter. The border
+  `loxia/check_report.py` applies `CheckMode`/`werror`/`defer_lowerable` and feeds
+  `ErrorReporter`; the two internal guards that need "would this be an error?" consult a
+  pure `CheckDiagnosticPolicy` built from the mode and the reporter flags (CHK-ARQ.3/#526).
 - Exit codes: 65 (compilation), 70 (runtime), 66 (file).
 - Structured diagnostics ([ADR-0075](../adr/0075-diagnosticos-estruturados.md)):
   `Diagnostic` with code, phase, span, `labels`/`notes`/`help` and `trace`;

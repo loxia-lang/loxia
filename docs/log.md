@@ -3645,3 +3645,22 @@ Intervalo: `673bf908..8d8af5f8` + este PR.
   THIR/emissor/ABI, MCP ou relatório de testes novos.
 
 <!-- triaged: 8d8af5f8 -->
+
+## 2026-12-15 — resultado puro do checker e borda de diagnóstico (#526)
+
+Intervalo: `7cecce15..be4df8b7` + este PR.
+
+- `docs/tech/arquitetura.md` — **updated**: `check_result.py` e `check_report.py` no mapa,
+  o checker como kernel sem `ErrorReporter` e a borda que aplica `CheckMode`/`werror`/
+  `defer_lowerable` (CHK-ARQ.3).
+- `docs/tech/thir.md` — **updated**: a engine entrega `result.artifacts` do `CheckResult`
+  ao `build_thir`.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
+  `docs/tech/f4-emissor.md`, `docs/tech/mcp.md`, `docs/tech/test-report.md` — **no-change**:
+  refactor interno sem mudança observável (snapshot de diagnósticos idêntico, corpus e
+  garantias inalterados), sem código/mensagem de diagnóstico novo, sem mudança no
+  emissor/ABI, MCP ou relatório de testes.
+- Sem ADR novo: refactor interno sem consequência externa, conforme o critério do
+  [`docs/adr/README.md`](adr/README.md).
+
+<!-- triaged: be4df8b7 -->
