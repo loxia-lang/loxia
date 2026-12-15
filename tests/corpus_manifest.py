@@ -385,6 +385,7 @@ PENDING: dict[str, str] = {
 COMPILE_ERRORS: frozenset[str] = frozenset(
     {
         "tests/cases/errors/any_call.lx",
+        "tests/cases/errors/any_cast_alias_mutation.lx",
         "tests/cases/errors/definite_assignment_alias.lx",
         "tests/cases/errors/definite_assignment_block.lx",
         "tests/cases/errors/definite_assignment_interface_default.lx",

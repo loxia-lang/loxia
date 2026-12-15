@@ -213,9 +213,24 @@ def literal_set(base: Ty, values: Iterable[object]) -> LiteralSetTy:
     return LiteralSetTy(base, ordered)
 
 
+@dataclass(frozen=True)
+class CastViewTy(Ty):
+    """Valor de container mutável obtido por `as` a partir de `Any` (interno do checker).
+
+    Vive apenas no mapa de narrowing: o tipo publicado é `base`, mas o checker lembra que
+    a confiança do cast pode ser invalidada por uma mutação/alias. `stale` marca uma view
+    cuja confiança já caiu; uma leitura posterior dela precisa de novo `as`/`is`.
+    """
+
+    base: Ty
+    stale: bool = False
+
+
 def erase_literals(ty: Ty) -> Ty:
-    """Amplia um domínio literal interno para o tipo base (fronteira do THIR)."""
+    """Amplia um domínio literal/valor interno para o tipo base (fronteira do THIR)."""
     if isinstance(ty, LiteralSetTy):
+        return ty.base
+    if isinstance(ty, CastViewTy):
         return ty.base
 
     return ty
@@ -224,7 +239,7 @@ def erase_literals(ty: Ty) -> Ty:
 # Tipos que existem só dentro do checker e **nunca** cruzam a fronteira do THIR: o
 # serializador recusa `Ty` desconhecido, então um vazamento é erro de contrato. O teste
 # do schema usa este conjunto para não exigir um `kind` serializável para eles.
-INTERNAL_TY_NAMES: frozenset[str] = frozenset({LiteralSetTy.__name__})
+INTERNAL_TY_NAMES: frozenset[str] = frozenset({LiteralSetTy.__name__, CastViewTy.__name__})
 
 
 def _short_name(name: str) -> str:
@@ -267,6 +282,8 @@ def display(ty: Ty) -> str:
     if isinstance(ty, NativeFnTy):
         return f"fn {ty.name}"
     if isinstance(ty, LiteralSetTy):
+        return display(ty.base)
+    if isinstance(ty, CastViewTy):
         return display(ty.base)
 
     return str(ty)
@@ -341,6 +358,9 @@ def _ty_sort_key(ty: Ty) -> tuple[object, ...]:
             _ty_sort_key(ty.base),
             tuple(_literal_value_key(value) for value in ty.values),
         )
+    if isinstance(ty, CastViewTy):
+        # Defensivo: o estado de fluxo nunca o entrega a `union()`.
+        return (16, _ty_sort_key(ty.base), ty.stale)
 
     raise TypeError(f"cannot order unsupported type {type(ty).__name__}")
 

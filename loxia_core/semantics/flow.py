@@ -17,7 +17,7 @@ from enum import Enum
 
 from loxia_core.frontend import expr as ast_expr
 from loxia_core.frontend import stmt as ast_stmt
-from loxia_core.frontend.ty import NEVER, Ty, erase_literals, union
+from loxia_core.frontend.ty import NEVER, CastViewTy, Ty, erase_literals, union
 from loxia_core.semantics.invariants import (
     assert_refinement_exits,
     assert_refinement_join,
@@ -164,23 +164,32 @@ class Invalidation:
     index: int = 0
     name: str = ""
     key: RefinementKey | None = None
+    keep_ty: Ty | None = None
 
 
 def join_states(left: RefinementState, right: RefinementState) -> RefinementState:
     """Merge conservador: só sobrevive a chave presente nos dois, com tipo unificado."""
     result: RefinementState = {}
     for key in left.keys() & right.keys():
-        # Domínios literais são internos ao checker: antes do merge (e de qualquer
-        # `union`) eles já foram ampliados ao tipo base, então o estado de saída nunca
-        # carrega um literal para outra fronteira.
-        left_ty = erase_literals(left[key])
-        right_ty = erase_literals(right[key])
+        # Domínios literais e views de cast são internos ao checker: antes do merge (e
+        # de qualquer `union`) eles já foram ampliados ao tipo base, então o estado de
+        # saída nunca carrega um literal para outra fronteira.
+        left_raw = left[key]
+        right_raw = right[key]
+        left_view = left_raw if isinstance(left_raw, CastViewTy) else None
+        right_view = right_raw if isinstance(right_raw, CastViewTy) else None
+        left_ty = erase_literals(left_raw)
+        right_ty = erase_literals(right_raw)
+        view = left_view is not None or right_view is not None
+        stale = (left_view is not None and left_view.stale) or (
+            right_view is not None and right_view.stale
+        )
         if left_ty == right_ty:
-            result[key] = left_ty
+            result[key] = CastViewTy(left_ty, stale) if view else left_ty
             continue
         merged = union(left_ty, right_ty)
         if merged is not NEVER:
-            result[key] = merged
+            result[key] = CastViewTy(merged, stale) if view else merged
     if __debug__:
         assert_refinement_join(left, right, result)
     return result

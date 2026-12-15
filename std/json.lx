@@ -207,9 +207,12 @@ class _Parser {
       items.push(value)
       return false
     }
-    val map = top as Map[String, Any]
-    map[keys[len(keys) - 1]] = value
-    return false
+    if top is Map[String, Any] {
+      val map = top as Map[String, Any]
+      map[keys[len(keys) - 1]] = value
+      return false
+    }
+    raise RuntimeError("Can't cast value to Map[String, Any].")
   }
 
   fn _parseString() -> String {

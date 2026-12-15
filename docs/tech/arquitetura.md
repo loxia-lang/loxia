@@ -161,7 +161,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
-| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`) |
+| [`loxia_core/semantics/checker.py`](../../loxia_core/semantics/checker.py) | gradual static checker (`--check`; flow lives in `flow`, types in `type_ops`; views de cast de `Any` e resumo de efeitos de escrita, ADR-0179) |
 | [`loxia_core/semantics/definite_assignment.py`](../../loxia_core/semantics/definite_assignment.py) | definite assignment for locals and globals (`E3029`; ADR-0174/0175) |
 | [`loxia_core/semantics/type_instrumentation.py`](../../loxia_core/semantics/type_instrumentation.py) | transient type probes and deterministic failure report for the corpus ratchet (`LOX_TYPE_INSTRUMENT=1`; CHK-HRD.3) |
 | [`loxia_core/semantics/invariants.py`](../../loxia_core/semantics/invariants.py) | debug invariants of the checker kernel (CHK-HRD.6) |
@@ -467,6 +467,14 @@ from the call site.
   system; `matches_type` exists only for `is`.
 - `_invalidate` removes the name from all active levels when there is an assignment. It is
   conservative: losing a refinement is safe; keeping an invalid refinement would not be.
+- `CastViewTy(base, stale)` é um tipo interno (como `LiteralSetTy`) guardado só em
+  `_narrowings` para a view de um `as` explícito de `Any` para `List`/`Map` (#579,
+  ADR-0179): `erase_literals`/`_lookup`/`_publish` apagam a marca antes do THIR;
+  `join_states` preserva a view e o `stale`. Mutar por uma view é `E3025`; escritas em
+  container e chamadas de usuário com resumo sintático conservador de escrita
+  (`_compute_write_effects`/`_call_writes_containers`) invalidam as views alcançáveis,
+  e a leitura de uma view `stale` reporta `E3025` pedindo novo `as`. Corpos de
+  função/lambda herdam só a proveniência de views (não o resto do fluxo).
 - The runtime does not participate; `T?` remains erased.
 
 ## Interpolation

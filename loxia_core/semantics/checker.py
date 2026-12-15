@@ -102,6 +102,7 @@ from loxia_core.frontend.ty import (
     NIL,
     RANGE,
     STRING,
+    CastViewTy,
     ClassObjectTy,
     ClassTy,
     EnumObjectTy,
@@ -263,6 +264,17 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._captured_mutables: set[Token] = set(captured_mutables or ())
         self._captured_globals: set[str] = set(captured_globals or ())
         self._narrowings: RefinementState = {}
+        # Nós de expressão que produzem container mutável a partir de um `as` de `Any`.
+        self._cast_view_nodes: set[Expr] = set()
+        # Resumo sintático conservador de efeitos de escrita em container (para não
+        # invalidar views de cast em chamadas sabidamente puras, como `len`/`field`).
+        self._write_effects: dict[Function, bool] = {}
+        self._functions_by_name: dict[str, list[Function]] = {}
+        self._class_inits: dict[str, Function] = {}
+        self._methods_by_name: dict[str, list[Function]] = {}
+        self._methods_by_class: dict[tuple[str, str], list[Function]] = {}
+        self._enum_variants: set[str] = set()
+        self._nested_functions: set[Function] = set()
         # Proveniência dos refinos derrubados: só alimenta a mensagem (ADR-0141).
         self._dropped: dict[RefinementKey, DroppedRefinement] = {}
         self._loops: list[LoopContext] = []
@@ -371,6 +383,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._predeclare_aliases(statements)
         self._check_duplicate_declarations(statements)
         self._predeclare_functions(statements)
+        self._compute_write_effects(statements)
         self._detect_entry(statements)
         for statement in statements:
             self._check_stmt(statement)
@@ -707,6 +720,142 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._signatures[statement] = signature
             self._predeclared_by_name[statement.name.lexeme] = signature
 
+    def _compute_write_effects(self, statements: list[Stmt]) -> None:
+        """Resumo conservador: uma função chama algo que pode mutar um container?
+
+        O resumo é sintático e só decide se uma chamada de usuário **invalida views de
+        cast**. Um falso positivo é seguro (invalida mais); um falso negativo não pode:
+        chamada desconhecida/variável/função de primeira classe conta como escrita.
+        """
+        functions: list[Function] = []
+
+        def collect(node: object, class_name: str | None = None, in_function: bool = False) -> None:
+            if isinstance(node, Function):
+                functions.append(node)
+                if in_function:
+                    self._nested_functions.add(node)
+                if class_name is not None and node.name.lexeme == "init":
+                    self._class_inits[class_name] = node
+                    return
+                if class_name is not None:
+                    self._methods_by_name.setdefault(node.name.lexeme, []).append(node)
+                    self._methods_by_class.setdefault((class_name, node.name.lexeme), []).append(
+                        node
+                    )
+                else:
+                    self._functions_by_name.setdefault(node.name.lexeme, []).append(node)
+                for child in _ast_children(node):
+                    collect(child, class_name, True)
+                return
+            if isinstance(node, Class):
+                for child in _ast_children(node):
+                    collect(child, node.name.lexeme, in_function)
+                return
+            if isinstance(node, Interface):
+                for child in _ast_children(node):
+                    collect(child, node.name.lexeme, in_function)
+                return
+            if isinstance(node, EnumDecl):
+                self._enum_variants.update(variant.name.lexeme for variant in node.variants)
+            if isinstance(node, (list, tuple)):
+                for child in node:
+                    collect(child, class_name, in_function)
+                return
+            if is_dataclass(node) and not isinstance(node, (Token, Ty, type)):
+                for child in _ast_children(node):
+                    collect(child, class_name, in_function)
+
+        for statement in statements:
+            collect(statement)
+
+        native_pure_methods = {"get", "has", "keys", "values"}
+        for module in self._native_modules.values():
+            native_pure_methods.update(module)
+        pure_calls = native_pure_methods | self._enum_variants | set(BUILTIN_NAMES)
+        direct: dict[Function, bool] = {}
+        edges: dict[Function, set[Function]] = {}
+        dependents: dict[Function, list[Function]] = {fn: [] for fn in functions}
+
+        for fn in functions:
+            write = False
+            targets: set[Function] = set()
+            for node in _ast_nodes(fn):
+                if isinstance(node, IndexSet):
+                    write = True
+                    continue
+                if not isinstance(node, Call):
+                    continue
+                callee = node.callee
+                if isinstance(callee, Variable):
+                    name = callee.name.lexeme
+                    if name in self._functions_by_name:
+                        targets.update(self._functions_by_name[name])
+                    elif name in self._class_inits:
+                        targets.add(self._class_inits[name])
+                    elif name not in BUILTIN_NAMES:
+                        write = True
+                elif isinstance(callee, Get):
+                    method = callee.name.lexeme
+                    if method in ("push", "pop", "remove"):
+                        write = True
+                    elif method in self._methods_by_name:
+                        targets.update(self._methods_by_name[method])
+                    elif method not in pure_calls:
+                        write = True
+                else:
+                    write = True
+            direct[fn] = write
+            edges[fn] = targets
+            for target in targets:
+                dependents.setdefault(target, []).append(fn)
+
+        effects = dict(direct)
+        queue = [fn for fn, flag in effects.items() if flag]
+        while queue:
+            current = queue.pop()
+            for caller in dependents.get(current, []):
+                if not effects.get(caller, False):
+                    effects[caller] = True
+                    queue.append(caller)
+        self._write_effects = effects
+
+    def _call_writes_containers(self, expr: Call) -> bool:
+        """A chamada pode mutar um container (invalida views de cast)?"""
+        callee = expr.callee
+        if isinstance(callee, Variable):
+            name = callee.name.lexeme
+            if name in self._functions_by_name:
+                return any(
+                    self._write_effects.get(fn, True) for fn in self._functions_by_name[name]
+                )
+            if name in self._class_inits:
+                return self._write_effects.get(self._class_inits[name], True)
+            return name not in BUILTIN_NAMES
+        if isinstance(callee, Get):
+            method = callee.name.lexeme
+            if method in ("push", "pop", "remove"):
+                return True
+            receiver_ty = self.types.get(callee.object)
+            if isinstance(receiver_ty, (ListTy, MapTy)):
+                return False
+            if isinstance(receiver_ty, NativeModuleTy):
+                return False
+            if isinstance(receiver_ty, EnumObjectTy):
+                return False
+            if isinstance(receiver_ty, ClassTy):
+                exact = self._methods_by_class.get((receiver_ty.name, method))
+                if exact:
+                    return any(self._write_effects.get(fn, True) for fn in exact)
+            if isinstance(receiver_ty, InterfaceTy):
+                exact = self._methods_by_class.get((receiver_ty.name, method))
+                if exact:
+                    return any(self._write_effects.get(fn, True) for fn in exact)
+            methods = self._methods_by_name.get(method)
+            if methods:
+                return any(self._write_effects.get(fn, True) for fn in methods)
+            return method not in ("get", "has", "keys", "values")
+        return True
+
     def _check_duplicate_declarations(self, statements: list[Stmt]) -> None:
         """Rejeita duas declarações de topo com valor e o mesmo nome (`E3027`).
 
@@ -1036,6 +1185,166 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     del state[key]
             elif entry.kind == "captured":
                 self._invalidate_captured_state(state)
+            elif entry.kind == "views":
+                for key, value in list(state.items()):
+                    if not isinstance(value, CastViewTy) or value.stale:
+                        continue
+                    if self._view_affected(value.base, entry.keep_ty):
+                        state[key] = CastViewTy(value.base, stale=True)
+
+    @staticmethod
+    def _is_mutable_container(ty: Ty) -> bool:
+        return isinstance(ty, (ListTy, MapTy))
+
+    @staticmethod
+    def _is_tracked_container(ty: Ty) -> bool:
+        """Container mutável com promessa além de `Any` (leitura sensível a mutação)."""
+        if isinstance(ty, ListTy):
+            return ty.element is not ANY
+        if isinstance(ty, MapTy):
+            return ty.key is not ANY or ty.value is not ANY
+        return False
+
+    def _is_view_expr(self, expr: Expr) -> bool:
+        """A expressão carrega a confiança provisória de um cast de `Any`?"""
+        while isinstance(expr, Grouping):
+            expr = expr.expression
+        if isinstance(expr, As):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Index):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Call):
+            return expr in self._cast_view_nodes
+        if isinstance(expr, Variable):
+            found = self._find_decl(expr.name.lexeme)
+            if found is None:
+                return False
+            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            return isinstance(value, CastViewTy) and not value.stale
+        if isinstance(expr, Conditional):
+            return self._is_view_expr(expr.then_branch) or self._is_view_expr(expr.else_branch)
+        if isinstance(expr, Logical):
+            return self._is_view_expr(expr.left) or self._is_view_expr(expr.right)
+        return False
+
+    def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
+        if self._is_mutable_container(ty):
+            self._narrowings[key] = CastViewTy(ty)
+
+    def _view_affected(self, base: Ty, keep_ty: Ty | None) -> bool:
+        """Uma escrita no tipo `keep_ty` pode invalidar uma view de `base`?"""
+        if not self._is_tracked_container(base):
+            return False
+        if keep_ty is None or keep_ty == base:
+            return keep_ty != base
+        if isinstance(keep_ty, ListTy):
+            return isinstance(base, ListTy)
+        if isinstance(keep_ty, MapTy):
+            return isinstance(base, MapTy)
+        return True
+
+    def _stale_views(
+        self,
+        *,
+        keep_ty: Ty | None = None,
+        token: Token | None = None,
+    ) -> None:
+        """Invalida a confiança de casts de `Any` após uma escrita que pode dar alias.
+
+        Views do mesmo tipo do receptor sobrevivem: a escrita é checada contra esse tipo
+        (container é invariante), então a promessa do mesmo container continua valendo.
+        O resto vira `stale` e a primeira leitura reporta `E3025` pedindo um novo cast.
+        """
+        self._record_invalidation(Invalidation("views", keep_ty=keep_ty))
+        for key, value in list(self._narrowings.items()):
+            if not isinstance(value, CastViewTy) or value.stale:
+                continue
+            if self._view_affected(value.base, keep_ty):
+                self._narrowings[key] = CastViewTy(value.base, stale=True)
+
+    def _stale_call_views(self, expr: Call, *, all_views: bool) -> None:
+        """Invalida views que uma chamada de usuário que escreve pode alcançar.
+
+        Argumentos passados como view (e variáveis globais/capturadas) podem ser
+        mutados pelo corpo chamado; uma view local que não escapou não é tocada. Em
+        chamadas de método sobre objeto, o receptor é tratado conservadoramente como
+        alcance de todas as views.
+        """
+        kinds: set[str] = set()
+        if all_views:
+            kinds = {"list", "map"}
+        else:
+            for arg in expr.arguments:
+                if not self._is_view_expr(arg):
+                    continue
+                arg_ty = self.types.get(arg)
+                if isinstance(arg_ty, ListTy):
+                    kinds.add("list")
+                elif isinstance(arg_ty, MapTy):
+                    kinds.add("map")
+                else:
+                    kinds = {"list", "map"}
+            for key, value in self._narrowings.items():
+                if not isinstance(value, CastViewTy) or value.stale:
+                    continue
+                if key[0] == 0 or self._is_captured_key(key):
+                    if isinstance(value.base, ListTy):
+                        kinds.add("list")
+                    elif isinstance(value.base, MapTy):
+                        kinds.add("map")
+        self._record_invalidation(Invalidation("views"))
+        for key, value in list(self._narrowings.items()):
+            if not isinstance(value, CastViewTy) or value.stale:
+                continue
+            if not self._is_tracked_container(value.base):
+                continue
+            kind = "list" if isinstance(value.base, ListTy) else "map"
+            reachable = kind in kinds or key[0] == 0 or self._is_captured_key(key)
+            if reachable:
+                self._narrowings[key] = CastViewTy(value.base, stale=True)
+
+    def _view_mutation_error(self, token: Token, ty: Ty) -> None:
+        self._error(
+            token,
+            f"Can't mutate a container obtained by casting from `Any` to {display(ty)}; "
+            "copy it into a fresh container first.",
+            code=Code.ANY_ACCESS,
+            lowerable=False,
+        )
+
+    def _after_call_effects(self, expr: Call, token: Token) -> None:
+        """Efeitos de escrita observáveis após uma chamada (invalidação de flow)."""
+        callee = expr.callee
+        if isinstance(callee, Get):
+            receiver = callee.object
+            receiver_ty = self.types.get(receiver)
+            method = callee.name.lexeme
+            mutates = (isinstance(receiver_ty, ListTy) and method in ("push", "pop")) or (
+                isinstance(receiver_ty, MapTy) and method == "remove"
+            )
+            if mutates:
+                assert receiver_ty is not None
+                if self._is_view_expr(receiver):
+                    self._view_mutation_error(callee.name, receiver_ty)
+                else:
+                    self._stale_views(keep_ty=receiver_ty, token=token)
+                return
+        if self._call_may_run_user_code(expr):
+            self._invalidate_members(reason="call", token=token)
+            self._invalidate_captured(token=token)
+            if self._call_writes_containers(expr):
+                method_call = isinstance(callee, Get) and not isinstance(
+                    self.types.get(callee.object), (ListTy, MapTy)
+                )
+                closure_call = False
+                if isinstance(callee, Variable):
+                    name = callee.name.lexeme
+                    if name not in BUILTIN_NAMES and name not in self._class_inits:
+                        functions = self._functions_by_name.get(name)
+                        closure_call = not functions or any(
+                            fn in self._nested_functions for fn in functions
+                        )
+                self._stale_call_views(expr, all_views=method_call or closure_call)
 
     def _apply_refinements(self, refinements: dict[RefinementKey, Ty]) -> None:
         self._narrowings.update(refinements)
@@ -1393,9 +1702,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # A mesma regra de `visit_call_expr`: nativa pura não derruba refino de campo
             # (ADR-0144). Antes esta passagem invalidava mesmo `len(...)` em contexto
             # esperado, divergindo do caminho de `_infer`.
-            if self._call_may_run_user_code(expr):
-                self._invalidate_members(reason="call", token=expr.paren)
-                self._invalidate_captured(token=expr.paren)
+            self._after_call_effects(expr, expr.paren)
             if actual is ERROR:
                 return ERROR
             # `_check` não passa por `_infer`; o lowering lê o tipo de chamadas
@@ -2771,12 +3078,15 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             # Iterador de usuário pode mutar o que quiser: invalidação conservadora.
             self._invalidate_members(reason="iteration", token=stmt.name)
             self._invalidate_captured(token=stmt.name)
+            self._stale_views(token=stmt.name)
         base = dict(self._narrowings)
         body_state: RefinementState = dict(base)
         context = LoopContext()
         self._loops.append(context)
         self._begin_scope()
         self._define(stmt.name, element)
+        if self._is_mutable_container(element) and self._is_view_expr(stmt.iterable):
+            self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), element)
         try:
             self._check_stmt(stmt.body)
             body_state = dict(self._narrowings)
@@ -3061,7 +3371,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         enclosing_loops = self._loops
         # Corpo de função/lambda tem fluxo próprio: não herda refinos nem laços do
         # chamador (ADR-0086; `break`/`continue` não atravessam a fronteira, ADR-0139).
-        self._narrowings = {}
+        # A proveniência de cast de `Any` é exceção: um global/capturado continua sendo
+        # uma view (com a mesma confiança) dentro do corpo.
+        self._narrowings = {
+            key: value
+            for key, value in enclosing_narrowings.items()
+            if isinstance(value, CastViewTy)
+        }
         self._dropped = {}
         self._loops = []
 
@@ -3193,6 +3509,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         if target is ANY:
             return ANY
         if source is ANY or source is target:
+            if source is ANY and self._is_mutable_container(target):
+                self._cast_view_nodes.add(expr)
             return target
         if isinstance(target, FnTy):
             if isinstance(source, FnTy):
@@ -4219,6 +4537,12 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if stmt.initializer is not None:
                 self._check(stmt.initializer, annotated, stmt.name, probe_site=SITE_BINDING)
             self._define(stmt.name, annotated)
+            if (
+                stmt.initializer is not None
+                and self._is_mutable_container(annotated)
+                and self._is_view_expr(stmt.initializer)
+            ):
+                self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), annotated)
             if not stmt.mutable and stmt.initializer is not None:
                 self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
             return
@@ -4247,6 +4571,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return
 
         self._define(stmt.name, inferred)
+        if self._is_mutable_container(inferred) and self._is_view_expr(stmt.initializer):
+            self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), inferred)
         if not stmt.mutable:
             self._seed_literal_domain(stmt.name, inferred, stmt.initializer)
 
@@ -4317,7 +4643,11 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             index = found[0]
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned is not ERROR:
-                self._narrowings[(index, expr.name.lexeme, ())] = assigned
+                key = (index, expr.name.lexeme, ())
+                if self._is_mutable_container(assigned) and self._is_view_expr(expr.value):
+                    self._narrowings[key] = CastViewTy(assigned)
+                else:
+                    self._narrowings[key] = assigned
         return expected
 
     def visit_binary_expr(self, expr: Binary) -> Ty:
@@ -4468,12 +4798,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
 
     def visit_call_expr(self, expr: Call) -> Ty:
         result = self._infer_call(expr, None, expr.paren)
-        if self._call_may_run_user_code(expr):
-            # Nativas puras (`print`, `len`, `str`, `chars`, `range`, métodos de
-            # `List`/`Map`) não podem mutar campos; manter o refino evita um falso
-            # `E3025` em `if (c.x is T) { print(c.x.n); c.x.n = 5 }`.
-            self._invalidate_members(reason="call", token=expr.paren)
-            self._invalidate_captured(token=expr.paren)
+        # Nativas puras (`print`, `len`, `str`, `chars`, `range`, métodos de
+        # `List`/`Map`) não podem mutar campos; manter o refino evita um falso
+        # `E3025` em `if (c.x is T) { print(c.x.n); c.x.n = 5 }`. Uma chamada de
+        # usuário pode mutar containers por alias e invalida views de cast.
+        self._after_call_effects(expr, expr.paren)
+        callee = expr.callee
+        if (
+            isinstance(callee, Get)
+            and self._is_view_expr(callee.object)
+            and self._is_mutable_container(result)
+        ):
+            self._cast_view_nodes.add(expr)
         return result
 
     def _infer_call(self, expr: Call, expected: Ty | None, token: Token) -> Ty:
@@ -6250,6 +6586,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             self._infer(expr.object)
             self._infer(expr.index)
             self._publish(expr, narrowed)
+            if self._is_mutable_container(narrowed) and self._is_view_expr(expr.object):
+                self._cast_view_nodes.add(expr)
             return narrowed
 
         obj = self._infer(expr.object)
@@ -6292,6 +6630,8 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.key, index),
                 )
+            if self._is_mutable_container(obj.value) and self._is_view_expr(expr.object):
+                self._cast_view_nodes.add(expr)
             return obj.value
         if obj is BYTES:
             self._check_index_type(index, expr, expr.index, owner="Bytes")
@@ -6301,10 +6641,18 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             return ERROR
 
         self._check_index_type(index, expr, expr.index)
+        if self._is_mutable_container(obj.element) and self._is_view_expr(expr.object):
+            self._cast_view_nodes.add(expr)
         return obj.element
 
     def visit_index_set_expr(self, expr: IndexSet) -> Ty:
         result = self._index_set(expr)
+        receiver_ty = self.types.get(expr.object)
+        if self._is_view_expr(expr.object):
+            if receiver_ty is not None and receiver_ty is not ERROR:
+                self._view_mutation_error(expr.bracket, receiver_ty)
+        else:
+            self._stale_views(keep_ty=receiver_ty, token=expr.bracket)
         base = self._refinement_path(expr.object)
         segment = self._literal_segment(expr.index)
         if base is not None and segment is not None:
@@ -6630,7 +6978,51 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
                 code=Code.UNDEFINED_NAME,
             )
             return ERROR
+        found = self._find_decl(expr.name.lexeme)
+        if found is not None:
+            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            if isinstance(value, CastViewTy) and value.stale:
+                self._error(
+                    expr.name,
+                    f"The cast from `Any` to {display(value.base)} is stale after a mutation; "
+                    "cast again with `as` before using it.",
+                    code=Code.ANY_ACCESS,
+                )
+                return ERROR
         return self._lookup(expr.name)
+
+
+def _ast_children(node: object) -> list[object]:
+    """Filhos diretos de um nó de AST, ignorando tokens/tipos."""
+    if not is_dataclass(node) or isinstance(node, type):
+        return []
+    found: list[object] = []
+    for field in fields(node):
+        value = getattr(node, field.name)
+        if isinstance(value, (list, tuple)):
+            found.extend(value)
+        elif is_dataclass(value):
+            found.append(value)
+    return found
+
+
+def _ast_nodes(root: object) -> list[object]:
+    """Todos os nós de AST sob `root` (iterativo, ordem determinística)."""
+    result: list[object] = []
+    stack: list[object] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (Token, Ty)):
+            continue
+        if not (is_dataclass(node) and not isinstance(node, type)):
+            if isinstance(node, (list, tuple)):
+                stack.extend(reversed(node))
+            continue
+        if hasattr(node, "accept"):
+            result.append(node)
+        children = _ast_children(node)
+        stack.extend(reversed(children))
+    return result
 
 
 def _short_name(name: str) -> str:

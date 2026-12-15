@@ -3973,6 +3973,90 @@ def test_cast_from_a_union_to_one_of_its_members_is_explicit() -> None:
     ]
 
 
+CAST_READ_ONLY_USES = [
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nprint(xs[0])\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nprint(m["k"])\n',
+    'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
+    "val inner = outer[0]\nprint(inner[0])\n",
+]
+
+
+@pytest.mark.parametrize("source", CAST_READ_ONLY_USES)
+def test_cast_from_any_container_read_is_accepted(source: str) -> None:
+    lox = check(source)
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
+CAST_VIEW_MUTATIONS = [
+    # Minimal #579: the broad alias mutates through the cast view.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\n'
+    'val anys = boxed as List[Any]\nanys.push(1)\njoin(xs, ",")\n',
+    # Mutation through the narrow cast itself is rejected as well.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nxs.push("b")\n',
+    # Index write on a cast list/map.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nxs[0] = "b"\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nm["k"] = "b"\n',
+    'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Int]\nm.remove("k")\n',
+    # Alias of the cast view keeps the restriction.
+    'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nval alias = xs\nalias.push("b")\n',
+    # Nested view obtained by indexing the cast container.
+    'val boxed: Any = [["a"]]\nval outer = boxed as List[List[String]]\n'
+    'val inner = outer[0]\ninner.push("b")\n',
+]
+
+
+@pytest.mark.parametrize("source", CAST_VIEW_MUTATIONS)
+def test_cast_from_any_container_mutation_is_rejected(
+    source: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "Can't mutate a container obtained by casting from `Any`" in captured.err
+    diagnostic = next(
+        item
+        for item in lox.reporter.batch().diagnostics
+        if item.code is Code.ANY_ACCESS
+        and "Can't mutate a container obtained by casting from `Any`" in item.message
+    )
+    assert diagnostic.code is Code.ANY_ACCESS
+
+
+CAST_STALE_READS = [
+    'val xs: List[Any] = ["a"]\nval a: Any = xs\nval strings = a as List[String]\n'
+    'xs.push(1)\njoin(strings, ",")\n',
+    'val m: Map[String, Any] = {"k": "a"}\nval a: Any = m\n'
+    'val narrow = a as Map[String, String]\nm["k"] = 1\nprint(narrow["k"])\n',
+    'val xs: List[Any] = [["a"]]\nval a: Any = xs\n'
+    "val outer = a as List[List[String]]\nval inner = outer[0]\n"
+    "xs[0].push(1)\nprint(inner[0])\n",
+    "fn corrupt(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'val boxed: Any = ["a"]\nval strings = boxed as List[String]\n'
+    'corrupt(boxed as List[Any])\njoin(strings, ",")\n',
+]
+
+
+@pytest.mark.parametrize("source", CAST_STALE_READS)
+def test_cast_from_any_container_trust_is_invalidated_by_mutation(
+    source: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lox = check(source)
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is True
+    assert "is stale after a mutation; cast again with `as`" in captured.err or (
+        "Can't mutate a container obtained by casting from `Any`" in captured.err
+    )
+    diagnostic = next(
+        item for item in lox.reporter.batch().diagnostics if item.code is Code.ANY_ACCESS
+    )
+    assert diagnostic.code is Code.ANY_ACCESS
+
+
 def test_class_used_before_its_declaration_sees_the_methods() -> None:
     lox = check(
         "fn f() -> Int {\n  val p = P()\n  return p.m()\n}\n"

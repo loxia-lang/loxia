@@ -1,0 +1,9 @@
+# #579: o cast de `Any` para container mutável parametrizado não pode ser mutado; a
+# confiança do cast não sobrevive à mutação por alias (o `push` de Int na view larga
+# quebraria a leitura `List[String]`).
+val boxed: Any = ["a"]
+val strings = boxed as List[String]
+val anys = boxed as List[Any]
+anys.push(1)
+join(strings, ",")
+# expect error: Can't mutate a container obtained by casting from `Any` to List[Any]
