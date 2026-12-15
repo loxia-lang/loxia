@@ -56,6 +56,18 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Corpo diferido lendo global de topo declarado depois é `E3003` fatal**
+  ([#574](https://github.com/loxia-lang/loxia/issues/574)): o caso que o [#564](https://github.com/loxia-lang/loxia/issues/564)
+  fechou para default de interface valia só ali; em `fn` de topo, método, lambda,
+  função aninhada e leitura/atribuição dentro do corpo, o checker ainda rebaixava o
+  diagnóstico. `--check` dava 65, o tree executava (0) e o nativo/THIR compilavam um
+  panic `R1003` no `UNRESOLVED` (70). A regra do [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md)
+  agora cobre todo corpo diferido, incluindo bindings de destructuring: um global
+  declarado depois da declaração que contém o corpo é `E3003` fatal (65) nos quatro
+  canais, mesmo que o corpo só seja chamado depois. A leitura direta no topo antes da
+  declaração continua rebaixável (`--check` 65, engines `R1003`); aceitar a leitura
+  antecipada segue exigindo análise de ordem de chamada/efeitos (CHK-P1.1). Sem
+  sintaxe, THIR, backend, runtime ou código de diagnóstico novo.
 - **Cast de `Any` para container mutável deixa de sobreviver à mutação por alias**
   ([#579](https://github.com/loxia-lang/loxia/issues/579), achado da instrumentação de
   [#518](https://github.com/loxia-lang/loxia/issues/518)): `val boxed: Any = ["a"]; val

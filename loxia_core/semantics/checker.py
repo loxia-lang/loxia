@@ -387,11 +387,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         )
         self._current_class: ClassInfo | None = None
         self._current_interface: InterfaceInfo | None = None
-        # #564: globais de topo declarados por `val`/`var` (nome -> token). Um
-        # corpo default de interface só pode ler os que já estão no escopo.
+        # #564/#574: globais de topo declarados por `val`/`var`/destructuring
+        # (nome -> token). Corpos diferidos só leem os que já estão no escopo.
         self._module_globals: dict[str, Token] = {}
         self._current_return: Ty | None = None
         self._in_initializer = False
+        # Corpo diferido corrente (função/método/lambda/default de interface) para
+        # diagnosticar leitura de global declarado depois (#564/#574).
+        self._deferred_body: tuple[str, str | None] | None = None
         self._signatures: dict[Function, FunctionSignature] = {}
         self.function_types: dict[Function | Lambda, FnTy] = {}
         self._predeclared_by_name: dict[str, FunctionSignature] = {}
@@ -472,11 +475,13 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         return self._decls.interfaces
 
     def check(self, statements: list[Stmt]) -> None:
-        self._module_globals = {
-            statement.name.lexeme: statement.name
-            for statement in statements
-            if isinstance(statement, Var)
-        }
+        self._module_globals = {}
+        for statement in statements:
+            if isinstance(statement, Var):
+                self._module_globals[statement.name.lexeme] = statement.name
+            elif isinstance(statement, Destructure):
+                for token in pattern_names(statement.pattern):
+                    self._module_globals[token.lexeme] = token
         self._predeclare_classes(statements)
         self._predeclare_interfaces(statements)
         self._predeclare_enums(statements)
@@ -1680,26 +1685,39 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             ),
         )
 
-    def _later_global_in_default(self, name: Token) -> bool:
-        """Recusa fatal: default de interface lendo global declarado depois (#564).
+    def _later_global_in_deferred_body(self, name: Token) -> bool:
+        """Recusa fatal: corpo diferido lendo global de topo declarado depois (#564/#574).
 
-        O corpo default pode executar antes da declaração; antes de #564 o checker
-        reportava `E3003` rebaixável e o lowering emitia um panic `R1003` no ponto,
-        então o `run` compilava um programa que o `--check` já recusava. O erro vira
-        fatal para os dois canais concordarem.
+        Um corpo de função/método/lambda/default pode executar depois da declaração,
+        mas o checker e o THIR não têm o slot quando analisam o corpo; o `E3003`
+        rebaixável compilava um panic `R1003` divergente do tree. Aceitar exige
+        análise de ordem de chamada/efeitos (CHK-P1.1, ADR-0175), então o erro é
+        fatal em todo corpo diferido.
         """
-        interface = self._current_interface
-        if interface is None:
+        body = self._deferred_body
+        if body is None:
             return False
         declaration = self._module_globals.get(name.lexeme)
         if declaration is None or name.lexeme in self._scopes[0]:
             return False
+        kind, body_name = body
+        if kind == "interface":
+            after = f"interface '{body_name}'"
+            advice = "declare it before the interface so the default body can read it."
+        elif kind == "method":
+            after = f"method '{body_name}'"
+            advice = "declare it before the method so the body can read it."
+        elif kind == "lambda":
+            after = "the lambda"
+            advice = "declare it before the lambda so its body can read it."
+        else:
+            after = f"function '{body_name}'"
+            advice = "declare it before the function so the body can read it."
         self._error(
             name,
-            f"Variable '{name.lexeme}' is declared after interface '{interface.name}'; "
-            "declare it before the interface so the default body can read it.",
+            f"Variable '{name.lexeme}' is declared after {after}; {advice}",
             code=Code.UNDEFINED_NAME,
-            help="A default body can run before a later top-level declaration.",
+            help="A deferred body can run after a later top-level declaration.",
             label_tokens=((declaration, "declared here"),),
         )
         return True
@@ -1711,7 +1729,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             if predeclared is not None and self._function_depth > 0:
                 return self._function_value_type(name.lexeme, predeclared)
 
-            if self._later_global_in_default(name):
+            if self._later_global_in_deferred_body(name):
                 return ERROR
             self._error(
                 name,
@@ -1731,7 +1749,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
     def _lookup_declared(self, name: Token) -> Ty:
         found = self._find_decl(name.lexeme)
         if found is None:
-            if self._later_global_in_default(name):
+            if self._later_global_in_deferred_body(name):
                 return ERROR
             self._error(
                 name,
@@ -4392,6 +4410,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         enclosing_loops = self._loops
         enclosing_function = self._current_function
         enclosing_function_params = self._current_function_params
+        enclosing_deferred_body = self._deferred_body
         # Corpo de função/lambda tem fluxo próprio: não herda refinos nem laços do
         # chamador (ADR-0086; `break`/`continue` não atravessam a fronteira, ADR-0139).
         # A proveniência de cast de `Any` é exceção: um global/capturado continua sendo
@@ -4414,6 +4433,14 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
         self._return_collector = [] if collect_returns else None
         self._current_function = stmt if isinstance(stmt, Function) else None
         self._current_function_params = tuple(param.name for param in stmt.params)
+        if interface_info is not None:
+            self._deferred_body = ("interface", interface_info.name)
+        elif isinstance(stmt, Lambda):
+            self._deferred_body = ("lambda", None)
+        elif class_info is not None and not preserve_class:
+            self._deferred_body = ("method", stmt.name.lexeme)
+        else:
+            self._deferred_body = ("function", stmt.name.lexeme)
 
         generic = bool(type_params)
         if generic:
@@ -4492,6 +4519,7 @@ class Checker(ExprVisitor[Ty], StmtVisitor[None]):
             collected = self._return_collector or []
             self._current_function = enclosing_function
             self._current_function_params = enclosing_function_params
+            self._deferred_body = enclosing_deferred_body
             self._return_collector = enclosing_collector
             self._narrowings = enclosing_narrowings
             self._dropped = enclosing_dropped
