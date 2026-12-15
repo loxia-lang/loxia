@@ -89,9 +89,10 @@ como deliberadamente de erro.
 
 Os 7 goldens aceitos PENDING fora de `LEVELS` também passam no `--check` e têm 0 laços;
 eles entram no total de 275 aceitos da instrumentação #518, não no recorte de 348. Dos
-65 casos `# expect runtime error:` (49 em `LEVELS`, 16 fora), 49 passam no `--check` (48
-em `LEVELS` + `never_raise.lx` fora); o sweep de soundness cobre esses 49 (os
-`requires:` ficam fora do sweep).
+66 casos `# expect runtime error:` (49 em `LEVELS`, 17 fora), 50 passam no `--check` (49
+em `LEVELS`, incluindo `std_regex/limits.lx` rust, + `never_raise.lx` fora); o sweep de
+soundness cobre 49 deles (48 em `LEVELS` + `never_raise.lx`; os `requires:` ficam fora
+do sweep).
 
 Erros `E3007` (`INVALID_OPERANDS`) ou `E3002` (`ARITY_MISMATCH`) por perda de refino em
 laço: **0** nos 348 válidos. Nenhum caso do corpus precisou de entrada nova em ratchet.
@@ -150,8 +151,9 @@ funcionou como falso positivo real em qualquer um dos 348 arquivos válidos do c
   - `tests/lox/`: 23 `while` + 3 `for-in`;
   - self-hosted/bundled: 69 `while` + 255 `for-in`;
   - **total: 244 `while` + 389 `for-in` = 633 laços** em 348 arquivos.
-  - Separadamente, os 65 casos com expectativa de runtime error somam 0 `while` + 3
-    `for-in`.
+  - Separadamente, os 66 casos com expectativa de runtime error somam 2 `while` + 3
+    `for-in` (os 2 `while` em `std_regex/limits.lx`, rust); os 65 sem `requires:` somam
+    0 `while` + 3 `for-in`.
 - **Tempo nos visitantes de laço/corpo (instrumentação transitória em `/tmp`, sem
   editar o repositório):** monkeypatch de `Checker.visit_while_stmt` e
   `Checker.visit_for_in_stmt` em volta dos métodos originais, com `time.perf_counter`
