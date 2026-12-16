@@ -34,6 +34,7 @@ from loxia_core.frontend.ty import (
     ERROR,
     FLOAT,
     INT,
+    CastViewTy,
     ClassObjectTy,
     ClassTy,
     FnTy,
@@ -151,6 +152,10 @@ class BaseMixin(CheckerContract):
         self._cast_view_aliases: dict[Expr, set[RefinementKey]] = {}
         self._alias_carrier_nodes: set[Expr] = set()
         self._alias_carrier_keys: set[RefinementKey] = set()
+        # Views de cast guardadas em campos são por declaração de campo (o objeto
+        # pode escapar por cópia/construtor/método); o caminho local continua mais
+        # preciso e tem precedência na leitura.
+        self._field_view_states: dict[Token, CastViewTy] = {}
         self._return_provenance: dict[Function, _ReturnProvenance] = {}
         self._tuple_provenance: dict[RefinementKey, _PatternSource] = {}
         self._current_function: Function | None = None

@@ -117,6 +117,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _enum_variants: set[str]
     _error_count: int
     _except_depth: int
+    _field_view_states: dict[Token, CastViewTy]
     _function_depth: int
     _functions_by_name: dict[str, list[Function]]
     _generic_bindings: dict[TyVar, Ty] | None
@@ -265,6 +266,12 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
 
     @abstractmethod
     def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool: ...
+
+    @abstractmethod
+    def _record_field_view(self, token: Token, ty: Ty, *, stale: bool) -> None: ...
+
+    @abstractmethod
+    def _field_view_state(self, obj: Ty | None, name: str) -> CastViewTy | None: ...
 
     @staticmethod
     @abstractmethod
@@ -419,15 +426,20 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _expr_provenance(self, expr: Expr, ty: Ty | None) -> _PatternSource: ...
 
     @abstractmethod
-    def _return_child_source(self, expr: Call, child: _ReturnProvenance) -> _PatternSource: ...
-
-    @abstractmethod
     def _destructure_provenance(
         self, pattern: DestructurePattern, ty: Ty, source: _PatternSource | None
     ) -> dict[str, _PatternSource]: ...
 
     @abstractmethod
     def _bind_provenance(self, key: RefinementKey, ty: Ty, source: _PatternSource) -> None: ...
+
+    @abstractmethod
+    def _store_binding_source(
+        self, key: RefinementKey, ty: Ty | None, source: _PatternSource
+    ) -> None: ...
+
+    @abstractmethod
+    def _stale_view_error(self, token: Token, ty: Ty) -> None: ...
 
     @abstractmethod
     def _record_alias_set(self, key: RefinementKey, expr: Expr, *, is_view: bool) -> None: ...

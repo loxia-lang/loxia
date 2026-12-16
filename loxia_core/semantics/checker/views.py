@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from dataclasses import replace
+
 from loxia_core.diagnostics.codes import Code
 from loxia_core.execution.prelude import BUILTIN_NAMES
 from loxia_core.frontend.destructuring import (
@@ -24,6 +27,7 @@ from loxia_core.frontend.expr import (
     Logical,
     MapLiteral,
     Match,
+    This,
     TupleLiteral,
     Variable,
 )
@@ -34,6 +38,7 @@ from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import (
     ANY,
     ERROR,
+    NIL,
     CastViewTy,
     ClassObjectTy,
     ClassTy,
@@ -52,6 +57,7 @@ from loxia_core.frontend.ty import (
 )
 from loxia_core.semantics.checker.contract import CheckerContract
 from loxia_core.semantics.checker.model import (
+    THIS_ROOT,
     DroppedRefinement,
     _HeapEffectFrame,
     _PatternSource,
@@ -107,6 +113,76 @@ class ViewsMixin(CheckerContract):
         found = self._find_decl(name)
         return found is None or found[0] == 0
 
+    def _record_field_view(self, token: Token, ty: Ty, *, stale: bool) -> None:
+        """Registra a view de um campo por declaração, valendo além do binding local."""
+        existing = self._field_view_states.get(token)
+        if existing is not None and existing.stale:
+            return
+        self._field_view_states[token] = CastViewTy(ty, stale=stale)
+
+    def _field_view_state(self, obj: Ty | None, name: str) -> CastViewTy | None:
+        if obj is None or obj is ERROR or obj is ANY:
+            return None
+        members = (
+            [member for member in obj.members if member is not NIL]
+            if isinstance(obj, UnionTy)
+            else [obj]
+        )
+        states: list[CastViewTy] = []
+        for member in members:
+            if not isinstance(member, ClassTy):
+                continue
+            field = self._find_field(member.name, name)
+            if field is None:
+                continue
+            state = self._field_view_states.get(field.token)
+            if state is not None:
+                states.append(state)
+        if not states:
+            return None
+        return next((state for state in states if state.stale), states[0])
+
+    def _class_has_field_view(self, class_name: str) -> bool:
+        name: str | None = class_name
+        while name is not None:
+            info = self._classes.get(name)
+            if info is None:
+                return False
+            if any(field.token in self._field_view_states for field in info.fields.values()):
+                return True
+            name = info.superclass
+        return False
+
+    def _type_has_view_field(self, ty: Ty) -> bool:
+        if isinstance(ty, ClassTy):
+            return self._class_has_field_view(ty.name)
+        if isinstance(ty, UnionTy):
+            return any(self._type_has_view_field(member) for member in ty.members)
+        return False
+
+    def _stale_field_state_for_type(self, ty: Ty | None) -> CastViewTy | None:
+        if ty is None or ty is ERROR or ty is ANY:
+            return None
+        members = (
+            [member for member in ty.members if member is not NIL]
+            if isinstance(ty, UnionTy)
+            else [ty]
+        )
+        for member in members:
+            if not isinstance(member, ClassTy):
+                continue
+            name: str | None = member.name
+            while name is not None:
+                info = self._classes.get(name)
+                if info is None:
+                    break
+                for field in info.fields.values():
+                    state = self._field_view_states.get(field.token)
+                    if state is not None and state.stale:
+                        return state
+                name = info.superclass
+        return None
+
     def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool:
         if self._is_view_expr(arg) or self._is_view_alias_expr(arg):
             return True
@@ -117,6 +193,8 @@ class ViewsMixin(CheckerContract):
         if self._is_alias_carrier_expr(arg):
             return True
         if self._expr_alias_keys(arg) & self._view_aliases:
+            return True
+        if ty is not None and self._type_has_view_field(ty):
             return True
         if ty is not None and self._type_may_carry_alias(ty):
             return True
@@ -232,6 +310,15 @@ class ViewsMixin(CheckerContract):
 
     def _mark_call_result(self, expr: Call, result: Ty | None) -> None:
         if result is None or result is ERROR:
+            return
+        if isinstance(result, (ClassTy, InterfaceTy)):
+            carries = any(
+                self._arg_can_alias_view(arg, self.types.get(arg)) for arg in expr.arguments
+            )
+            if not carries and isinstance(expr.callee, Get):
+                carries = self._is_alias_carrier_expr(expr.callee.object)
+            if carries:
+                self._alias_carrier_nodes.add(expr)
             return
         if not (
             self._is_mutable_container(result)
@@ -372,6 +459,8 @@ class ViewsMixin(CheckerContract):
         for key in list(self._narrowings):
             if key[0] == index and key[1] == name:
                 self._drop(key, "assign", token)
+        for key in [key for key in self._tuple_provenance if key[0] == index and key[1] == name]:
+            del self._tuple_provenance[key]
 
     def _call_may_run_user_code(self, expr: Call) -> bool:
         """A chamada pode escrever estado observável pelo chamador?
@@ -503,6 +592,8 @@ class ViewsMixin(CheckerContract):
         for key in list(self._narrowings):
             if write_affects(key, path):
                 self._drop(key, "write", token)
+        for key in [key for key in self._tuple_provenance if write_affects(key, path)]:
+            del self._tuple_provenance[key]
 
     def _invalidate_members(self, *, reason: str = "call", token: Token | None = None) -> None:
         """Chamada que pode rodar código do usuário derruba todo refino de campo/índice.
@@ -511,6 +602,11 @@ class ViewsMixin(CheckerContract):
         (ADR-0045, ADR-0141)."""
         self._record_invalidation(Invalidation("members"))
         for key in [key for key in self._narrowings if key[2]]:
+            value = self._narrowings.get(key)
+            if isinstance(value, CastViewTy):
+                if not value.stale:
+                    self._narrowings[key] = CastViewTy(value.base, stale=True)
+                continue
             self._drop(key, reason, token)
 
     def _apply_invalidations(self, state: RefinementState, entries: list[Invalidation]) -> None:
@@ -533,7 +629,12 @@ class ViewsMixin(CheckerContract):
                     del state[key]
             elif entry.kind == "members":
                 for key in [candidate for candidate in state if candidate[2]]:
-                    del state[key]
+                    value = state[key]
+                    if isinstance(value, CastViewTy):
+                        if not value.stale:
+                            state[key] = CastViewTy(value.base, stale=True)
+                    else:
+                        del state[key]
             elif entry.kind == "captured":
                 self._invalidate_captured_state(state)
             elif entry.kind == "views":
@@ -598,6 +699,17 @@ class ViewsMixin(CheckerContract):
                 return False
             value = self._narrowings.get((found[0], expr.name.lexeme, ()))
             return isinstance(value, CastViewTy) and not value.stale
+        if isinstance(expr, Get):
+            key = self._refinement_path(expr)
+            if key is not None:
+                value = self._narrowings.get(key)
+                if isinstance(value, CastViewTy):
+                    return not value.stale
+            obj_ty = self.types.get(expr.object) or self._peek_type(expr.object)
+            state = self._field_view_state(obj_ty, expr.name.lexeme)
+            if state is not None:
+                return not state.stale
+            return False
         if isinstance(expr, Conditional):
             return self._is_view_expr(expr.then_branch) or self._is_view_expr(expr.else_branch)
         if isinstance(expr, Logical):
@@ -677,12 +789,21 @@ class ViewsMixin(CheckerContract):
             found = self._find_decl(expr.name.lexeme)
             if found is None:
                 return None
-            return self._tuple_provenance.get((found[0], expr.name.lexeme, ()))
-        if isinstance(expr, Call) and isinstance(ty, TupleTy):
+            found_key = (found[0], expr.name.lexeme, ())
+            stored = self._tuple_provenance.get(found_key)
+            return self._refresh_source(found_key, stored, ty) if stored is not None else None
+        if isinstance(expr, Get):
+            get_key = self._refinement_path(expr)
+            if get_key is None:
+                return None
+            stored = self._tuple_provenance.get(get_key)
+            return self._refresh_source(get_key, stored, ty) if stored is not None else None
+        shape = self._shape_ty(ty)
+        if isinstance(expr, Call) and isinstance(shape, TupleTy):
             return self._expr_provenance(expr, ty)
-        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+        if isinstance(expr, Index) and isinstance(shape, TupleTy):
             return self._expr_provenance(expr, ty)
-        if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
+        if isinstance(expr, TupleLiteral) and isinstance(shape, TupleTy):
             return self._expr_provenance(expr, ty)
         return None
 
@@ -703,11 +824,193 @@ class ViewsMixin(CheckerContract):
         aliases: set[RefinementKey] = set()
         for child in selected:
             aliases.update(child.aliases)
+        if any(child.view and child.stale for child in selected):
+            self._stale_view_error(expr.bracket, result)
         if view:
             self._cast_view_nodes.add(expr)
             self._cast_view_aliases[expr] = aliases
         if view or any(child.aliases for child in selected):
             self._alias_carrier_nodes.add(expr)
+
+    @staticmethod
+    def _shape_ty(ty: Ty | None) -> Ty | None:
+        """Desembrulha `T?` (união com um único membro não-nil) para o container interno."""
+        if isinstance(ty, UnionTy):
+            members = [member for member in ty.members if member is not NIL]
+            if len(members) == 1:
+                return ViewsMixin._shape_ty(members[0])
+        return ty
+
+    @staticmethod
+    def _nested_view_key(key: RefinementKey, path: tuple[tuple[str, object], ...]) -> RefinementKey:
+        return (key[0], key[1], key[2] + (("field", "@view"),) + path)
+
+    def _walk_source_nodes(
+        self,
+        source: _PatternSource,
+        ty: Ty | None,
+        path: tuple[tuple[str, object], ...] = (),
+    ) -> Iterator[tuple[tuple[tuple[str, object], ...], Ty | None, _PatternSource]]:
+        shape = self._shape_ty(ty)
+        yield path, shape, source
+        child_types = shape.items if isinstance(shape, TupleTy) else None
+        if source.children is not None:
+            for index, child in enumerate(source.children):
+                child_ty = (
+                    child_types[index]
+                    if child_types is not None and index < len(child_types)
+                    else ANY
+                )
+                yield from self._walk_source_nodes(
+                    child,
+                    child_ty,
+                    (*path, ("field", f"@tuple{index}")),
+                )
+        if source.element is not None:
+            element_ty: Ty = ANY
+            if isinstance(shape, ListTy):
+                element_ty = shape.element
+            elif isinstance(shape, MapTy):
+                element_ty = shape.value
+            yield from self._walk_source_nodes(
+                source.element, element_ty, (*path, ("field", "@element"))
+            )
+
+    def _register_nested_views(
+        self, key: RefinementKey, ty: Ty | None, source: _PatternSource
+    ) -> None:
+        """Materializa views escondidas em agregados frescos como chaves internas."""
+        for path, node_ty, node in self._walk_source_nodes(source, ty):
+            if not path or not node.view:
+                continue
+            base = node_ty if node_ty is not None and node_ty is not ERROR else ANY
+            self._narrowings[self._nested_view_key(key, path)] = CastViewTy(base, stale=node.stale)
+
+    def _refresh_source(
+        self, key: RefinementKey, source: _PatternSource, ty: Ty | None
+    ) -> _PatternSource:
+        root_state = self._narrowings.get(key)
+        root_stale = source.stale or (isinstance(root_state, CastViewTy) and root_state.stale)
+        return self._refresh_source_node(key, source, self._shape_ty(ty), (), stale=root_stale)
+
+    def _refresh_source_node(
+        self,
+        key: RefinementKey,
+        source: _PatternSource,
+        shape: Ty | None,
+        path: tuple[tuple[str, object], ...],
+        *,
+        stale: bool,
+    ) -> _PatternSource:
+        if path:
+            hidden = self._narrowings.get(self._nested_view_key(key, path))
+            if isinstance(hidden, CastViewTy) and hidden.stale:
+                stale = True
+        children: tuple[_PatternSource, ...] | None = None
+        if source.children is not None:
+            child_types = shape.items if isinstance(shape, TupleTy) else None
+            children = tuple(
+                self._refresh_source_node(
+                    key,
+                    child,
+                    child_types[index]
+                    if child_types is not None and index < len(child_types)
+                    else None,
+                    (*path, ("field", f"@tuple{index}")),
+                    stale=False,
+                )
+                for index, child in enumerate(source.children)
+            )
+        element: _PatternSource | None = None
+        if source.element is not None:
+            element_ty: Ty | None = None
+            if isinstance(shape, ListTy):
+                element_ty = shape.element
+            elif isinstance(shape, MapTy):
+                element_ty = shape.value
+            element = self._refresh_source_node(
+                key,
+                source.element,
+                self._shape_ty(element_ty),
+                (*path, ("field", "@element")),
+                stale=False,
+            )
+        return _PatternSource(
+            view=source.view,
+            aliases=source.aliases,
+            children=children,
+            element=element,
+            stale=source.stale or stale,
+        )
+
+    def _merge_sources(self, sources: tuple[_PatternSource, ...]) -> _PatternSource:
+        if not sources:
+            return _PatternSource(view=False)
+        aliases: set[RefinementKey] = set()
+        for source in sources:
+            aliases.update(source.aliases)
+        children: tuple[_PatternSource, ...] | None = None
+        if all(source.children is not None for source in sources):
+            lengths = {len(source.children or ()) for source in sources}
+            if len(lengths) == 1:
+                length = lengths.pop()
+                children = tuple(
+                    self._merge_sources(
+                        tuple(source.children[index] for source in sources if source.children)
+                    )
+                    for index in range(length)
+                )
+        elements = tuple(source.element for source in sources if source.element is not None)
+        return _PatternSource(
+            view=any(source.view for source in sources),
+            aliases=frozenset(aliases),
+            children=children,
+            element=self._merge_sources(elements) if elements else None,
+            stale=any(source.stale for source in sources),
+        )
+
+    def _return_source(
+        self,
+        expr: Call,
+        prov: _ReturnProvenance | None,
+        ty: Ty | None,
+        *,
+        aliases: frozenset[RefinementKey] = frozenset(),
+    ) -> _PatternSource:
+        if prov is None:
+            return _PatternSource(view=False, aliases=aliases)
+        merged_aliases = set(aliases)
+        for index in prov.params:
+            if index < len(expr.arguments):
+                merged_aliases.update(self._expr_alias_keys(expr.arguments[index]))
+        shape = self._shape_ty(ty)
+        children: tuple[_PatternSource, ...] | None = None
+        if prov.children is not None:
+            child_types = shape.items if isinstance(shape, TupleTy) else None
+            children = tuple(
+                self._return_source(
+                    expr,
+                    child,
+                    child_types[index]
+                    if child_types is not None and index < len(child_types)
+                    else None,
+                )
+                for index, child in enumerate(prov.children)
+            )
+        element: _PatternSource | None = None
+        if prov.element is not None:
+            element_ty: Ty | None = None
+            if isinstance(shape, ListTy):
+                element_ty = shape.element
+            elif isinstance(shape, MapTy):
+                element_ty = shape.value
+            element = self._return_source(expr, prov.element, element_ty)
+        return _PatternSource(
+            view=prov.view,
+            aliases=frozenset(merged_aliases),
+            children=children,
+            element=element,
+        )
 
     def _expr_provenance(self, expr: Expr, ty: Ty | None) -> _PatternSource:
         while isinstance(expr, Grouping):
@@ -715,29 +1018,53 @@ class ViewsMixin(CheckerContract):
         if isinstance(expr, Variable):
             found = self._find_decl(expr.name.lexeme)
             if found is not None:
-                key = (found[0], expr.name.lexeme, ())
-                stored = self._tuple_provenance.get(key)
+                found_key = (found[0], expr.name.lexeme, ())
+                stored = self._tuple_provenance.get(found_key)
                 if stored is not None:
-                    return stored
+                    return self._refresh_source(found_key, stored, ty)
+        if isinstance(expr, Get):
+            get_key = self._refinement_path(expr)
+            if get_key is not None:
+                stored = self._tuple_provenance.get(get_key)
+                if stored is not None:
+                    return self._refresh_source(get_key, stored, ty)
         aliases = frozenset(self._expr_alias_keys(expr))
-        view = ty is not None and self._is_mutable_container(ty) and self._is_view_expr(expr)
-        if isinstance(expr, TupleLiteral) and isinstance(ty, TupleTy):
+        shape = self._shape_ty(ty)
+        view = shape is not None and self._is_mutable_container(shape) and self._is_view_expr(expr)
+        if isinstance(expr, TupleLiteral) and isinstance(shape, TupleTy):
             children = tuple(
                 self._expr_provenance(element, item)
-                for element, item in zip(expr.elements, ty.items, strict=False)
+                for element, item in zip(expr.elements, shape.items, strict=False)
             )
             return _PatternSource(view=False, aliases=aliases, children=children)
-        if isinstance(expr, Call) and isinstance(ty, TupleTy):
+        if isinstance(expr, ListLiteral) and isinstance(shape, ListTy):
+            elements = tuple(
+                self._expr_provenance(element, shape.element) for element in expr.elements
+            )
+            return _PatternSource(
+                view=False,
+                aliases=aliases,
+                element=self._merge_sources(elements) if elements else None,
+            )
+        if isinstance(expr, MapLiteral) and isinstance(shape, MapTy):
+            values = tuple(
+                self._expr_provenance(value, shape.value) for _key, value in expr.entries
+            )
+            return _PatternSource(
+                view=False,
+                aliases=aliases,
+                element=self._merge_sources(values) if values else None,
+            )
+        if isinstance(expr, Call):
             prov = self._call_return_provenance(expr)
-            if prov.children is not None:
-                children = tuple(self._return_child_source(expr, child) for child in prov.children)
-                return _PatternSource(view=False, aliases=aliases, children=children)
-        if isinstance(expr, Index) and isinstance(ty, TupleTy):
+            if isinstance(shape, TupleTy) and prov.children is not None:
+                return replace(self._return_source(expr, prov, ty), aliases=aliases)
+            if isinstance(shape, (ListTy, MapTy)) and prov.fresh and prov.element is not None:
+                return replace(self._return_source(expr, prov, ty), aliases=aliases)
+        if isinstance(expr, Index) and isinstance(shape, TupleTy):
             obj_ty = self.types.get(expr.object)
             source = (
-                self._tuple_source_for_expr(expr.object, obj_ty)
-                if isinstance(obj_ty, TupleTy)
-                else None
+                self._tuple_source_for_expr(expr.object, obj_ty) if obj_ty is not None else None
             )
             literal = self._literal_int(expr.index)
             if (
@@ -751,24 +1078,11 @@ class ViewsMixin(CheckerContract):
                     view=False,
                     aliases=child.aliases,
                     children=child.children,
+                    element=child.element,
+                    stale=child.stale,
                 )
             return _PatternSource(view=False, aliases=aliases)
         return _PatternSource(view=view, aliases=aliases)
-
-    def _return_child_source(self, expr: Call, child: _ReturnProvenance) -> _PatternSource:
-        """Converte a proveniência de um filho de tupla retornada em `_PatternSource`."""
-        aliases: set[RefinementKey] = set()
-        for index in child.params:
-            if index < len(expr.arguments):
-                aliases.update(self._expr_alias_keys(expr.arguments[index]))
-        children: tuple[_PatternSource, ...] | None = None
-        if child.children is not None:
-            children = tuple(self._return_child_source(expr, sub) for sub in child.children)
-        return _PatternSource(
-            view=child.view,
-            aliases=frozenset(aliases),
-            children=children,
-        )
 
     def _destructure_provenance(
         self,
@@ -791,14 +1105,15 @@ class ViewsMixin(CheckerContract):
 
     def _bind_provenance(self, key: RefinementKey, ty: Ty, source: _PatternSource) -> None:
         if source.view and self._is_mutable_container(ty):
-            self._mark_view_binding(key, ty)
+            self._narrowings[key] = CastViewTy(ty, stale=source.stale)
         if source.aliases:
             self._alias_sets[key] = set(source.aliases)
             self._alias_carrier_keys.add(key)
             if source.view:
                 self._view_aliases.update(source.aliases)
-        if source.children is not None:
+        if source.children is not None or source.element is not None:
             self._tuple_provenance[key] = source
+        self._register_nested_views(key, ty, source)
 
     def _record_alias_set(self, key: RefinementKey, expr: Expr, *, is_view: bool) -> None:
         aliases = self._expr_alias_keys(expr)
@@ -828,12 +1143,19 @@ class ViewsMixin(CheckerContract):
             found = self._find_decl(expr.name.lexeme)
             if found is None:
                 return False
-            key = (found[0], expr.name.lexeme, ())
+            found_key = (found[0], expr.name.lexeme, ())
             return (
-                key in self._view_aliases
-                or key in self._alias_carrier_keys
-                or bool(self._alias_sets.get(key))
+                found_key in self._view_aliases
+                or found_key in self._alias_carrier_keys
+                or bool(self._alias_sets.get(found_key))
             )
+        if isinstance(expr, Get):
+            if self._is_alias_carrier_expr(expr.object):
+                return True
+            path_key = self._refinement_path(expr)
+            return path_key is not None and path_key in self._alias_carrier_keys
+        if isinstance(expr, This):
+            return (THIS_ROOT, "this", ()) in self._alias_carrier_keys
         if isinstance(expr, Call):
             return expr in self._alias_carrier_nodes or expr in self._cast_view_nodes
         if isinstance(expr, Index):
@@ -852,9 +1174,10 @@ class ViewsMixin(CheckerContract):
         if ty is ANY:
             self._alias_carrier_keys.add(key)
             return
-        if (self._is_mutable_container(ty) or isinstance(ty, (TupleTy, UnionTy))) and (
-            self._is_alias_carrier_expr(expr) or bool(self._expr_alias_keys(expr))
-        ):
+        if (
+            self._is_mutable_container(ty)
+            or isinstance(ty, (ClassTy, InterfaceTy, TupleTy, UnionTy))
+        ) and (self._is_alias_carrier_expr(expr) or bool(self._expr_alias_keys(expr))):
             self._alias_carrier_keys.add(key)
 
     def _mark_view_binding(self, key: RefinementKey, ty: Ty) -> None:
@@ -893,6 +1216,11 @@ class ViewsMixin(CheckerContract):
                 continue
             if self._view_affected(value.base, keep_ty):
                 self._narrowings[key] = CastViewTy(value.base, stale=True)
+        for token, field_state in list(self._field_view_states.items()):
+            if field_state.stale:
+                continue
+            if self._view_affected(field_state.base, keep_ty):
+                self._field_view_states[token] = CastViewTy(field_state.base, stale=True)
 
     def _stale_call_views(self, expr: Call, *, all_views: bool) -> None:
         """Invalida views que uma chamada de usuário que escreve pode alcançar.
@@ -931,6 +1259,11 @@ class ViewsMixin(CheckerContract):
             reachable = bool(view_kinds & kinds) or key[0] == 0 or self._is_captured_key(key)
             if reachable:
                 self._narrowings[key] = CastViewTy(value.base, stale=True)
+        for token, field_state in list(self._field_view_states.items()):
+            if field_state.stale:
+                continue
+            if self._view_kinds(field_state.base) & kinds:
+                self._field_view_states[token] = CastViewTy(field_state.base, stale=True)
 
     def _view_mutation_error(self, token: Token, ty: Ty) -> None:
         self._error(
@@ -941,10 +1274,46 @@ class ViewsMixin(CheckerContract):
             lowerable=False,
         )
 
+    def _stale_view_error(self, token: Token, ty: Ty) -> None:
+        self._error(
+            token,
+            f"The cast from `Any` to {display(ty)} is stale after a mutation; "
+            "cast again with `as` before using it.",
+            code=Code.ANY_ACCESS,
+            lowerable=False,
+        )
+
+    def _store_binding_source(
+        self, key: RefinementKey, ty: Ty | None, source: _PatternSource
+    ) -> None:
+        """Guarda a proveniência aninhada do binding e suas views internas."""
+        if source.children is not None or source.element is not None:
+            self._tuple_provenance[key] = source
+        self._register_nested_views(key, ty, source)
+
     def _after_call_effects(self, expr: Call, token: Token, result: Ty | None = None) -> None:
         """Efeitos de escrita observáveis após uma chamada (invalidação de flow)."""
         self._mark_call_result(expr, result)
         callee = expr.callee
+        callee_ty = self.types.get(callee)
+        skip_field_check = (
+            isinstance(callee, Variable) and self._is_builtin_callee(callee)
+        ) or isinstance(callee_ty, (NativeFnTy, NativeModuleTy))
+        if isinstance(callee, Get) and isinstance(self.types.get(callee.object), (ListTy, MapTy)):
+            skip_field_check = True
+        if not skip_field_check:
+            stale_field = (
+                self._stale_field_state_for_type(self.types.get(callee.object))
+                if isinstance(callee, Get)
+                else None
+            )
+            if stale_field is None:
+                for argument in expr.arguments:
+                    stale_field = self._stale_field_state_for_type(self.types.get(argument))
+                    if stale_field is not None:
+                        break
+            if stale_field is not None:
+                self._stale_view_error(token, stale_field.base)
         if isinstance(callee, Get):
             receiver = callee.object
             receiver_ty = self.types.get(receiver)

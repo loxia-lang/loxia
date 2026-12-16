@@ -190,6 +190,8 @@ class FlowMixin(CheckerContract):
 
     def _refinement_path(self, expr: Expr) -> RefinementKey | None:
         """Caminho refinável: variável, `this` ou campos/índices literais encadeados."""
+        while isinstance(expr, Grouping):
+            expr = expr.expression
         if isinstance(expr, Variable):
             found = self._find_decl(expr.name.lexeme)
             if found is None:
@@ -229,6 +231,8 @@ class FlowMixin(CheckerContract):
 
     def _peek_type(self, expr: Expr) -> Ty | None:
         """Tipo atual sem reportar erro: usado só para calcular refinamentos."""
+        while isinstance(expr, Grouping):
+            expr = expr.expression
         if isinstance(expr, Variable):
             if self._find_decl(expr.name.lexeme) is None:
                 return None

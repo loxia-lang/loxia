@@ -23,8 +23,8 @@ resta (ARQ, HRD restante, DOC, P2).
 **Fechamento da onda em 2026-12-15.** CHK-P1 decidida por inteiro: P1.1 (#519, ADR-0180),
 P1.2 (#520, ADR-0177) e P1.5 (#524, ADR-0176) entregues; P1.3 (#521, ADR-0178) com a
 implementação pós-freeze na #572; P1.4 (#523, ADR-0181) medida e recusada. O achado #579
-(cast de `Any` para container mutável, ADR-0179) foi corrigido; a #583 fica aberta para
-alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional.
+(cast de `Any` para container mutável, ADR-0179) foi corrigido, incluindo o follow-up #583
+(alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional).
 Na sequência entraram **#574** ([#589](https://github.com/loxia-lang/loxia/pull/589)) —
 global de topo declarado depois em corpo diferido é `E3003` fatal, emenda no
 [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md) — e **CHK-ARQ.2–ARQ.4**
@@ -146,8 +146,9 @@ recusadas com justificativa).
 ([#519](https://github.com/loxia-lang/loxia/issues/519), ADR-0180) e P1.4
 ([#523](https://github.com/loxia-lang/loxia/issues/523), medida e recusada, ADR-0181),
 além do achado [#579](https://github.com/loxia-lang/loxia/issues/579) (ADR-0179).
-[#583](https://github.com/loxia-lang/loxia/issues/583) permanece aberta para alias por
-campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional.
+O follow-up [#583](https://github.com/loxia-lang/loxia/issues/583) foi entregue em
+2026-12-16 (alias por campo/objeto, narrowing `is` e retorno de agregado fresco em
+união/opcional).
 
 ---
 
@@ -455,8 +456,8 @@ issue ou como critério:
   `type_ops.py`: **DOC.3**.
 - **`Never` é "interno" no ADR-0039 mas está na gramática**: **P0.3**.
 - **Cast de `Any` para container mutável (#579, ADR-0179)**: achado real do #518; view
-  provisória/`CastViewTy`, invalidação e `E3025`, sem runtime novo. A #583 segue aberta
-  para alias por campo/objeto, narrowing `is` e retorno de agregado fresco em
+  provisória/`CastViewTy`, invalidação e `E3025`, sem runtime novo. O follow-up #583
+  fechou alias por campo/objeto, narrowing `is` e retorno de agregado fresco em
   união/opcional (pós-freeze).
 - **Global de topo declarado depois em corpo diferido (#574, PR #589)**: `fn`/método/lambda/
   função aninhada lendo `val`/`var` de topo posterior agora recebe `E3003` fatal; os quatro
@@ -509,8 +510,6 @@ CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
 
 Follow-ups abertos fora do plano:
-[#583](https://github.com/loxia-lang/loxia/issues/583) (alias por campo/objeto, narrowing
-`is` e retorno de agregado fresco em união/opcional);
 [#567](https://github.com/loxia-lang/loxia/issues/567) e
 [#572](https://github.com/loxia-lang/loxia/issues/572) são as implementações pós-freeze de
 P1.5 e P1.3.

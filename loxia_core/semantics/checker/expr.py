@@ -299,6 +299,9 @@ class ExprMixin(CheckerContract):
                     self._narrowings[key] = assigned
                 self._record_alias_set(key, expr.value, is_view=is_view)
                 self._mark_alias_carrier_binding(key, assigned, expr.value)
+                source_ty = expected if expected is not ERROR else assigned
+                source = self._expr_provenance(expr.value, source_ty)
+                self._store_binding_source(key, source_ty, source)
         return expected
 
     def visit_binary_expr(self, expr: Binary) -> Ty:
@@ -912,6 +915,18 @@ class ExprMixin(CheckerContract):
                 self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
             ):
                 self._cast_view_nodes.add(expr)
+            element_source = self._expr_provenance(expr.object, obj).element
+            if (
+                element_source is not None
+                and element_source.view
+                and self._is_mutable_container(obj.value)
+            ):
+                if element_source.stale:
+                    self._stale_view_error(expr.bracket, obj.value)
+                else:
+                    self._cast_view_nodes.add(expr)
+                    self._cast_view_aliases[expr] = set(element_source.aliases)
+                    self._alias_carrier_nodes.add(expr)
             return obj.value
         if obj is BYTES:
             self._check_index_type(index, expr, expr.index, owner="Bytes")
@@ -925,6 +940,18 @@ class ExprMixin(CheckerContract):
             self._is_view_expr(expr.object) or expr.object in self._element_view_nodes
         ):
             self._cast_view_nodes.add(expr)
+        element_source = self._expr_provenance(expr.object, obj).element
+        if (
+            element_source is not None
+            and element_source.view
+            and self._is_mutable_container(obj.element)
+        ):
+            if element_source.stale:
+                self._stale_view_error(expr.bracket, obj.element)
+            else:
+                self._cast_view_nodes.add(expr)
+                self._cast_view_aliases[expr] = set(element_source.aliases)
+                self._alias_carrier_nodes.add(expr)
         return obj.element
 
     def visit_index_set_expr(self, expr: IndexSet) -> Ty:
@@ -1154,21 +1181,31 @@ class ExprMixin(CheckerContract):
             )
             return ANY
 
+        field_ty = self._substitute(field_info.ty, self._class_bindings(obj))
         value = self._check(
             expr.value,
-            self._substitute(field_info.ty, self._class_bindings(obj)),
+            field_ty,
             expr.name,
             probe_site=SITE_FIELD_WRITE,
         )
+        value_is_view = self._is_view_expr(expr.value)
+        value_is_carrier = self._is_alias_carrier_expr(expr.value)
+        value_aliases = self._expr_alias_keys(expr.value)
+        source = self._expr_provenance(expr.value, field_ty)
 
         path = self._refinement_path(expr.object)
         if path is not None:
-            self._invalidate_shape(
-                (path[0], path[1], path[2] + (("field", expr.name.lexeme),)),
-                token=expr.name,
-            )
+            field_key = (path[0], path[1], path[2] + (("field", expr.name.lexeme),))
+            self._invalidate_shape(field_key, token=expr.name)
+            if self._is_view_binding_type(field_ty) and value_is_view:
+                self._narrowings[field_key] = CastViewTy(field_ty, stale=source.stale)
+            self._store_binding_source(field_key, field_ty, source)
+            if source.view or value_is_view or value_is_carrier or bool(value_aliases):
+                self._alias_carrier_keys.add((path[0], path[1], ()))
         else:
             self._invalidate_members(reason="write", token=expr.name)
+        if self._is_view_binding_type(field_ty) and value_is_view:
+            self._record_field_view(field_info.token, field_ty, stale=source.stale)
 
         is_initializer_this = self._in_initializer and isinstance(expr.object, This)
         if not field_info.mutable and not is_initializer_this:

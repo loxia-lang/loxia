@@ -564,9 +564,15 @@ from the call site.
   e índice de tupla, propagando por tupla, união/opcional, `List`/`Map` aninhados e
   literais de container/tupla; `_ReturnProvenance`/`_compute_return_provenance` preservam
   view/alias no resultado de funções/métodos/callbacks (inclusive literais de retorno).
-  Corpos de função/lambda herdam só a
-  proveniência de views (não o resto do fluxo). Alias por campo/objeto, narrowing `is` e
-  retorno de agregado fresco em união/opcional seguem em #583/ADR-0170.
+  Agregados frescos devolvidos como união/opcional propagam `children`/`element` e
+  materializam views internas em chaves de binding, que estaleiam junto com a view; views
+  guardadas em campos são rastreadas pela declaração do campo (`_field_view_states`) com
+  precedência do caminho local, valendo por cópias/métodos; objetos cujo binding/campo
+  recebeu view/alias (inclusive devolvidos por chamada com argumento view/alias) e classes
+  com campo-view são marcados como portadores em chamadas escritoras, e chamadas em
+  objeto com campo-view stale são recusadas. Corpos de função/lambda herdam só a
+  proveniência de views (não o resto do fluxo). O witness de runtime do ADR-0170/#386
+  segue como fechamento geral da invariância de containers.
 - The runtime does not participate; `T?` remains erased.
 
 ## Interpolation

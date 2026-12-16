@@ -27,7 +27,8 @@
   [#518](https://github.com/loxia-lang/loxia/issues/518)); o padrão irmão de
   [#386](https://github.com/loxia-lang/loxia/issues/386) com `is`/view declarada continua
   aberto no witness do ADR-0170; [#583](https://github.com/loxia-lang/loxia/issues/583)
-  acompanha as limitações declaradas de alias por campo/objeto e narrowing `is`.
+  estendeu o rastreamento para alias por campo/objeto, narrowing `is` e view em agregado
+  fresco união/opcional.
 
 ## Contexto
 
@@ -78,7 +79,12 @@ Regras observáveis:
    proveniência de view global/capturada é herdada por corpos de função/lambda, que não
    herdam o resto do fluxo (ADR-0086). Um alias de container em `Any`
    (`val boxed: Any = xs`) também é rastreado por binding (`_alias_sets`), e o cast de
-   `boxed` marca `xs` como container aliado (`_view_aliases`).
+   `boxed` marca `xs` como container aliado (`_view_aliases`). Views aninhadas em
+   agregados frescos — inclusive quando o agregado é devolvido como união/opcional — são
+   materializadas como chaves internas do binding e valem para índice e destructuring;
+   views guardadas em campos são rastreadas pela declaração do campo (com precedência do
+   caminho local do binding), valendo para cópias, instâncias e corpos de função, e viram
+   stale em escritas/chamadas alcançáveis.
 4. Uma escrita em container que não seja por uma view (`xs.push`, `xs[i] = v`,
    `m.remove(k)`) invalida as views do mesmo tipo de container cuja promessa pode mudar;
    views do mesmo tipo estático do receptor sobrevivem porque a escrita é checada contra
@@ -101,8 +107,10 @@ Regras observáveis:
    callback/closure), global/derivado de cast ou literal de container/tupla contendo um
    desses mantém a view/alias no resultado da chamada;
    chamada que recebe view/alias carrier continua invalidando todas as views quando o
-   alvo escreve. Argumento de instância de classe/estrutura que guarda o container fica
-   fora do rastreamento de alias (limitação abaixo).
+   alvo escreve. Objetos cujo binding/campo recebeu view/alias (ou devolvidos por chamada
+   com argumento view/alias) e classes com view em campo contam como possíveis portadores
+   de alias; views de campo são rastreadas por declaração e uma chamada em objeto com
+   campo-view stale é recusada, além da leitura stale.
 6. Depois da invalidação, ler a view é `E3025`
    (`The cast from \`Any\` to ... is stale after a mutation; cast again with \`as\` ...`).
    Um novo `as` revalida os elementos no runtime e volta a ser uma view válida. Isso vale
@@ -154,20 +162,18 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   não alcançam a view (ou que apenas alocam containers novos) podem invalidar views demais
   e gerar falso `E3025`. Um falso positivo é preferível a um furo; a precisão fina de
   efeitos/escape continua no CHK-P1.1 ([ADR-0107](0107-adiados-e-nao-objetivos.md)).
-- Alias por campo/estrutura externa (uma view guardada num campo e mutada por outra
-  função cujo único caminho é o objeto/instância que a contém, ou por uma variável de
-  classe/estrutura passada como argumento) e a mutação por narrowing `is` de `Any`
-  (`if a is Map[String, Any] { a["k"] = ... }`) não são cobertos por esta fatia — a
-  limitação é rastreada em
-  [#583](https://github.com/loxia-lang/loxia/issues/583); o witness de runtime do
-  [ADR-0170](0170-witness-de-containers-adiado.md) e a
+- A [#583](https://github.com/loxia-lang/loxia/issues/583) fechou as limitações desta
+  fatia: alias por campo/objeto, mutação por narrowing `is` de `Any`
+  (`if a is Map[String, Any] { a["k"] = ... }`) e view escondida em agregado fresco
+  devolvido como união/opcional usam a mesma invalidação e leitura `E3025`; o witness de
+  runtime do [ADR-0170](0170-witness-de-containers-adiado.md) e a
   [#386](https://github.com/loxia-lang/loxia/issues/386) seguem como o fechamento
   completo da invariância de containers.
 - Alias por tupla, união/opcional, `List`/`Map` aninhados e literais de container/tupla
   em argumento e retorno direto (`return [xs]`) é coberto pelo rastreamento desta fatia.
-  View escondida em agregado **fresco** devolvido como união/opcional
+  A view escondida em agregado **fresco** devolvido como união/opcional
   (`fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }` ou
-  `List[List[String]]?`) ainda é limitação declarada na
+  `List[List[String]]?`) também é coberta desde a
   [#583](https://github.com/loxia-lang/loxia/issues/583).
 - O `--check` paga um passe sintático extra para o resumo de efeitos (pequeno, mas não
   zero).
@@ -200,8 +206,9 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
   direta, sombreamento de função/builtin (também no resumo de efeitos), retorno de
   função/callback/global view, `Match`, destructuring e índice de tupla, com leitura
   posterior `E3025`; argumentos agregados e retornos diretos (tupla, opcional local,
-  `List`/`Map` aninhados e `return [xs]`) também; retorno de agregado fresco em
-  união/opcional fica na #583. O recast positivo é aceito e um recast com lista errada falha
+  `List`/`Map` aninhados e `return [xs]`) também; alias por campo/objeto, mutação por
+  narrowing `is` e retorno de agregado fresco em união/opcional também; a leitura antes da
+  mutação continua aceita. O recast positivo é aceito e um recast com lista errada falha
   `R1011` no `as` em runtime.
 - `tests/cases/errors/any_cast_alias_mutation.lx`: o mínimo da #579 é erro de compilação
   (exit 65) e está em `COMPILE_ERRORS`; `tests/cases/kernel_strings_errors.lx` mantém os
