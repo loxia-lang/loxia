@@ -14,6 +14,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **Fuzz do checker** ([#533](https://github.com/loxia-lang/loxia/issues/533),
+  CHK-HRD.7): `fuzz/fuzz_checker.py` é um alvo Atheris coverage-guided que usa
+  `FuzzedDataProvider` para gerar programas bem tipados (aceitos pelo `--check` estrito)
+  e mutar tokens de programas-semente; `tests/test_fuzz_checker.py` roda as mesmas
+  entradas com Hypothesis, executa os gerados no tree-walk com
+  `LOX_TYPE_INSTRUMENT=1` e exige zero falhas de instrumentação, e a mutação nunca pode
+  levantar exceção. Integrado em `make fuzz-checker` e no job `atheris-checker` do
+  workflow de fuzz.
 - **Resumos conservadores de efeito de escrita** ([#519](https://github.com/loxia-lang/loxia/issues/519),
   CHK-P1.1, [ADR-0180](docs/adr/0180-resumos-de-efeito-de-escrita.md)): o checker acumula
   `escreve_heap` no passe do corpo de cada função/método/lambda e o publica em
@@ -56,6 +64,14 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Método duplicado com aridades diferentes não derruba o checker**
+  ([#533](https://github.com/loxia-lang/loxia/issues/533)): o checker associava cada
+  corpo de método à última assinatura com o mesmo nome, então métodos duplicados com
+  aridades diferentes levantavam `ValueError` (`zip()` com tamanhos distintos). Para
+  aridade divergente o corpo usa a própria assinatura; aridade igual mantém o caminho
+  anterior, preservando a aceitação e a semântica de o último método vencer. O caso
+  virou regressão em `tests/cases/errors/duplicate_method.lx` e no teste unitário de
+  aceitação.
 - **Corpo diferido lendo global de topo declarado depois é `E3003` fatal**
   ([#574](https://github.com/loxia-lang/loxia/issues/574)): o caso que o [#564](https://github.com/loxia-lang/loxia/issues/564)
   fechou para default de interface valia só ali; em `fn` de topo, método, lambda,

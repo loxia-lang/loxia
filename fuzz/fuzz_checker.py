@@ -17,8 +17,9 @@ CI runs it on pull requests that touch the checker and once a week
 
 from __future__ import annotations
 
-import random
 import sys
+from collections.abc import Sequence
+from typing import TypeVar, cast
 
 import atheris
 
@@ -30,9 +31,29 @@ with atheris.instrument_imports():
         mutate_tokens,
     )
 
+_T = TypeVar("_T")
+
+
+class _AtherisRandom:
+    """Adaptador de `FuzzedDataProvider` para a API de `random.Random` usada nos casos."""
+
+    def __init__(self, data: bytes) -> None:
+        self._provider = atheris.FuzzedDataProvider(data)
+
+    def randrange(self, stop: int) -> int:
+        if stop <= 1:
+            return 0
+        return cast(int, self._provider.ConsumeIntInRange(0, stop - 1))
+
+    def randint(self, a: int, b: int) -> int:
+        return cast(int, self._provider.ConsumeIntInRange(a, b))
+
+    def choice(self, seq: Sequence[_T]) -> _T:
+        return cast(_T, seq[self._provider.ConsumeIntInRange(0, len(seq) - 1)])
+
 
 def test_one_input(data: bytes) -> None:
-    rng = random.Random(data)
+    rng = _AtherisRandom(data)
     if rng.randrange(2) == 0:
         source = generate_well_typed_program(rng)
         lox = check_program(source)

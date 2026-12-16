@@ -450,6 +450,10 @@ class ClassMixin(CheckerContract):
                 is_init = method.name.lexeme == "init"
                 body_signature = info.init if is_init else info.methods.get(method.name.lexeme)
                 assert body_signature is not None
+                if len(method.params) != len(body_signature.params):
+                    # Duplicata com aridade diferente: o zip estrito de
+                    # `_check_function_body` levantava antes de checar o corpo.
+                    body_signature = self.function_types[method]
                 self._check_function_body(method, body_signature, info, is_init=is_init)
 
             self._check_field_initialization(stmt, info)

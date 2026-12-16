@@ -719,6 +719,29 @@ def test_field_redeclare_superclass(
     assert "Field 'x' already declared." in captured.err
 
 
+def test_duplicate_methods_keep_the_last_one_and_do_not_crash(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lox = Loxia()
+    lox.run(
+        """
+        class C {
+          fn f(x: Int, y: Int) -> Int {
+            return 1
+          }
+          fn f() -> Int {
+            return 2
+          }
+        }
+        print(C().f());
+        """
+    )
+    captured = capsys.readouterr()
+
+    assert lox.reporter.had_error is False
+    assert captured.out == "2\n"
+
+
 @pytest.mark.parametrize(
     "source",
     [

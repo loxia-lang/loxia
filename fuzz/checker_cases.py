@@ -138,6 +138,32 @@ _TOKENS = (
     "_",
 )
 
+_TYPE_NAMES = ("Int", "Bool", "String", "Float")
+_TYPE_REPLACEMENTS = {
+    name: tuple(other for other in _TYPE_NAMES if other != name) for name in _TYPE_NAMES
+}
+_TOKEN_REPLACEMENTS: dict[TokenType, tuple[str, ...]] = {
+    TokenType.NUMBER: ("0", "1", "2", "-1", "2.0", "true", "false"),
+    TokenType.STRING: ('"a"', '"b"', '""', "0", "true"),
+    TokenType.TRUE: ("false",),
+    TokenType.FALSE: ("true",),
+    TokenType.VAL: ("var",),
+    TokenType.VAR: ("val",),
+    TokenType.IF: ("while",),
+    TokenType.WHILE: ("if",),
+    TokenType.AND: ("or",),
+    TokenType.OR: ("and",),
+    TokenType.PLUS: ("-", "*", "==", "<"),
+    TokenType.MINUS: ("+", "*"),
+    TokenType.STAR: ("+", "-"),
+    TokenType.EQUAL_EQUAL: ("!=", "<", ">", "<=", ">="),
+    TokenType.NOT_EQUAL: ("==", "<", ">"),
+    TokenType.LESS: (">", "<=", ">=", "=="),
+    TokenType.GREATER: ("<", ">=", "<=", "=="),
+    TokenType.LESS_EQUAL: (">=", "<", ">", "=="),
+    TokenType.GREATER_EQUAL: ("<=", ">", "<", "=="),
+}
+
 
 @dataclass(frozen=True)
 class _FunctionSignature:
@@ -257,28 +283,77 @@ def generate_well_typed_program(rng: random.Random) -> str:
 
 
 def mutate_tokens(source: str, rng: random.Random) -> str:
-    """Aplica mutações de inserção/remoção/substituição/duplicação/permuta a tokens."""
+    """Aplica mutações de tokens, preservando a categoria na maioria das trocas.
+
+    Substituições trocam literais, nomes de tipo e operadores por equivalentes
+    sintaticamente válidos, para que a maioria dos mutantes chegue ao checker em vez
+    de parar no parser. Inserção/remoção/permuta continuam presentes para o caso
+    inválido e para o parser.
+    """
     reporter = ErrorReporter()
     tokens = Scanner(source, reporter).scan_tokens()
-    lexemes = [token.lexeme for token in tokens if token.type is not TokenType.EOF]
-    for _ in range(rng.randint(1, 6)):
-        if not lexemes:
-            lexemes.append(rng.choice(_TOKENS))
+    items = [(token.type, token.lexeme) for token in tokens if token.type is not TokenType.EOF]
+    identifiers = sorted({lexeme for kind, lexeme in items if kind is TokenType.IDENTIFIER})
+
+    def can_replace(kind: TokenType, lexeme: str) -> bool:
+        if kind is TokenType.IDENTIFIER:
+            if lexeme in _TYPE_REPLACEMENTS:
+                return True
+            return any(name != lexeme for name in identifiers)
+        return kind in _TOKEN_REPLACEMENTS
+
+    def replacement(kind: TokenType, lexeme: str) -> str | None:
+        if kind is TokenType.IDENTIFIER:
+            if lexeme in _TYPE_REPLACEMENTS:
+                return rng.choice(_TYPE_REPLACEMENTS[lexeme])
+            candidates = [name for name in identifiers if name != lexeme]
+            return rng.choice(candidates) if candidates else None
+        options = _TOKEN_REPLACEMENTS.get(kind)
+        return rng.choice(options) if options else None
+
+    for _ in range(rng.randint(1, 2)):
+        if not items:
+            items.append((TokenType.IDENTIFIER, rng.choice(_TOKENS)))
             continue
-        kind = rng.randrange(5)
-        index = rng.randrange(len(lexemes))
-        if kind == 0:
-            lexemes.insert(index, rng.choice(_TOKENS))
-        elif kind == 1:
-            lexemes.pop(index)
-        elif kind == 2:
-            lexemes[index] = rng.choice(_TOKENS)
-        elif kind == 3:
-            lexemes.insert(index, lexemes[index])
+        operation = rng.choice(
+            (
+                "replace",
+                "replace",
+                "replace",
+                "replace",
+                "swap",
+                "swap",
+                "delete",
+                "insert",
+                "duplicate",
+            )
+        )
+        if operation == "replace":
+            candidates = [
+                index for index, (kind, lexeme) in enumerate(items) if can_replace(kind, lexeme)
+            ]
+            if candidates:
+                index = rng.choice(candidates)
+                kind, lexeme = items[index]
+                replaced = replacement(kind, lexeme)
+                if replaced is not None:
+                    items[index] = (kind, replaced)
+                continue
+            operation = "swap"
+        if operation == "swap":
+            if len(items) > 1:
+                first = rng.randrange(len(items))
+                second = rng.randrange(len(items))
+                items[first], items[second] = items[second], items[first]
+        elif operation == "delete":
+            items.pop(rng.randrange(len(items)))
+        elif operation == "insert":
+            index = rng.randrange(len(items) + 1)
+            items.insert(index, (TokenType.IDENTIFIER, rng.choice(_TOKENS)))
         else:
-            other = rng.randrange(len(lexemes))
-            lexemes[index], lexemes[other] = lexemes[other], lexemes[index]
-    return " ".join(lexemes)
+            index = rng.randrange(len(items))
+            items.insert(index, items[index])
+    return " ".join(lexeme for _kind, lexeme in items)
 
 
 def check_program(source: str) -> Loxia:
