@@ -32,6 +32,7 @@ from loxia_core.frontend.ty import (
     INT,
     NIL,
     STRING,
+    CastViewTy,
     ClassObjectTy,
     ClassTy,
     EnumObjectTy,
@@ -989,18 +990,27 @@ class CallMixin(CheckerContract):
                 return
 
     def visit_get_expr(self, expr: Get) -> Ty:
+        obj = self._infer(expr.object)
         key = self._refinement_path(expr)
+        raw = self._narrowings.get(key) if key is not None else None
+        if isinstance(raw, CastViewTy):
+            if raw.stale:
+                self._stale_view_error(expr.name, raw.base)
+                return ERROR
+        else:
+            field_state = self._field_view_state(obj, expr.name.lexeme)
+            if field_state is not None and field_state.stale:
+                self._stale_view_error(expr.name, field_state.base)
+                return ERROR
         narrowed = self._narrowed_at(key) if key is not None else None
         if narrowed is not None:
             # O caminho estreitado devolve o valor refinado sem visitar o receptor.
             # O THIR e a varredura de totalidade exigem todo nó publicado: inferir o
             # receptor aqui só publica a cadeia que o refinamento já percorreu, sem
             # mudar o tipo/veredito do nó (issue #516).
-            self._infer(expr.object)
             self._publish(expr, narrowed)
             return narrowed
 
-        obj = self._infer(expr.object)
         return self._get_property_type(obj, expr.name, expr.optional, source=expr.object)
 
     def _get_property_type(

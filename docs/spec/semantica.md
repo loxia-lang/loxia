@@ -716,20 +716,25 @@ val d = anyValue as Dog   # runtime check
   ([ADR-0179](../adr/0179-view-de-cast-de-any.md)): ler o container é permitido, mas mutá-lo
   por essa view (`push`/`pop`/`remove`, `xs[i] = v`, `m[k] = v`) é `E3025`. Qualquer escrita
   em container ou chamada de usuário que possa alcançar a view (argumento, global/captura,
-  closure, dispatch virtual, nome de função sombreado, retorno de função/callback que
-  carrega view/alias e agregados — tupla, união/opcional, `List`/`Map` aninhados e
-  literais de container/tupla — contendo o alias; retorno de agregado fresco em
-  união/opcional fica na #583) a invalida; a leitura depois disso é `E3025` ("cast is stale after a mutation")
-  e exige um novo `as` (que revalida os elementos em runtime; um novo `as` em binding
-  opcional/união também revalida a view mais recente). Uma escrita tipada no mesmo
-  tipo estático do receptor preserva as views desse tipo; listas e mapas não se invalidam
-  mutuamente. Views `List[Any]`/`Map[Any, Any]` não perdem a leitura (o elemento é `Any`),
-  mas também não podem mutar. Alias por campo/objeto e mutação por narrowing `is` ficam
-  para [#583](https://github.com/loxia-lang/loxia/issues/583) (witness do ADR-0170/#386).
-  A regra vale no `--check` e no `run`. Chamadas de usuário provadamente puras pelo
-  resumo conservador de heap ([ADR-0180](../adr/0180-resumos-de-efeito-de-escrita.md))
-  também não invalidam views; a invalidação das views continua usando o resumo de
-  containers do ADR-0179.
+  closure, dispatch virtual, nome de função sombreado, objeto cujo binding/campo recebeu o
+  alias, retorno de função/callback que carrega view/alias e agregados —
+  tupla, união/opcional, `List`/`Map` aninhados, literais de container/tupla e agregado
+  fresco devolvido em união/opcional — contendo o alias) a invalida; a leitura depois
+  disso é `E3025` ("cast is stale after a mutation") e exige um novo `as` (que revalida
+  os elementos em runtime; um novo `as` em binding opcional/união também revalida a view
+  mais recente). Uma escrita tipada no mesmo tipo estático do receptor preserva as views
+  desse tipo; listas e mapas não se invalidam mutuamente. Views `List[Any]`/`Map[Any, Any]`
+  não perdem a leitura (o elemento é `Any`), mas também não podem mutar. Views guardadas
+  em campos de objeto são rastreadas por declaração de campo (valendo para cópias,
+  instâncias e métodos), e a mutação por narrowing `is` também é rastreada; a leitura de
+  uma view aninhada ou de campo depois da invalidação é `E3025`, assim como uma chamada
+  em objeto com view de campo stale. Objetos que receberam view/alias em binding/campo ou
+  foram devolvidos por chamada com argumento view/alias contam como possíveis portadores
+  em chamadas escritoras. O witness de runtime do ADR-0170/#386 segue como fechamento
+  geral da invariância de containers. A regra vale no `--check` e no `run`. Chamadas de
+  usuário provadamente puras pelo resumo conservador de heap
+  ([ADR-0180](../adr/0180-resumos-de-efeito-de-escrita.md)) também não invalidam views; a
+  invalidação das views continua usando o resumo de containers do ADR-0179.
 - A string does not become a number through a cast; use `parse`.
 
 ```lox

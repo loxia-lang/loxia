@@ -3705,3 +3705,38 @@ Intervalo: `96543c4c` + este PR.
 - Sem ADR novo: documentação de arquitetura interna sem decisão nova.
 
 <!-- triaged: 96543c4c -->
+
+## 2026-12-16 — #583: view de cast por campo/objeto, `is` e agregado opcional
+
+Intervalo: `8e5b2cab` + este PR. O follow-up do ADR-0179 fecha os três canais que ainda
+deixavam `--check` limpo com erro de tipo posterior no tree: view/alias escondida em
+agregado fresco devolvido como união/opcional, chamada escritora alcançando um objeto cujo
+campo recebeu a view/alias e views guardadas em campos. O checker materializa views
+aninhadas em chaves internas do binding, rastreia campos por declaração (valendo por
+cópias/instâncias/métodos) e marca objetos que receberam view/alias em binding, campo ou
+chamada como possíveis portadores; escritas/chamadas preservam views de caminho como
+stale em vez de apagá-las. Sem runtime/backend/THIR/ABI, sem diagnóstico novo, sem
+mudança de corpus ou snapshots.
+
+- `loxia_core/semantics/checker/views.py`, `model.py`, `expr.py`, `call.py`, `stmt.py`,
+  `base.py`, `flow_checks.py`, `contract.py` — **updated**: proveniência aninhada
+  (`_PatternSource.element`/`stale`), materialização/refresh de views internas, views de
+  campo por declaração (`_field_view_states`), leitura stale de índice/campo, grupos no
+  caminho de refinamento, alias de objeto via `_alias_carrier_keys` e invalidação de
+  membros que marca views de caminho como stale.
+- `tests/test_checker.py` — **updated**: regressões locais para campo/objeto (com e sem
+  chamada escritora), narrowing `is` de `List`/`Map`, agregados frescos opcionais
+  (tupla/`List`), view escrita em `this`/construtor/cópia/campo-a-campo, agrupamento no
+  receptor, chamada escritora/nativa e leitura antes da mutação para campo/opcional.
+- `docs/adr/0179-view-de-cast-de-any.md`, `docs/spec/semantica.md`,
+  `docs/tech/arquitetura.md`, `docs/decisoes.md`, `plano_checker.md` — **updated**: as
+  limitações e a regra de alias por campo/objeto/`is`/agregado fresco opcional saem de
+  #583 e passam a descrever o rastreamento atual; o witness do ADR-0170/#386 continua o
+  fechamento geral.
+- `CHANGELOG.md` — **updated**: entrada da correção em Corrigido.
+- `loxia/_spec/index.json` — regenerado por `make docs-index` (texto de `semantica.md`).
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/tech/f4-emissor.md`,
+  `docs/tech/thir.md` — **no-change**: sem código/mensagem de diagnóstico novo, sem
+  mudança de níveis/corpus, emissor/ABI ou schema THIR.
+
+<!-- triaged: 8e5b2cab -->

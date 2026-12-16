@@ -149,11 +149,17 @@ class _ReturnProvenance:
 
 @dataclass(frozen=True)
 class _PatternSource:
-    """Proveniência de view/alias para um valor ou uma tupla destruturada."""
+    """Proveniência de view/alias para um valor, tupla destruturada ou container.
+
+    `element` guarda o elemento de `List`/`Map` (o valor, para `Map`); `stale` é
+    atualizado na leitura a partir dos estados ocultos de view do binding.
+    """
 
     view: bool
     aliases: frozenset[RefinementKey] = frozenset()
     children: tuple[_PatternSource, ...] | None = None
+    element: _PatternSource | None = None
+    stale: bool = False
 
 
 @dataclass

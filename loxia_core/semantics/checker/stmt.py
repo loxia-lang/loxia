@@ -520,8 +520,7 @@ class StmtMixin(CheckerContract):
                 self._record_alias_set(key, stmt.initializer, is_view=is_view)
                 self._mark_alias_carrier_binding(key, annotated, stmt.initializer)
                 source = self._expr_provenance(stmt.initializer, annotated)
-                if source.children is not None:
-                    self._tuple_provenance[key] = source
+                self._store_binding_source(key, annotated, source)
             if not stmt.mutable and stmt.initializer is not None:
                 self._seed_literal_domain(stmt.name, annotated, stmt.initializer)
             return
@@ -557,8 +556,7 @@ class StmtMixin(CheckerContract):
         self._record_alias_set(key, stmt.initializer, is_view=is_view)
         self._mark_alias_carrier_binding(key, inferred, stmt.initializer)
         source = self._expr_provenance(stmt.initializer, inferred)
-        if source.children is not None:
-            self._tuple_provenance[key] = source
+        self._store_binding_source(key, inferred, source)
         if not stmt.mutable:
             self._seed_literal_domain(stmt.name, inferred, stmt.initializer)
 

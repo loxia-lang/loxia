@@ -4239,6 +4239,115 @@ CAST_STALE_READS = [
     "  val outer = wrap(boxed)\n  val inner = outer[0]\n"
     "  val anys = boxed as List[Any]\n  anys.push(1)\n"
     '  print(join(inner, ","))\n}\nf()\n',
+    # #583: view/alias escapes through a field/object and through `is` narrowing.
+    "class Box { var items: List[Any]; init() { this.items = [] } }\n"
+    "fn corrupt(box: Box) -> Nil { box.items.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box()\n"
+    "  b.items = boxed as List[Any]\n  corrupt(b)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[Any]; init() { this.items = [] } }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box()\n"
+    "  b.items = boxed as List[Any]\n  b.items.push(1)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[String]; init() { this.items = [] } }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  b.items = boxed as List[String]\n  broad.push(1)\n"
+    '  join(b.items, ",")\n}\nf()\n',
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n"
+    "  if boxed is List[Any] {\n"
+    "    val anys = boxed as List[Any]\n    anys.push(1)\n  }\n"
+    '  join(strings, ",")\n}\nf()\n',
+    'fn f() -> Nil {\n  val boxed: Any = {"k": "a"}\n'
+    "  val view = boxed as Map[String, String]\n"
+    '  if boxed is Map[String, Any] {\n    boxed["k"] = 1\n  }\n'
+    '  print(view["k"])\n}\nf()\n',
+    # #583: view hidden in a fresh tuple/list returned as optional/union.
+    "fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val pair = make(boxed)\n  broad.push(1)\n"
+    '  if pair != nil {\n    val (xs, n) = pair\n    print(join(xs, ","))\n'
+    "    print(n)\n  }\n}\nf()\n",
+    "fn wrap(b: Any) -> List[List[String]]? { return [b as List[String]] }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val outer = wrap(boxed)\n  broad.push(1)\n"
+    '  if outer != nil { print(join(outer[0], ",")) }\n}\nf()\n',
+    "fn wrap(b: Any) -> List[List[String]] { return [b as List[String]] }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val outer = wrap(boxed)\n  broad.push(1)\n"
+    '  print(join(outer[0], ","))\n}\nf()\n',
+    # #583: writer calls must stale views of fields/nested aggregates, not erase them.
+    "class Box { var items: List[String]; init() { this.items = [] } }\n"
+    "fn corrupt(box: Box, broad: List[Any]) -> Nil { broad.push(1) }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  b.items = boxed as List[String]\n  corrupt(b, broad)\n"
+    '  print(join(b.items, ","))\n}\nf()\n',
+    "fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }\n"
+    "fn mutate(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val pair = make(boxed)\n  mutate(broad)\n"
+    '  if pair != nil {\n    val (xs, n) = pair\n    print(join(xs, ","))\n'
+    "    print(n)\n  }\n}\nf()\n",
+    "fn wrap(b: Any) -> List[List[String]]? { return [b as List[String]] }\n"
+    "fn mutate(xs: List[Any]) -> Nil { xs.push(1) }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val outer = wrap(boxed)\n  mutate(broad)\n"
+    '  if outer != nil { print(join(outer[0], ",")) }\n}\nf()\n',
+    # #583: views written through `this`/cópia/campo de objeto, including constructors.
+    "class Box { var items: List[String]; init(x: Any) { this.items = x as List[String] } }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    '  val b = Box(boxed)\n  broad.push(1)\n  join(b.items, ",")\n}\nf()\n',
+    "class Box {\n  var items: List[String]\n  init() { this.items = [] }\n"
+    "  fn set(boxed: Any) -> Nil { this.items = boxed as List[String] }\n}\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    '  val b = Box()\n  b.set(boxed)\n  broad.push(1)\n  join(b.items, ",")\n}\nf()\n',
+    "class Box { var items: List[String]; init() { this.items = [] } }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  b.items = boxed as List[String]\n  val c = b\n  broad.push(1)\n"
+    '  join(c.items, ",")\n}\nf()\n',
+    "class Box { var items: List[Any]; init() { this.items = [] } }\n"
+    "fn corrupt(box: Box) -> Nil { box.items.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box()\n"
+    "  b.items = boxed as List[Any]\n  val c = b\n  corrupt(c)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[Any]; init() { this.items = [] } }\n"
+    "fn corrupt(box: Box) -> Nil { box.items.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box()\n"
+    "  b.items = boxed as List[Any]\n  val c = Box()\n  c.items = b.items\n"
+    '  corrupt(c)\n  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[Any]; init(xs: List[Any]) { this.items = xs } }\n"
+    "fn corrupt(box: Box) -> Nil { box.items.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box(boxed as List[Any])\n"
+    '  corrupt(b)\n  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[Any]; init() { this.items = [] } }\n"
+    "class Holder { var box: Box; init(b: Box) { this.box = b } }\n"
+    "fn corrupt(box: Box) -> Nil { box.items.push(1) }\n"
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n  val b = Box()\n"
+    "  b.items = boxed as List[Any]\n  val h = Holder(b)\n  corrupt(h.box)\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "class Box { var items: List[String]; init() { this.items = [] } }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  b.items = boxed as List[String]\n  broad.push(1)\n"
+    '  join((b).items, ",")\n}\nf()\n',
+    "class Box { var items: List[String]; init() { this.items = [] } }\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  (b).items = boxed as List[String]\n  broad.push(1)\n"
+    '  join(b.items, ",")\n}\nf()\n',
+    'fn f() -> Nil {\n  val boxed: Any = ["a"]\n'
+    "  val strings = boxed as List[String]\n"
+    "  if boxed is List[Any] {\n    boxed.push(1)\n  }\n"
+    '  join(strings, ",")\n}\nf()\n',
+    "class Box {\n  var items: List[String]\n  init() { this.items = [] }\n"
+    "  fn read() -> List[String] { return this.items }\n}\n"
+    'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
+    "  val b = Box()\n  b.items = boxed as List[String]\n  broad.push(1)\n"
+    '  val got = b.read()\n  print(join(got, ","))\n}\nf()\n',
 ]
 
 
@@ -4257,6 +4366,35 @@ def test_cast_from_any_container_trust_is_invalidated_by_mutation(
         item for item in lox.reporter.batch().diagnostics if item.code is Code.ANY_ACCESS
     )
     assert diagnostic.code is Code.ANY_ACCESS
+
+
+def test_issue_583_fresh_aggregate_and_field_views_stay_readable_before_mutation() -> None:
+    for source in (
+        "class Box { var items: List[String]; init() { this.items = [] } }\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val b = Box()\n'
+        '  b.items = boxed as List[String]\n  print(join(b.items, ","))\n}\nf()\n',
+        "fn make(b: Any) -> (List[String], Int)? { return (b as List[String], 1) }\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val pair = make(boxed)\n'
+        '  if pair != nil {\n    val (xs, n) = pair\n    print(join(xs, ","))\n'
+        "    print(n)\n  }\n}\nf()\n",
+        "fn wrap(b: Any) -> List[List[String]]? { return [b as List[String]] }\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val outer = wrap(boxed)\n'
+        '  if outer != nil { print(join(outer[0], ",")) }\n}\nf()\n',
+        "class Box { var items: List[String]; init(x: Any) { this.items = x as List[String] } }\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val b = Box(boxed)\n'
+        '  print(join(b.items, ","))\n}\nf()\n',
+        "class Box {\n  var items: List[String]\n  init() { this.items = [] }\n"
+        "  fn set(boxed: Any) -> Nil { this.items = boxed as List[String] }\n}\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val b = Box()\n  b.set(boxed)\n'
+        '  print(join(b.items, ","))\n}\nf()\n',
+        "class Box { var items: List[String]; init() { this.items = [] } }\n"
+        'fn f() -> Nil {\n  val boxed: Any = ["a"]\n  val b = Box()\n'
+        '  b.items = boxed as List[String]\n  val c = b\n  print(join(c.items, ","))\n}\nf()\n',
+    ):
+        lox = check(source)
+        assert lox.reporter.had_error is False, [
+            item.message for item in lox.reporter.batch().diagnostics
+        ]
 
 
 def test_cast_can_be_reapplied_after_invalidation(tmp_path: Path) -> None:

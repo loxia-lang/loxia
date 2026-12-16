@@ -64,6 +64,20 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Views de cast de `Any` deixam de escapar por campos/objetos, `is` e agregados opcionais**
+  ([#583](https://github.com/loxia-lang/loxia/issues/583)): o follow-up do
+  [ADR-0179](docs/adr/0179-view-de-cast-de-any.md) fecha os três canais que ainda
+  sobreviviam à invalidação da view. Views aninhadas em agregados frescos devolvidos como
+  união/opcional — como `(List[String], Int)?` e `List[List[String]]?` — agora são
+  materializadas no binding e valem para índice/destructuring; a leitura antes da mutação
+  continua aceita e a posterior é `E3025`; views guardadas em campos são rastreadas pela
+  declaração do campo (valendo para cópias, instâncias e métodos) e invalidadas por
+  escritas/chamadas alcançáveis; e um objeto cujo binding/campo recebeu view/alias, ou
+  devolvido por chamada com argumento view/alias, passa a contar como possível portador de
+  alias. `--check` e `run` recusam com `E3025` o mínimo da issue
+  (inclusive o programa com narrowing `is` que antes morria `R1000`), com leitura ainda
+  aceita antes da mutação. Sem sintaxe, runtime/backend/THIR/ABI ou código diagnóstico
+  novo; regressões em `tests/test_checker.py`.
 - **Método duplicado com aridades diferentes não derruba o checker**
   ([#533](https://github.com/loxia-lang/loxia/issues/533)): o checker associava cada
   corpo de método à última assinatura com o mesmo nome, então métodos duplicados com
@@ -102,13 +116,12 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   caso de erro `errors/any_cast_alias_mutation.lx`. Mutar diretamente por um cast de `Any`
   mesmo com tipo compatível passa a ser recusado (sem witness de runtime, o custo é
   conservador). Sem mudança de runtime/backend/THIR; ver a
-  [ADR-0179](docs/adr/0179-view-de-cast-de-any.md); as limitações declaradas de alias
-  por campo/objeto e narrowing `is` estão na
-  [#583](https://github.com/loxia-lang/loxia/issues/583).
+  [ADR-0179](docs/adr/0179-view-de-cast-de-any.md); o follow-up
+  [#583](https://github.com/loxia-lang/loxia/issues/583) estendeu o rastreamento para
+  alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional.
   O rastreamento cobre também agregados: tupla, união/opcional, `List`/`Map` aninhados e
   literais de container/tupla em argumentos e retornos diretos (inclusive `return [xs]`)
-  propagam o alias e invalidam a view no chamador; retorno de agregado fresco em
-  união/opcional fica na #583.
+  propagam o alias e invalidam a view no chamador.
 
 - **Default de interface que lê um global declarado depois é recusado de forma fatal**
   ([#564](https://github.com/loxia-lang/loxia/issues/564)): o `E3003` era rebaixável, então
