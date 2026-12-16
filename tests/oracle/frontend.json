@@ -148,6 +148,7 @@
     "tests/cases/errors/division_float_by_zero.lx": "e285cbc39ff6a8d0142088d175eaddf39f976ed6f4ebbda12a1a8d5342534cbd",
     "tests/cases/errors/duplicate_class_function.lx": "1cccd6b973bdda676a5172e9e1e61814d8e18a68489bdd793f6e2ae1979266a2",
     "tests/cases/errors/duplicate_function.lx": "a592ea2383e3c8833be4295aab1c6ca7bab36d701dc9d0303f81a29e7abd8f23",
+    "tests/cases/errors/duplicate_method.lx": "589bef1043158997e7af4fd75725cef675a30178902d80da3a71b4bbbe974a5a",
     "tests/cases/errors/duplicate_parameter.lx": "db88e5242f982df2afa5511a52153c39a1d0c11b850db09bbc497999a75ffc9e",
     "tests/cases/errors/entry_main_duplicate.lx": "7c0c260655e6f6f99fba79b4fcc0af91393a6e653b26a2a08f3159009f589fec",
     "tests/cases/errors/entry_main_error_type.lx": "054beed43655a5dfe0fef9bfd5387acc5627478910beb040731642b11ce807fc",
@@ -1379,6 +1380,28 @@
             "column": 4,
             "line": 5,
             "offset": 33
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/duplicate_method.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected Int, found String.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 52
+          },
+          "file": "tests/cases/errors/duplicate_method.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 46
           }
         }
       }
@@ -3908,6 +3931,28 @@
             "column": 4,
             "line": 5,
             "offset": 33
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/duplicate_method.lx": [
+      {
+        "code": "E3001",
+        "message": "Expected Int, found String.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 3,
+            "offset": 52
+          },
+          "file": "tests/cases/errors/duplicate_method.lx",
+          "start": {
+            "column": 5,
+            "line": 3,
+            "offset": 46
           }
         }
       }
@@ -7090,6 +7135,7 @@
     "tests/cases/errors/division_float_by_zero.lx": "6ad85a45a7079e52f839a84163d71ed9b763bdd06b5928f63e12f4d3df860362",
     "tests/cases/errors/duplicate_class_function.lx": "4128e44cd0a5767e2097d7e9f92bf44a697f2853dcced85cb8a2f9d4adfe9d0d",
     "tests/cases/errors/duplicate_function.lx": "ecb5e205f6bb1bff428857cebef32ad330ea36f771c45f5cc4837e74214c18e4",
+    "tests/cases/errors/duplicate_method.lx": "c19bd24a14a308202ad0bcd97e6e23af037feb6c9680be6a1fe7e0995bbf95a0",
     "tests/cases/errors/duplicate_parameter.lx": "e26f7ffcd9571bffbe81013e3ffc5bf709f11d79edc14a78e0d3b51ee3e88395",
     "tests/cases/errors/entry_main_duplicate.lx": "76ffd5ab2cd8eab4635839e68a87bce26ea2ff3e7c2a305e182a739c5c050a8d",
     "tests/cases/errors/entry_main_error_type.lx": "1a0c902313323fa39e5d79eec2599e7a0cebe637321cd839e38430f90754829b",

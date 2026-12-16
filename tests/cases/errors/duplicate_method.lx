@@ -1,0 +1,10 @@
+class C {
+  fn f(x: Int, y: Int) -> Int {
+    return "x"
+  }
+
+  fn f() -> Int {
+    return 2
+  }
+}
+# expect error: Expected Int, found String.

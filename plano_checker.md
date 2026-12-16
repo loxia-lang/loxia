@@ -30,8 +30,10 @@ global de topo declarado depois em corpo diferido é `E3003` fatal, emenda no
 [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md) — e **CHK-ARQ.2–ARQ.4**
 (#525/#526/#527; PRs #590–#592): `CheckMode`, kernel `CheckResult` e o split do checker em
 módulos por juízo; **CHK-DOC.4** (#542) publicou o mapa de módulos, o dono de cada juízo,
-o fluxo e a regra dos três lugares em `docs/tech/arquitetura.md`. Restam HRD.7,
-ARQ.5–ARQ.7, HRD.4/5/9–13, DOC.1–DOC.3, CHK-P2 e os follow-ups pós-freeze (#567/#572).
+o fluxo e a regra dos três lugares em `docs/tech/arquitetura.md`. **CHK-HRD.7** (#533)
+entregou o fuzz do checker (`fuzz/fuzz_checker.py`, gerador bem tipado + mutação de
+tokens, suite Hypothesis e alvo Atheris). Restam ARQ.5–ARQ.7, HRD.4/5/9–13, DOC.1–DOC.3,
+CHK-P2 e os follow-ups pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
 
@@ -105,11 +107,11 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592) e CHK-DOC.4 (#542) entregues na sequência. Restam HRD.7, ARQ.5–ARQ.7, HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; ARQ.6 e CHK-P2 ficam na onda 6).
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência. Restam ARQ.5–ARQ.7, HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; ARQ.6 e CHK-P2 ficam na onda 6).
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
-| **3** | Instrumentar | HRD.7 (HRD.3 e HRD.8 entregues) |
+| **3** | Instrumentar | concluída: HRD.3, HRD.7 e HRD.8 entregues |
 | **4** | Arquitetura | ARQ.5 → ARQ.7, HRD.4, HRD.11, HRD.12, DOC.1 → DOC.2 (ARQ.1–ARQ.4 e DOC.4 entregues) |
 | **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
 | **6** | Longo prazo | ARQ.6, P1.3 (#572 pós-freeze), CHK-P2 |
@@ -234,7 +236,9 @@ bench de check).
 **Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3
 ([#518](https://github.com/loxia-lang/loxia/issues/518), instrumentação transiente; achado
 [#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
-[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e removido do ratchet; PR #580) e HRD.8
+[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e removido do ratchet; PR #580),
+HRD.7 ([#533](https://github.com/loxia-lang/loxia/issues/533), gerador bem tipado +
+mutação de tokens; `fuzz/fuzz_checker.py`, `make fuzz-checker` e job Atheris) e HRD.8
 ([#522](https://github.com/loxia-lang/loxia/issues/522), benchmark local de `--check`;
 PR #582).
 
@@ -415,13 +419,12 @@ programa real + ADR.
 ## 11. Grafo de bloqueios (resumo)
 
 P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1–ARQ.4, DOC.4 e
-HRD.1/2/3/6/8 entregues; as arestas que os citavam estão satisfeitas.
+HRD.1/2/3/6/7/8 entregues; as arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
 | HRD.4 | — | — |
 | HRD.5 | — | — |
-| HRD.7 | — | — |
 | HRD.9 | — | — |
 | HRD.10 | — | — |
 | HRD.11 | — | — |
@@ -481,6 +484,7 @@ CHK-P1.5 (#524), CHK-ARQ.1 (#517), CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
 Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519), CHK-ARQ.2 (#525),
 CHK-ARQ.3 (#526), CHK-ARQ.4 (#527) e CHK-DOC.4 (#542); CHK-P1.4 (#523, ADR-0181) foi
 decidida e recusada.
+Entregue em 2026-12-16 (removida da tabela): CHK-HRD.7 (#533).
 
 Mães abertas: CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) ·
 CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) ·
@@ -494,7 +498,6 @@ CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
 | CHK-ARQ.7 | [#530](https://github.com/loxia-lang/loxia/issues/530) |
 | CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
 | CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
-| CHK-HRD.7 | [#533](https://github.com/loxia-lang/loxia/issues/533) |
 | CHK-HRD.9 | [#534](https://github.com/loxia-lang/loxia/issues/534) |
 | CHK-HRD.10 | [#535](https://github.com/loxia-lang/loxia/issues/535) |
 | CHK-HRD.11 | [#536](https://github.com/loxia-lang/loxia/issues/536) |

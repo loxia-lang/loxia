@@ -1,16 +1,19 @@
 name: Fuzz
 
-# Coverage-guided fuzzing for the scanner and the parser. The hypothesis suite
-# (`tests/test_fuzz.py`) runs on every CI build; this job spends a minute of real fuzzing
-# on pull requests that touch the front-end and once a week, which is where a crash that
-# the generated examples missed shows up.
+# Coverage-guided fuzzing for the scanner, the parser and the checker. The Hypothesis
+# suites (`tests/test_fuzz.py` and `tests/test_fuzz_checker.py`) run on every CI build;
+# these jobs spend a minute of real fuzzing on pull requests that touch the front-end or
+# the analysis and once a week, which is where a crash that the generated examples
+# missed shows up.
 
 on:
   pull_request:
     paths:
       - "loxia_core/frontend/**"
       - "loxia_core/diagnostics/**"
+      - "loxia_core/semantics/**"
       - "fuzz/**"
+      - "tests/test_fuzz_checker.py"
       - ".github/workflows/fuzz.yml"
   schedule:
     - cron: "17 5 * * 1"
@@ -33,3 +36,17 @@ jobs:
         run: |
           timeout 180 uv run --python 3.13 --with atheris \
             python fuzz/fuzz_frontend.py -max_total_time=60 -print_final_stats=1
+
+  atheris-checker:
+    name: Atheris (checker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Fuzz for 60 seconds
+        run: |
+          timeout 180 uv run --python 3.13 --with atheris \
+            python fuzz/fuzz_checker.py -max_total_time=60 -print_final_stats=1

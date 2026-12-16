@@ -432,6 +432,7 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
         "tests/cases/errors/default_not_constant.lx",
         "tests/cases/errors/duplicate_class_function.lx",
         "tests/cases/errors/duplicate_function.lx",
+        "tests/cases/errors/duplicate_method.lx",
         "tests/cases/errors/duplicate_parameter.lx",
         "tests/cases/errors/elif_without_if.lx",
         "tests/cases/errors/entry_main_duplicate.lx",
