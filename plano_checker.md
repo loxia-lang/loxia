@@ -24,8 +24,14 @@ resta (ARQ, HRD restante, DOC, P2).
 P1.2 (#520, ADR-0177) e P1.5 (#524, ADR-0176) entregues; P1.3 (#521, ADR-0178) com a
 implementação pós-freeze na #572; P1.4 (#523, ADR-0181) medida e recusada. O achado #579
 (cast de `Any` para container mutável, ADR-0179) foi corrigido; a #583 fica aberta para
-alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional. Restam HRD.7, as ondas 4–6 e os follow-ups
-pós-freeze (#567/#572).
+alias por campo/objeto, narrowing `is` e retorno de agregado fresco em união/opcional.
+Na sequência entraram **#574** ([#589](https://github.com/loxia-lang/loxia/pull/589)) —
+global de topo declarado depois em corpo diferido é `E3003` fatal, emenda no
+[ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md) — e **CHK-ARQ.2–ARQ.4**
+(#525/#526/#527; PRs #590–#592): `CheckMode`, kernel `CheckResult` e o split do checker em
+módulos por juízo; **CHK-DOC.4** (#542) publicou o mapa de módulos, o dono de cada juízo,
+o fluxo e a regra dos três lugares em `docs/tech/arquitetura.md`. Restam HRD.7,
+ARQ.5–ARQ.7, HRD.4/5/9–13, DOC.1–DOC.3, CHK-P2 e os follow-ups pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
 
@@ -101,12 +107,12 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; restam HRD.7 e as ondas 4–6 (P1.3/#572 e P1.5/#567 são pós-freeze).
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592) e CHK-DOC.4 (#542) entregues na sequência. Restam HRD.7, ARQ.5–ARQ.7, HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; ARQ.6 e CHK-P2 ficam na onda 6).
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | HRD.7 (HRD.3 e HRD.8 entregues) |
-| **4** | Arquitetura | ARQ.2 → ARQ.3 → ARQ.4, HRD.4, HRD.11, HRD.12, DOC.2, DOC.4 (ARQ.1 entregue) |
+| **4** | Arquitetura | ARQ.5 → ARQ.7, HRD.4, HRD.11, HRD.12, DOC.1 → DOC.2 (ARQ.1–ARQ.4 e DOC.4 entregues) |
 | **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
 | **6** | Longo prazo | ARQ.6, P1.3 (#572 pós-freeze), CHK-P2 |
 
@@ -160,50 +166,25 @@ puras e dados explícitos portam; callbacks e estado mutável, não.
 **Fecha quando:** todas as subs fechadas, snapshot idêntico ao da onda 0 (prova de refactor
 sem mudança) e `docs/tech/arquitetura.md` atualizado.
 
-### CHK-ARQ.2 — `CheckMode` em vez de três booleanos
-
-- **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-ARQ.3
-- **Contexto de decisão.** `_gradual`, `_warn_missing` e `_warn_only` são três booleanos que
-  interagem; a matriz vive num ADR, não no tipo. Quatro contextos reais (estrito, `run`,
-  `check --gradual`, REPL advisory) viram um enum com propriedades.
-- **Escopo (alto nível).** `strict` / `run` / `check_gradual` / `advisory`, com as políticas
-  (consistência de `Any`, anotação ausente, bloqueio, adiamento de `lowerable`).
-- **Aceite.** Nenhum par de booleanos no construtor; matriz de modos coberta por teste
-  combinatório; snapshot idêntico.
-
-### CHK-ARQ.3 — Kernel puro + sink de diagnóstico
-
-- **Mãe:** CHK-ARQ · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.2, CHK-HRD.1, CHK-HRD.6 · **Bloqueia:** CHK-ARQ.4,
-  CHK-HRD.11
-- **Contexto de decisão.** Decidir e reportar estão entrelaçados: `TypeOps` recebe
-  `error=self._error` e o `Checker` chama `_error` 224 vezes. Um kernel que **retorna**
-  diagnósticos é mais testável, permite dedupe/ordenação/filtro num só lugar e é o pré-requisito
-  para portar a análise para Loxia. O `ErrorReporter` continua sendo a casca que imprime.
-- **Escopo (alto nível).** `check(...) -> CheckResult` (artefatos + lista de diagnósticos);
-  `_error` vira acumulador; a política de adiamento `lowerable`/`warn_only` sai do kernel.
-- **Aceite.** Snapshot byte a byte idêntico (prova de refactor); testes de checker passam a
-  asserir sobre a lista; `ErrorReporter` só na borda.
-
-### CHK-ARQ.4 — Módulos por juízo
-
-- **Mãe:** CHK-ARQ · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.3 · **Bloqueia:** CHK-DOC.2, CHK-DOC.4, CHK-ARQ.6
-- **Contexto de decisão.** As regras estão espalhadas por 188 helpers; a regra de `is`, por
-  exemplo, mora em seis lugares (validação, refino, narrowing, teste de runtime, `same_rep`,
-  lowering). O desenho é dividir por **juízo** (`program`, `stmt`, `expr`, `call`, `class_`,
-  `enum_`, `lambda`), não por feature, com a regra "um nó novo toca exatamente três lugares:
-  política de fluxo, módulo do juízo e testes".
-- **Escopo (alto nível).** Extração mecânica, sem mudança de regra; a política de fluxo
-  continua centralizada em [`flow.py`](loxia_core/semantics/flow.py).
-- **Aceite.** Nenhum arquivo de juízo com mais de ~1.500 linhas; snapshot idêntico; teste de
-  cobertura de nós continua verde; mapa de módulos publicado (DOC.4).
+**Entregue em 2026-12-15 (CHK-ARQ.2–ARQ.4):** ARQ.2
+([#525](https://github.com/loxia-lang/loxia/issues/525), PR #590) substituiu os três
+booleanos de fase por `CheckMode` em `loxia_core/semantics/check_mode.py`, com emenda no
+[ADR-0142](docs/adr/0142-check-por-fases.md); ARQ.3
+([#526](https://github.com/loxia-lang/loxia/issues/526), PR #591) fez o kernel retornar
+`CheckResult` (`loxia_core/semantics/check_result.py`) e moveu o reporte para a borda
+(`loxia/check_report.py`/`ErrorReporter`); ARQ.4
+([#527](https://github.com/loxia-lang/loxia/issues/527), PR #592) dividiu o checker em
+`loxia_core/semantics/checker/` por juízo (`program`, `stmt`, `expr`, `call`, `class_`,
+`enum_`, `lambda_`, `flow_checks`, `views`, `scopes`, `model`, `base`, `types`,
+`contract`), com `docs/tech/arquitetura.md` e `tests/test_checker_modules.py` atualizados e
+snapshot idêntico. A onda 4 segue em ARQ.5 → ARQ.7, HRD.4/11/12 e DOC.1 → DOC.2 (DOC.4
+entregue);
+ARQ.6 e CHK-P2 ficam na onda 6.
 
 ### CHK-ARQ.5 — Representação num leaf único
 
 - **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** CHK-ARQ.7
+  **Bloqueado por:** — · **Bloqueia:** CHK-ARQ.7
 - **Contexto de decisão.** `_rep_code`/`same_rep` vivem em `execution/type_test.py` e são
   usados pelo checker para decidir `as` de função; o backend e o emissor C têm a sua própria
   tabela. Duas tabelas de representação são um miscompile à espera de divergência.
@@ -216,7 +197,7 @@ sem mudança) e `docs/tech/arquitetura.md` atualizado.
 ### CHK-ARQ.6 — Um ambiente de escopos, não dois
 
 - **Mãe:** CHK-ARQ · **Tamanho:** L · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.4 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** O checker mantém `_scopes`/`_find_decl` em paralelo ao resolver, que
   já calculou `locals: Expr → depth`; o invariante "as duas pilhas concordam" é mantido por
   teste. É dívida arquitetural real, mas de baixo retorno imediato — por isso é a última.
@@ -264,7 +245,7 @@ PRs #580/#582).
 ### CHK-HRD.4 — Verificador THIR
 
 - **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.6 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** A fronteira checker→backend é a que sustenta o I4: o backend não
   pode reinventar tipo. Hoje ele confia; um verificador (totality das tabelas, substituições
   fechadas, nenhum `TyVar`/`ERROR` em tipo de armazenamento, instâncias ground) transforma a
@@ -288,7 +269,7 @@ PRs #580/#582).
 ### CHK-HRD.7 — Fuzz do checker
 
 - **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.3 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** O checker tem recuperação local (tipo `ERROR` absorvente) e não pode
   levantar exceção em entrada inválida. O fuzz atual cobre o front-end
   ([`fuzz/fuzz_frontend.py`](fuzz/fuzz_frontend.py)), não a análise.
@@ -301,7 +282,7 @@ PRs #580/#582).
 ### CHK-HRD.9 — Varredura de fixes
 
 - **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** `test_fix.py` cobre casos escolhidos à mão; o LSP oferece os `Fix`
   ao usuário. Um span errado num quick fix é um bug visível que nenhum teste atual pega em
   toda a superfície.
@@ -324,7 +305,7 @@ PRs #580/#582).
 ### CHK-HRD.11 — Dedupe de diagnósticos
 
 - **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.3 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** Nós visitados por `_check` e por `_infer` podem reportar o mesmo
   erro duas vezes; o LSP e o `--json` sofrem. Com o sink (ARQ.3), deduplicar é trivial.
 - **Escopo (alto nível).** Chave `(código, span primário)`; primeira ocorrência vence; notas
@@ -334,7 +315,7 @@ PRs #580/#582).
 ### CHK-HRD.12 — Property tests da álgebra
 
 - **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-P0.1 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** A álgebra não tem leis testadas. Depois da forma canônica, as leis
   valem e podem ser policiadas: `union` comutativa/associativa/idempotente; `assignable`
   reflexiva/transitiva; `substitute ∘ unify` consistente; `same_rep` coerente com o THIR. O
@@ -345,7 +326,7 @@ PRs #580/#582).
 ### CHK-HRD.13 — Determinismo por construção
 
 - **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-HRD.1 · **Bloqueia:** —
+  **Bloqueado por:** — · **Bloqueia:** —
 - **Contexto de decisão.** O determinismo do `--check` já é testado com `PYTHONHASHSEED`
   ([`test_determinism.py:111`](tests/test_determinism.py#L111)), mas `join_states` itera
   interseção de conjuntos ([`flow.py:165`](loxia_core/semantics/flow.py#L165)). Hoje não vaza
@@ -366,6 +347,12 @@ um programa. É também o que prepara a reescrita em Loxia (F6).
 
 **Fecha quando:** ADR do juízo aceito, índice de regras gerado e docs em passo.
 
+**Entregue em 2026-12-15 (CHK-DOC.4):** [#542](https://github.com/loxia-lang/loxia/issues/542)
+publicou em `docs/tech/arquitetura.md` a seção `## Checker` com o fluxo
+resolver → kernel → `CheckResult` → borda/THIR, o dono de cada juízo e a regra dos três
+lugares; `tests/test_checker_modules.py` passou a cobrar que todo módulo do pacote esteja
+no mapa. DOC.1, DOC.2 e DOC.3 seguem abertas.
+
 ### CHK-DOC.1 — ADR "juízo de tipos e envelope de soundness"
 
 - **Mãe:** CHK-DOC · **Tamanho:** M · **Freeze:** permitido ·
@@ -381,7 +368,7 @@ um programa. É também o que prepara a reescrita em Loxia (F6).
 ### CHK-DOC.2 — Índice de regras gerado
 
 - **Mãe:** CHK-DOC · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.4, CHK-DOC.1 · **Bloqueia:** —
+  **Bloqueado por:** CHK-DOC.1 · **Bloqueia:** —
 - **Contexto de decisão.** "Onde está a regra de X?" não tem resposta de um salto. Um índice
   constru→regra→código→teste→doc, gerado (como `codes`/`grammar`), e um teste de cobertura que
   exige que todo nó de AST e todo `Ty` tenham entrada, é o que impede o agregado de voltar
@@ -405,18 +392,6 @@ um programa. É também o que prepara a reescrita em Loxia (F6).
   citação do ADR no comentário.
 - **Aceite.** Spec sem ambiguidade; nenhuma referência a ADR errado no checker; nenhuma regra
   alterada (só texto e comentário).
-
-### CHK-DOC.4 — Mapa de módulos do checker no `arquitetura.md`
-
-- **Mãe:** CHK-DOC · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.4 · **Bloqueia:** —
-- **Contexto de decisão.** [`docs/tech/arquitetura.md`](docs/tech/arquitetura.md) descreve o
-  checker como um módulo só; depois da ARQ.4 ele vira um conjunto de juízos com fronteiras.
-  A doc de arquitetura é a que os agentes leem antes de mexer.
-- **Escopo (alto nível).** Mapa de módulos, dono de cada juízo, fluxo de uma checagem
-  (resolver → kernel → artefatos → THIR) e a regra dos três lugares para nó novo.
-- **Aceite.** Mapa atualizado, incluindo a regra "um nó novo toca três lugares"; links
-  verdes em `make docs-links`.
 
 ---
 
@@ -443,29 +418,25 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1 e HRD.1/2/3/6/8 entregues; as
-arestas que os citavam estão satisfeitas.
+P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1–ARQ.4, DOC.4 e
+HRD.1/2/3/6/8 entregues; as arestas que os citavam estão satisfeitas.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
-| HRD.4 | HRD.6 | — |
+| HRD.4 | — | — |
 | HRD.5 | — | — |
-| HRD.7 | HRD.3 | — |
-| HRD.9 | HRD.1 | — |
+| HRD.7 | — | — |
+| HRD.9 | — | — |
 | HRD.10 | — | — |
-| HRD.11 | ARQ.3 | — |
-| HRD.12 | P0.1 | — |
-| HRD.13 | HRD.1 | — |
-| ARQ.2 | HRD.1 | ARQ.3 |
-| ARQ.3 | ARQ.2, HRD.1, HRD.6 | ARQ.4, HRD.11 |
-| ARQ.4 | ARQ.3 | DOC.2, DOC.4, ARQ.6 |
-| ARQ.5 | HRD.1 | ARQ.7 |
-| ARQ.6 | ARQ.4 | — |
+| HRD.11 | — | — |
+| HRD.12 | — | — |
+| HRD.13 | — | — |
+| ARQ.5 | — | ARQ.7 |
+| ARQ.6 | — | — |
 | ARQ.7 | ARQ.5 | — |
 | DOC.1 | — | DOC.2 |
-| DOC.2 | ARQ.4, DOC.1 | — |
+| DOC.2 | DOC.1 | — |
 | DOC.3 | — | — |
-| DOC.4 | ARQ.4 | — |
 
 ---
 
@@ -488,6 +459,9 @@ issue ou como critério:
   provisória/`CastViewTy`, invalidação e `E3025`, sem runtime novo. A #583 segue aberta
   para alias por campo/objeto, narrowing `is` e retorno de agregado fresco em
   união/opcional (pós-freeze).
+- **Global de topo declarado depois em corpo diferido (#574, PR #589)**: `fn`/método/lambda/
+  função aninhada lendo `val`/`var` de topo posterior agora recebe `E3003` fatal; os quatro
+  canais concordam (emenda no [ADR-0175](docs/adr/0175-atribuicao-definitiva-de-globais.md)).
 
 ---
 
@@ -496,7 +470,7 @@ issue ou como critério:
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
 - [x] CHK-HRD.1/2/3/8 (snapshot, ratchet, instrumentação e benchmark local de `--check`).
 - [x] CHK-P1.1–P1.5 decididas (P1.1/P1.2/P1.5 entregues; P1.3 com #572 pós-freeze; P1.4 medida e recusada com ADR-0181).
-- [ ] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
+- [x] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
 - [x] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
@@ -509,15 +483,15 @@ Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
 Entregues em 2026-12-13/14 (removidas da tabela): CHK-P1.2 (#520), CHK-P1.3 (#521), CHK-P1.5 (#524), CHK-ARQ.1 (#517), CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
 Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519).
 Decidida e recusada em 2026-12-15 (removida da tabela): CHK-P1.4 (#523, ADR-0181, docs-only).
+Entregues em 2026-12-15 (removidas da tabela): CHK-ARQ.2 (#525), CHK-ARQ.3 (#526) e
+CHK-ARQ.4 (#527); correção fora do plano #574 (PR #589).
+Entregue em 2026-12-15 (removida da tabela): CHK-DOC.4 (#542).
 
 Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) (fechada) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
 
 
 | ID | Issue |
 | --- | --- |
-| CHK-ARQ.2 | [#525](https://github.com/loxia-lang/loxia/issues/525) |
-| CHK-ARQ.3 | [#526](https://github.com/loxia-lang/loxia/issues/526) |
-| CHK-ARQ.4 | [#527](https://github.com/loxia-lang/loxia/issues/527) |
 | CHK-ARQ.5 | [#528](https://github.com/loxia-lang/loxia/issues/528) |
 | CHK-ARQ.6 | [#529](https://github.com/loxia-lang/loxia/issues/529) |
 | CHK-ARQ.7 | [#530](https://github.com/loxia-lang/loxia/issues/530) |
@@ -532,11 +506,11 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) (fechada) �
 | CHK-DOC.1 | [#539](https://github.com/loxia-lang/loxia/issues/539) |
 | CHK-DOC.2 | [#540](https://github.com/loxia-lang/loxia/issues/540) |
 | CHK-DOC.3 | [#541](https://github.com/loxia-lang/loxia/issues/541) |
-| CHK-DOC.4 | [#542](https://github.com/loxia-lang/loxia/issues/542) |
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
 
 Fora do plano (achados/follow-ups): [#579](https://github.com/loxia-lang/loxia/issues/579)
-corrigido no [ADR-0179](docs/adr/0179-view-de-cast-de-any.md);
+corrigido no [ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e
+[#574](https://github.com/loxia-lang/loxia/issues/574) corrigido em [PR #589](https://github.com/loxia-lang/loxia/pull/589);
 [#583](https://github.com/loxia-lang/loxia/issues/583) aberta (alias por campo/objeto,
 narrowing `is` e retorno de agregado fresco em união/opcional);
 [#567](https://github.com/loxia-lang/loxia/issues/567) e
