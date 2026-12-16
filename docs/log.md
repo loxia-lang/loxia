@@ -3684,3 +3684,24 @@ Intervalo: `06df8ec7..dd200c81` + este PR.
   [`docs/adr/README.md`](adr/README.md).
 
 <!-- triaged: db53b867 -->
+
+## 2026-12-15 — mapa de módulos do checker e regra dos três lugares (CHK-DOC.4, #542)
+
+Intervalo: `96543c4c` + este PR.
+
+- `docs/tech/arquitetura.md` — **updated**: seção `## Checker` com o fluxo
+  resolver → kernel → `CheckResult` → borda/THIR, o dono de cada juízo, o mapa de módulos e
+  a regra dos três lugares para nó novo (CHK-DOC.4).
+- `tests/test_checker_modules.py` — **updated**: cobra que todo módulo do pacote
+  `loxia_core/semantics/checker/` esteja no mapa de `arquitetura.md` e que a regra dos três
+  lugares continue publicada.
+- `plano_checker.md` — **updated**: CHK-DOC.4 entregue; DOC.1–DOC.3 restantes e estado das
+  entregas #574/#525/#526/#527 registrado.
+- `docs/spec/semantica.md`, `docs/spec/erros.md`, `docs/spec/garantias.md`,
+  `docs/decisoes.md`, `docs/tech/f4-emissor.md`, `docs/tech/thir.md`,
+  `docs/tech/mcp.md`, `docs/tech/test-report.md` — **no-change**: documentação de
+  arquitetura interna e teste anti-drift; nenhuma regra, diagnóstico, contrato
+  THIR/emissor ou saída mudou.
+- Sem ADR novo: documentação de arquitetura interna sem decisão nova.
+
+<!-- triaged: 96543c4c -->

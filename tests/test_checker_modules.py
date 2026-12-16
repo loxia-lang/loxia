@@ -36,3 +36,14 @@ def test_checker_is_concrete_and_implements_every_visitor_node() -> None:
                     and base.__name__ != "CheckerContract"
                 )
                 assert implemented, f"Checker não implementa {name}"
+
+
+def test_architecture_documents_the_checker_module_map_and_three_place_rule() -> None:
+    architecture = (ROOT / "docs/tech/arquitetura.md").read_text(encoding="utf-8")
+
+    assert "## Checker" in architecture
+    assert "three-place rule" in architecture
+    for path in sorted(PACKAGE.glob("*.py")):
+        assert f"loxia_core/semantics/checker/{path.name}" in architecture, (
+            f"docs/tech/arquitetura.md não lista {path.name} no mapa de módulos"
+        )

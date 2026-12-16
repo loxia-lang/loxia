@@ -299,6 +299,57 @@ Os nomes de tipo são uma **side table** do parser (`Parser.type_spans` → `Lox
 span exato quando o texto do span é o lexema, então `Foo` em `List[Foo]` nunca vira a
 anotação inteira.
 
+## Checker
+
+The checker is a pure kernel with judgment mixins, not a module with a reporter
+([ADR-0141](../adr/0141-soundness-de-fluxo-do-checker.md),
+[ADR-0142](../adr/0142-check-por-fases.md), CHK-ARQ.2–ARQ.4/#525–#527). One check runs in
+this order:
+
+1. `loxia_core/semantics/resolver.py` diagnoses scope/order errors and computes lexical
+   `depth`; the checker consumes the resolved AST and has no second name-resolution pass.
+2. `loxia_core/semantics/checker/base.py` (`Checker.check`) runs the program pass in
+   `checker/program.py` (type aliases, write/heap effects, return provenance, duplicate
+   declarations, entry), then the judgment mixins below. Flow policy — refinements, state
+   merge, loops, narrowing of `T?`/`is`/`nil` — stays centralized in
+   `loxia_core/semantics/flow.py`; `scopes.py` owns lookup, `types.py` owns
+   dispatch/expected types/assignability/publication, `views.py` owns cast views and write
+   effects, and `flow_checks.py` owns termination/exception-flow checks.
+3. The kernel returns `CheckResult` (`check_result.py`): `CheckArtifacts` plus raw
+   `CheckDiagnostic`s. `CheckDiagnosticPolicy` (from `check_mode.py` + reporter flags)
+   answers the two internal "would this be an error?" guards; the kernel never prints or
+   touches an `ErrorReporter`.
+4. At the border, `loxia/check_report.py` applies `CheckMode`/`werror`/`defer_lowerable`
+   and feeds `ErrorReporter`; `loxia_core/semantics/thir_build.py` publishes the typed
+   tree from `CheckArtifacts` for `build --emit=thir` and the backend path.
+5. `tests/test_checker_modules.py` polices the package: no old `checker.py` monolith,
+   every judgment module present under the line budget, and the facade implements every
+   `Expr`/`Stmt` visitor method. The module table in `## Modules` above is the normative
+   map; a new file adds its row there.
+
+**Ownership by judgment.** A new rule or AST node belongs to exactly one judgment module;
+the support modules are cross-cutting:
+
+| AST/domain | Owner |
+| --- | --- |
+| Program/declarations, type aliases, write/heap effects, return provenance, entry | `checker/program.py` |
+| Statements (blocks, loops, conditionals, try/raise, return, vars/destructuring, iteration) | `checker/stmt.py` |
+| Expressions (operators, literals, `is`/`as`, match, index, conditionals, sets, ranges, variables) | `checker/expr.py` |
+| Calls/member access (native/math calls, generics/constructors, property access) | `checker/call.py` |
+| Classes/interfaces (declarations, conformance, overrides, init flow, fixes) | `checker/class_.py` |
+| Enums (declarations, constructors, enum match) | `checker/enum_.py` |
+| Functions/lambdas (predeclaration, signatures, bodies) | `checker/lambda_.py` |
+
+**The three-place rule.** For a new AST node, the checker side changes exactly three
+places: (1) its refinement/merge/narrowing policy in `loxia_core/semantics/flow.py` when
+the node participates in flow; (2) the owning judgment module under
+`loxia_core/semantics/checker/`; and (3) tests (`tests/test_checker.py`, the module/visitor
+guards in `tests/test_checker_modules.py`, and golden cases when the behavior is
+observable). Shared state lives in `base.py`/`contract.py`; provenance and effect data
+live in `model.py`/`views.py`. Do not add a second flow policy table or a feature-shaped
+checker module. The five AST/parser/interpreter points in `## Visitor` remain separate and
+still apply when the node is new.
+
 ## Visitor
 
 `Expr` and `Stmt` are Protocols with an `accept` method. Each node is a
