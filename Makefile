@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -54,7 +54,8 @@ help:
 	@echo "make c-harness                 diferencial do F4 por compilador (flags estritas, UBSan, O0/O2)"
 	@echo "make c-measure SLICE=S5d       UMA passada do corpus por fatia; anexa ledger+manifesto"
 	@echo "make c-ledger                  SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)"
-	@echo "make fuzz                      fuzz com defaults + dashboard TUI (FUZZ_ARGS)"
+	@echo "make fuzz                      fuzz do THIR eval com defaults + dashboard TUI (FUZZ_ARGS)"
+	@echo "make fuzz-checker              Atheris do checker por FUZZ_SECONDS (default 60)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
 	@echo "make thir-eval-fuzz            fuzz de mutação por FUZZ_SECONDS (default 60)"
 	@echo "                               FUZZ_JOBS=N paraleliza em N shards (default 1)"
@@ -94,7 +95,6 @@ help:
 	@echo "make bench-lsp                 benchmark end-to-end do LSP (stdio)"
 	@echo "make bench-native              benchmarks do binário nativo (--emit=exe)"
 	@echo "make monomorph                 mede o orçamento de monomorfização (ADR-0063)"
-	@echo "make fuzz                      roda o fuzzing do scanner/parser (hypothesis)"
 	@echo "make frontend-bench            mede parse+format do corpus (ADR-0129)"
 	@echo "make ast-schema                regenera schema/ast-v2.json a partir das dataclasses"
 	@echo "make thir-schema               regenera o schema THIR da versão corrente e o lock"
@@ -184,6 +184,10 @@ fuzz:
 
 fuzz-watch:
 	uv run python tools/fuzz.py --watch $(FUZZ_ARGS)
+
+fuzz-checker:
+	uv run --python 3.13 --with atheris python fuzz/fuzz_checker.py \
+		-max_total_time=$(FUZZ_SECONDS) -print_final_stats=1
 
 thir-eval-soak:
 	LOX_REQUIRE_LLVM=1 uv run python tests/thir_eval_parity.py \
