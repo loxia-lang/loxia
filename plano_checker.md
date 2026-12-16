@@ -57,8 +57,6 @@ algébricos, SMT). Elas estão registradas em `CHK-P2` e continuam em
 | **Camadas** | nenhuma fatia importa `loxia/` em `loxia_core/`; `tests/test_package_layers.py` verde |
 | **Backend intocado** | fatia de checker não toca `loxia_core/backend/**`, `runtime/**` nem `loxia_core/c_backend/**`; se precisar de campo no THIR, a fatia é dividida e a parte do backend vira issue própria |
 
-Exceção declarada: a fatia #411 remove o `E4001` de leitura de slot `Any` provado no `loxia_core/backend/**`; o resto do backend continua intocado.
-
 ### 2.2 Gates por fatia (mínimo)
 
 ```bash
@@ -233,14 +231,12 @@ tornam as regras **observáveis e policiadas**.
 **Fecha quando:** todas as subs fechadas e o CI tem os novos jobs (snapshot, ratchet, fuzz,
 bench de check).
 
-**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3 (#518), HRD.8 (#522).
-
-**Entregue em 2026-12-14:** CHK-HRD.3
-([#518](https://github.com/loxia-lang/loxia/issues/518), instrumentação transiente;
-achado [#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
-[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e removido do ratchet) e CHK-HRD.8
+**Já entregues:** HRD.1 (#545), HRD.2 (#547), HRD.6 (#546), HRD.3
+([#518](https://github.com/loxia-lang/loxia/issues/518), instrumentação transiente; achado
+[#579](https://github.com/loxia-lang/loxia/issues/579), fechado no
+[ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e removido do ratchet; PR #580) e HRD.8
 ([#522](https://github.com/loxia-lang/loxia/issues/522), benchmark local de `--check`;
-PRs #580/#582).
+PR #582).
 
 ### CHK-HRD.4 — Verificador THIR
 
@@ -480,15 +476,16 @@ issue ou como critério:
 ## 14. Issues abertas
 
 Entregues em 2026-12-12 (removidas da tabela): CHK-P0.1–P0.5 e CHK-HRD.1/2/6.
-Entregues em 2026-12-13/14 (removidas da tabela): CHK-P1.2 (#520), CHK-P1.3 (#521), CHK-P1.5 (#524), CHK-ARQ.1 (#517), CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
-Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519).
-Decidida e recusada em 2026-12-15 (removida da tabela): CHK-P1.4 (#523, ADR-0181, docs-only).
-Entregues em 2026-12-15 (removidas da tabela): CHK-ARQ.2 (#525), CHK-ARQ.3 (#526) e
-CHK-ARQ.4 (#527); correção fora do plano #574 (PR #589).
-Entregue em 2026-12-15 (removida da tabela): CHK-DOC.4 (#542).
+Entregues em 2026-12-13/14 (removidas da tabela): CHK-P1.2 (#520), CHK-P1.3 (#521),
+CHK-P1.5 (#524), CHK-ARQ.1 (#517), CHK-HRD.3 (#518) e CHK-HRD.8 (#522).
+Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519), CHK-ARQ.2 (#525),
+CHK-ARQ.3 (#526), CHK-ARQ.4 (#527) e CHK-DOC.4 (#542); CHK-P1.4 (#523, ADR-0181) foi
+decidida e recusada.
 
-Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) (fechada) · CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) · CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) · CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) · CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508)
-
+Mães abertas: CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) ·
+CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) ·
+CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) ·
+CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
 
 | ID | Issue |
 | --- | --- |
@@ -508,11 +505,9 @@ Mães: CHK-P0 [#504](https://github.com/loxia-lang/loxia/issues/504) (fechada) �
 | CHK-DOC.3 | [#541](https://github.com/loxia-lang/loxia/issues/541) |
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
 
-Fora do plano (achados/follow-ups): [#579](https://github.com/loxia-lang/loxia/issues/579)
-corrigido no [ADR-0179](docs/adr/0179-view-de-cast-de-any.md) e
-[#574](https://github.com/loxia-lang/loxia/issues/574) corrigido em [PR #589](https://github.com/loxia-lang/loxia/pull/589);
-[#583](https://github.com/loxia-lang/loxia/issues/583) aberta (alias por campo/objeto,
-narrowing `is` e retorno de agregado fresco em união/opcional);
+Follow-ups abertos fora do plano:
+[#583](https://github.com/loxia-lang/loxia/issues/583) (alias por campo/objeto, narrowing
+`is` e retorno de agregado fresco em união/opcional);
 [#567](https://github.com/loxia-lang/loxia/issues/567) e
 [#572](https://github.com/loxia-lang/loxia/issues/572) são as implementações pós-freeze de
 P1.5 e P1.3.
