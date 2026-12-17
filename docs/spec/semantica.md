@@ -351,8 +351,9 @@ for x in xs { print(x) }
 ```
 
 - **Literal**: `[a, b, c]`; `[]` is the empty list. The type is inferred by unifying the
-  elements: `[1, 2]` is `List[Int]`, `[1, 2.0]` is `List[Float]` (promotion). Non-numeric
-  mixing (`[1, "a"]`) is an error under `--check`; heterogeneity requires an explicit annotation
+  elements: `[1, 2]` is `List[Int]`, `[1, 2.0]` is `List[Float]` (the elements' types unify
+  at `Float`; no value is converted). Non-numeric mixing (`[1, "a"]`) is an error under
+  `--check`; heterogeneity requires an explicit annotation
   (`List[Int | String]` or `List[Any]`). An empty list without an expected type is an error; with explicit
   `Any`, it becomes `List[Any]`.
 - **Access**: `xs[i]`, with `i` an `Int` and zero-based. A negative or out-of-range index is a
@@ -375,10 +376,9 @@ for x in xs { print(x) }
 - **Optional**: `List[T]?` and `xs?.push(...)`/`xs?.pop()` work; `len(xs)` and `for` over
   `List[T]?` require `if (xs != nil)` (narrowing) or `??`/`?.`.
 - **Erased types**: without `--check`, the list accepts any element at runtime; homogeneity is a
-  static contract. There is no runtime type check in `push`.
-  The `Int → Float` promotion is also check-only: `xs.push(1)` on `List[Float]` is accepted,
-  but the value remains `Int` at runtime (`print(xs)` → `[1, 2.0]`), just like
-  `val f: Float = 1`.
+  static contract. There is no runtime type check in `push`. Under `--check`, there is no
+  promotion in storage or arguments: `xs.push(1)` on `List[Float]` is an error; write `1.0` or
+  `1 as Float`. Values are not converted at runtime (`print(xs)` → `[1, 2.0]`).
 - **Limits**: no slice, list `+`, `map`/`filter`, `contains`, `sort` or string indexing in
   v1. A list literal is not a parameter default or a field initializer; in
   `init`, `this.xs = []` works.
@@ -874,7 +874,10 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   is a type error.
 - Interpolation: each expression is checked normally and the result is `String`; any
   type is converted by `stringify`.
-- Promotion is `Int → Float` only in checking; `Float → Int` will require an explicit cast.
+- Promotion applies to arithmetic operands only; there is no numeric subtyping. Inside
+  arithmetic, the only promotion is `Int → Float` (`1 + 2.0` → `3.0`); storage (annotated
+  initializer, assignment, field/index, argument/default and return) requires an explicit
+  `Float` (`2.0` or `2 as Float`), and `Float → Int` requires `as Int`.
 - Functions and methods with a **non-nil** return must return on all paths under
   `--check` (`Function 'f' must return Int on all paths.`); `return;` in that case is an error.
   Nilable types, `Any` and `<error>` are excluded. See
