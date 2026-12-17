@@ -77,8 +77,9 @@ def _analyze(source: str) -> tuple[list[Stmt], Checker]:
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(entry_file="<stdin>")
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(entry_file="<stdin>", scope_environment=resolver.scope_environment)
     result = checker.check(statements)
     assert not result.diagnostics, "erro no caso de teste"
     return statements, checker
@@ -256,8 +257,9 @@ def test_unresolved_name_stays_unresolved() -> None:
     reporter = ErrorReporter()
     statements = Parser(Scanner("print(nope)", reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(entry_file="<stdin>")
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(entry_file="<stdin>", scope_environment=resolver.scope_environment)
     result = checker.check(statements)
     assert result.diagnostics, "o caso de teste precisa de um nome indefinido"
 
@@ -302,8 +304,9 @@ def test_global_declared_later_is_not_called_builtin() -> None:
     source = "fn f() -> Int { return x }\nval x = 1\nprint(f())"
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(entry_file="<stdin>")
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(entry_file="<stdin>", scope_environment=resolver.scope_environment)
     result = checker.check(statements)
     assert result.diagnostics
 

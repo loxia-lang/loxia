@@ -85,12 +85,12 @@ class ViewsMixin(CheckerContract):
         functions = self._functions_by_name.get(name)
         if not functions:
             return None
-        found = self._find_decl(name)
-        if found is None:
+        site = self._key_of_expr(callee)
+        if site is None:
             if name in self._predeclared_by_name:
                 return functions
             return None
-        token = self._decl_tokens[found[0]].get(name)
+        token = self._declaration_token(site)
         direct = [fn for fn in functions if fn.name is token]
         return direct or None
 
@@ -99,9 +99,9 @@ class ViewsMixin(CheckerContract):
         init = self._class_inits.get(name)
         if init is None:
             return None
-        found = self._find_decl(name)
-        if found is not None:
-            ty = found[1]
+        site = self._key_of_expr(callee)
+        if site is not None:
+            ty = self._declared_type(site)
             if not (isinstance(ty, ClassObjectTy) and ty.name == name):
                 return None
         return init
@@ -110,8 +110,8 @@ class ViewsMixin(CheckerContract):
         name = callee.name.lexeme
         if name not in BUILTIN_NAMES:
             return False
-        found = self._find_decl(name)
-        return found is None or found[0] == 0
+        site = self._key_of_expr(callee)
+        return site is None or site[0] == 0
 
     def _record_field_view(self, token: Token, ty: Ty, *, stale: bool) -> None:
         """Registra a view de um campo por declaração, valendo além do binding local."""
@@ -567,10 +567,8 @@ class ViewsMixin(CheckerContract):
         index = key[0]
         if index == 0 and key[1] in self._captured_globals:
             return True
-        if not 0 <= index < len(self._decl_tokens):
-            return False
-        tokens = self._decl_tokens[index]
-        return tokens.get(key[1]) in self._captured_mutables
+        token = self._declaration_token((index, key[1]))
+        return token in self._captured_mutables
 
     def _invalidate_captured_state(self, state: RefinementState) -> None:
         """Aplica a invalidação de captura a um estado (usado no replay do `finally`)."""
@@ -692,10 +690,10 @@ class ViewsMixin(CheckerContract):
         if isinstance(expr, Call):
             return expr in self._cast_view_nodes
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is None:
+            site = self._key_of_expr(expr)
+            if site is None:
                 return False
-            value = self._narrowings.get((found[0], expr.name.lexeme, ()))
+            value = self._narrowings.get((site[0], expr.name.lexeme, ()))
             return isinstance(value, CastViewTy) and not value.stale
         if isinstance(expr, Get):
             key = self._refinement_path(expr)
@@ -720,12 +718,13 @@ class ViewsMixin(CheckerContract):
         while isinstance(expr, Grouping):
             expr = expr.expression
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is None:
+            site = self._key_of_expr(expr)
+            if site is None:
                 return set()
-            key = (found[0], expr.name.lexeme, ())
+            key = (site[0], expr.name.lexeme, ())
             result = set(self._alias_sets.get(key, set()))
-            if self._is_mutable_container(found[1]) or found[1] == ANY:
+            declared = self._declared_type(site)
+            if declared is not None and (self._is_mutable_container(declared) or declared == ANY):
                 result.add(key)
             return result
         if isinstance(expr, As):
@@ -784,10 +783,10 @@ class ViewsMixin(CheckerContract):
         while isinstance(expr, Grouping):
             expr = expr.expression
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is None:
+            site = self._key_of_expr(expr)
+            if site is None:
                 return None
-            found_key = (found[0], expr.name.lexeme, ())
+            found_key = (site[0], expr.name.lexeme, ())
             stored = self._tuple_provenance.get(found_key)
             return self._refresh_source(found_key, stored, ty) if stored is not None else None
         if isinstance(expr, Get):
@@ -1014,9 +1013,9 @@ class ViewsMixin(CheckerContract):
         while isinstance(expr, Grouping):
             expr = expr.expression
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is not None:
-                found_key = (found[0], expr.name.lexeme, ())
+            site = self._key_of_expr(expr)
+            if site is not None:
+                found_key = (site[0], expr.name.lexeme, ())
                 stored = self._tuple_provenance.get(found_key)
                 if stored is not None:
                     return self._refresh_source(found_key, stored, ty)
@@ -1127,10 +1126,10 @@ class ViewsMixin(CheckerContract):
             expr = expr.expression
         if not isinstance(expr, Variable):
             return False
-        found = self._find_decl(expr.name.lexeme)
-        if found is None:
+        site = self._key_of_expr(expr)
+        if site is None:
             return False
-        return (found[0], expr.name.lexeme, ()) in self._view_aliases
+        return (site[0], expr.name.lexeme, ()) in self._view_aliases
 
     def _is_alias_carrier_expr(self, expr: Expr) -> bool:
         while isinstance(expr, Grouping):
@@ -1138,10 +1137,10 @@ class ViewsMixin(CheckerContract):
         if self._is_view_expr(expr):
             return True
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is None:
+            site = self._key_of_expr(expr)
+            if site is None:
                 return False
-            found_key = (found[0], expr.name.lexeme, ())
+            found_key = (site[0], expr.name.lexeme, ())
             return (
                 found_key in self._view_aliases
                 or found_key in self._alias_carrier_keys

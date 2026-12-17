@@ -2101,8 +2101,9 @@ def test_storage_type_ignores_narrowing() -> None:
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
 
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker()
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(scope_environment=resolver.scope_environment)
     result = checker.check(statements)
 
     assert not result.diagnostics
@@ -2130,8 +2131,9 @@ def test_storage_type_of_narrowed_field_is_declared() -> None:
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
 
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker()
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(scope_environment=resolver.scope_environment)
     result = checker.check(statements)
 
     assert not result.diagnostics

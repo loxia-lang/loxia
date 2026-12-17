@@ -64,7 +64,7 @@ Packages by phase (dependency only downward):
 | --- | --- |
 | [`loxia_core/frontend/`](../../loxia_core/frontend) | lexing → tokens → AST → parser; annotation types (`ty.py`), `ast_printer` (debug) and `ast_json` (oracle, ADR-0129) |
 | [`loxia_core/thir/`](../../loxia_core/thir) | THIR model and verifier (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
-| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), `checker/` (gradual checker split by judgment; CHK-ARQ.4/#527) and `thir_build` (AST + checker tables → THIR) |
+| [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `scope_environment` (single lexical-scope authority shared with the checker; CHK-ARQ.6/#529), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), `checker/` (gradual checker split by judgment; CHK-ARQ.4/#527) and `thir_build` (AST + checker tables → THIR) |
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
@@ -168,6 +168,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge in stable key order, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
+| [`loxia_core/semantics/scope_environment.py`](../../loxia_core/semantics/scope_environment.py) | single lexical-scope authority shared by resolver and checker: resolver binds each local expression to its declaration site plus unique scope ids/depths; checker stores types per declaration site and one flat global/builtin table; no second scope stack (CHK-ARQ.6/#529) |
 | [`loxia_core/semantics/check_mode.py`](../../loxia_core/semantics/check_mode.py) | `CheckMode` (`STRICT`/`RUN`/`CHECK_GRADUAL`/`ADVISORY`) with the `any_consistent`, `missing_annotation`, `blocking` and `lowerable` policies (ADR-0142 amendment #525) |
 | [`loxia_core/semantics/check_result.py`](../../loxia_core/semantics/check_result.py) | pure checker result (`CheckResult`: artifacts + raw `CheckDiagnostic`s) and `CheckDiagnosticPolicy` consulted by the kernel guards (CHK-ARQ.3/#526) |
 | [`loxia_core/semantics/checker/__init__.py`](../../loxia_core/semantics/checker/__init__.py) | checker facade: `Checker` composes the judgment mixins; `check(...) -> CheckResult`, no `ErrorReporter` (CHK-ARQ.4/#527) |
@@ -175,7 +176,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/checker/contract.py`](../../loxia_core/semantics/checker/contract.py) | typed contract (abstract base) for shared state and cross-module operations; keeps the mixins under mypy strict without rewriting method bodies |
 | [`loxia_core/semantics/checker/model.py`](../../loxia_core/semantics/checker/model.py) | shared checker constants, pure helpers and internal provenance/effect dataclasses |
 | [`loxia_core/semantics/checker/program.py`](../../loxia_core/semantics/checker/program.py) | program-level pass: type aliases, writes/heap effects, return provenance, duplicate declarations and entry detection |
-| [`loxia_core/semantics/checker/scopes.py`](../../loxia_core/semantics/checker/scopes.py) | scopes, lookup, builtin names and type-parameter environment |
+| [`loxia_core/semantics/checker/scopes.py`](../../loxia_core/semantics/checker/scopes.py) | lookup over the shared `ScopeEnvironment` (declaration sites + flat globals), builtin/native seeding and the separate type-parameter (`TyVar`) environment; no parallel variable-scope stack |
 | [`loxia_core/semantics/checker/types.py`](../../loxia_core/semantics/checker/types.py) | type dispatch, expected types, resolution, assignability and publication (`_check`/`_infer`/`_publish`) |
 | [`loxia_core/semantics/checker/stmt.py`](../../loxia_core/semantics/checker/stmt.py) | statement judgments (blocks, loops, conditionals, try/raise, return, vars, destructuring and iteration) |
 | [`loxia_core/semantics/checker/expr.py`](../../loxia_core/semantics/checker/expr.py) | expression judgments (operators, literals, `is`/`as`, match, index, conditionals, sets, ranges and variables) |
@@ -316,7 +317,9 @@ The checker is a pure kernel with judgment mixins, not a module with a reporter
 this order:
 
 1. `loxia_core/semantics/resolver.py` diagnoses scope/order errors and computes lexical
-   `depth`; the checker consumes the resolved AST and has no second name-resolution pass.
+   `depth`; it records every locally resolved expression's declaration site in the shared
+   `ScopeEnvironment`. The checker consumes the resolved AST, stores one type per
+   declaration site, and has no second name-resolution pass or parallel scope stack.
 2. `loxia_core/semantics/checker/base.py` (`Checker.check`) runs the program pass in
    `checker/program.py` (type aliases, write/heap effects, return provenance, duplicate
    declarations, entry), then the judgment mixins below. Flow policy — refinements, state
@@ -394,8 +397,11 @@ equality, two `a` on the same line (same token) would collide. See
   until they find it (globals live in the root environment). `assign`/`assign_at` reject
   immutable bindings.
 - The resolver keeps a stack of `dict[str, _VariableInfo]` scopes (`defined`, `mutable`)
-  and writes `Interpreter.locals[expr] = distance`. This is where a local/parameter `val`
-  becomes a compilation error; globals are left to the `Environment`.
+  and writes `Interpreter.locals[expr] = distance`. It also populates the shared
+  `ScopeEnvironment` with unique scope ids, expression→declaration-site bindings and the
+  scope anchors the checker uses to activate the corresponding scopes. This is where a
+  local/parameter `val` becomes a compilation error; globals are left to the `Environment`
+  and live in the environment's single flat global table for the checker.
 - At runtime, a local variable uses `environment.get_at(distance, name)`; a global uses
   `globals.get`. Assignment likewise with `assign_at`.
 - `distance` is counted from the current environment: 0 = current scope.
@@ -533,12 +539,17 @@ from the call site.
 
 ## Narrowing
 
-- The checker keeps `_scopes` (declarations) and `_narrowings` (refinements), a parallel
-  stack. Each `_narrowings` entry holds `(declaration_scope_index, Ty)`, so an old
-  refinement does not leak to a variable redefined in an inner scope.
-- `_find_decl` finds the closest declaration; `_lookup` searches for a refinement from the
-  innermost level up to the declaration (with a matching index) and falls back to the
-  declared type.
+- The checker keeps only `_narrowings` (refinements); declaration types and lexical
+  bindings live in the shared `ScopeEnvironment` (resolver scope id + declaration site).
+  Each `_narrowings` entry holds `(declaration_scope_id, name, path)` where the scope id
+  is the resolver's unique scope id, so an old refinement cannot leak to a variable
+  redefined in an inner scope and there is no checker scope stack to drift from the
+  resolver. `_lookup` goes from the expression to its resolver binding site and falls back
+  to the declared type; a declaration site not yet typed (an initializer referring to the
+  declaration being initialized) resolves through the resolver's lexical scope chain, and
+  only the flat global table is looked up by name.
+- Type-parameter scopes (`_type_param_scopes`) remain a separate type-level (`TyVar`)
+  environment, not a lexical variable scope.
 - `_refinements(cond, truth)` recognizes `x == nil`, `x != nil`, `if (x)`, `x is T`, `not`,
   and combines `and` (true branch) / `or` (false branch); `_check_branch` pushes a temporary
   level and `_always_returns` decides whether the opposite branch persists after an early

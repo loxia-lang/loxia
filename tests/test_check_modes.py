@@ -35,9 +35,14 @@ def _check(source: str, mode: CheckMode, *, defer_lowerable: bool = False) -> Er
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
     assert not reporter.had_error
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
     assert not reporter.had_error
-    checker = Checker(mode=mode, diagnostic_policy=check_policy(reporter, mode))
+    checker = Checker(
+        mode=mode,
+        diagnostic_policy=check_policy(reporter, mode),
+        scope_environment=resolver.scope_environment,
+    )
     report_check_result(checker.check(statements), reporter=reporter, mode=mode)
     return reporter
 

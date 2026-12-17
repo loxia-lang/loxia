@@ -80,6 +80,7 @@ from loxia_core.semantics.flow import (
     RefinementState,
 )
 from loxia_core.semantics.invariants import type_vars
+from loxia_core.semantics.scope_environment import ScopeEnvironment
 from loxia_core.semantics.type_instrumentation import (
     TypeInstrumentation,
 )
@@ -100,6 +101,7 @@ class BaseMixin(CheckerContract):
         source_file: str = "<stdin>",
         decls: DeclTable | None = None,
         seed_globals: dict[str, Ty] | None = None,
+        scope_environment: ScopeEnvironment | None = None,
         alias_targets: dict[str, Ty] | None = None,
         alias_resolved: dict[str, Ty] | None = None,
         entry_file: str | None = None,
@@ -123,8 +125,11 @@ class BaseMixin(CheckerContract):
         self._diagnostic_keys: dict[tuple[Code, Span | None], int] = {}
         self._had_error = False
         self._error_count = 0
-        self._scopes: list[dict[str, Ty]] = [{}]
-        self._decl_tokens: list[dict[str, Token]] = [{}]
+        # CHK-ARQ.6 (#529): the single lexical scope authority. The resolver fills the
+        # expression bindings and declaration sites; the checker only records types here.
+        self._scope_environment = (
+            scope_environment if scope_environment is not None else ScopeEnvironment()
+        )
         self._captured_mutables: set[Token] = set(captured_mutables or ())
         self._captured_globals: set[str] = set(captured_globals or ())
         self._narrowings: RefinementState = {}
@@ -216,7 +221,8 @@ class BaseMixin(CheckerContract):
         self._return_collector: list[Ty] | None = None
         self._define_builtins()
         # Sessões (REPL) enxergam os nomes declarados em snippets anteriores.
-        self._scopes[0].update(seed_globals or {})
+        for name, ty in (seed_globals or {}).items():
+            self._scope_environment.seed_global(name, ty)
 
     def concrete_class_types(self) -> tuple[ClassTy, ...]:
         """Todas as instanciações de classe concretas, em ordem estável de publicação."""
@@ -228,7 +234,7 @@ class BaseMixin(CheckerContract):
 
     @property
     def global_scope(self) -> dict[str, Ty]:
-        return dict(self._scopes[0])
+        return self._scope_environment.global_scope()
 
     def artifacts(self) -> CheckArtifacts:
         """Publica as tabelas do checker como um contrato único (#517)."""

@@ -193,10 +193,10 @@ class FlowMixin(CheckerContract):
         while isinstance(expr, Grouping):
             expr = expr.expression
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is None:
+            site = self._key_of_expr(expr)
+            if site is None:
                 return None
-            return found[0], expr.name.lexeme, ()
+            return site[0], expr.name.lexeme, ()
 
         if isinstance(expr, This):
             # `this` nunca é reatribuído; o índice sentinela não colide com escopos.
@@ -234,9 +234,9 @@ class FlowMixin(CheckerContract):
         while isinstance(expr, Grouping):
             expr = expr.expression
         if isinstance(expr, Variable):
-            if self._find_decl(expr.name.lexeme) is None:
+            if self._key_of_expr(expr) is None:
                 return None
-            return self._lookup(expr.name)
+            return self._lookup(expr)
 
         if isinstance(expr, This):
             return self._this_type()

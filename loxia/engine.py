@@ -395,6 +395,7 @@ class Loxia:
             checker = Checker(
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
+                scope_environment=resolver.scope_environment,
                 source_index=self.last_source_index,
                 mode=mode,
                 diagnostic_policy=check_policy(self.reporter, mode),
@@ -434,6 +435,7 @@ class Loxia:
         checker = Checker(
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
+            scope_environment=resolver.scope_environment,
             source_index=self.last_source_index,
             mode=CheckMode.ADVISORY,
             diagnostic_policy=check_policy(advisory, CheckMode.ADVISORY),
@@ -574,6 +576,7 @@ class Loxia:
             checker = Checker(
                 captured_mutables=resolver.captured_mutables,
                 captured_globals=resolver.captured_global_names,
+                scope_environment=resolver.scope_environment,
                 source_index=self.last_source_index,
                 mode=CheckMode.STRICT,
                 diagnostic_policy=check_policy(self.reporter, CheckMode.STRICT),
@@ -695,6 +698,7 @@ class Loxia:
                     checker = Checker(
                         captured_mutables=resolver.captured_mutables,
                         captured_globals=resolver.captured_global_names,
+                        scope_environment=resolver.scope_environment,
                         source_index=self.last_source_index,
                         mode=self.check_mode,
                         diagnostic_policy=check_policy(self.reporter, self.check_mode),
@@ -795,6 +799,7 @@ class Loxia:
         checker = Checker(
             captured_mutables=resolver.captured_mutables,
             captured_globals=resolver.captured_global_names,
+            scope_environment=resolver.scope_environment,
             source_index=self.last_source_index,
             mode=mode,
             diagnostic_policy=check_policy(self.reporter, mode),

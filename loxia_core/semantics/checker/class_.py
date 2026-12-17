@@ -104,7 +104,7 @@ class ClassMixin(CheckerContract):
                     type_param_names=names,
                 ),
             )
-            self._scopes[0].setdefault(statement.name.lexeme, ClassObjectTy(statement.name.lexeme))
+            self._set_global_default(statement.name.lexeme, ClassObjectTy(statement.name.lexeme))
             if params:
                 continue
             # Forward reference: uma função checada antes da classe precisa das
@@ -206,7 +206,7 @@ class ClassMixin(CheckerContract):
                 code=Code.INVALID_CHECKER_DECLARATION,
             )
 
-        if len(self._scopes) > 1 or self._function_depth > 0:
+        if self._in_local_scope() or self._function_depth > 0:
             self._error(
                 stmt.name,
                 "Interfaces must be declared at top level.",
@@ -321,6 +321,11 @@ class ClassMixin(CheckerContract):
                 type_param_names=param_names,
             )
             self._classes[name] = info
+            self._define(stmt.name, ClassObjectTy(name))
+        elif self._in_local_scope():
+            # A local class still binds its own name in the enclosing local scope, even
+            # when a class with the same name was already seen (the classes table is
+            # program-wide). The type is the same nominal `ClassObjectTy(name)`.
             self._define(stmt.name, ClassObjectTy(name))
 
         info.superclass = superclass

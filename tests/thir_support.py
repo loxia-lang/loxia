@@ -69,8 +69,13 @@ def analyze_source(source: str, *, file: str = "<stdin>") -> tuple[list[Stmt], C
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(source_file=file, entry_file=file)
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(
+        source_file=file,
+        entry_file=file,
+        scope_environment=resolver.scope_environment,
+    )
     result = checker.check(statements)
     policy = CheckDiagnosticPolicy(mode=CheckMode.STRICT)
     assert not any(policy.is_fatal(item) for item in result.diagnostics), (
@@ -101,6 +106,7 @@ def analyze_case(case: str) -> tuple[list[Stmt], Checker]:
     checker = Checker(
         captured_mutables=resolver.captured_mutables,
         captured_globals=resolver.captured_global_names,
+        scope_environment=resolver.scope_environment,
         source_file=engine.reporter.file,
         entry_file=str(path),
     )
