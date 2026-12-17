@@ -13,6 +13,8 @@ from collections.abc import Callable
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import (
+    _KNOWN_TY_CLASSES,
+    _LEAF_TY_CLASSES,
     ANY,
     ERROR,
     FLOAT,
@@ -32,6 +34,8 @@ from loxia_core.frontend.ty import (
     Ty,
     TyVar,
     UnionTy,
+    _require_known_ty,
+    _unhandled,
     erase_literals,
     union,
 )
@@ -65,6 +69,8 @@ class TypeOps:
         self._native_signature = native_signature
 
     def assignable(self, expected: Ty, actual: Ty) -> bool:
+        _require_known_ty(expected)
+        _require_known_ty(actual)
         # `Any` é top type: qualquer `T` é atribuível a `Any`. O contrário exige
         # conversão explícita (`as`), porque os tipos são apagados no runtime —
         # deixar `Any -> T` passar aqui fazia o backend reinterpretar o payload
@@ -167,6 +173,8 @@ class TypeOps:
         bindings: dict[TyVar, Ty],
         token: Token,
     ) -> bool:
+        _require_known_ty(expected)
+        _require_known_ty(actual)
         expected = self.substitute(expected, bindings)
         actual = self.substitute(actual, bindings)
 
@@ -308,8 +316,10 @@ class TypeOps:
             )
         if isinstance(ty, UnionTy):
             return union(*(self._substitute(member, bindings) for member in ty.members))
+        if isinstance(ty, _LEAF_TY_CLASSES):
+            return ty
 
-        return ty
+        _unhandled(ty)
 
     def has_any_type_var(self, ty: Ty) -> bool:
         if isinstance(ty, TyVar):
@@ -330,8 +340,10 @@ class TypeOps:
             )
         if isinstance(ty, UnionTy):
             return any(self.has_any_type_var(member) for member in ty.members)
+        if isinstance(ty, _LEAF_TY_CLASSES):
+            return False
 
-        return False
+        _unhandled(ty)
 
     def occurs(self, variable: TyVar, ty: Ty, bindings: dict[TyVar, Ty]) -> bool:
         ty = self.substitute(ty, bindings)
@@ -355,8 +367,10 @@ class TypeOps:
             )
         if isinstance(ty, UnionTy):
             return any(self.occurs(variable, member, bindings) for member in ty.members)
+        if isinstance(ty, _LEAF_TY_CLASSES):
+            return False
 
-        return False
+        _unhandled(ty)
 
     def unbound_type_vars(self, ty: Ty, variables: tuple[TyVar, ...]) -> list[TyVar]:
         if isinstance(ty, TyVar):
@@ -393,8 +407,10 @@ class TypeOps:
             for member in ty.members:
                 found_union.extend(self.unbound_type_vars(member, variables))
             return found_union
+        if isinstance(ty, _LEAF_TY_CLASSES):
+            return []
 
-        return []
+        _unhandled(ty)
 
     def contains_type_var(self, ty: Ty) -> bool:
         if isinstance(ty, TyVar):
@@ -405,7 +421,9 @@ class TypeOps:
             return any(self.contains_type_var(param) for param in ty.params) or (
                 self.contains_type_var(ty.ret)
             )
-        return False
+        if isinstance(ty, _KNOWN_TY_CLASSES):
+            return False
+        _unhandled(ty)
 
     def contains_any_type_var(self, ty: Ty, variables: tuple[TyVar, ...]) -> bool:
         if isinstance(ty, TyVar):
@@ -428,10 +446,13 @@ class TypeOps:
             )
         if isinstance(ty, UnionTy):
             return any(self.contains_any_type_var(member, variables) for member in ty.members)
+        if isinstance(ty, _LEAF_TY_CLASSES):
+            return False
 
-        return False
+        _unhandled(ty)
 
     def satisfies_bound(self, actual: Ty, bound: str) -> bool:
+        _require_known_ty(actual)
         if self._any_consistent and actual == ANY:
             # `Any` é consistente com qualquer constraint no modo gradual.
             return True
@@ -445,7 +466,9 @@ class TypeOps:
             return any(actual == candidate for candidate in NUM_TYPES)
         if isinstance(actual, ClassTy):
             return self._decls.implements_interface(actual.name, bound)
-        return False
+        if isinstance(actual, _KNOWN_TY_CLASSES):
+            return False
+        _unhandled(actual)
 
     def is_test_subtype(self, actual: Ty, expected: Ty) -> bool:
         """Subtipo para teste de runtime, **sem** promoção `Int → Float`.
@@ -453,6 +476,8 @@ class TypeOps:
         `assignable` é a relação de atribuição (aceita `Int` onde se espera `Float`); para
         `is`, `1` não é `Float`, então a relação precisa ser mais estrita.
         """
+        _require_known_ty(actual)
+        _require_known_ty(expected)
         if expected == ANY:
             return True
         if actual == NEVER:
@@ -492,6 +517,8 @@ class TypeOps:
         # resultado alimenta refino/publicação e nunca deve vazar um literal.
         left = erase_literals(left)
         right = erase_literals(right)
+        _require_known_ty(left)
+        _require_known_ty(right)
         if left == ANY:
             return right
         if right == ANY:

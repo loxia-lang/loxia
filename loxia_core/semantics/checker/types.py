@@ -22,6 +22,7 @@ from loxia_core.frontend.stmt import (
 )
 from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import (
+    _KNOWN_TY_CLASSES,
     ANY,
     BOOL,
     ERROR,
@@ -40,6 +41,7 @@ from loxia_core.frontend.ty import (
     Ty,
     TyVar,
     UnionTy,
+    _unhandled,
     erase_literals,
     non_nil,
     union,
@@ -289,14 +291,19 @@ class TypesMixin(CheckerContract):
             lists = [member for member in expected.members if isinstance(member, ListTy)]
             if len(lists) == 1:
                 return lists[0].element
+            return None
+        if isinstance(expected, _KNOWN_TY_CLASSES):
+            return None
 
-        return None
+        _unhandled(expected)
 
     def _expected_tuple(self, expected: Ty) -> tuple[Ty, ...] | None:
         if isinstance(expected, TupleTy):
             return expected.items
+        if isinstance(expected, _KNOWN_TY_CLASSES):
+            return None
 
-        return None
+        _unhandled(expected)
 
     def _expected_map(self, expected: Ty) -> tuple[Ty, Ty] | None:
         if expected == ANY:
@@ -308,8 +315,11 @@ class TypesMixin(CheckerContract):
             maps = [member for member in expected.members if isinstance(member, MapTy)]
             if len(maps) == 1:
                 return (maps[0].key, maps[0].value)
+            return None
+        if isinstance(expected, _KNOWN_TY_CLASSES):
+            return None
 
-        return None
+        _unhandled(expected)
 
     def _expected_fn(self, expected: Ty) -> FnTy | None:
         if isinstance(expected, FnTy):
@@ -318,8 +328,11 @@ class TypesMixin(CheckerContract):
             functions = [member for member in expected.members if isinstance(member, FnTy)]
             if len(functions) == 1:
                 return functions[0]
+            return None
+        if isinstance(expected, _KNOWN_TY_CLASSES):
+            return None
 
-        return None
+        _unhandled(expected)
 
     def _resolve_type(self, ty: Ty, token: Token) -> Ty:
         if isinstance(ty, ClassTy):

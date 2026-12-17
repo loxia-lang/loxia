@@ -19,12 +19,14 @@ from loxia_core.frontend.stmt import (
     Stmt,
 )
 from loxia_core.frontend.ty import (
+    _KNOWN_TY_CLASSES,
     ERROR,
     EnumObjectTy,
     EnumTy,
     Ty,
     TyVar,
     UnionTy,
+    _unhandled,
     union,
 )
 from loxia_core.semantics.checker.contract import CheckerContract
@@ -69,7 +71,10 @@ class EnumMixin(CheckerContract):
             ]
             if len(members) == 1:
                 return members[0]
-        return None
+            return None
+        if isinstance(expected, _KNOWN_TY_CLASSES):
+            return None
+        _unhandled(expected)
 
     def _enum_constructor_name(self, call: Call) -> str | None:
         """Nome do enum se `call` é `Enum.Variant(...)` e o base não está sombreado."""
