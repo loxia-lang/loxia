@@ -527,6 +527,11 @@ The immutability message appears in **two phases**: compilation for locals/param
 
 ## Type checker (`--check`)
 
+The full judgment, the mode/engine qualification of acceptance, lowering and execution,
+and the error × moment table are recorded in
+[ADR-0182](../adr/0182-juizo-de-tipos-e-envelope-de-soundness.md); this section describes
+the observable behavior.
+
 Strict `--check` requires parameter and return annotations. `--gradual` (and, by default,
 the pre-check of `loxia test`) turns the missing-annotation code (`E3004`) into a
 **warning** and uses `Any` for that binding: the program is still checked for everything

@@ -96,6 +96,7 @@ Packages by phase (dependency only downward):
 | [`loxia/docs_index.py`](../../loxia/docs_index.py) | generated documentation index loader/search (ADR-0111); `loxia/_spec/index.json` is produced by `tools/docs_index.py` |
 | [`loxia/mcp.py`](../../loxia/mcp.py) | MCP stdio modern-only (2026-07-28) over the CLI, sandboxed `run`, tools and CLI parity (ADR-0112) |
 | [`tools/docs_index.py`](../../tools/docs_index.py) | generates the index and `site/public/llms.txt`; `tools/docs_common.py` shares slugs/URLs with the Starlight generator |
+| [`tools/checker_rules.py`](../../tools/checker_rules.py) | curated checker-rule registry and generator for [`checker-rules.md`](checker-rules.md) (ADR-0182, #540); `tests/test_checker_rules.py` derives the AST/type universe and enforces coverage and freshness |
 | [`loxia/source_symbols.py`](../../loxia/source_symbols.py) | original-AST symbol resolution for the LSP: imports, members with superclass/interfaces, callable signatures and source type display |
 | [`loxia/rename.py`](../../loxia/rename.py) | semantic cross-file rename from the loader-resolved AST: real module paths (std/deps outside the root), mangled tokens, imports/aliases, type annotations and the content-addressed `WorkspaceCache` ([ADR-0151](../adr/0151-cache-de-analise-por-arquivo-no-lsp.md)) |
 | [`loxia/completion.py`](../../loxia/completion.py) | LSP completion over the original AST: scope, imports, modules, `this`/`super`, inherited members, enums and native members |
@@ -366,6 +367,14 @@ observable). Shared state lives in `base.py`/`contract.py`; provenance and effec
 live in `model.py`/`views.py`. Do not add a second flow policy table or a feature-shaped
 checker module. The five AST/parser/interpreter points in `## Visitor` remain separate and
 still apply when the node is new.
+
+The normative judgment and its soundness envelope are fixed in
+[ADR-0182](../adr/0182-juizo-de-tipos-e-envelope-de-soundness.md). The generated
+[`checker-rules.md`](checker-rules.md) maps each construction to its rule, code, tests and
+documentation; a new `Expr`/`Stmt` node or `Ty` variant must have an entry in
+[`tools/checker_rules.py`](../../tools/checker_rules.py) and pass
+`tests/test_checker_rules.py`. That registry is documentation metadata, not a fourth
+judgment point.
 
 ## Visitor
 
