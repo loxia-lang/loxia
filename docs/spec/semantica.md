@@ -919,8 +919,9 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   intersection: the meet is `Never`, so the member access fails with `E3001` even though a
   class can implement both. The internal intersection needs per-method dispatch in the
   THIR and is deferred ([ADR-0176](../adr/0176-interseccao-de-interfaces.md), #567).
-  Pure native calls (`print`, `len`, `str`, `repr`, `chars` and non-mutating `List`/`Map`
-  methods) do not invalidate refinements. User calls consult a conservative per-function/
+  Pure native calls (`print`, `len`, `str`, `repr`, `chars`, non-mutating `List`/`Map`
+  methods and native-module calls such as `math.sqrt`/`Int.parse`) do not invalidate
+  refinements. User calls consult a conservative per-function/
   method/lambda `escreve_heap` summary inferred during the body check
   ([ADR-0180](../adr/0180-resumos-de-efeito-de-escrita.md)): a direct call whose checked
   targets only read/calculate preserves field/index and captured/global refinements;

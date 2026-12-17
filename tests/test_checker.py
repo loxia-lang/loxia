@@ -4854,6 +4854,53 @@ def test_pure_user_and_native_calls_preserve_refinements() -> None:
     ]
 
 
+def test_native_module_calls_preserve_field_refinement(tmp_path: Path) -> None:
+    """#617: módulos nativos não são escritores de heap Loxia."""
+    source = (
+        "class C { var v: Int? = 1 }\n"
+        "fn f(c: C) -> Int {\n"
+        "  if (c.v != nil) {\n"
+        "    print(math.sqrt(4.0))\n"
+        '    val parsed = Int.parse("4")\n'
+        "    if parsed != nil { print(parsed) }\n"
+        "    return c.v + 1\n"
+        "  }\n"
+        "  return 0\n"
+        "}\n"
+        "print(f(C()))\n"
+    )
+    path = tmp_path / "native_module_refinement.lx"
+    path.write_text(source, encoding="utf-8")
+
+    checked = run_cli("--check", str(path))
+    assert checked.returncode == 0, checked.stderr
+
+    ran = run_cli("--engine=tree", str(path))
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == "2.0\n4\n2\n"
+
+
+def test_native_module_calls_preserve_field_cast_view() -> None:
+    """#617: a view de cast em campo também sobrevive a uma chamada nativa."""
+    source = (
+        "class Box { var items: List[String]; init() { this.items = [] } }\n"
+        "fn f(x: Any) -> String {\n"
+        "  val b = Box()\n"
+        "  b.items = x as List[String]\n"
+        "  print(math.sqrt(4.0))\n"
+        '  val parsed = Int.parse("4")\n'
+        "  if parsed != nil { print(parsed) }\n"
+        "  return b.items[0]\n"
+        "}\n"
+        'print(f(["a"]))\n'
+    )
+    lox = check(source)
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+
+
 def test_write_effects_are_published_in_the_frozen_artifacts() -> None:
     source = (
         "class P {\n"

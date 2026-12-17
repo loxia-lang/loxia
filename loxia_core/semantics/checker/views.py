@@ -463,11 +463,11 @@ class ViewsMixin(CheckerContract):
     def _call_may_run_user_code(self, expr: Call) -> bool:
         """A chamada pode escrever estado observável pelo chamador?
 
-        Nativas puras atuais e métodos de `List`/`Map` mantêm o comportamento anterior;
-        para chamadas de usuário, consulta o resumo conservador `escreve_heap` (#519).
-        Só alvos diretos já checados e provadamente puros preservam refinos; escritor,
-        construtor, valor de função/lambda/callback/`Any`, dispatch com override ou
-        função desconhecida/ainda não checada ainda invalidam.
+        Nativas puras atuais, membros de módulos nativos e métodos de `List`/`Map` mantêm
+        o comportamento anterior; para chamadas de usuário, consulta o resumo conservador
+        `escreve_heap` (#519). Só alvos diretos já checados e provadamente puros preservam
+        refinos; escritor, construtor, valor de função/lambda/callback/`Any`, dispatch com
+        override ou função desconhecida/ainda não checada ainda invalidam.
         """
         callee = self.types.get(expr.callee)
         if isinstance(callee, NativeFnTy):
@@ -484,8 +484,9 @@ class ViewsMixin(CheckerContract):
         O resumo é consultado só para alvos diretos de usuário já checados; alvo
         desconhecido, valor de função/lambda/callback, construtor, dispatch virtual
         com implementação ausente/escritora e função ainda não checada contam como
-        escritores. Nativas puras atuais (`NativeFnTy`) e métodos não mutadores de
-        `List`/`Map` continuam sem efeito; `push`/`pop`/`remove` são escritores.
+        escritores. Nativas puras atuais (`NativeFnTy`), membros de módulos nativos
+        (`NativeModuleTy`, #617) e métodos não mutadores de `List`/`Map` continuam sem
+        efeito; `push`/`pop`/`remove` são escritores.
         """
         if callee is None:
             callee = self.types.get(expr.callee)
@@ -504,6 +505,8 @@ class ViewsMixin(CheckerContract):
             method = node.name.lexeme
             if isinstance(receiver, (ListTy, MapTy)):
                 return method in ("push", "pop", "remove")
+            if isinstance(receiver, NativeModuleTy):
+                return False
             if isinstance(receiver, (ClassTy, InterfaceTy)):
                 dispatched = self._dispatch_methods(receiver, method)
                 concrete = [fn for fn in dispatched if not getattr(fn, "abstract", False)]
