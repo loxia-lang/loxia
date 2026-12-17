@@ -163,6 +163,16 @@ def _contains_generic_fn(ty: Ty) -> bool:
     return any(_contains_generic_fn(child) for _, child in children)
 
 
+def _safe_display(ty: object) -> str:
+    """Formata um tipo possivelmente malformado sem deixar o verificador explodir."""
+    if isinstance(ty, Ty):
+        try:
+            return display(ty)
+        except TypeError:
+            return type(ty).__name__
+    return repr(ty)
+
+
 def _contains_type_var(ty: Ty) -> bool:
     if isinstance(ty, TyVar):
         return True
@@ -701,10 +711,10 @@ class _Verifier:
                         "non-ground-instance",
                         arg_where,
                         f"TInstance {instance.name!r} carries a generic function type "
-                        f"argument {display(arg)}",
+                        f"argument {_safe_display(arg)}",
                     )
         keys = [
-            (instance.name, tuple(display(arg) for arg in instance.type_args))
+            (instance.name, tuple(_safe_display(arg) for arg in instance.type_args))
             for instance in instances
         ]
         if keys != sorted(keys):
@@ -1283,7 +1293,7 @@ class _Verifier:
                 "instance-not-in-table",
                 where,
                 f"TInstance {instance.name!r} with type args "
-                f"{tuple(display(arg) for arg in instance.type_args)} is not in "
+                f"{tuple(_safe_display(arg) for arg in instance.type_args)} is not in "
                 "module.instances",
             )
         for index, arg in enumerate(instance.type_args):
@@ -1307,7 +1317,7 @@ class _Verifier:
                     "non-ground-instance",
                     arg_where,
                     f"TInstance {instance.name!r} carries a generic function type "
-                    f"argument {display(arg)}",
+                    f"argument {_safe_display(arg)}",
                 )
 
     def _visit_class(
