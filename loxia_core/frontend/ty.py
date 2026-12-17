@@ -464,6 +464,8 @@ def union(*types: Ty) -> Ty:
     members: dict[Ty, None] = {}
     for ty in types:
         for candidate in _flatten_union(ty):
+            if candidate is ERROR:
+                return ERROR
             if candidate is ANY:
                 return ANY
             members.setdefault(candidate, None)

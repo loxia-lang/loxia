@@ -111,7 +111,7 @@ class ExprMixin(CheckerContract):
         source = self._infer(expr.left)
 
         if target == ERROR or source == ERROR:
-            return target if target != ERROR else ERROR
+            return ERROR
         if target == ANY:
             return ANY
         if isinstance(target, TyVar) and source != target:
@@ -311,12 +311,15 @@ class ExprMixin(CheckerContract):
                 source_ty = expected if expected != ERROR else assigned
                 source = self._expr_provenance(expr.value, source_ty)
                 self._store_binding_source(key, source_ty, source)
-        return expected
+        return ERROR if assigned == ERROR else expected
 
     def visit_binary_expr(self, expr: Binary) -> Ty:
         left = self._infer(expr.left)
         right = self._infer(expr.right)
         operator = expr.operator
+        if left == ERROR or right == ERROR:
+            # O erro do operando já foi reportado; não derivar outro diagnóstico.
+            return ERROR
 
         match operator.type:
             case TokenType.PLUS:
@@ -647,6 +650,30 @@ class ExprMixin(CheckerContract):
     def _match(self, expr: Match, expected: Ty | None) -> Ty:
         scrutinee = self._infer(expr.scrutinee)
         if scrutinee == ERROR:
+            arm_states: list[RefinementState] = []
+            for arm in expr.arms:
+                pattern = arm.pattern
+                if isinstance(pattern, VariantPattern):
+                    self._begin_scope(arm)
+                    try:
+                        for token in pattern.bindings:
+                            self._define(token, ERROR)
+                        self._check_match_arm(
+                            arm.body,
+                            arm_states,
+                            expected,
+                            self._pattern_token(pattern),
+                        )
+                    finally:
+                        self._end_scope()
+                else:
+                    self._check_match_arm(
+                        arm.body,
+                        arm_states,
+                        expected,
+                        self._pattern_token(pattern),
+                    )
+            self._narrowings = self._merge_match_states(arm_states)
             return ERROR
         if isinstance(scrutinee, EnumTy):
             return self._match_enum(expr, scrutinee, expected)
@@ -1070,7 +1097,7 @@ class ExprMixin(CheckerContract):
         )
 
     def visit_conditional_expr(self, expr: Conditional) -> Ty:
-        self._infer(expr.condition)
+        condition = self._infer(expr.condition)
         base = dict(self._narrowings)
         self._apply_refinements(self._refinements(expr.condition, True))
         then_ty = self._infer(expr.then_branch)
@@ -1081,6 +1108,8 @@ class ExprMixin(CheckerContract):
         else_state = dict(self._narrowings)
         # Só um dos braços roda: a saída é o merge, nunca o estado do último braço.
         self._narrowings = join_exits(then_state, else_state)
+        if condition == ERROR:
+            return ERROR
         return union(then_ty, else_ty)
 
     def visit_logical_expr(self, expr: Logical) -> Ty:
@@ -1144,21 +1173,24 @@ class ExprMixin(CheckerContract):
     def visit_range_expr(self, expr: Range) -> Ty:
         start = self._infer(expr.start)
         end = self._infer(expr.end)
-
-        for bound in (start, end):
-            if bound == INT:
-                continue
-            if bound == ANY:
-                return RANGE
-
-            self._error(expr.operator, "Range bounds must be integers.", code=Code.INVALID_OPERANDS)
+        if start == ERROR or end == ERROR:
             return ERROR
 
-        return RANGE
+        invalid = False
+        for bound in (start, end):
+            if bound in (INT, ANY):
+                continue
+            self._error(expr.operator, "Range bounds must be integers.", code=Code.INVALID_OPERANDS)
+            invalid = True
+
+        return ERROR if invalid else RANGE
 
     def visit_set_expr(self, expr: Set) -> Ty:
         self._mark_heap_effect()
         obj = self._infer(expr.object)
+        if obj == ERROR:
+            self._infer(expr.value)
+            return ERROR
 
         if obj == ANY:
             self._infer(expr.value)
@@ -1257,6 +1289,8 @@ class ExprMixin(CheckerContract):
 
     def visit_unary_expr(self, expr: Unary) -> Ty:
         right = self._infer(expr.right)
+        if right == ERROR:
+            return ERROR
 
         if expr.operator.type is TokenType.NOT:
             return BOOL

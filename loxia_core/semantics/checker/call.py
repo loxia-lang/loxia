@@ -612,6 +612,7 @@ class CallMixin(CheckerContract):
         previous = (self._generic_bindings, self._generic_origins)
         self._generic_bindings = bindings
         self._generic_origins = {}
+        had_error = False
         try:
             for index, argument in enumerate(expr.arguments):
                 if index >= len(signature.params):
@@ -628,9 +629,11 @@ class CallMixin(CheckerContract):
                     probe_site=SITE_ARGUMENT,
                 )
                 if actual == ERROR:
-                    return ERROR
+                    had_error = True
         finally:
             self._generic_bindings, self._generic_origins = previous
+        if had_error:
+            return ERROR
 
         result = self._substitute(result_template, bindings)
         unbound = self._unbound_type_vars(result, fresh)
@@ -717,6 +720,7 @@ class CallMixin(CheckerContract):
         previous = (self._generic_bindings, self._generic_origins)
         self._generic_bindings = bindings
         self._generic_origins = {}
+        had_error = False
         try:
             for index, argument in enumerate(expr.arguments):
                 if index >= len(signature.params) and not signature.variadic:
@@ -739,9 +743,11 @@ class CallMixin(CheckerContract):
                     probe_site=SITE_ARGUMENT,
                 )
                 if actual == ERROR:
-                    return ERROR
+                    had_error = True
         finally:
             self._generic_bindings, self._generic_origins = previous
+        if had_error:
+            return ERROR
 
         self._check_type_bounds(instance.type_params, bindings, token)
 
@@ -848,6 +854,7 @@ class CallMixin(CheckerContract):
         if isinstance(expr, ListLiteral) and isinstance(resolved, ListTy):
             element = resolved.element
             element_template = template.element if isinstance(template, ListTy) else None
+            failed = False
             for item in expr.elements:
                 if (
                     self._check_generic_argument(
@@ -855,7 +862,7 @@ class CallMixin(CheckerContract):
                     )
                     == ERROR
                 ):
-                    return ERROR
+                    failed = True
             result: Ty = ListTy(self._substitute(element, bindings))
             # O argumento contextual também não passa por `_infer`: publica aqui para
             # o THIR não receber o literal sem tipo (issue #516).
@@ -867,23 +874,27 @@ class CallMixin(CheckerContract):
                     probe_site,
                     self._expr_token(expr) or token,
                 )
-            return result
+            return ERROR if failed else result
 
         if isinstance(expr, MapLiteral) and isinstance(resolved, MapTy):
             key_template = template.key if isinstance(template, MapTy) else None
             value_template = template.value if isinstance(template, MapTy) else None
+            failed = False
             for key, value in expr.entries:
                 if (
                     self._check_generic_argument(
                         key, resolved.key, bindings, token, index, key_template
                     )
                     == ERROR
-                    or self._check_generic_argument(
+                ):
+                    failed = True
+                if (
+                    self._check_generic_argument(
                         value, resolved.value, bindings, token, index, value_template
                     )
                     == ERROR
                 ):
-                    return ERROR
+                    failed = True
             result = MapTy(
                 self._substitute(resolved.key, bindings),
                 self._substitute(resolved.value, bindings),
@@ -896,7 +907,7 @@ class CallMixin(CheckerContract):
                     probe_site,
                     self._expr_token(expr) or token,
                 )
-            return result
+            return ERROR if failed else result
 
         if isinstance(expr, Lambda) and isinstance(resolved, FnTy):
             actual = self._lambda_type(expr, resolved)
@@ -995,6 +1006,8 @@ class CallMixin(CheckerContract):
 
     def visit_get_expr(self, expr: Get) -> Ty:
         obj = self._infer(expr.object)
+        if obj == ERROR:
+            return ERROR
         key = self._refinement_path(expr)
         raw = self._narrowings.get(key) if key is not None else None
         if isinstance(raw, CastViewTy):
