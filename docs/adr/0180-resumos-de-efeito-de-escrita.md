@@ -123,6 +123,18 @@ dentro do ratchet de 1,35×) sem alterar `bench/check_baseline.json`.
 - O `test_thir_boundary` continua verde: `build_thir` mantém a assinatura, é o único leitor
   das tabelas e não consome `write_effects`.
 
+## Emenda 2026-12-17 — módulos nativos não escrevem heap Loxia (#617)
+
+Correção de precisão: `_call_writes_heap` passa a tratar chamadas a membros de
+`NativeModuleTy` (`math.sqrt`, `Int.parse`, `fs.*`, ...) como **não escritoras** de heap
+Loxia, alinhando-as ao que `_call_writes_containers` já fazia desde o ADR-0179. Nenhuma
+função de módulo nativo recebe callback que possa mutar heap Loxia nem escreve em
+container Loxia; o estado do host não é observável por refinamento de campo/índice. O
+resumo `escreve_heap` continua conservador para chamadas de usuário e desconhecidas.
+Nenhuma mudança de aceitação de soundness: só um falso positivo de refino deixa de ser
+recusado (`tests/test_checker.py::test_native_module_calls_preserve_field_refinement`).
+As demais chamadas nativas sem efeito de heap continuam cobertas pelo mesmo caso.
+
 ## Alternativas consideradas
 
 | Alternativa | Por que não |

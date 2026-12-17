@@ -64,6 +64,12 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Chamadas a módulos nativos preservam refinamentos** ([#617](https://github.com/loxia-lang/loxia/issues/617)):
+  `_call_writes_heap` passa a tratar membros de `NativeModuleTy` (`math.sqrt`,
+  `Int.parse`, `fs.*`, ...) como não escritores de heap Loxia, alinhando-os ao resumo
+  já usado pelas views. O falso positivo que derrubava refinamentos de campo/índice
+  depois de uma chamada nativa (ex.: `math.sqrt` dentro de `if (c.v != nil)`) deixa
+  de ocorrer, sem mudar a aceitação de soundness; ADR-0180 emendado e spec atualizada.
 - **Objeto de classe em assinatura de função (`is`/`as fn`)** (`#528`, `#597`): o backend
   nativo serializava `ClassObjectTy` como `Never` (representação 0), fazendo
   `f is fn() -> Any` divergir do tree-walk (representação 5, ponteiro). O runtime ganha o
