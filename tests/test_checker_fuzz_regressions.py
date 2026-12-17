@@ -154,10 +154,6 @@ def test_issue_615_generic_casts_are_rejected_with_the_primary_diagnostic() -> N
         ), (source, [item.message for item in diagnostics])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#616: stale views after user iteration/native-named calls (remove after fix)",
-)
 def test_issue_616_stale_cast_views_are_rejected_with_the_primary_diagnostic() -> None:
     sources = [source for _name, source in ISSUE_616_REPROS]
     sources.extend(generate_user_iterator_write_program(random.Random(seed)) for seed in range(8))
@@ -174,10 +170,6 @@ def test_issue_616_stale_cast_views_are_rejected_with_the_primary_diagnostic() -
         assert stale, (source, [item.message for item in diagnostics])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#617: pure native-module calls must preserve refinements (remove after fix)",
-)
 def test_issue_617_native_module_calls_preserve_refinements() -> None:
     sources = [source for _name, source in ISSUE_617_REPROS]
     sources.extend(

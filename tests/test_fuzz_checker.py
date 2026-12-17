@@ -210,3 +210,28 @@ def test_programas_de_alias_de_cast_passam_no_check_estrito() -> None:
         checked = Loxia()
         assert checked.check(source, emit=False) == 0, source
         assert not checked.reporter.had_error, (source, checked.reporter.batch().diagnostics)
+
+
+def test_programas_de_alias_de_cast_rodam_com_instrumentacao_limpa() -> None:
+    for seed in range(48):
+        source = generate_cast_alias_program(random.Random(seed))
+        with _instrumented():
+            runner = Loxia()
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                runner.run(source)
+            assert runner.exit_code() == 0, (
+                seed,
+                source,
+                stdout.getvalue(),
+                stderr.getvalue(),
+            )
+            instrumentation = runner.type_instrumentation
+            assert instrumentation is not None, (seed, source)
+            assert instrumentation.probe_count > 0, (seed, source)
+            assert instrumentation.failures == (), (
+                seed,
+                source,
+                instrumentation.failures,
+            )
