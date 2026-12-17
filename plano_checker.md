@@ -35,8 +35,11 @@ entregou o fuzz do checker (`fuzz/fuzz_checker.py`, gerador bem tipado + mutaç�
 tokens, suite Hypothesis e alvo Atheris). Em 2026-12-17, **CHK-ARQ.5** (#528) moveu a
 tabela de representação para o leaf `loxia_core/representation.py` e gerou as cópias
 C/THIR, e **CHK-ARQ.7** (#530) baniu `is` sobre `Ty` fora do módulo de tipos e canonicalizou
-a desserialização dos primitivos. Restam ARQ.6 (onda 6), HRD.4/5/9–13, DOC.1–DOC.3,
-CHK-P2 e os follow-ups pós-freeze (#567/#572).
+a desserialização dos primitivos. Em 2026-12-17 fecharam-se as duas ondas finais de
+hardening: **CHK-HRD.4/5/9–13** (#531/#532/#534/#535/#536/#537/#538; PRs
+#602/#607/#608/#603/#599/#605/#600), **CHK-ARQ.6** (#529, PR #609) e **CHK-DOC.3**
+(#541, PR #606) entregues. Restam **CHK-DOC.1 → CHK-DOC.2** (dependem de ADR/decisão),
+**CHK-P2** (decisão) e os follow-ups pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
 
@@ -110,14 +113,14 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência; CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues em 2026-12-17. Restam ARQ.6 (onda 6), HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; CHK-P2 fica na onda 6).
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência; CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues em 2026-12-17, seguidos do fechamento de CHK-HRD.4/5/9–13 (#531/#532/#534/#535/#536/#537/#538), CHK-ARQ.6 (#529) e CHK-DOC.3 (#541). Restam CHK-DOC.1 → CHK-DOC.2 (decisão/ADR), CHK-P2 (decisão) e os pós-freeze #567/#572.
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | concluída: HRD.3, HRD.7 e HRD.8 entregues |
-| **4** | Arquitetura | HRD.4, HRD.11, HRD.12, DOC.1 → DOC.2 (ARQ.1–ARQ.5, ARQ.7 e DOC.4 entregues) |
+| **4** | Arquitetura | concluída em ARQ/HRD (ARQ.1–ARQ.7, HRD.4/5/9–13 e DOC.3/4 entregues); resta DOC.1 → DOC.2 |
 | **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
-| **6** | Longo prazo | ARQ.6, P1.3 (#572 pós-freeze), CHK-P2 |
+| **6** | Longo prazo | ARQ.6 entregue; restam P1.3 (#572 pós-freeze) e CHK-P2 (decisão) |
 
 Uma onda só começa quando as issues das ondas anteriores que a bloqueiam estiverem
 fechadas. Dentro da onda, as issues são paralelizáveis salvo aresta explícita.
@@ -190,47 +193,13 @@ gerou a tabela única para o runtime C (`runtime/representation_gen.h`) e o aval
 (`loxia_core/thir_eval/representation_gen.lx`) via `runtime/gen_representation.py`; ARQ.7
 ([#530](https://github.com/loxia-lang/loxia/issues/530)) trocou as comparações de `Ty`
 por `==`/`!=`, canonicalizou `Prim` no decode do THIR (`prim(name)`) e adicionou o lint de
-AST `tests/test_ty_identity.py`. A onda 4 segue em HRD.4/11/12 e DOC.1 → DOC.2 (DOC.4
-entregue); ARQ.6 e CHK-P2 ficam na onda 6.
+AST `tests/test_ty_identity.py`. A onda 4 seguiu para HRD.4/11/12 e DOC.1 → DOC.2 (DOC.4
+entregue); ARQ.6 e CHK-P2 ficaram na onda 6.
 
-### CHK-ARQ.5 — Representação num leaf único
-
-- **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** CHK-ARQ.7
-- **Contexto de decisão.** `_rep_code`/`same_rep` vivem em `execution/type_test.py` e são
-  usados pelo checker para decidir `as` de função; o backend e o emissor C têm a sua própria
-  tabela. Duas tabelas de representação são um miscompile à espera de divergência.
-- **Escopo (alto nível).** Mover para um leaf top-level (ex.: `loxia_core/representation.py`,
-  **não** `types` — colide com a stdlib) e fazer checker, `type_test`, THIR e C consumirem a
-  mesma tabela.
-- **Aceite.** Uma única definição; teste de consistência com o THIR; nenhum import novo
-  proibido pelo layer test.
-
-### CHK-ARQ.6 — Um ambiente de escopos, não dois
-
-- **Mãe:** CHK-ARQ · **Tamanho:** L · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** O checker mantém `_scopes`/`_find_decl` em paralelo ao resolver, que
-  já calculou `locals: Expr → depth`; o invariante "as duas pilhas concordam" é mantido por
-  teste. É dívida arquitetural real, mas de baixo retorno imediato — por isso é a última.
-- **Escopo (alto nível).** Ambiente único (profundidade do resolver + tipo por sítio de
-  declaração), eliminando a caminhada por nome no checker.
-- **Aceite.** Uma autoridade de escopo; snapshot idêntico; nenhum teste de escopo removido.
-
-### CHK-ARQ.7 — Primitivos com testemunha única
-
-- **Mãe:** CHK-ARQ · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-ARQ.5 · **Bloqueia:** —
-- **Contexto de decisão.** Primitivos são comparados por **identidade** (`ty is INT`) em mais de
-  cem pontos do checker e em pelo menos um do backend; a interning é garantida por construção,
-  mas `serialize._decode_ty` cria `Prim(name)` novo
-  ([`serialize.py:345`](loxia_core/thir/serialize.py#L345)). Hoje o THIR não volta ao
-  checker/lowering, então é uma bomba adormecida — mas é o tipo de incoerência (duas
-  testemunhas do mesmo tipo atômico) que um sistema de tipos não pode ter.
-- **Escopo (alto nível).** Internar na desserialização **ou** banir `is` sobre `Ty` (só `==`)
-  com um teste que detecte a prática; documentar a regra no mapa de arquitetura.
-- **Aceite.** Nenhuma comparação por identidade fora do módulo de tipos; teste que reprova
-  `is` sobre `Ty` num walk da AST do próprio código (ou lint equivalente).
+**Entregue em 2026-12-17 (CHK-ARQ.6):** ARQ.6
+([#529](https://github.com/loxia-lang/loxia/issues/529), PR #609) unificou a resolução de
+escopos do checker com a do resolver (uma autoridade de escopo; snapshot idêntico).
+CHK-ARQ concluída; a onda 4 resta apenas DOC.1 → DOC.2 (decisão/ADR).
 
 ---
 
@@ -254,99 +223,17 @@ mutação de tokens; `fuzz/fuzz_checker.py`, `make fuzz-checker` e job Atheris) 
 ([#522](https://github.com/loxia-lang/loxia/issues/522), benchmark local de `--check`;
 PR #582).
 
-### CHK-HRD.4 — Verificador THIR
-
-- **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** A fronteira checker→backend é a que sustenta o I4: o backend não
-  pode reinventar tipo. Hoje ele confia; um verificador (totality das tabelas, substituições
-  fechadas, nenhum `TyVar`/`ERROR` em tipo de armazenamento, instâncias ground) transforma a
-  confiança em prova em tempo de teste.
-- **Escopo (alto nível).** Passe de verificação sobre o THIR em teste/debug; erros como
-  diagnóstico interno, nunca como recusa silenciosa.
-- **Aceite.** O corpus inteiro passa pelo verificador; um THIR artificialmente corrompido é
-  detectado; nenhum custo em produção.
-
-### CHK-HRD.5 — Cobertura de códigos de diagnóstico
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** Todo código tem fase e descrição (teste de docs), mas não há gate de
-  que ele seja **emitido** por algum caso. Código morto e caminho não testado passam.
-- **Escopo (alto nível).** Varredura do corpus + testes unitários por código; lista de
-  exceções declarada (se houver) com motivo.
-- **Aceite.** Todo `Code` de `Phase.CHECKER` emitido ao menos uma vez; novo código sem caso
-  falha o teste.
-
-### CHK-HRD.7 — Fuzz do checker
-
-- **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** O checker tem recuperação local (tipo `ERROR` absorvente) e não pode
-  levantar exceção em entrada inválida. O fuzz atual cobre o front-end
-  ([`fuzz/fuzz_frontend.py`](fuzz/fuzz_frontend.py)), não a análise.
-- **Escopo (alto nível).** Gerador de programas bem tipados (devem ser aceitos e, com
-  instrumentação, rodar limpos) + mutação de tokens (nunca pode levantar); integração com
-  `make fuzz`.
-- **Aceite.** Um harness `fuzz/fuzz_checker.py`; nenhum crash em N execuções; achados viram
-  caso de regressão.
-
-### CHK-HRD.9 — Varredura de fixes
-
-- **Mãe:** CHK-HRD · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** `test_fix.py` cobre casos escolhidos à mão; o LSP oferece os `Fix`
-  ao usuário. Um span errado num quick fix é um bug visível que nenhum teste atual pega em
-  toda a superfície.
-- **Escopo (alto nível).** Aplicar todo fix mecânico do corpus, reparsear e rechecar; exigir
-  menos erros e nenhum erro novo; pular os `UNSAFE` que dependem de intenção.
-- **Aceite.** Varredura no CI; fix que quebra parse ou piora o diagnóstico falha.
-
-### CHK-HRD.10 — Exaustividade da álgebra
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** As recursões de `TypeOps` terminam em `return ty`/`return False`
-  ([`type_ops.py:299`](loxia_core/semantics/type_ops.py#L299)). Um `Ty` novo cai no default **em
-  silêncio**: `substitute` não desce, `occurs` não acha, `assignable` diz "não".
-- **Escopo (alto nível).** Defaults viram `_unhandled(ty)`; teste que instancia cada subclasse
-  de `Ty` e exercita cada função da álgebra; `_expected_*` idem.
-- **Aceite.** Nenhuma função da álgebra com default silencioso; teste de registro cobre todas
-  as subclasses.
-
-### CHK-HRD.11 — Dedupe de diagnósticos
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** Nós visitados por `_check` e por `_infer` podem reportar o mesmo
-  erro duas vezes; o LSP e o `--json` sofrem. Com o sink (ARQ.3), deduplicar é trivial.
-- **Escopo (alto nível).** Chave `(código, span primário)`; primeira ocorrência vence; notas
-  preservadas.
-- **Aceite.** Nenhum diagnóstico duplicado no corpus/snapshot; teste com caso que hoje duplica.
-
-### CHK-HRD.12 — Property tests da álgebra
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** A álgebra não tem leis testadas. Depois da forma canônica, as leis
-  valem e podem ser policiadas: `union` comutativa/associativa/idempotente; `assignable`
-  reflexiva/transitiva; `substitute ∘ unify` consistente; `same_rep` coerente com o THIR. O
-  repo já tem property-based testing ([ADR-0098](docs/adr/0098-property-based-testing.md)).
-- **Escopo (alto nível).** Geradores de tipos; as leis acima; integração à suíte rápida.
-- **Aceite.** Leis verdes em N amostras; uma violação falha com contraexemplo mínimo.
-
-### CHK-HRD.13 — Determinismo por construção
-
-- **Mãe:** CHK-HRD · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** O determinismo do `--check` já é testado com `PYTHONHASHSEED`
-  ([`test_determinism.py:111`](tests/test_determinism.py#L111)), mas `join_states` itera
-  interseção de conjuntos ([`flow.py:165`](loxia_core/semantics/flow.py#L165)). Hoje não vaza
-  para a saída; a mudança é para que continue assim **por construção**, não por sorte.
-- **Escopo (alto nível).** Ordenar joins/notas/dedupe por chave estável; nenhuma mudança de
-  conteúdo.
-- **Aceite.** Snapshot idêntico; teste de seed continua verde; revisão de todo `set` iterado
-  no checker.
+**Entregue em 2026-12-17:** CHK-HRD.4/5/9–13, fechando o hardening:
+HRD.4 ([#531](https://github.com/loxia-lang/loxia/issues/531), PR #602) — verificador THIR;
+HRD.5 ([#532](https://github.com/loxia-lang/loxia/issues/532), PR #607) — cobertura de
+códigos de diagnóstico; HRD.9 ([#534](https://github.com/loxia-lang/loxia/issues/534),
+PR #608) — varredura de fixes; HRD.10
+([#535](https://github.com/loxia-lang/loxia/issues/535), PR #603) — exaustividade da
+álgebra; HRD.11 ([#536](https://github.com/loxia-lang/loxia/issues/536), PR #599) — dedupe
+no sink; HRD.12 ([#537](https://github.com/loxia-lang/loxia/issues/537), PR #605) —
+property tests da álgebra; HRD.13
+([#538](https://github.com/loxia-lang/loxia/issues/538), PR #600) — joins/iterações
+determinísticos. CHK-HRD concluída.
 
 ---
 
@@ -363,7 +250,12 @@ um programa. É também o que prepara a reescrita em Loxia (F6).
 publicou em `docs/tech/arquitetura.md` a seção `## Checker` com o fluxo
 resolver → kernel → `CheckResult` → borda/THIR, o dono de cada juízo e a regra dos três
 lugares; `tests/test_checker_modules.py` passou a cobrar que todo módulo do pacote esteja
-no mapa. DOC.1, DOC.2 e DOC.3 seguem abertas.
+no mapa. DOC.1 e DOC.2 seguem abertas.
+
+**Entregue em 2026-12-17 (CHK-DOC.3):**
+[#541](https://github.com/loxia-lang/loxia/issues/541), PR #606 — spec de promoção corrigida
+para valer só em operandos aritméticos (sem subtipagem numérica) e citação do ADR-0059 no
+comentário de `type_ops.py`.
 
 ### CHK-DOC.1 — ADR "juízo de tipos e envelope de soundness"
 
@@ -388,22 +280,6 @@ no mapa. DOC.1, DOC.2 e DOC.3 seguem abertas.
 - **Escopo (alto nível).** Tabela de regras com IDs estáveis, gerador em `make regen`, teste
   de cobertura.
 - **Aceite.** Índice gerado e versionado; nó/tipo novo sem entrada falha o CI.
-
-### CHK-DOC.3 — Corrigir o drift da spec sobre promoção
-
-- **Mãe:** CHK-DOC · **Tamanho:** S · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** —
-- **Contexto de decisão.** [`semantica.md:806`](docs/spec/semantica.md#L806) diz "Promotion is
-  `Int → Float` only in checking", o que lido isoladamente sugere subtipagem numérica. O
-  código e o [ADR-0059 §1](docs/adr/0059-i4-check-limpo-compila.md) promovem **só dentro de
-  operadores aritméticos**; em armazenamento/argumento/retorno não há promoção. Além disso, o
-  comentário de [`type_ops.py:96`](loxia_core/semantics/type_ops.py#L96) cita o ADR-0058, que
-  trata de captura por iteração — a citação correta é o ADR-0059.
-- **Escopo (alto nível).** Reescrever a frase para "promotion applies to arithmetic operands
-  only; there is no numeric subtyping", varrer a spec por leituras equivalentes e corrigir a
-  citação do ADR no comentário.
-- **Aceite.** Spec sem ambiguidade; nenhuma referência a ADR errado no checker; nenhuma regra
-  alterada (só texto e comentário).
 
 ---
 
@@ -430,22 +306,14 @@ programa real + ADR.
 
 ## 11. Grafo de bloqueios (resumo)
 
-P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1–ARQ.4, DOC.4 e
-HRD.1/2/3/6/7/8 entregues; as arestas que os citavam estão satisfeitas.
+P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1–ARQ.7, HRD.1–HRD.13 e
+DOC.3/4 entregues; as arestas que os citavam estão satisfeitas. Restam DOC.1 → DOC.2 e
+CHK-P2.
 
 | Issue | Bloqueada por | Bloqueia |
 | --- | --- | --- |
-| HRD.4 | — | — |
-| HRD.5 | — | — |
-| HRD.9 | — | — |
-| HRD.10 | — | — |
-| HRD.11 | — | — |
-| HRD.12 | — | — |
-| HRD.13 | — | — |
-| ARQ.6 | — | — |
 | DOC.1 | — | DOC.2 |
 | DOC.2 | DOC.1 | — |
-| DOC.3 | — | — |
 
 ---
 
@@ -477,10 +345,10 @@ issue ou como critério:
 ## 13. Definition of done do plano
 
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
-- [x] CHK-HRD.1/2/3/8 (snapshot, ratchet, instrumentação e benchmark local de `--check`).
+- [x] CHK-HRD.1–HRD.13 concluída (snapshot, ratchet, instrumentação, fuzz, benchmark local de `--check`, verificador THIR, cobertura de códigos, dedupe, fixes, property tests, exaustividade e determinismo).
 - [x] CHK-P1.1–P1.5 decididas (P1.1/P1.2/P1.5 entregues; P1.3 com #572 pós-freeze; P1.4 medida e recusada com ADR-0181).
-- [x] CHK-ARQ.1–ARQ.5 e CHK-ARQ.7 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
-- [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
+- [x] CHK-ARQ.1–ARQ.7 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
+- [ ] CHK-DOC.1 e CHK-DOC.2 publicados (DOC.3 e DOC.4 entregues; `semantica.md` sem drift).
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
 - [x] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
 
@@ -496,25 +364,16 @@ CHK-ARQ.3 (#526), CHK-ARQ.4 (#527) e CHK-DOC.4 (#542); CHK-P1.4 (#523, ADR-0181)
 decidida e recusada.
 Entregue em 2026-12-16 (removida da tabela): CHK-HRD.7 (#533).
 Entregues em 2026-12-17 (removidas da tabela): CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530).
+Entregues em 2026-12-17 (removidas da tabela): CHK-HRD.4 (#531), CHK-HRD.5 (#532),
+CHK-HRD.9 (#534), CHK-HRD.10 (#535), CHK-HRD.11 (#536), CHK-HRD.12 (#537),
+CHK-HRD.13 (#538), CHK-DOC.3 (#541) e CHK-ARQ.6 (#529).
 
-Mães abertas: CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) ·
-CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) ·
-CHK-HRD [#507](https://github.com/loxia-lang/loxia/issues/507) ·
-CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
+Mãe aberta: CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
 
 | ID | Issue |
 | --- | --- |
-| CHK-ARQ.6 | [#529](https://github.com/loxia-lang/loxia/issues/529) |
-| CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
-| CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
-| CHK-HRD.9 | [#534](https://github.com/loxia-lang/loxia/issues/534) |
-| CHK-HRD.10 | [#535](https://github.com/loxia-lang/loxia/issues/535) |
-| CHK-HRD.11 | [#536](https://github.com/loxia-lang/loxia/issues/536) |
-| CHK-HRD.12 | [#537](https://github.com/loxia-lang/loxia/issues/537) |
-| CHK-HRD.13 | [#538](https://github.com/loxia-lang/loxia/issues/538) |
 | CHK-DOC.1 | [#539](https://github.com/loxia-lang/loxia/issues/539) |
 | CHK-DOC.2 | [#540](https://github.com/loxia-lang/loxia/issues/540) |
-| CHK-DOC.3 | [#541](https://github.com/loxia-lang/loxia/issues/541) |
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
 
 Follow-ups abertos fora do plano:
