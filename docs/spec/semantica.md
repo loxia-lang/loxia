@@ -734,7 +734,13 @@ val d = anyValue as Dog   # runtime check
   geral da invariância de containers. A regra vale no `--check` e no `run`. Chamadas de
   usuário provadamente puras pelo resumo conservador de heap
   ([ADR-0180](../adr/0180-resumos-de-efeito-de-escrita.md)) também não invalidam views; a
-  invalidação das views continua usando o resumo de containers do ADR-0179.
+  invalidação das views usa a projeção `containers` do mesmo resumo checado único
+  (emenda #616), que inclui `IndexSet` e `for-in` de iterador de usuário e não trata um
+  campo de função homônimo de membro de módulo nativo como puro. Um campo chamável com
+  nome `get`/`has`/`keys`/`values` e um receptor de classe/interface sem método despachado
+  são conservadoramente escritores; dependência para frente (função pura declarada depois
+  do chamador) e recursão pura também contam como escrita na projeção de views, podendo
+  produzir `E3025` falso.
 - A string does not become a number through a cast; use `parse`.
 
 ```lox

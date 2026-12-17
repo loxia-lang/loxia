@@ -1,0 +1,30 @@
+# #616: for-in sobre iterador de usuário é escrita no resumo checado; a view de cast
+# não pode sobreviver à chamada que itera e muta o container.
+class Mut {
+  var xs: List[Any]
+
+  fn init(xs: List[Any]) {
+    this.xs = xs
+  }
+
+  fn iter() -> Mut {
+    this.xs.push(1)
+    return this
+  }
+
+  fn next() -> Int? {
+    return nil
+  }
+}
+
+fn drain(m: Mut) -> Nil {
+  for v in m {}
+  return nil
+}
+
+val original: List[Any] = []
+val boxed: Any = original
+val s = boxed as List[String]
+drain(Mut(original))
+print(s[0] + "!")
+# expect error: is stale after a mutation; cast again with `as`

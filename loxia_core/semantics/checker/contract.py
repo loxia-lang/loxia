@@ -62,6 +62,7 @@ from loxia_core.semantics.check_result import (
 from loxia_core.semantics.checker.model import (
     DroppedRefinement,
     GenericFnInstance,
+    _EffectSummary,
     _HeapEffectFrame,
     _PatternSource,
     _ReturnProvenance,
@@ -130,7 +131,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _generic_context: list[tuple[str, tuple[TyVar, ...]]]
     _generic_origins: dict[TyVar, int] | None
     _had_error: bool
-    _heap_effects: dict[Function | Lambda, bool]
+    _effects: dict[Function | Lambda, _EffectSummary]
     _heap_frames: list[_HeapEffectFrame]
     _in_initializer: bool
     _instrumentation: TypeInstrumentation | None
@@ -159,7 +160,6 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _type_param_scopes: list[dict[str, TyVar]]
     _types: TypeOps
     _view_aliases: set[RefinementKey]
-    _write_effects: dict[Function, bool]
     entry: Function | None
     function_types: dict[Function | Lambda, FnTy]
     generic_class_sites: dict[Call, ClassTy]
@@ -246,7 +246,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _predeclare_functions(self, statements: list[Stmt]) -> None: ...
 
     @abstractmethod
-    def _compute_write_effects(self, statements: list[Stmt]) -> None: ...
+    def _collect_program_metadata(self, statements: list[Stmt]) -> None: ...
 
     @abstractmethod
     def _compute_return_provenance(self, statements: list[Stmt]) -> None: ...
@@ -310,9 +310,6 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
 
     @abstractmethod
     def _call_reaches_all_views(self, expr: Call) -> bool: ...
-
-    @abstractmethod
-    def _call_writes_containers(self, expr: Call) -> bool: ...
 
     @abstractmethod
     def _check_duplicate_declarations(self, statements: list[Stmt]) -> None: ...
@@ -390,10 +387,16 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _call_writes_heap(self, expr: Call, callee: Ty | None = None) -> bool: ...
 
     @abstractmethod
+    def _call_writes_containers(self, expr: Call) -> bool: ...
+
+    @abstractmethod
     def _record_call_heap_effect(self, expr: Call, callee: Ty) -> None: ...
 
     @abstractmethod
     def _mark_heap_effect(self) -> None: ...
+
+    @abstractmethod
+    def _mark_container_effect(self) -> None: ...
 
     @abstractmethod
     def _push_heap_frame(

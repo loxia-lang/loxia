@@ -957,7 +957,7 @@ class ExprMixin(CheckerContract):
         return obj.element
 
     def visit_index_set_expr(self, expr: IndexSet) -> Ty:
-        self._mark_heap_effect()
+        self._mark_container_effect()
         result = self._index_set(expr)
         receiver_ty = self.types.get(expr.object)
         if self._is_view_expr(expr.object):

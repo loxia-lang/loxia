@@ -20,7 +20,6 @@ from loxia_core.frontend.expr import (
     Get,
     Grouping,
     Index,
-    IndexSet,
     InterpolatedString,
     Is,
     Lambda,
@@ -40,11 +39,8 @@ from loxia_core.frontend.stmt import (
     Class,
     Destructure,
     EnumDecl,
-    ExceptClause,
-    ForIn,
     Function,
     Interface,
-    Param,
     Return,
     Stmt,
     TypeAlias,
@@ -138,13 +134,8 @@ class ProgramMixin(CheckerContract):
                 code=Code.INVALID_CHECKER_DECLARATION,
             )
 
-    def _compute_write_effects(self, statements: list[Stmt]) -> None:
-        """Resumo conservador: uma função chama algo que pode mutar um container?
-
-        O resumo é sintático e só decide se uma chamada de usuário **invalida views de
-        cast**. Um falso positivo é seguro (invalida mais); um falso negativo não pode:
-        chamada desconhecida/variável/função de primeira classe conta como escrita.
-        """
+    def _collect_program_metadata(self, statements: list[Stmt]) -> None:
+        """Coleta funções/métodos/classes/enums para os resumos e a checagem de corpos."""
         functions: list[Function] = []
 
         def collect(node: object, class_name: str | None = None, in_function: bool = False) -> None:
@@ -197,70 +188,6 @@ class ProgramMixin(CheckerContract):
                     token.lexeme for token in pattern_names(statement.pattern)
                 )
         self._all_functions = functions
-
-        native_pure_methods = {"get", "has", "keys", "values"}
-        for module in self._native_modules.values():
-            native_pure_methods.update(module)
-        pure_calls = native_pure_methods | self._enum_variants | set(BUILTIN_NAMES)
-        direct: dict[Function, bool] = {}
-        edges: dict[Function, set[Function]] = {}
-        dependents: dict[Function, list[Function]] = {fn: [] for fn in functions}
-
-        for fn in functions:
-            write = False
-            targets: set[Function] = set()
-            local_names: set[str] = set()
-            nodes = _ast_nodes(fn)
-            for node in nodes:
-                if node is fn:
-                    continue
-                if isinstance(node, (Param, Var, ForIn, Function, Class, Interface)):
-                    local_names.add(node.name.lexeme)
-                elif isinstance(node, Destructure):
-                    local_names.update(token.lexeme for token in pattern_names(node.pattern))
-                elif isinstance(node, ExceptClause):
-                    local_names.add(node.binding.lexeme)
-            for node in nodes:
-                if isinstance(node, IndexSet):
-                    write = True
-                    continue
-                if not isinstance(node, Call):
-                    continue
-                callee = node.callee
-                if isinstance(callee, Variable):
-                    name = callee.name.lexeme
-                    if name in local_names or name in self._top_level_value_names:
-                        write = True
-                    elif name in self._functions_by_name:
-                        targets.update(self._functions_by_name[name])
-                    elif name in self._class_inits:
-                        targets.add(self._class_inits[name])
-                    elif name not in BUILTIN_NAMES:
-                        write = True
-                elif isinstance(callee, Get):
-                    method = callee.name.lexeme
-                    if method in ("push", "pop", "remove"):
-                        write = True
-                    elif method in self._methods_by_name:
-                        targets.update(self._methods_by_name[method])
-                    elif method not in pure_calls:
-                        write = True
-                else:
-                    write = True
-            direct[fn] = write
-            edges[fn] = targets
-            for target in targets:
-                dependents.setdefault(target, []).append(fn)
-
-        effects = dict(direct)
-        queue = [fn for fn, flag in effects.items() if flag]
-        while queue:
-            current = queue.pop()
-            for caller in dependents.get(current, []):
-                if not effects.get(caller, False):
-                    effects[caller] = True
-                    queue.append(caller)
-        self._write_effects = effects
 
     def _compute_return_provenance(self, statements: list[Stmt]) -> None:
         """Resumo sintático conservador do que uma função pode retornar.

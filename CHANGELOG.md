@@ -64,6 +64,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Um único resumo checado de efeitos para refinamentos e views** ([#616](https://github.com/loxia-lang/loxia/issues/616)):
+  o resumo sintático paralelo (`_write_effects`/`_compute_write_effects`) foi removido; o
+  passe do corpo publica `_EffectSummary(heap, containers)`, e as views de cast consultam
+  a projeção `containers`. Isso fecha os falsos negativos de `for-in` de iterador de
+  usuário com escrita e de campo de função chamado `write` (homônimo de membro de módulo
+  nativo) e de campo chamável com nome `get`/`has`/`keys`/`values`, agora `E3025`; um
+  construtor com `init` que só inicializa campos e um método puro já checado não invalidam
+  views. Dependência para frente (função pura declarada depois do chamador) e recursão
+  pura são conservadoras e podem gerar `E3025` falso — custo declarado no ADR-0180 para
+  manter uma única autoridade checada. ADR-0180/ADR-0179 emendados e spec atualizada.
 - **Chamadas a módulos nativos preservam refinamentos** ([#617](https://github.com/loxia-lang/loxia/issues/617)):
   `_call_writes_heap` passa a tratar membros de `NativeModuleTy` (`math.sqrt`,
   `Int.parse`, `fs.*`, ...) como não escritores de heap Loxia, alinhando-os ao resumo

@@ -231,3 +231,18 @@ aceitos; `std/`, `loxia_core/c_backend/` e `loxia_core/thir_eval/` passam no che
 - [ADR-0170](0170-witness-de-containers-adiado.md) — witness de containers adiado.
 - [`docs/spec/semantica.md`](../spec/semantica.md) — contrato observável de casts e
   invariância.
+
+## Emenda 2026-12-17 — resumo de efeitos único (#616)
+
+O resumo sintático de containers descrito na decisão 5 foi aposentado: a invalidação das
+views consulta a projeção `containers` do resumo checado único
+([ADR-0180](0180-resumos-de-efeito-de-escrita.md), emenda #616), acumulado no passe do
+corpo junto com `heap`. `IndexSet` e `for-in` de iterador de usuário marcam a projeção;
+chamadas a módulos nativos (#617), construtores de enum e métodos não mutadores de
+`List`/`Map` não; um `init` que só inicializa campos de `this` também não invalida as
+views. Os repros de iterador de usuário e de campo `write` colidindo com nome de membro
+nativo passam a `E3025`; campo chamável com nome `get`/`has`/`keys`/`values` e receptor de
+classe/interface sem método despachado são conservadoramente escritores. Dependência para
+frente/recursão pura também é conservadora na projeção `containers` (pode gerar `E3025`
+falso em função pura declarada depois do chamador); a regra de leitura/escrita/recast
+desta ADR não muda.

@@ -388,6 +388,10 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
     {
         "tests/cases/errors/any_call.lx",
         "tests/cases/errors/any_cast_alias_mutation.lx",
+        "tests/cases/errors/any_cast_stale_callable_field_get.lx",
+        "tests/cases/errors/any_cast_stale_forward_pure.lx",
+        "tests/cases/errors/any_cast_stale_native_member_name.lx",
+        "tests/cases/errors/any_cast_stale_user_iteration.lx",
         "tests/cases/errors/definite_assignment_alias.lx",
         "tests/cases/errors/definite_assignment_block.lx",
         "tests/cases/errors/definite_assignment_interface_default.lx",
