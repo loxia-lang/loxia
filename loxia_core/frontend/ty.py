@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:
     from loxia_core.frontend.tokens import Token
@@ -240,14 +240,62 @@ class CastViewTy(Ty):
     stale: bool = False
 
 
+_KNOWN_TY_CLASSES: tuple[type[Ty], ...] = (
+    Prim,
+    TyVar,
+    ListTy,
+    MapTy,
+    TupleTy,
+    ClassTy,
+    EnumTy,
+    EnumObjectTy,
+    ClassObjectTy,
+    InterfaceTy,
+    NativeModuleTy,
+    UnionTy,
+    FnTy,
+    GenericFnTy,
+    NativeFnTy,
+    LiteralSetTy,
+    CastViewTy,
+)
+"""Todas as subclasses concretas de `Ty` (CHK-HRD.10); um `Ty` novo precisa entrar aqui
+e em cada despacho da álgebra, senão `_unhandled` denuncia o buraco."""
+
+_LEAF_TY_CLASSES: tuple[type[Ty], ...] = (
+    Prim,
+    EnumObjectTy,
+    ClassObjectTy,
+    InterfaceTy,
+    NativeModuleTy,
+    GenericFnTy,
+    NativeFnTy,
+    LiteralSetTy,
+    CastViewTy,
+)
+"""Subtipos sem filhos de `Ty` para as recursões da álgebra (não descem neles)."""
+
+
+def _unhandled(ty: Ty) -> NoReturn:
+    """Erro interno: subtipo de `Ty` sem despacho na álgebra/checker (CHK-HRD.10)."""
+    raise TypeError(f"unhandled Ty subclass: {type(ty).__name__}")
+
+
+def _require_known_ty(ty: Ty) -> None:
+    if not isinstance(ty, _KNOWN_TY_CLASSES):
+        _unhandled(ty)
+
+
 def erase_literals(ty: Ty) -> Ty:
     """Amplia um domínio literal/valor interno para o tipo base (fronteira do THIR)."""
     if isinstance(ty, LiteralSetTy):
         return ty.base
     if isinstance(ty, CastViewTy):
         return ty.base
+    if isinstance(ty, _KNOWN_TY_CLASSES):
+        return ty
 
-    return ty
+    _unhandled(ty)
 
 
 # Tipos que existem só dentro do checker e **nunca** cruzam a fronteira do THIR: o
@@ -299,8 +347,10 @@ def display(ty: Ty) -> str:
         return display(ty.base)
     if isinstance(ty, CastViewTy):
         return display(ty.base)
+    if isinstance(ty, EnumObjectTy):
+        return str(ty)
 
-    return str(ty)
+    _unhandled(ty)
 
 
 # Rank fixo por variante de `Ty`: a chave de ordenação nunca compara campos de
@@ -376,7 +426,7 @@ def _ty_sort_key(ty: Ty) -> tuple[object, ...]:
         # Defensivo: o estado de fluxo nunca o entrega a `union()`.
         return (16, _ty_sort_key(ty.base), ty.stale)
 
-    raise TypeError(f"cannot order unsupported type {type(ty).__name__}")
+    _unhandled(ty)
 
 
 def ty_sort_key(ty: Ty) -> tuple[object, ...]:
@@ -400,6 +450,8 @@ def _flatten_union(ty: Ty) -> Iterator[Ty]:
         for member in ty.members:
             yield from _flatten_union(member)
     elif ty is not NEVER:
+        if not isinstance(ty, _KNOWN_TY_CLASSES):
+            _unhandled(ty)
         yield ty
 
 
@@ -429,8 +481,10 @@ def is_nilable(ty: Ty) -> bool:
         return True
     if isinstance(ty, UnionTy):
         return any(member is NIL for member in ty.members)
+    if isinstance(ty, _KNOWN_TY_CLASSES):
+        return False
 
-    return False
+    _unhandled(ty)
 
 
 def non_nil(ty: Ty) -> Ty:
@@ -441,8 +495,10 @@ def non_nil(ty: Ty) -> Ty:
         return ANY
     if isinstance(ty, UnionTy):
         return union(*(member for member in ty.members if member is not NIL))
+    if isinstance(ty, _KNOWN_TY_CLASSES):
+        return ty
 
-    return ty
+    _unhandled(ty)
 
 
 def truthy(ty: Ty) -> Ty:
@@ -453,8 +509,10 @@ def truthy(ty: Ty) -> Ty:
         return ANY
     if isinstance(ty, UnionTy):
         return union(*(truthy(member) for member in ty.members))
+    if isinstance(ty, _KNOWN_TY_CLASSES):
+        return ty
 
-    return ty
+    _unhandled(ty)
 
 
 def falsy(ty: Ty) -> Ty:
@@ -467,5 +525,7 @@ def falsy(ty: Ty) -> Ty:
         return ANY
     if isinstance(ty, UnionTy):
         return union(*(falsy(member) for member in ty.members))
+    if isinstance(ty, _KNOWN_TY_CLASSES):
+        return NEVER
 
-    return NEVER
+    _unhandled(ty)
