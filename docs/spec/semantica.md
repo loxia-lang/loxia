@@ -905,6 +905,9 @@ val label = name or "unnamed";  // String (truthy removes Nil)
   right side requires parentheses (`x is (Int | String)`); see
   [ADR-0067](../adr/0067-desambiguacao-sintatica.md) and
   [ADR-0025](../adr/0025-is-e-narrowing.md).
+  Uma função que devolve um objeto de classe carrega esse tipo na assinatura (ponteiro,
+  distinto da caixa `Any`): `f is fn() -> Any` é falso para `f = fn() { return C }` e
+  `f as fn() -> Any` falha em runtime (`R1011`).
 - Narrowing: `if (x != nil)`, `if (x == nil)`, `if (x)`, `if (x is T)` and `not` around them
   refine `x` in the branch; `if (x == nil) { return }` refines the rest of the block. `and` in the true
   branch and `or` in the false branch combine refinements; `while` applies the true refinement

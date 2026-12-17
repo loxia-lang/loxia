@@ -74,6 +74,7 @@ LEVELS: dict[str, tuple[str, ...]] = {
         "tests/cases/interface_union_optional.lx",
         "tests/cases/interface_instance_print.lx",
         "tests/cases/fn_any.lx",
+        "tests/cases/fn_class_object_return.lx",
         "tests/cases/fn_optional_call.lx",
         "tests/cases/fn_optional_global.lx",
         "tests/cases/definite_assignment_block_interface.lx",

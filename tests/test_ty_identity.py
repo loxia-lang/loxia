@@ -23,6 +23,7 @@ ALLOWED = {ROOT / "loxia_core" / "frontend" / "ty.py"}
 PRIMITIVE_NAMES = frozenset(
     {"ANY", "BOOL", "BYTES", "ERROR", "FLOAT", "INT", "NEVER", "NIL", "RANGE", "STRING"}
 )
+TY_VALUE_FIELDS = frozenset({"base", "element", "fn", "key", "ret", "value"})
 
 
 def _is_ty_annotation(annotation: ast.expr | None) -> bool:
@@ -36,6 +37,17 @@ def _is_ty_annotation(annotation: ast.expr | None) -> bool:
         return _is_ty_annotation(annotation.left) or _is_ty_annotation(annotation.right)
     if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
         return annotation.value.strip() == "Ty"
+    return False
+
+
+def _annotation_has_ty(annotation: ast.expr | None) -> bool:
+    if annotation is None:
+        return False
+    for node in ast.walk(annotation):
+        if isinstance(node, ast.Name) and node.id == "Ty":
+            return True
+        if isinstance(node, ast.Attribute) and node.attr == "Ty":
+            return True
     return False
 
 
@@ -59,63 +71,104 @@ def _ty_function_names(tree: ast.AST) -> set[str]:
     return names
 
 
-def _collect_ty_names(tree: ast.AST) -> set[str]:
-    names = _primitive_imports(tree)
-    functions = _ty_function_names(tree)
+class _TyFacts:
+    def __init__(self) -> None:
+        self.names: set[str] = set()
+        self.attrs: set[str] = set()
+        self.containers: set[str] = set()
+        self.functions: set[str] = set()
+
+    def add_annotation(
+        self,
+        annotation: ast.expr | None,
+        *,
+        name: str | None = None,
+        attr: str | None = None,
+    ) -> None:
+        if _is_ty_annotation(annotation):
+            if attr is not None:
+                self.attrs.add(attr)
+            if name is not None:
+                self.names.add(name)
+        elif _annotation_has_ty(annotation):
+            if attr is not None:
+                self.containers.add(attr)
+            if name is not None:
+                self.containers.add(name)
+
+
+def _collect_ty_facts(tree: ast.AST) -> _TyFacts:
+    facts = _TyFacts()
+    facts.names.update(_primitive_imports(tree))
+    facts.functions.update(_ty_function_names(tree))
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             args = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
             for arg in args:
-                if _is_ty_annotation(arg.annotation):
-                    names.add(arg.arg)
-            if node.args.vararg and _is_ty_annotation(node.args.vararg.annotation):
-                names.add(node.args.vararg.arg)
-            if node.args.kwarg and _is_ty_annotation(node.args.kwarg.annotation):
-                names.add(node.args.kwarg.arg)
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and _is_ty_annotation(node.annotation)
-            and isinstance(node.target, ast.Name)
-        ):
-            names.add(node.target.id)
-    # Propagate simple assignments whose RHS is a Ty value/known Ty-returning call.
+                facts.add_annotation(arg.annotation, name=arg.arg)
+            if node.args.vararg is not None:
+                facts.add_annotation(node.args.vararg.annotation, name=node.args.vararg.arg)
+            if node.args.kwarg is not None:
+                facts.add_annotation(node.args.kwarg.annotation, name=node.args.kwarg.arg)
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name):
+                facts.add_annotation(node.annotation, name=node.target.id)
+            elif isinstance(node.target, ast.Attribute):
+                facts.add_annotation(node.annotation, attr=node.target.attr)
+        elif isinstance(node, ast.ClassDef):
+            for statement in node.body:
+                if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+                    facts.add_annotation(statement.annotation, attr=statement.target.id)
+
     changed = True
     while changed:
         changed = False
         for node in ast.walk(tree):
-            if isinstance(node, ast.Assign):
-                value = node.value
-                derived = False
-                if isinstance(value, ast.Call):
-                    callee = value.func
-                    if isinstance(callee, ast.Name) and callee.id in functions:
-                        derived = True
-                    if isinstance(callee, ast.Attribute) and callee.attr in functions:
-                        derived = True
-                elif (isinstance(value, ast.Name) and value.id in names) or (
-                    isinstance(value, ast.Attribute) and value.attr in names
-                ):
-                    derived = True
-                if not derived:
-                    continue
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id not in names:
-                        names.add(target.id)
-                        changed = True
-        # Propagate simple local assignments from calls/attributes whose type is Ty
-        # even when the callee is not a top-level annotated function (e.g. self._infer).
-    return names
+            if not isinstance(node, ast.Assign):
+                continue
+            if not _expr_is_ty(node.value, facts):
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id not in facts.names:
+                    facts.names.add(target.id)
+                    changed = True
+                elif isinstance(target, ast.Attribute) and target.attr not in facts.attrs:
+                    facts.attrs.add(target.attr)
+                    changed = True
+    return facts
 
 
-def _operand_is_ty(node: ast.expr, ty_names: set[str]) -> bool:
-    if isinstance(node, ast.Constant):
-        return False
-    return any(isinstance(sub, ast.Name) and sub.id in ty_names for sub in ast.walk(node))
+def _is_ty_container(node: ast.expr, facts: _TyFacts) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in facts.containers
+    if isinstance(node, ast.Attribute):
+        return node.attr in facts.containers
+    return False
+
+
+def _expr_is_ty(node: ast.expr, facts: _TyFacts) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in facts.names
+    if isinstance(node, ast.Attribute):
+        if node.attr in facts.attrs:
+            return True
+        return node.attr in TY_VALUE_FIELDS and _expr_is_ty(node.value, facts)
+    if isinstance(node, ast.Subscript):
+        return _is_ty_container(node.value, facts)
+    if isinstance(node, ast.Call):
+        callee = node.func
+        if isinstance(callee, ast.Name):
+            return callee.id in facts.functions
+        if isinstance(callee, ast.Attribute):
+            if callee.attr in facts.functions:
+                return True
+            return callee.attr == "get" and _is_ty_container(callee.value, facts)
+    return False
 
 
 def _violations(path: Path) -> list[tuple[int, str]]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    ty_names = _collect_ty_names(tree)
+    facts = _collect_ty_facts(tree)
     source_lines = path.read_text(encoding="utf-8").splitlines()
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
@@ -129,7 +182,7 @@ def _violations(path: Path) -> list[tuple[int, str]]:
             right = operands[index + 1]
             if isinstance(left, ast.Constant) or isinstance(right, ast.Constant):
                 continue
-            if _operand_is_ty(left, ty_names) or _operand_is_ty(right, ty_names):
+            if _expr_is_ty(left, facts) or _expr_is_ty(right, facts):
                 text = source_lines[node.lineno - 1].strip()
                 found.append((node.lineno, text))
     return found
@@ -162,3 +215,35 @@ def test_lint_rejects_identity_comparison_on_ty(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert _violations(sample) == [(3, "return ty is INT")]
+
+
+def test_lint_ignores_metadata_attribute_on_ty(tmp_path: Path) -> None:
+    sample = tmp_path / "metadata.py"
+    sample.write_text(
+        "def f(ty: Ty, tok: object) -> bool:\n    return ty.token is tok\n",
+        encoding="utf-8",
+    )
+    assert _violations(sample) == []
+
+
+def test_lint_rejects_typed_attributes_and_subscripts(tmp_path: Path) -> None:
+    attributes = tmp_path / "attributes.py"
+    attributes.write_text(
+        "class C:\n"
+        "    left: Ty\n"
+        "    right: Ty\n"
+        "    def f(self) -> bool:\n"
+        "        return self.left is self.right\n",
+        encoding="utf-8",
+    )
+    assert _violations(attributes) == [(5, "return self.left is self.right")]
+
+    subscript = tmp_path / "subscript.py"
+    subscript.write_text(
+        "class C:\n"
+        "    types: dict[int, Ty]\n"
+        "    def f(self, a: int, b: int) -> bool:\n"
+        "        return self.types[a] is self.types[b]\n",
+        encoding="utf-8",
+    )
+    assert _violations(subscript) == [(4, "return self.types[a] is self.types[b]")]

@@ -64,6 +64,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Objeto de classe em assinatura de função (`is`/`as fn`)** (`#528`, `#597`): o backend
+  nativo serializava `ClassObjectTy` como `Never` (representação 0), fazendo
+  `f is fn() -> Any` divergir do tree-walk (representação 5, ponteiro). O runtime ganha o
+  kind interno `O<id>` (`-6`, distinto de instância `C<id>`) emitido pelo backend Python e
+  pelo emissor C, com `lox_rep_code` gerado mapeando `-6` → 5; regressão diferencial em
+  `tests/cases/fn_class_object_return.lx`. A desserialização THIR também canonicaliza
+  `<error>` e o lint de identidade de `Ty` cobre atributos/subscritos.
 - **Views de cast de `Any` deixam de escapar por campos/objetos, `is` e agregados opcionais**
   ([#583](https://github.com/loxia-lang/loxia/issues/583)): o follow-up do
   [ADR-0179](docs/adr/0179-view-de-cast-de-any.md) fecha os três canais que ainda

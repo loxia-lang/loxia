@@ -144,7 +144,7 @@ source .lx
 the base; `loader` may import both plus the top-level `bundle` leaf; `thir` may import the
 base only (it is the contract between checker and engines); `execution` may import the base;
 `semantics` may import base + execution + `thir`; `backend` may import any of them;
-top-level modules (`bundle`, `numeric_bounds`) are leaves; `loxia_core` **never** imports
+top-level modules (`bundle`, `numeric_bounds`, `representation`) are leaves; `loxia_core` **never** imports
 `loxia/`. One declared exception:
 `frontend/ast_printer.py` → `execution.values` (the debug dump formats dynamic values).
 A new upward edge fails the gate; add an exception there only with a reason.

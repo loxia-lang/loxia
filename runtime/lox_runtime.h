@@ -284,7 +284,7 @@ typedef struct {
  *
  * Grammar: A=Any, X=never, N=nil, B=Bool, I=Int, F=Float, S=String,
  * R=Range, L<T>=List, M<K,V>=Map, T<T1,...>=Tuple, U<T1|...>=Union,
- * E<id>=enum, C<id>=class.
+ * E<id>=enum, C<id>=class, O<id>=class object.
  */
 typedef struct LoxTypeDesc {
     int64_t kind;

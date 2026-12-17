@@ -48,12 +48,13 @@ _C_SHAPE_KIND: dict[str, int] = {
     "map": 10,
     "tuple": 11,
     "class": 6,
-    "class_object": 6,
+    "class_object": -6,
     "interface": -4,
     "enum": 12,
     "fn": -5,
 }
 _C_KIND_LABEL: dict[int, str] = {
+    -6: "class object",
     -5: "function",
     -4: "interface",
     -3: "never",

@@ -37,6 +37,20 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "FIX597":
+        return (
+            "FIX597 medido: converge do #597. O caso novo "
+            "`tests/cases/fn_class_object_return.lx` (LEVELS l6) cobre `is`/`as fn` com "
+            "retorno ClassObjectTy; o emissor C emite `O<id>` e backend/runtime usam a "
+            "representação de ponteiro (5) nos três motores. cases_emitted é o que o "
+            "compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre "
+            "todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, "
+            f"{measurement.divergences} divergências."
+        )
     if slice_name == "S7-485":
         return (
             "S7-485 medido: correção da contagem de recusas (#485), antes das features "

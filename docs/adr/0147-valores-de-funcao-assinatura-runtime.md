@@ -214,3 +214,12 @@ alternativa futura, não neste PR.
   `fn`; a checagem é de assinatura, não de tag.
 - [ADR-0146](0146-is-as-interface.md): funções passam a ser alvo de narrowing; interface e
   função compartilham a ideia de checagem runtime (tabela de interfaces × assinatura).
+- **2026-12-17 — `ClassObjectTy` em assinatura de função (`O<id>`).** O `ClassObjectTy`
+  (objeto de classe, ponteiro de descritor) ganha o kind interno `-6`/`O<id>` no
+  `LoxTypeDesc`, com `count` = id da classe. Antes o backend Python serializava esse tipo
+  como `X` (`Never`, representação 0), fazendo `f is fn() -> Any` divergir do tree-walk
+  (que usa representação 5); o avaliador THIR já passou a usar a tabela única. O
+  parser/matcher/igualdade/atribuição do runtime distinguem objeto de classe (`-6`) de
+  instância (`6`); o emissor C emite `O<id>` e `lox_rep_code` gerado mapeia `-6` → 5.
+  Sem sintaxe, ABI de struct ou diagnóstico novo; regressão em
+  `tests/cases/fn_class_object_return.lx`.

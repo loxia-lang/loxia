@@ -48,13 +48,14 @@ static int64_t lox_rep_code(const LoxTypeDesc *type) {
                 if (other->kind == 3) {
                     return 103;
                 }
-                if (other->kind == -5 || other->kind == -4 || other->kind == 4 || other->kind == 6 || other->kind == 8 || other->kind == 9 || other->kind == 10 || other->kind == 11 || other->kind == 12 || other->kind == 13) {
+                if (other->kind == -6 || other->kind == -5 || other->kind == -4 || other->kind == 4 || other->kind == 6 || other->kind == 8 || other->kind == 9 || other->kind == 10 || other->kind == 11 || other->kind == 12 || other->kind == 13) {
                     return 5;
                 }
             }
         }
         return 0;
     }
+    case -6: /* class object */
     case -5: /* function */
     case -4: /* interface */
     case 4: /* string */

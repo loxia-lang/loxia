@@ -230,8 +230,9 @@ const char *lox_parse_type(const char *cursor, LoxTypeDesc *desc) {
     }
     case 'E':
     case 'C':
-    case 'J': {
-        desc->kind = kind == 'E' ? 12 : (kind == 'C' ? 6 : -4);
+    case 'J':
+    case 'O': {
+        desc->kind = kind == 'E' ? 12 : (kind == 'C' ? 6 : (kind == 'J' ? -4 : -6));
         cursor++; /* '<' */
         int64_t value = 0;
         int negative = 0;
@@ -337,6 +338,7 @@ static int lox_type_equal(const LoxTypeDesc *a, const LoxTypeDesc *b) {
     case 6:  /* class */
     case 12: /* enum */
     case -4: /* interface */
+    case -6: /* class object */
         return a->count == b->count;
     case -5: /* function */
         return lox_fn_equal(a->sig, b->sig);
@@ -428,6 +430,9 @@ int lox_type_assignable(const LoxTypeDesc *expected, const LoxTypeDesc *actual) 
     }
     if (expected->kind == 6 && actual->kind == -4) {
         return 0;
+    }
+    if (expected->kind == -6 && actual->kind == -6) {
+        return expected->count == actual->count;
     }
     if (expected->kind == -5 && actual->kind == -5) {
         return lox_fn_assignable(actual->sig, expected->sig);
@@ -528,6 +533,12 @@ int lox_type_matches_desc(int64_t tag, int64_t payload,
         }
         const LoxClosure *closure = (const LoxClosure *)(intptr_t)payload;
         return lox_fn_assignable(closure->signature, type->sig);
+    }
+    if (type->kind == -6) {
+        if (tag != LOX_TAG_CLASS) {
+            return 0;
+        }
+        return lox_class_id_matches((const void *)(intptr_t)payload, type->count);
     }
     if (type->kind == -3 || tag != type->kind) {
         return 0;

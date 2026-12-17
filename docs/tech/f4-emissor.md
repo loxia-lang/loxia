@@ -43,7 +43,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | ABI asserts generated from the header | [`abi.lx`](../../loxia_core/c_backend/abi.lx), [`abi_gen.lx`](../../loxia_core/c_backend/abi_gen.lx) | **S2** |
 | Typed C model (values, blocks, `goto`, invariants) | [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S2** |
 | C11 writer (`#line`, literals, escaping, ABI asserts, optional typedefs, generated instance structs with the base→derived prefix) | [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S5b** |
-| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_types.lx`](../../loxia_core/c_backend/emit_types.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx) | **S5b**/S5c/**S5d** |
+| Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, class-object `O<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_types.lx`](../../loxia_core/c_backend/emit_types.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx) | **S5b**/S5c/**S5d** |
 | Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`emit_module.lx`](../../loxia_core/c_backend/emit_module.lx), [`emit_builtins.lx`](../../loxia_core/c_backend/emit_builtins.lx) | **S6** |
 | Host/std calls (`io`, `fs`, `term`, `time`, `os`, `process`, `args`, `digest`) and `regex_engine.*`: direct `lox_*` symbol with the THIR signature, `R1005` at the paren after evaluating the arguments, `(line, column)` for `site: true` primitives and the sandbox denial as the tree's `R1000` | [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) | **S7b**/**S7d** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit_classes.lx`](../../loxia_core/c_backend/emit_classes.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
@@ -603,6 +603,16 @@ gains the accepted `match_literal_domains.lx` (emitted) and the two strict-check
 `errors/match_literal_missing.lx` and `errors/match_literal_narrowing_missing.lx`; the
 checker-only literal domain does not change the emitted C of the existing cases (the
 manifest gains only the new digest).
+
+### FIX597 — converge de #528/#530 (2026-12-17)
+
+Measured with `make c-measure SLICE=FIX597` after the converge follow-up: **460/467
+identical** = **324 emitted** + **136 front-end**, 7 refusals, 31/31 constructs, 0
+divergences. Relative to P1.1 (465), the corpus gains `duplicate_method.lx` (#595) and the
+new `tests/cases/fn_class_object_return.lx` (LEVELS l6, emitted): `cases_emitted` goes
+323 → 324 and front-end 135 → 136. The new case emits `O<id>` for the class-object return
+type (`ClassObjectTy`), covering the runtime kind `-6`/pointer rep 5 in the C emitter and
+the shared representation table.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

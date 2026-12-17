@@ -162,7 +162,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/execution/values.py`](../../loxia_core/execution/values.py) | single `stringify` |
 | [`loxia_core/execution/numeric.py`](../../loxia_core/execution/numeric.py) | `Int`/`Float`, promotion, wrapping, `//`, `**` and bits |
 | [`loxia_core/numeric_bounds.py`](../../loxia_core/numeric_bounds.py) | i64 bounds (`INT_MIN`/`INT_MAX`) shared by the scanner and the numeric model; leaf module (no `loxia_core` imports) |
-| [`loxia_core/representation.py`](../../loxia_core/representation.py) | single source of machine representation codes for `is`/`as fn` (`rep_code`/`same_rep`); leaf module; THIR and C consume generated tables (ADR-0147, CHK-ARQ.5) |
+| [`loxia_core/representation.py`](../../loxia_core/representation.py) | single source of machine representation codes for `is`/`as fn` (`rep_code`/`same_rep`); top-level leaf importing only `frontend.ty`; THIR and C consume generated tables (ADR-0147, CHK-ARQ.5) |
 | [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py) | types (`Ty`), `TyVar`, `GenericFnTy`, unions, `T?`, `FnTy` and helpers |
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |

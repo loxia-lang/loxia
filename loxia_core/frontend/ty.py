@@ -49,15 +49,17 @@ PRIMITIVES: dict[str, Ty] = {
     "Bytes": BYTES,
     "Range": RANGE,
 }
+_CANONICAL_PRIMITIVES: dict[str, Ty] = {**PRIMITIVES, "<error>": ERROR}
 
 
 def prim(name: str) -> Ty:
     """Devolve a testemunha canônica do primitivo `name` (CHK-ARQ.7).
 
-    Nomes conhecidos reutilizam o singleton de `PRIMITIVES`; nomes desconhecidos
-    continuam sendo um `Prim` novo e devem ser comparados por `==`, nunca por `is`.
+    Nomes conhecidos (inclusive o interno `<error>`) reutilizam o singleton;
+    nomes desconhecidos continuam sendo um `Prim` novo e devem ser comparados
+    por `==`, nunca por `is`.
     """
-    known = PRIMITIVES.get(name)
+    known = _CANONICAL_PRIMITIVES.get(name)
     if known is not None:
         return known
     return Prim(name)
