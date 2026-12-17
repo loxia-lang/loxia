@@ -104,7 +104,7 @@ class TypeOps:
             return expected.name in actual.bounds
         if isinstance(expected, TyVar) or isinstance(actual, TyVar):
             return False
-        # Sem promoção `Int -> Float` em contexto de armazenamento (ADR-0058):
+        # Sem promoção `Int -> Float` em contexto de armazenamento (ADR-0059):
         # `val x: Float = 2`, `x = 2`, `f(2)` e `return 2` exigem `2.0`/`as Float`.
         # A promoção continua valendo só como regra de aritmética (ADR-0006).
         if isinstance(expected, ListTy) and isinstance(actual, ListTy):
