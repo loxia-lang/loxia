@@ -379,6 +379,11 @@ def _ty_sort_key(ty: Ty) -> tuple[object, ...]:
     raise TypeError(f"cannot order unsupported type {type(ty).__name__}")
 
 
+def ty_sort_key(ty: Ty) -> tuple[object, ...]:
+    """Chave pública de ordenação total e determinística para publicar `Ty` (I3)."""
+    return _ty_sort_key(ty)
+
+
 def _is_nil_prim(ty: Ty) -> bool:
     return ty is NIL or (isinstance(ty, Prim) and ty.name == "Nil")
 

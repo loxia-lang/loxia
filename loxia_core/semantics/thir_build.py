@@ -272,8 +272,8 @@ class _Builder:
     def build(self, statements: list[Stmt]) -> TModule:
         self._predeclare_toplevel(statements)
         body = tuple(self._stmt(statement) for statement in statements)
-        # `generic_classes` é um `set`: iterar direto vazaria ordem de hash no
-        # contrato (I3). A chave é canônica e total, então a inserção é determinística.
+        # O contrato publica `generic_classes` em ordem estável, mas a chamada direta
+        # ainda aceita `set`: a ordenação canônica abaixo preserva a inserção (I3).
         for klass in sorted(
             self._generic_classes,
             key=lambda item: (item.name, tuple(display(arg) for arg in item.args)),

@@ -164,7 +164,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/numeric_bounds.py`](../../loxia_core/numeric_bounds.py) | i64 bounds (`INT_MIN`/`INT_MAX`) shared by the scanner and the numeric model; leaf module (no `loxia_core` imports) |
 | [`loxia_core/representation.py`](../../loxia_core/representation.py) | single source of machine representation codes for `is`/`as fn` (`rep_code`/`same_rep`); top-level leaf importing only `frontend.ty`; THIR and C consume generated tables (ADR-0147, CHK-ARQ.5) |
 | [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py) | types (`Ty`), `TyVar`, `GenericFnTy`, unions, `T?`, `FnTy` and helpers |
-| [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
+| [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge in stable key order, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
 | [`loxia_core/semantics/decl_table.py`](../../loxia_core/semantics/decl_table.py) | classes/enums/interfaces registry and hierarchy lookups (ADR-0141) |
 | [`loxia_core/semantics/check_mode.py`](../../loxia_core/semantics/check_mode.py) | `CheckMode` (`STRICT`/`RUN`/`CHECK_GRADUAL`/`ADVISORY`) with the `any_consistent`, `missing_annotation`, `blocking` and `lowerable` policies (ADR-0142 amendment #525) |
@@ -323,6 +323,8 @@ this order:
    `loxia_core/semantics/flow.py`; `scopes.py` owns lookup, `types.py` owns
    dispatch/expected types/assignability/publication, `views.py` owns cast views and write
    effects, and `flow_checks.py` owns termination/exception-flow checks.
+   Refinement joins and published generic class instances iterate in a stable total order,
+   so hash order never reaches diagnostics or THIR (CHK-HRD.13, I3).
 3. The kernel returns `CheckResult` (`check_result.py`): `CheckArtifacts` plus raw
    `CheckDiagnostic`s deduplicated at the sink by `(code, primary span)` — first occurrence
    wins, later duplicate notes are merged and `lowerable` is combined conservatively
