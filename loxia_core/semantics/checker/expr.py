@@ -75,8 +75,10 @@ from loxia_core.semantics.flow import (
 )
 from loxia_core.semantics.type_instrumentation import (
     SITE_BINDING,
+    SITE_CAST,
     SITE_FIELD_WRITE,
     SITE_INDEX_WRITE,
+    SITE_VIEW,
 )
 
 
@@ -109,6 +111,8 @@ class ExprMixin(CheckerContract):
         target = self._resolve_type(expr.target_type, expr.operator)
         self._validate_as_target(target, expr.operator)
         source = self._infer(expr.left)
+        if source != ERROR and target not in (ANY, ERROR):
+            self._record_probe(expr, target, SITE_CAST, expr.operator)
 
         if target == ERROR or source == ERROR:
             return ERROR
@@ -1360,6 +1364,7 @@ class ExprMixin(CheckerContract):
             if isinstance(value, CastViewTy):
                 # Um cast novo (não-stale) já validou a promessa; só aliases sem
                 # CastViewTy próprio (ex.: opcional/união) consultam o grafo de views.
+                self._record_probe(expr, value.base, SITE_VIEW, expr.name)
                 return current
             stale_alias = self._stale_alias_view(key, current)
             if stale_alias is not None:

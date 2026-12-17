@@ -83,7 +83,10 @@ there; `--check` does not execute, and the REPL runs its advisory check without 
 checker records the
 expected type at binding (annotated declaration, assignment and conservative destructuring),
 call argument (including variadic/spread), return, field write (`Set`) and index write
-(`IndexSet`); the interpreter observes each evaluated expression with `matches_type` and
+(`IndexSet`); it also observes the value produced by an `as` cast (`cast`) and the read of
+a cast view binding/field (`view`, #619), so a stale `Any` cast view whose container changed
+through an alias is caught even if the check misses the invalidation. The interpreter
+observes each evaluated expression with `matches_type` and
 reports `file:line:column: site: expected T, found dynamic` without touching stdout, stderr,
 exit code, the reporter or the program verdict. `Any`, `Never`, `<error>`, `TyVar`/
 uninstantiated generics, `NativeFnTy`, `NativeModuleTy`, `EnumObjectTy` and `LiteralSetTy`
@@ -100,7 +103,8 @@ external requirement are not treated as probe failures and do not enter the ratc
 
 Each `[[allow]]` entry has exactly the keys `case` (canonical repo-relative corpus path of the
 file containing the probe, including an imported module), `line`, `column`, `site` (one of
-`binding`, `argument`, `return`, `field_write`, `index_write`), `expected` (`display` of the
+`binding`, `argument`, `return`, `field_write`, `index_write`, `cast`, `view`), `expected`
+(`display` of the
 static type), `actual` (deterministic dynamic type name), `issue` (positive int) and `reason`
 (non-empty). A duplicated failure key is rejected with `ValueError`. The ratchet is monotonic:
 an observed failure without an entry and an entry that stopped being observed both fail. Add

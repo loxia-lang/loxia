@@ -51,6 +51,8 @@ from loxia_core.semantics.type_instrumentation import (
     ENV_VAR,
     PROBE_SITES,
     SITE_BINDING,
+    SITE_CAST,
+    SITE_VIEW,
     TypeFailure,
     TypeInstrumentation,
     is_probeable,
@@ -651,6 +653,34 @@ def test_native_and_math_arguments_are_probed() -> None:
         and "Float" in failure.expected
         for failure in instrumentation.failures
     ), instrumentation.report()
+
+
+def test_cast_and_view_sites_are_probed_without_false_alarms() -> None:
+    source = (
+        'val boxed: Any = ["a"]\n'
+        "val view = boxed as List[String]\n"
+        "print(view[0])\n"
+    )
+    with instrumentation_env(True):
+        outcome = _run("cast_view.lx", source, ROOT)
+    instrumentation = outcome.lox.type_instrumentation
+    assert instrumentation is not None
+    assert instrumentation.probe_count >= 2
+    assert instrumentation.failures == (), instrumentation.report()
+
+
+def test_cast_and_view_site_shapes_report_wrong_dynamic_type() -> None:
+    expr = Literal(1)
+    token = Token(TokenType.NUMBER, "1", 1, 5, 1)
+    for site in (SITE_CAST, SITE_VIEW):
+        instrumentation = TypeInstrumentation()
+        instrumentation.record(expr, INT, site, token, "case.lx")
+        instrumentation.observe(expr, "not-an-int")
+        failures = instrumentation.failures
+        assert len(failures) == 1
+        assert failures[0].site == site
+        assert failures[0].expected == "Int"
+        assert failures[0].actual == "String"
 
 
 # --- (d) schema e monotonicidade do ratchet ---

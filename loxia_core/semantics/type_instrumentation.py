@@ -4,7 +4,8 @@
 A instrumentação é uma ferramenta de **debug**, ligada só por
 `LOX_TYPE_INSTRUMENT=1` (não é flag pública da CLI). Ela observa os pontos em que o
 checker aplica `assignable`/`_check`: binding (declaração anotada e atribuição), argumento
-de chamada, retorno, escrita de campo (`Set`) e escrita de índice (`IndexSet`).
+de chamada, retorno, escrita de campo (`Set`), escrita de índice (`IndexSet`), o valor
+produzido por um cast `as` e a leitura de uma view de cast de `Any` (#619).
 
 O checker registra o tipo **esperado** por nó de expressão; o tree-walk, ao avaliar a
 expressão, compara o valor dinâmico com esse tipo via `matches_type` e guarda as falhas
@@ -78,8 +79,18 @@ SITE_ARGUMENT = "argument"
 SITE_RETURN = "return"
 SITE_FIELD_WRITE = "field_write"
 SITE_INDEX_WRITE = "index_write"
+SITE_CAST = "cast"
+SITE_VIEW = "view"
 PROBE_SITES: frozenset[str] = frozenset(
-    {SITE_BINDING, SITE_ARGUMENT, SITE_RETURN, SITE_FIELD_WRITE, SITE_INDEX_WRITE}
+    {
+        SITE_BINDING,
+        SITE_ARGUMENT,
+        SITE_RETURN,
+        SITE_FIELD_WRITE,
+        SITE_INDEX_WRITE,
+        SITE_CAST,
+        SITE_VIEW,
+    }
 )
 
 _PROBEABLE_PRIMS = frozenset({NIL, BOOL, INT, FLOAT, STRING, BYTES, RANGE})

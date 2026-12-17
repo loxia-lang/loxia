@@ -58,6 +58,7 @@ from loxia_core.semantics.checker.model import (
 )
 from loxia_core.semantics.type_instrumentation import (
     SITE_ARGUMENT,
+    SITE_VIEW,
 )
 
 
@@ -1010,6 +1011,7 @@ class CallMixin(CheckerContract):
             return ERROR
         key = self._refinement_path(expr)
         raw = self._narrowings.get(key) if key is not None else None
+        field_state: CastViewTy | None = None
         if isinstance(raw, CastViewTy):
             if raw.stale:
                 self._stale_view_error(expr.name, raw.base)
@@ -1019,6 +1021,15 @@ class CallMixin(CheckerContract):
             if field_state is not None and field_state.stale:
                 self._stale_view_error(expr.name, field_state.base)
                 return ERROR
+        view_base = (
+            raw.base
+            if isinstance(raw, CastViewTy)
+            else field_state.base
+            if field_state is not None
+            else None
+        )
+        if view_base is not None:
+            self._record_probe(expr, view_base, SITE_VIEW, expr.name)
         narrowed = self._narrowed_at(key) if key is not None else None
         if narrowed is not None:
             # O caminho estreitado devolve o valor refinado sem visitar o receptor.
