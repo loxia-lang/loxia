@@ -24,6 +24,22 @@ from contextlib import contextmanager
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from fuzz.cast_cases import (
+    CAST_ALIAS_KINDS,
+    CAST_CONTAINER_KINDS,
+    GENERIC_CAST_POSITIONS,
+    GENERIC_CAST_SOURCES,
+    NATIVE_MEMBER_NAMES,
+    NATIVE_MEMBER_STYLES,
+    NATIVE_REFINEMENT_KINDS,
+    SPECIAL_GENERATORS,
+    generate_cast_alias_program,
+    generate_generic_cast_program,
+    generate_native_member_program,
+    generate_native_pure_refinement_program,
+    generate_special_program,
+    generate_user_iterator_write_program,
+)
 from fuzz.checker_cases import (
     SEED_PROGRAMS,
     check_program,
@@ -90,3 +106,107 @@ def test_sementes_da_mutacao_passam_no_check_estrito() -> None:
         checked = Loxia()
         assert checked.check(source, emit=False) == 0, source
         assert not checked.reporter.batch().diagnostics, source
+
+
+def test_geradores_especiais_sao_deterministicos_por_seed() -> None:
+    for name, generator in SPECIAL_GENERATORS:
+        for seed in range(32):
+            first = generator(random.Random(seed))
+            second = generator(random.Random(seed))
+            assert first == second, (name, seed)
+            assert first.strip(), (name, seed)
+    for seed in range(32):
+        assert generate_special_program(random.Random(seed)) == generate_special_program(
+            random.Random(seed)
+        )
+
+
+def test_geradores_especiais_nunca_derrubam_o_checker() -> None:
+    for name, generator in SPECIAL_GENERATORS:
+        for seed in range(32):
+            source = generator(random.Random(seed))
+            lox = check_program(source)
+            syntax_errors = [
+                diagnostic
+                for diagnostic in lox.reporter.batch().diagnostics
+                if diagnostic.code.value.startswith(("E1", "E2"))
+            ]
+            assert not syntax_errors, (name, seed, source, syntax_errors)
+
+
+def test_geradores_especiais_cobrem_as_familias_do_619() -> None:
+    generic = [generate_generic_cast_program(random.Random(seed)) for seed in range(64)]
+    assert all(" as T" in source for source in generic)
+    for position, marker in (
+        ("return", "return a as T"),
+        ("argument", "take(a as T)"),
+        ("value", "val value: T = a as T"),
+    ):
+        assert position in GENERIC_CAST_POSITIONS
+        assert any(marker in source for source in generic), position
+    for source_kind, marker in (("any", "a: Any"), ("union", "a: T?")):
+        assert source_kind in GENERIC_CAST_SOURCES
+        assert any(marker in source for source in generic), source_kind
+
+    aliases = [generate_cast_alias_program(random.Random(seed)) for seed in range(128)]
+    alias_markers = {
+        "local": "val view = boxed as",
+        "field": "box.value = boxed as",
+        "container": "val outer:",
+        "tuple": "val pair = (boxed as",
+        "optional": "var maybe:",
+        "return": "fn narrow(b: Any)",
+        "iterator": "class Iter {",
+    }
+    assert set(CAST_ALIAS_KINDS) == set(alias_markers)
+    for kind, marker in alias_markers.items():
+        assert any(marker in source for source in aliases), kind
+    for container_kind, marker in (
+        ("list", "List[String]"),
+        ("map", "Map[String, String]"),
+    ):
+        assert container_kind in CAST_CONTAINER_KINDS
+        assert any(marker in source for source in aliases), container_kind
+
+    iterator_writes = [
+        generate_user_iterator_write_program(random.Random(seed)) for seed in range(32)
+    ]
+    assert all("for v in m" in source for source in iterator_writes)
+    assert any("this.xs.push(1)" in source for source in iterator_writes)
+    assert any("this.xs[0] = 1" in source for source in iterator_writes)
+
+    native_members = [generate_native_member_program(random.Random(seed)) for seed in range(128)]
+    for name in NATIVE_MEMBER_NAMES:
+        assert any(name in source for source in native_members), name
+    for style, marker in (
+        ("field", "var {name}: fn() -> Nil"),
+        ("method", "fn {name}() -> Nil"),
+    ):
+        assert style in NATIVE_MEMBER_STYLES
+        assert any(
+            any(marker.format(name=name) in source for name in NATIVE_MEMBER_NAMES)
+            for source in native_members
+        ), style
+
+    refinements = [
+        generate_native_pure_refinement_program(random.Random(seed)) for seed in range(64)
+    ]
+    assert any("math.sqrt(4.0)" in source for source in refinements)
+    assert any('Int.parse("4")' in source for source in refinements)
+    refinement_markers = {
+        "field": "class C { var v: Int? = 1 }",
+        "cast_field": "b.items = x as List[String]",
+        "global": 'var g: String? = "a"',
+        "index": 'if (m.has("k"))',
+    }
+    assert set(NATIVE_REFINEMENT_KINDS) == set(refinement_markers)
+    for kind, marker in refinement_markers.items():
+        assert any(marker in source for source in refinements), kind
+
+
+def test_programas_de_alias_de_cast_passam_no_check_estrito() -> None:
+    for seed in range(48):
+        source = generate_cast_alias_program(random.Random(seed))
+        checked = Loxia()
+        assert checked.check(source, emit=False) == 0, source
+        assert not checked.reporter.had_error, (source, checked.reporter.batch().diagnostics)

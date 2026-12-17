@@ -838,3 +838,13 @@ and exit code with the interpreter — the oracle is always the tree-walk.
 - `tests/official/` — official Crafting Interpreters suite (chapters 10–13), adapted by
   `tests/test_official_suite.py`; 112 pass, 8 are documented `xfail`s.
 - `bench/` — performance harness with a baseline; see AGENTS §6.
+- `fuzz/` — deterministic checker cases (`fuzz/checker_cases.py`), seeded edge cases
+  (`fuzz/cast_cases.py`, #619) and the coverage-guided Atheris targets. The checker fuzz
+  covers generic `as T` casts (negative targets after #615), `Any → List/Map` cast views
+  aliased through local/field/container/tuple/optional/return/user-iterator paths,
+  `for-in` over user iterators with a write effect, method/field names colliding with
+  native-module members, and pure native-module calls (`math.sqrt`, `Int.parse`) inside
+  refinement guards. `tests/test_checker_fuzz_regressions.py` seeds the #615–#618 repros
+  and fails loudly if one reappears. Out of scope: syntax mutation (the token mutator
+  covers it), backend lowering/execution, value generation and the type-instrumentation
+  probes, which have their own harnesses.

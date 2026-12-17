@@ -17,14 +17,20 @@ CI runs it on pull requests that touch the checker and once a week
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Sequence
 from typing import TypeVar, cast
 
 import atheris
 
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
 with atheris.instrument_imports():
-    from checker_cases import (
+    from fuzz.cast_cases import generate_special_program
+    from fuzz.checker_cases import (
         SEED_PROGRAMS,
         check_program,
         generate_well_typed_program,
@@ -54,11 +60,16 @@ class _AtherisRandom:
 
 def test_one_input(data: bytes) -> None:
     rng = _AtherisRandom(data)
-    if rng.randrange(2) == 0:
+    branch = rng.randrange(3)
+    if branch == 0:
         source = generate_well_typed_program(rng)
         lox = check_program(source)
         assert not lox.reporter.had_error, source
         assert not lox.reporter.batch().diagnostics, (source, lox.reporter.batch().diagnostics)
+        return
+    if branch == 1:
+        source = generate_special_program(rng)
+        check_program(source)
         return
     source = mutate_tokens(rng.choice(SEED_PROGRAMS), rng)
     check_program(source)
