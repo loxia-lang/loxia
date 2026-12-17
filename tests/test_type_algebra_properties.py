@@ -553,7 +553,16 @@ def test_checker_rejects_default_arity_mismatch_in_function_assignment() -> None
     f = req
     print(f(1, 2))
     """
-    assert "E3001" in _check_codes(source)
+    lox = Loxia(max_errors=0)
+    lox.use_file("case.lx")
+    lox.check(source, emit=False)
+    diagnostics = lox.reporter.batch().diagnostics
+
+    assert [diagnostic.code.value for diagnostic in diagnostics] == ["E3001"]
+    assert diagnostics[0].message == (
+        "Expected fn(Int, Int) -> Int, found fn(Int, Int) -> Int. "
+        "The expected type accepts 1 to 2 arguments; the found type requires 2 arguments."
+    )
 
 
 def test_checker_rejects_non_assignable_unification_result() -> None:
