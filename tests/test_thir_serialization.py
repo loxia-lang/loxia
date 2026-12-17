@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Serialização do THIR: contrato JSON v1, round-trip e determinismo (I3)."""
+"""Serialização do THIR: contrato JSON v2, round-trip e determinismo (I3)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from loxia_core.thir import TModule
+from loxia_core.thir.model import THIR_SCHEMA_VERSION
 from loxia_core.thir.serialize import (
     ThirFormatError,
     canonical,
@@ -37,7 +38,7 @@ print(identidade(caixa.get()))
 def test_payload_has_version_and_kind() -> None:
     payload = to_payload(module_for_source("print(1)"))
     assert payload["k"] == "TModule"
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == THIR_SCHEMA_VERSION
     assert isinstance(payload["decls"], list)
     assert payload["entry"] is None
 
@@ -79,6 +80,26 @@ def test_unknown_schema_version_is_rejected() -> None:
     payload = to_payload(module_for_source("print(1)"))
     payload["schema_version"] = 99
     with pytest.raises(ThirFormatError):
+        from_payload(payload)
+
+
+def test_missing_schema_version_is_rejected() -> None:
+    payload = to_payload(module_for_source("print(1)"))
+    del payload["schema_version"]
+    with pytest.raises(ThirFormatError, match="schema_version"):
+        from_payload(payload)
+
+
+def test_type_params_must_decode_as_tyvars() -> None:
+    payload = to_payload(module_for_source("fn id[T](x: T) -> T { return x }\nprint(id(1))\n"))
+    statements = payload["statements"]
+    assert isinstance(statements, list)
+    declaration = statements[0]
+    assert isinstance(declaration, dict)
+    fn = declaration["fn"]
+    assert isinstance(fn, dict)
+    fn["type_params"] = [{"k": "prim", "name": "Int"}]
+    with pytest.raises(ThirFormatError, match="TyVar"):
         from_payload(payload)
 
 
@@ -173,7 +194,7 @@ def test_cli_build_emit_thir_writes_json(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["k"] == "TModule"
-    assert payload["schema_version"] == 1
+    assert payload["schema_version"] == THIR_SCHEMA_VERSION
     assert payload["source_path"] == "tests/cases/generic_class.lx"
 
 

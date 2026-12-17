@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# F4 compiler (ADR-0171): reads a THIR v1 payload and emits C11 text for `$CC`.
+# F4 compiler (ADR-0171): reads a THIR v2 payload and emits C11 text for `$CC`.
 #
 # This file is the compiler's entry point. It has no source parser: `args()` is
 # `[--diagnostics FORMAT] [--diagnostics-file PATH] [--debug] [--sandbox]
@@ -21,8 +21,8 @@ from errors import Diagnostics, abort
 from payload import expandTypeAliases, field, intField, kindOf, textField
 
 # The schema the compiler reads. A payload from another schema is `E4002` (contract),
-# never a best-effort decode: THIR v1 is frozen (ADR-0154, #389).
-val THIR_SCHEMA_VERSION = 1
+# never a best-effort decode: THIR v2 is frozen (ADR-0154, #389).
+val THIR_SCHEMA_VERSION = 2
 
 fn start() -> Nil {
   val argv = args()

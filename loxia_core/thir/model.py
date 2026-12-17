@@ -13,11 +13,11 @@ Invariantes deste modelo:
 - **sem alvo**: nenhum valor de LLVM, offset, slot ou bitmap. Layout é derivado pelo
   motor a partir dos `Decl`/`TClass` (ADR-0149 §2, emenda da F2).
 - **sem redundância de desugaring**: `Grouping` morre; `for-in`, `match`, `?:`, `??`,
-  `?.` continuam nós explícitos na v1 — desugar é a fatia v2 (ver `docs/tech/thir.md`).
+  `?.` continuam nós explícitos (ADR-0156, ver `docs/tech/thir.md`).
 - **spans preservados**: o site de erro do nó é o `span` do token correspondente, não
   uma linha sintética.
 
-O modelo é serializável (JSON v1) porque o THIR é o contrato entre o checker Python
+O modelo é serializável (JSON v2) porque o THIR é o contrato entre o checker Python
 (build-time) e os motores em Loxia (runtime); a serialização entra no módulo `serialize`
 na fatia seguinte da F2.
 """
@@ -29,12 +29,12 @@ from enum import Enum, auto
 
 from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
-from loxia_core.frontend.ty import FnTy, Ty
+from loxia_core.frontend.ty import FnTy, Ty, TyVar
 
 DeclId = int
 FnId = int
 
-THIR_SCHEMA_VERSION = 1
+THIR_SCHEMA_VERSION = 2
 
 
 class Storage(Enum):
@@ -478,7 +478,10 @@ class TFunction:
     body: tuple[TStmt, ...]
     ret_ty: Ty | None
     fn_ty: FnTy | None
-    type_params: tuple[str, ...]
+    # Testemunhas `TyVar` (nome/id/bounds) que o checker ligou aos parâmetros
+    # de tipo da declaração; o verificador confere a identidade por igualdade
+    # exata e o lowering usa os nomes para a substituição.
+    type_params: tuple[TyVar, ...]
     is_init: bool
     is_method: bool
     # Assinatura de interface (sem corpo) — `False` inclui o default de corpo vazio
@@ -510,7 +513,7 @@ class TClass:
     # backend e do diagnóstico de herança. `None` quando a classe não herda.
     superclass_span: Span | None
     interfaces: tuple[str, ...]
-    type_params: tuple[str, ...]
+    type_params: tuple[TyVar, ...]
     fields: tuple[TField, ...]
     methods: tuple[TFunction, ...]
     display_name: str
@@ -537,7 +540,7 @@ class TEnumVariant:
 class TEnum:
     decl: DeclId
     name: str
-    type_params: tuple[str, ...]
+    type_params: tuple[TyVar, ...]
     variants: tuple[TEnumVariant, ...]
     display_name: str
     span: Span | None

@@ -53,10 +53,11 @@ class EnumMixin(CheckerContract):
                 continue
 
             params, names = self._declare_type_params(statement.type_params)
-            self._enums.setdefault(
+            info = self._enums.setdefault(
                 statement.name.lexeme,
                 EnumInfo(statement.name.lexeme, params, names),
             )
+            self._type_param_witnesses[statement] = info.type_params
             self._set_global_default(statement.name.lexeme, EnumObjectTy(statement.name.lexeme))
 
     def _expected_enum(self, expected: Ty, name: str | None = None) -> EnumTy | None:
@@ -110,6 +111,7 @@ class EnumMixin(CheckerContract):
             params, param_names = self._declare_type_params(stmt.type_params)
             info = EnumInfo(name, params, param_names)
             self._enums[name] = info
+        self._type_param_witnesses[stmt] = info.type_params
 
         if self._in_local_scope() or self._function_depth > 0:
             self._error(

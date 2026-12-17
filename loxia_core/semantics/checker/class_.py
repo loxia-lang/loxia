@@ -104,6 +104,7 @@ class ClassMixin(CheckerContract):
                     type_param_names=names,
                 ),
             )
+            self._type_param_witnesses[statement] = info.type_params
             self._set_global_default(statement.name.lexeme, ClassObjectTy(statement.name.lexeme))
             if params:
                 continue
@@ -329,6 +330,7 @@ class ClassMixin(CheckerContract):
             self._define(stmt.name, ClassObjectTy(name))
 
         info.superclass = superclass
+        self._type_param_witnesses[stmt] = info.type_params
         if superclass is not None:
             super_info = self._classes.get(superclass)
             if super_info is not None and super_info.type_params:

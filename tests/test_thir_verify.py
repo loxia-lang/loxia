@@ -478,6 +478,312 @@ def test_generic_destructuring_with_free_tyvar_is_rejected() -> None:
     assert any(problem.code == "non-closed-type" for problem in problems), problems
 
 
+def test_generic_body_tyvar_must_match_declaration_witness() -> None:
+    module = _module(
+        """
+        fn id[T](x: T) -> T { return x }
+        print(id(1))
+        """
+    )
+    fn = next(
+        statement.fn
+        for statement in module.statements
+        if isinstance(statement, m.TFnDecl) and statement.fn.name == "id"
+    )
+    assert len(fn.type_params) == 1
+    witness = fn.type_params[0]
+    assert isinstance(witness, TyVar)
+
+    def swapped_id(value: object) -> object:
+        if isinstance(value, m.TVar) and value.ty == witness:
+            return replace(
+                value,
+                ty=TyVar(witness.name, witness.id + 1000, witness.bounds),
+            )
+        return value
+
+    problems = collect_problems(_corrupt(module, swapped_id))
+    assert any(
+        problem.code == "type-param-mismatch"
+        and problem.where.endswith(".ty")
+        and f"expected id={witness.id}" in problem.message
+        and f"found id={witness.id + 1000}" in problem.message
+        for problem in problems
+    ), problems
+
+    bounded = _module(
+        """
+        fn keep[T: Ord](x: T) -> T { return x }
+        print(keep(1))
+        """
+    )
+    bounded_fn = next(
+        statement.fn
+        for statement in bounded.statements
+        if isinstance(statement, m.TFnDecl) and statement.fn.name == "keep"
+    )
+    bounded_witness = bounded_fn.type_params[0]
+    assert isinstance(bounded_witness, TyVar)
+    assert bounded_witness.bounds == ("Ord",)
+
+    def changed_bounds(value: object) -> object:
+        if isinstance(value, m.TVar) and value.ty == bounded_witness:
+            return replace(
+                value,
+                ty=TyVar(bounded_witness.name, bounded_witness.id, ()),
+            )
+        return value
+
+    transfer_problems = collect_problems(_corrupt(bounded, changed_bounds))
+    assert any(
+        problem.code == "type-param-mismatch" and "bounds" in problem.message
+        for problem in transfer_problems
+    ), transfer_problems
+
+
+def test_generic_signature_witness_identity_is_rejected() -> None:
+    class_module = _module(
+        """
+        class Box[T] {
+          val value: T
+          fn init(value: T) { this.value = value }
+          fn get() -> T { return this.value }
+        }
+        print(Box(1).get())
+        """
+    )
+
+    def swapped_method_ret(value: object) -> object:
+        if (
+            isinstance(value, m.TFunction)
+            and value.name == "get"
+            and isinstance(value.fn_ty, FnTy)
+            and isinstance(value.fn_ty.ret, TyVar)
+        ):
+            old = value.fn_ty.ret
+            return replace(
+                value,
+                fn_ty=replace(value.fn_ty, ret=TyVar(old.name, old.id + 1000, old.bounds)),
+            )
+        return value
+
+    method_problems = collect_problems(_corrupt(class_module, swapped_method_ret))
+    assert any(
+        problem.code == "type-param-mismatch" and ".fn_ty" in problem.where
+        for problem in method_problems
+    ), method_problems
+
+    generic_fn_module = _module(
+        """
+        fn id[T](x: T) -> T { return x }
+        print(id(1))
+        """
+    )
+
+    def swapped_generic_fn_ret(value: object) -> object:
+        if (
+            isinstance(value, GenericFnTy)
+            and isinstance(value.fn, FnTy)
+            and isinstance(value.fn.ret, TyVar)
+        ):
+            old = value.fn.ret
+            return replace(
+                value,
+                fn=replace(value.fn, ret=TyVar(old.name, old.id + 1000, old.bounds)),
+            )
+        return value
+
+    generic_problems = collect_problems(_corrupt(generic_fn_module, swapped_generic_fn_ret))
+    assert any(
+        problem.code == "type-param-mismatch" and ".fn.ret" in problem.where
+        for problem in generic_problems
+    ), generic_problems
+
+
+def test_generic_call_and_instance_table_witness_identity_is_rejected() -> None:
+    module = _module(
+        """
+        fn id[T](x: T) -> T { return x }
+        fn wrap[T](x: T) -> T { return id(x) }
+        print(wrap(1))
+        """
+    )
+
+    def swapped_call(value: object) -> object:
+        if (
+            isinstance(value, m.TCall)
+            and value.instance is not None
+            and value.instance.name == "id"
+            and len(value.instance.type_args) == 1
+            and isinstance(value.instance.type_args[0], TyVar)
+        ):
+            old = value.instance.type_args[0]
+            return replace(
+                value,
+                instance=replace(
+                    value.instance,
+                    type_args=(TyVar(old.name, old.id + 1000, old.bounds),),
+                ),
+            )
+        return value
+
+    call_problems = collect_problems(_corrupt(module, swapped_call))
+    assert any(
+        problem.code == "type-param-mismatch" and ".instance.type_args[0]" in problem.where
+        for problem in call_problems
+    ), call_problems
+
+    def swapped_table(value: object) -> object:
+        if isinstance(value, m.TModule):
+            instances = []
+            for instance in value.instances:
+                if (
+                    instance.name == "id"
+                    and len(instance.type_args) == 1
+                    and isinstance(instance.type_args[0], TyVar)
+                ):
+                    old = instance.type_args[0]
+                    instance = replace(
+                        instance,
+                        type_args=(TyVar(old.name, old.id + 1000, old.bounds),),
+                    )
+                instances.append(instance)
+            return replace(value, instances=tuple(instances))
+        return value
+
+    table_problems = collect_problems(_corrupt(module, swapped_table))
+    assert any(
+        problem.code == "type-param-mismatch" and problem.where.startswith("module.instances")
+        for problem in table_problems
+    ), table_problems
+
+
+def test_class_and_enum_type_param_witnesses_are_rejected() -> None:
+    class_module = _module(
+        """
+        class Box[T] {
+          val value: T
+          fn init(value: T) { this.value = value }
+          fn get() -> T { return this.value }
+        }
+        print(Box(1).get())
+        """
+    )
+
+    def swapped_class_witness(value: object) -> object:
+        if (
+            isinstance(value, m.TClass)
+            and value.name == "Box"
+            and len(value.type_params) == 1
+            and isinstance(value.type_params[0], TyVar)
+        ):
+            old = value.type_params[0]
+            return replace(
+                value,
+                type_params=(TyVar(old.name, old.id + 1000, old.bounds),),
+            )
+        return value
+
+    class_problems = collect_problems(_corrupt(class_module, swapped_class_witness))
+    assert any(
+        problem.code == "type-param-mismatch" and ".methods[" in problem.where
+        for problem in class_problems
+    ), class_problems
+
+    enum_module = _module(
+        """
+        enum Maybe[T] { Some(T), None }
+        print(Maybe.Some(1))
+        """
+    )
+    enum_decl = next(
+        statement.enum for statement in enum_module.statements if isinstance(statement, m.TEnumDecl)
+    )
+    enum_witness = enum_decl.type_params[0]
+    assert isinstance(enum_witness, TyVar)
+
+    def payload_with(value: object, witness: TyVar) -> object:
+        if isinstance(value, m.TEnumVariant) and value.name == "Some":
+            return replace(value, payload=(witness,))
+        return value
+
+    valid_payload = _corrupt(enum_module, lambda value: payload_with(value, enum_witness))
+    assert collect_problems(valid_payload) == ()
+    wrong_payload = _corrupt(
+        enum_module,
+        lambda value: payload_with(
+            value,
+            TyVar(enum_witness.name, enum_witness.id + 1000, enum_witness.bounds),
+        ),
+    )
+    payload_problems = collect_problems(wrong_payload)
+    assert any(
+        problem.code == "type-param-mismatch" and ".payload[0]" in problem.where
+        for problem in payload_problems
+    ), payload_problems
+
+    def swapped_enum_witness(value: object) -> object:
+        if (
+            isinstance(value, m.TEnum)
+            and value.name == "Maybe"
+            and len(value.type_params) == 1
+            and isinstance(value.type_params[0], TyVar)
+        ):
+            old = value.type_params[0]
+            return replace(
+                value,
+                type_params=(TyVar(old.name, old.id + 1000, old.bounds),),
+            )
+        return value
+
+    enum_problems = collect_problems(_corrupt(enum_module, swapped_enum_witness))
+    assert any(
+        problem.code == "type-param-mismatch" and "enum declaration" in problem.message
+        for problem in enum_problems
+    ), enum_problems
+
+
+def test_var_bound_generic_lambda_call_witness_identity_is_rejected() -> None:
+    module = _module("val f = fn(x) => x\nprint(f(1))\n")
+
+    def swapped_id(ty: Ty) -> Ty:
+        if not isinstance(ty, GenericFnTy):
+            return ty
+        old = ty.type_params[0]
+        assert isinstance(old, TyVar)
+        new = TyVar(old.name, old.id + 1000, old.bounds)
+        return replace(
+            ty,
+            type_params=(new,),
+            fn=replace(
+                ty.fn,
+                params=tuple(new if param == old else param for param in ty.fn.params),
+                ret=new if ty.fn.ret == old else ty.fn.ret,
+            ),
+        )
+
+    def swapped_call_callee(value: object) -> object:
+        if isinstance(value, m.TCall) and isinstance(value.callee, m.TVar):
+            callee = value.callee
+            return replace(
+                value,
+                callee=replace(
+                    callee,
+                    ty=swapped_id(callee.ty) if callee.ty is not None else None,
+                    storage_ty=(
+                        swapped_id(callee.storage_ty) if callee.storage_ty is not None else None
+                    ),
+                ),
+            )
+        return value
+
+    problems = collect_problems(_corrupt(module, swapped_call_callee))
+    assert any(
+        problem.code == "type-param-mismatch" and "binding scheme" in problem.message
+        for problem in problems
+    ), problems
+
+
 @pytest.mark.parametrize(
     ("source", "change", "code"),
     [
@@ -773,10 +1079,19 @@ def test_type_param_and_type_shape_rules_are_policed() -> None:
 
     def duplicate_type_params(value: object) -> object:
         if isinstance(value, m.TFunction):
-            return replace(value, type_params=("T", "T"))
+            return replace(value, type_params=(TyVar("T", 1), TyVar("T", 2)))
         return value
 
     assert "duplicate-type-param" in _codes(_corrupt(_module(SIMPLE_SOURCE), duplicate_type_params))
+
+    def malformed_tyvar_params(value: object) -> object:
+        if isinstance(value, m.TFunction):
+            return replace(value, type_params=(TyVar("T", True),))
+        return value
+
+    assert "malformed-type-params" in _codes(
+        _corrupt(_module(SIMPLE_SOURCE), malformed_tyvar_params)
+    )
 
     def unknown_primitive(value: object) -> object:
         if isinstance(value, m.TConst) and value.value == 1:

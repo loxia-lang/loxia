@@ -26,7 +26,9 @@ from loxia_core.frontend.expr import (
 )
 from loxia_core.frontend.source_index import SourceIndex
 from loxia_core.frontend.stmt import (
+    Class,
     Destructure,
+    EnumDecl,
     Function,
     Stmt,
     Var,
@@ -194,6 +196,7 @@ class BaseMixin(CheckerContract):
         self._signatures: dict[Function, FunctionSignature] = {}
         self.function_types: dict[Function | Lambda, FnTy] = {}
         self._predeclared_by_name: dict[str, FunctionSignature] = {}
+        self._type_param_witnesses: dict[Function | Class | EnumDecl, tuple[TyVar, ...]] = {}
         self._type_param_scopes: list[dict[str, TyVar]] = []
         self._next_type_var_id = 0
         self._generic_context: list[tuple[str, tuple[TyVar, ...]]] = []
@@ -246,6 +249,7 @@ class BaseMixin(CheckerContract):
             generic_class_sites=self.generic_class_sites,
             type_aliases=self.type_aliases(),
             function_types=self.function_types,
+            type_param_witnesses=dict(self._type_param_witnesses),
             write_effects=self._heap_effects,
             entry=self.entry,
             globals_scope=self.global_scope,

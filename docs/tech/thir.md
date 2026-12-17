@@ -38,7 +38,7 @@ source .lx
 AST ─────────────► ast_json (tooling/LSP/formatter)
    │ checker (dona dos tipos)
    ▼
-THIR ────────────► JSON v1 (snapshot/contrato entre build-time e runtime)
+THIR ────────────► JSON v2 (snapshot/contrato entre build-time e runtime)
    ├─ lowering   → control IR → LLVM → binário
    └─ THIR eval  → efeitos (--interpret, --engine=thir)       [F3]
 ```
@@ -59,6 +59,7 @@ lugar certo.
 | `Decl.cell` | `Decl` | o binding é célula compartilhada (ADR-0046) |
 | `TFunction.captures` | função/lambda | o `env` que o motor monta, em ordem canônica |
 | `TInstance` | `TCall`/módulo | site genérico já inferido; monomorfização é do backend |
+| `type_params` | `TFunction`/`TClass`/`TEnum`/`GenericFnTy` | testemunhas `TyVar` (nome/id/bounds) que o checker ligou aos parâmetros de tipo da declaração; o verificador confere a identidade (#601) |
 
 ### Bindings
 
@@ -131,7 +132,7 @@ aparece no diff do snapshot — que é o comportamento desejado para um contrato
 | `TList` / `TMap` / `TTuple` | literais de container | ordem do fonte preservada |
 | `TRange` | `Range` | `a..b` meio-aberto (ADR-0007); `op_span` do `..` |
 | `TUnary` / `TBinary` / `TLogical` | operadores | `op` + `op_span` (site do panic) |
-| `TConditional` | ternário | explícito na v1 |
+| `TConditional` | ternário | explícito na v2 |
 | `TVar` / `TAssign` | `Variable` / `Assign` | `Ref` resolvido |
 | `TCall` | `Call` | `paren_span` é o site de erro; `instance`/`class_instance` |
 | `TGet` / `TSet` | acesso a campo | `optional` preservado |
@@ -185,7 +186,7 @@ Estas são decisões explícitas, não esquecimentos:
   *version checks* de `List`/`Map`, e o backend deixaria de especializar o loop por tipo
   (`for i in 0..n` viraria iterador alocado). O THIR eval avalia o nó; o lowering especializa.
 - **nada de resolução de alvo de chamada**: `kernel`, método de classe, closure e classe
-  continuam sendo distinguidos pelo lowering. Isso é dívida declarada da v1, não contrato.
+  continuam sendo distinguidos pelo lowering. Isso é dívida declarada da v2, não contrato.
 - **nada de CFG**: sem blocos, phi ou cleanup. Quem precisa disso é a IR de controle.
 
 ## Produtor
@@ -203,6 +204,13 @@ Nomes que o checker pré-declara sem `Decl` no fonte (builtins, namespaces nativ
 resolvidas por uma pré-declaração de top-level que espelha o checker — sem ela, um programa
 check-limpo nasceria cheio de `UNRESOLVED` e o motor emitiria panic sites falsos.
 `tests/test_thir.py` policia os dois casos e exige **zero** `UNRESOLVED` no corpus declarado.
+
+As declarações genéricas também publicam as **testemunhas** dos parâmetros de tipo: o
+checker registra em `CheckArtifacts.type_param_witnesses` os `TyVar` (nome/id/bounds) que
+`_declare_type_params` criou para cada `fn`/`class`/`enum`, e o produtor os copia para
+`TFunction`/`TClass`/`TEnum.type_params`. Uma instanciação de chamada publica o argumento
+de tipo já substituído até a testemunha canônica (nunca o id transitório da inferência),
+para que a tabela de instâncias e as chamadas casem por identidade com a declaração.
 
 Escopo e captura seguem a mesma regra do antigo `captures` do backend (ADR-0046), agora num
 lugar só: declaração no escopo de topo é `GLOBAL`, declaração interna é `LOCAL` da unidade
@@ -233,27 +241,29 @@ O que o passe prova:
   capturas é fechada — toda unidade intermediária entre a dona do `Decl` e o uso também
   carrega a captura;
 - **tipos**: nenhum `LiteralSetTy`/`CastViewTy` (internos do checker), nenhum
-  `Prim("<error>")` e nenhum primitivo desconhecido; slots de declaração/anotação
-  (`Decl.ty`, `TParam.ty`, `TField.ty`, `TFunction.ret_ty`, `TEnumVariant.payload`,
-  `TIs.test_type`, `TAs.target_type` e `type_aliases`) são fechados (sem `TyVar`), exceto
-  `Decl.ty` de bindings `PATTERN` inferidos dentro de função genérica, que é conferido no
-  escopo dessa função;
-- **escopo de `TyVar`**: só é legal no corpo de `TFunction` genérica (incluindo método de
-  classe genérica), em lambda genérica (`TLambda` cujo tipo é `GenericFnTy`) ou dentro da
-  assinatura do próprio `GenericFnTy`; um `TyVar` livre em tipo de expressão é reportado.
-  O THIR carrega `type_params` por **nome**, então o escopo do corpo é conferido por
-  nome; a tabela global de instâncias confere a testemunha `TyVar` estruturalmente
-  (id/bounds) contra as testemunhas vistas no módulo. A identidade de alocação do
-  `TyVar` dentro de um corpo genérico não é distinguível no contrato atual
-  (follow-up [#601](https://github.com/loxia-lang/loxia/issues/601)); o verificador
-  exige `type_params` bem formados e fechados onde o contrato permite;
+  `Prim("<error>")` e nenhum primitivo desconhecido; `Decl.ty` (exceto bindings `PATTERN`
+  dentro de função genérica, conferidos no escopo), `TIs.test_type`, `TAs.target_type` e
+  `type_aliases` são fechados (sem `TyVar`); `TParam.ty`, `TField.ty`, `TFunction.ret_ty`
+  e `TEnumVariant.payload` aceitam `TyVar` só quando a identidade casa com uma testemunha
+  do escopo;
+- **testemunhas de tipo e escopo de `TyVar`**: `TFunction`/`TClass`/`TEnum`/`GenericFnTy`
+  carregam `type_params: tuple[TyVar, ...]`; o escopo mapeia nome → testemunha e um `TyVar`
+  com o mesmo nome e id/bounds diferentes falha com `type-param-mismatch` (id/bounds
+  esperados e encontrados na mensagem). O escopo flui para corpo/assinatura de
+  `TFunction`, campos/métodos de `TClass`, payloads de `TEnum` e lambdas (`TLambda` cujo
+  tipo é `GenericFnTy` usa as testemunhas do próprio esquema). `GenericFnTy.fn` é conferido
+  no escopo dos próprios `type_params`; uma chamada cujo `GenericFnTy` aponta para uma
+  declaração de função/enum tem as testemunhas confrontadas com as da declaração (inclusive
+  referências para frente, validadas no fim da travessia);
 - **forma**: campos `Ty` obrigatórios não aceitam `None`, `Ref.storage` é um `Storage`,
-  `type_params` são strings não vazias e únicas, e um THIR malformado vira `ThirProblem`
-  em vez de traceback;
+  `type_params` são tuplas de `TyVar` bem formados (nome não vazio, id inteiro não-bool,
+  bounds tupla de strings não vazias) com nomes únicos; um `TyVar` malformado no corpo vira
+  `malformed-type-var`, e um THIR malformado vira `ThirProblem` em vez de traceback;
 - **instanciações**: todo `TInstance` de chamada está em `module.instances`; em contexto
   concreto os argumentos são ground; a tabela global não tem duplicata, está na ordem
-  canônica e um `TyVar` ali só passa se casar com uma testemunha `TyVar` (id/bounds)
-  ligada por declaração genérica do módulo e a instância for referenciada por uma `TCall`.
+  canônica e um `TyVar` ali só passa se casar por igualdade exata (nome/id/bounds) com uma
+  testemunha de declaração genérica (ou de esquema `GenericFnTy`) do módulo e a instância
+  for referenciada por uma `TCall`.
 
 `KNOWN_TY_CLASSES` é o registro exaustivo de variantes de `Ty` que o verificador
 classifica; `tests/test_thir_verify.py` confronta-o com todas as subclasses concretas em
@@ -272,13 +282,13 @@ fora dos testes.
 - spans vêm dos tokens, sem caminho absoluto inventado (o arquivo é o de exibição);
 - construir duas vezes a partir da mesma árvore produz módulos **iguais**.
 
-## Serialização (JSON v1)
+## Serialização (JSON v2)
 
 `loxia_core/thir/serialize.py` é a única implementação do formato: `to_payload`/`from_payload`,
 `dumps` (legível, para revisão) e `canonical` (compacto e ordenado, para hash).
 
 ```text
-{"k":"TModule","schema_version":1,"source_path":"tests/cases/x.lx","entry":3,
+{"k":"TModule","schema_version":2,"source_path":"tests/cases/x.lx","entry":3,
  "decls":[{"k":"Decl","id":1,"name":"x","ty":{"k":"prim","name":"Int"}, ...}],
  "instances":[{"k":"TInstance","name":"Box","type_args":[...]}],
  "type_aliases":[],
@@ -316,10 +326,17 @@ fora dos testes.
   `additionalProperties: false` e o decoder recusa campo desconhecido, então não existe
   extensão compatível dentro da mesma versão. O bump não é só o número:
   `loxia_core/thir_eval/main.lx` fixa a versão que o avaliador aceita e os testes que pinam
-  a v1 precisam acompanhar; `test_thir_eval_supported_version_matches_the_model` e
+  a versão corrente precisam acompanhar; `test_thir_eval_supported_version_matches_the_model` e
   `test_every_published_version_is_locked_and_frozen` falham no CI se um dos dois lados
   ficar para trás. **v2 é evolução de schema, não desugaring**
   ([ADR-0156](../adr/0156-sem-desugaring-no-thir.md)).
+- **v2 (2026-12-17, #601)**: `TFunction.type_params`, `TClass.type_params` e
+  `TEnum.type_params` deixam de ser `tuple[str, ...]` e passam a `tuple[TyVar, ...]`, com
+  as testemunhas (nome/id/bounds) que o checker ligou a cada parâmetro; `GenericFnTy.type_params`
+  já carregava `TyVar`. O verificador confere a identidade em corpo, assinatura, tabela de
+  instâncias e chamadas; `schema/thir-v2.json` é a nova forma congelada e a v1 permanece
+  intacta em `schema/thir-v1.json`. O avaliador THIR e o compilador C aceitam
+  `schema_version == 2`; `tests/thir/manifest.json` foi regerado.
 - **Determinismo**: `sort_keys` em todo objeto, listas na ordem canônica do modelo, nada de
   `set`/`dict` derivado. O mesmo programa produz os mesmos bytes, inclusive entre processos
   com `PYTHONHASHSEED` diferentes (`tests/test_thir_serialization.py`).
@@ -430,7 +447,7 @@ mesmo contrato: o site do erro é o token do operador.
 ## Sítios de erro do runtime (F3, [ADR-0163](../adr/0163-orcamento-de-pilha-sitios-de-erro-e-g3.md))
 
 O tree-walk levanta cada erro de runtime com um **token** específico; o avaliador precisa do
-mesmo `file:line:col` para o stderr bater byte a byte (I1). O THIR v1 não tem um campo
+mesmo `file:line:col` para o stderr bater byte a byte (I1). O THIR não tem um campo
 `error_span` por nó: o mapa abaixo diz qual span o avaliador usa. Erros fora desta tabela são
 garantidos pelo checker (não aparecem num payload check-limpo: `except` de tipo inválido,
 interface desconhecida, campo duplicado, `raise` de não-exceção) ou pertencem à robustez de

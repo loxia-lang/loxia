@@ -1082,7 +1082,7 @@ fn buildGenericClassLayout(state: EmitState, key: String) -> ClassInfo? {
   val klass = found as Map[String, Any]
   val names: List[String] = []
   for param in nodeList(klass, "type_params") {
-    names.push(textField(param))
+    names.push(textField(field(param, "name")))
   }
   if len(names) != len(info.typeArgs) {
     internal(state.diagnostics, "generic class '${info.name}' has the wrong arity")

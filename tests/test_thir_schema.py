@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Schema do THIR v1: contrato versionado, lock por versão e cobertura do modelo."""
+"""Schema do THIR: contrato versionado, lock por versão e cobertura do modelo."""
 
 from __future__ import annotations
 
@@ -136,6 +136,16 @@ def test_write_locks_a_new_version_and_check_accepts_it(
 ) -> None:
     schema_path = tmp_path / f"thir-v{THIR_SCHEMA_VERSION}.json"
     versions_path = tmp_path / "thir-versions.json"
+    previous_versions: dict[str, str] = {}
+    for version in range(1, THIR_SCHEMA_VERSION):
+        old_text = _json_text({"k": f"v{version}"})
+        (tmp_path / f"thir-v{version}.json").write_text(old_text, encoding="utf-8")
+        previous_versions[str(version)] = hashlib.sha256(old_text.encode("utf-8")).hexdigest()
+    if previous_versions:
+        versions_path.write_text(
+            json.dumps({"description": "test", "versions": previous_versions}),
+            encoding="utf-8",
+        )
     monkeypatch.setattr(thir_schema, "SCHEMA_DIR", tmp_path)
     monkeypatch.setattr(thir_schema, "SCHEMA_PATH", schema_path)
     monkeypatch.setattr(thir_schema, "VERSIONS_PATH", versions_path)
@@ -145,7 +155,8 @@ def test_write_locks_a_new_version_and_check_accepts_it(
     assert thir_schema.main(["--write"]) == 0
     assert thir_schema.main(["--check"]) == 0
     assert thir_schema.read_versions() == {
-        str(THIR_SCHEMA_VERSION): hashlib.sha256(schema_path.read_bytes()).hexdigest()
+        **previous_versions,
+        str(THIR_SCHEMA_VERSION): hashlib.sha256(schema_path.read_bytes()).hexdigest(),
     }
 
 
@@ -226,7 +237,7 @@ def test_check_reports_a_version_newer_than_the_current(
     current_text = _json_text(build_schema())
     future_text = _json_text({"k": "future"})
     schema_path.write_text(current_text, encoding="utf-8")
-    (tmp_path / "thir-v2.json").write_text(future_text, encoding="utf-8")
+    (tmp_path / f"thir-v{THIR_SCHEMA_VERSION + 1}.json").write_text(future_text, encoding="utf-8")
     versions_path.write_text(
         json.dumps(
             {
@@ -261,21 +272,25 @@ def test_check_reports_an_unlocked_schema_file(
 def test_write_adds_a_new_version_and_keeps_the_old_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    old_version = THIR_SCHEMA_VERSION
     schema_path, _ = _use_tmp_paths(monkeypatch, tmp_path)
     monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "v1"})
     assert thir_schema.main(["--write"]) == 0
     old_text = schema_path.read_text(encoding="utf-8")
-    old_digest = thir_schema.read_versions()["1"]
+    old_digest = thir_schema.read_versions()[str(old_version)]
 
-    monkeypatch.setattr(thir_schema, "THIR_SCHEMA_VERSION", 2)
-    monkeypatch.setattr(thir_schema, "SCHEMA_PATH", tmp_path / "thir-v2.json")
+    new_version = old_version + 1
+    new_path = tmp_path / f"thir-v{new_version}.json"
+    monkeypatch.setattr(thir_schema, "THIR_SCHEMA_VERSION", new_version)
+    monkeypatch.setattr(thir_schema, "SCHEMA_PATH", new_path)
     monkeypatch.setattr(thir_schema, "build_schema", lambda: {"k": "v2"})
     assert thir_schema.main(["--write"]) == 0
 
     versions = thir_schema.read_versions()
-    assert set(versions) == {"1", "2"}
-    assert versions["1"] == old_digest
+    assert set(versions) == {str(old_version), str(new_version)}
+    assert versions[str(old_version)] == old_digest
     assert schema_path.read_text(encoding="utf-8") == old_text
+    assert versions[str(new_version)] == hashlib.sha256(new_path.read_bytes()).hexdigest()
 
 
 def test_thir_eval_supported_version_matches_the_model() -> None:
@@ -331,6 +346,30 @@ def test_representative_payloads_validate(case: str) -> None:
 def test_generic_payload_validates() -> None:
     payload = to_payload(module_for_source(GENERIC))
     jsonschema.Draft202012Validator(_schema()).validate(payload)
+
+
+def test_generic_type_params_require_tyvar_in_schema() -> None:
+    payload = to_payload(module_for_source("fn id[T](x: T) -> T { return x }\nprint(id(1))\n"))
+    statements = payload["statements"]
+    assert isinstance(statements, list)
+    declaration = statements[0]
+    assert isinstance(declaration, dict)
+    fn = declaration["fn"]
+    assert isinstance(fn, dict)
+    fn["type_params"] = [{"k": "prim", "name": "Int"}]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.Draft202012Validator(_schema()).validate(payload)
+
+    lambda_payload = to_payload(module_for_source("val f = fn(x) => x\nprint(f(1))\n"))
+    lambda_statements = lambda_payload["statements"]
+    assert isinstance(lambda_statements, list)
+    lambda_declaration = lambda_statements[0]
+    assert isinstance(lambda_declaration, dict)
+    initializer = lambda_declaration["initializer"]
+    assert isinstance(initializer, dict)
+    initializer["type_params"] = [{"k": "prim", "name": "Int"}]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.Draft202012Validator(_schema()).validate(lambda_payload)
 
 
 def test_schema_rejects_unknown_kind_and_extra_fields() -> None:

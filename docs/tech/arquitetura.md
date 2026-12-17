@@ -25,7 +25,7 @@ Scanner ───────────────► list[Token]
    └──────────────────► Interpreter ──────► effects (`--engine=tree`, REPL, oráculo)
 
    (path `run`/`--emit`)  Checker ─────────► Lowerer ──► Control IR ──► llvmlite.ir ──► .o ──► cc
-                                     └─────► THIR (thir_build) ──► JSON v1 (`build --emit=thir`)
+                                     └─────► THIR (thir_build) ──► JSON v2 (`build --emit=thir`)
                                                                         └─► `--emit=ll`
 ```
 
@@ -69,7 +69,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
 | [`loxia_core/loader/`](../../loxia_core/loader) | module loader, manifest, lock and dependency resolution (ADR-0073/0104) |
 | [`loxia_core/backend/`](../../loxia_core/backend) | THIR lowering and LLVM emission; the default engine of `run` (ADR-0149) and the reference emitter frozen at G3 (ADR-0173) |
-| [`loxia_core/c_backend/`](../../loxia_core/c_backend) | F4 compiler written in Loxia (ADR-0171): reads the THIR v1 payload and emits C11; no source parser, no fallback (`E4001`) |
+| [`loxia_core/c_backend/`](../../loxia_core/c_backend) | F4 compiler written in Loxia (ADR-0171): reads the THIR v2 payload and emits C11; no source parser, no fallback (`E4001`) |
 
 | Module | Responsibility |
 | --- | --- |

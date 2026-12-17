@@ -24,20 +24,22 @@ Invariantes verificados:
   ou módulo), e `TFunction.id` de função nomeada casa com o `Decl` de mesmo nome;
 - tipos: nenhum tipo interno do checker (`LiteralSetTy`/`CastViewTy`), nenhum
   `<error>`, nenhum primitivo desconhecido;
-- slots de declaração/anotação (`Decl.ty`, `TParam.ty`, `TField.ty`,
-  `TFunction.ret_ty`, `TEnumVariant.payload`, `TIs.test_type`, `TAs.target_type`,
-  aliases) são fechados (sem `TyVar`);
-- escopo de `TyVar`: só é legal onde um parâmetro genérico o liga — corpo de
-  `TFunction` genérica (incluindo método de classe genérica), lambda genérica
-  (`TLambda` cujo tipo é `GenericFnTy`) ou a assinatura do próprio `GenericFnTy`;
-  declarações/anotações e payloads de enum são sempre fechados. O THIR guarda
-  `type_params` por nome, então o escopo do corpo é conferido por nome; a tabela
-  global de instâncias confere a testemunha `TyVar` estruturalmente (id/bounds) contra
-  as testemunhas vistas no módulo;
+- `Decl.ty` (exceto bindings `PATTERN` dentro de função genérica, conferidos no escopo),
+  `TIs.test_type`, `TAs.target_type` e aliases são fechados (sem `TyVar`); `TParam.ty`,
+  `TField.ty`, `TFunction.ret_ty` e `TEnumVariant.payload` aceitam `TyVar` só quando a
+  identidade casa com uma testemunha do escopo;
+- testemunhas de tipo: `TFunction`/`TClass`/`TEnum`/`GenericFnTy` carregam
+  `type_params: tuple[TyVar, ...]` com nome, id e bounds ligados pelo checker; o
+  escopo do corpo mapeia nome → testemunha e exige igualdade exata de `TyVar`
+  (nome+id+bounds), reportando `type-param-mismatch` para um nome com testemunha
+  diferente; `GenericFnTy.fn` é conferido no escopo das próprias testemunhas e uma
+  chamada cujo `GenericFnTy` aponta para uma declaração de função/enum tem as
+  testemunhas confrontadas com as da declaração;
 - instanciações: todo `TInstance` de chamada está em `module.instances`; a tabela não
   tem duplicatas e está na ordem canônica; em contexto concreto os argumentos são
-  ground; na tabela global um `TyVar` só é aceito se casar com uma testemunha ligada
-  por declaração genérica do módulo e a instância for referenciada por uma `TCall`;
+  ground; na tabela global um `TyVar` só é aceito se casar por igualdade exata com
+  uma testemunha de declaração genérica (ou de esquema `GenericFnTy`) do módulo, e a
+  instância for referenciada por uma `TCall`;
 - `TModule.instances`/`type_aliases` e o registro de tipos (`KNOWN_TY_CLASSES`) ficam
   exaustivos: um `Ty` novo só passa quando o verificador o classifica; campos `Ty`
   obrigatórios não aceitam `None` e formas malformadas viram `ThirProblem` (sem
@@ -118,6 +120,16 @@ class ThirProblem:
         return f"{self.code} at {self.where}: {self.message}"
 
 
+@dataclass(frozen=True)
+class _GenericLink:
+    """Chamada cujo `GenericFnTy` deve casar com as testemunhas da declaração."""
+
+    where: str
+    generic: GenericFnTy
+    target: DeclId
+    kind: DeclKind
+
+
 class ThirVerificationError(Exception):
     """O THIR não satisfaz o contrato; `problems` traz todos os achados."""
 
@@ -173,6 +185,18 @@ def _safe_display(ty: object) -> str:
     return repr(ty)
 
 
+def _type_params_text(params: object) -> str:
+    if not isinstance(params, tuple):
+        return repr(params)
+    rendered: list[str] = []
+    for param in params:
+        if isinstance(param, TyVar):
+            rendered.append(f"{param.name!r}(id={param.id}, bounds={param.bounds!r})")
+        else:
+            rendered.append(repr(param))
+    return "(" + ", ".join(rendered) + ")"
+
+
 def _contains_type_var(ty: Ty) -> bool:
     if isinstance(ty, TyVar):
         return True
@@ -218,6 +242,12 @@ class _Verifier:
     function_where: dict[FnId, str] = dataclass_field(default_factory=dict)
     instances: frozenset[TInstance] = dataclass_field(default_factory=frozenset)
     call_instances: set[TInstance] = dataclass_field(default_factory=set)
+    function_type_params: dict[FnId, tuple[TyVar, ...]] = dataclass_field(default_factory=dict)
+    enum_type_params: dict[DeclId, tuple[TyVar, ...]] = dataclass_field(default_factory=dict)
+    # Esquema genérico de um binding local/global (`val f = fn(x) => x`): a
+    # testemunha canônica vem do inicializador, não de um `TFunction` nomeado.
+    scheme_type_params: dict[DeclId, tuple[TyVar, ...]] = dataclass_field(default_factory=dict)
+    pending_generic_links: list[_GenericLink] = dataclass_field(default_factory=list)
 
     def run(self) -> tuple[ThirProblem, ...]:
         try:
@@ -287,6 +317,7 @@ class _Verifier:
                     f"module.statements must be a tuple, got {type(statements).__name__}",
                 )
             self._check_instances_table()
+            self._check_generic_links()
             self._check_function_decls()
             self._check_entry()
             self._check_captured_cells()
@@ -545,25 +576,92 @@ class _Verifier:
                 self._collect_local_statement_decls(statement, local_decls)
         return local_decls
 
-    def _check_type_params(self, type_params: object, where: str) -> tuple[str, ...]:
-        if not isinstance(type_params, tuple) or not all(
-            isinstance(name, str) and bool(name) for name in type_params
-        ):
+    def _tyvar_shape_problem(self, ty: TyVar) -> str | None:
+        if not isinstance(ty.name, str) or not ty.name:
+            return f"TyVar name must be a non-empty string, got {ty.name!r}"
+        if not isinstance(ty.id, int) or isinstance(ty.id, bool):
+            return f"TyVar id must be an int, got {ty.id!r}"
+        if not isinstance(ty.bounds, tuple):
+            return f"TyVar bounds must be a tuple of strings, got {ty.bounds!r}"
+        for bound in ty.bounds:
+            if not isinstance(bound, str) or not bound:
+                return f"TyVar bounds must be non-empty strings, got {ty.bounds!r}"
+        return None
+
+    def _check_type_params(self, type_params: object, where: str) -> tuple[TyVar, ...]:
+        if not isinstance(type_params, tuple):
             self._add(
                 "malformed-type-params",
                 where,
-                f"type_params must be non-empty strings, got {type_params!r}",
+                f"type_params must be a tuple of TyVar, got {type_params!r}",
             )
-            if not isinstance(type_params, tuple):
-                return ()
-            return tuple(name for name in type_params if isinstance(name, str) and name)
-        if len(set(type_params)) != len(type_params):
+            return ()
+        valid: list[TyVar] = []
+        names: set[str] = set()
+        for index, param in enumerate(type_params):
+            if not isinstance(param, TyVar):
+                self._add(
+                    "malformed-type-params",
+                    where,
+                    f"type_params[{index}] must be a TyVar, got {param!r}",
+                )
+                continue
+            problem = self._tyvar_shape_problem(param)
+            if problem is not None:
+                self._add(
+                    "malformed-type-params",
+                    where,
+                    f"type_params[{index}] is malformed: {problem}",
+                )
+                continue
+            if param.name in names:
+                self._add(
+                    "duplicate-type-param",
+                    where,
+                    f"type_params repeats a name: {param.name!r}",
+                )
+            names.add(param.name)
+            valid.append(param)
+            self.witnesses.add(param)
+        return tuple(valid)
+
+    def _check_generic_type_params(self, type_params: object, where: str) -> tuple[TyVar, ...]:
+        if not isinstance(type_params, tuple):
             self._add(
-                "duplicate-type-param",
+                "invalid-generic-param",
                 where,
-                f"type_params repeats a name: {type_params!r}",
+                f"GenericFnTy type_params must be a tuple of TyVar, got {type_params!r}",
             )
-        return type_params
+            return ()
+        valid: list[TyVar] = []
+        names: set[str] = set()
+        for index, param in enumerate(type_params):
+            item_where = f"{where}[{index}]"
+            if not isinstance(param, TyVar):
+                self._add(
+                    "invalid-generic-param",
+                    item_where,
+                    f"GenericFnTy type parameter is not a TyVar: {param!r}",
+                )
+                continue
+            problem = self._tyvar_shape_problem(param)
+            if problem is not None:
+                self._add(
+                    "invalid-generic-param",
+                    item_where,
+                    f"GenericFnTy type parameter is malformed: {problem}",
+                )
+                continue
+            if param.name in names:
+                self._add(
+                    "duplicate-type-param",
+                    where,
+                    f"type_params repeats a name: {param.name!r}",
+                )
+            names.add(param.name)
+            valid.append(param)
+            self.witnesses.add(param)
+        return tuple(valid)
 
     def _check_decl(
         self,
@@ -704,7 +802,6 @@ class _Verifier:
                     arg_where,
                     exact=self.witnesses,
                     free_code="non-ground-instance",
-                    record=False,
                 )
                 if _contains_generic_fn(arg):
                     self._add(
@@ -736,32 +833,29 @@ class _Verifier:
             {},
             where,
             free_code="non-closed-type",
-            record=False,
         )
 
     def _check_required_type(
         self,
         ty: Ty | None,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         where: str,
         *,
         free_code: str = "free-type-var",
-        record: bool = True,
     ) -> None:
         if ty is None:
             self._add("missing-type", where, "required type field is None")
             return
-        self._check_type(ty, scope, where, free_code=free_code, record=record)
+        self._check_type(ty, scope, where, free_code=free_code)
 
     def _check_type(
         self,
         ty: Ty | None,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         where: str,
         *,
         exact: set[TyVar] | None = None,
         free_code: str = "free-type-var",
-        record: bool = True,
     ) -> None:
         if ty is None:
             return
@@ -783,14 +877,38 @@ class _Verifier:
                 self._add("unknown-primitive", where, f"unknown primitive type {ty.name!r}")
             return
         if isinstance(ty, TyVar):
-            if ty.name in scope:
-                if record:
-                    self.witnesses.add(ty)
+            problem = self._tyvar_shape_problem(ty)
+            if problem is not None:
+                self._add("malformed-type-var", where, problem)
                 return
-            if exact is not None and ty in exact:
-                if record:
-                    self.witnesses.add(ty)
+            expected = scope.get(ty.name)
+            if expected is not None:
+                if ty != expected:
+                    self._add(
+                        "type-param-mismatch",
+                        where,
+                        f"type parameter {ty.name!r} does not match its declaration witness: "
+                        f"expected id={expected.id} bounds={list(expected.bounds)}, "
+                        f"found id={ty.id} bounds={list(ty.bounds)}",
+                    )
                 return
+            if exact is not None:
+                if ty in exact:
+                    return
+                candidates = sorted(
+                    (item for item in exact if item.name == ty.name),
+                    key=lambda item: (item.name, item.id, item.bounds),
+                )
+                if candidates:
+                    declared = candidates[0]
+                    self._add(
+                        "type-param-mismatch",
+                        where,
+                        f"type parameter {ty.name!r} does not match a declared witness: "
+                        f"expected id={declared.id} bounds={list(declared.bounds)}, "
+                        f"found id={ty.id} bounds={list(ty.bounds)}",
+                    )
+                    return
             bound = ", ".join(sorted(scope)) if scope else "none"
             if free_code == "non-closed-type":
                 message = (
@@ -808,15 +926,8 @@ class _Verifier:
             return
         if isinstance(ty, GenericFnTy):
             inner = dict(scope)
-            for index, param in enumerate(ty.type_params):
-                if isinstance(param, TyVar):
-                    inner[param.name] = param
-                else:
-                    self._add(
-                        "invalid-generic-param",
-                        f"{where}.type_params[{index}]",
-                        f"GenericFnTy type parameter is not a TyVar: {param!r}",
-                    )
+            for param in self._check_generic_type_params(ty.type_params, f"{where}.type_params"):
+                inner[param.name] = param
             if not isinstance(ty.fn, FnTy):
                 if ty.fn is None:
                     self._add("missing-type", f"{where}.fn", "required FnTy field is None")
@@ -835,7 +946,6 @@ class _Verifier:
                     f"{where}.fn",
                     exact=exact,
                     free_code=free_code,
-                    record=False,
                 )
             return
         children = _ty_children(ty)
@@ -860,7 +970,6 @@ class _Verifier:
                 f"{where}.{name}",
                 exact=exact,
                 free_code=free_code,
-                record=record,
             )
 
     # --- travessia --------------------------------------------------------------
@@ -868,14 +977,14 @@ class _Verifier:
     def _visit_value(
         self,
         value: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
         if value is None or isinstance(value, (str, bool, int, float)):
             return
         if isinstance(value, Ty):
-            self._check_type(value, scope, where, record=True)
+            self._check_type(value, scope, where)
             return
         if isinstance(value, thir_model.TExpr):
             self._visit_expr(value, scope, fn, where)
@@ -893,7 +1002,7 @@ class _Verifier:
             self._visit_interface(value, scope, fn, where)
             return
         if isinstance(value, thir_model.TEnum):
-            self._visit_enum(value, where)
+            self._visit_enum(value, scope, where)
             return
         if isinstance(value, thir_model.TPattern):
             self._visit_pattern(value, scope, where)
@@ -1028,7 +1137,7 @@ class _Verifier:
     def _visit_function(
         self,
         fn: object,
-        outer_scope: dict[str, TyVar | None],
+        outer_scope: dict[str, TyVar],
         outer_fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1096,9 +1205,10 @@ class _Verifier:
         self._check_captures(fn, where)
         self.function_locals[fn.id] = frozenset(self._collect_function_locals(fn))
         type_params = self._check_type_params(fn.type_params, f"{where}.type_params")
+        self.function_type_params[fn.id] = type_params
         scope = dict(outer_scope)
-        for name in type_params:
-            scope[name] = None
+        for witness in type_params:
+            scope[witness.name] = witness
         if fn.fn_ty is not None:
             if not isinstance(fn.fn_ty, FnTy):
                 self._add(
@@ -1107,9 +1217,14 @@ class _Verifier:
                     f"TFunction.fn_ty must be FnTy, got {type(fn.fn_ty).__name__}",
                 )
             else:
-                self._check_type(fn.fn_ty, scope, f"{where}.fn_ty", record=True)
+                self._check_type(fn.fn_ty, scope, f"{where}.fn_ty")
         if fn.ret_ty is not None:
-            self._check_closed(fn.ret_ty, f"{where}.ret_ty")
+            self._check_type(
+                fn.ret_ty,
+                scope,
+                f"{where}.ret_ty",
+                free_code="non-closed-type",
+            )
         params = fn.params if isinstance(fn.params, tuple) else ()
         if not isinstance(fn.params, tuple):
             self._add(
@@ -1134,7 +1249,18 @@ class _Verifier:
                 name=param.name,
             )
             if param.ty is not None:
-                self._check_closed(param.ty, f"{param_where}.ty")
+                self._check_type(
+                    param.ty,
+                    scope,
+                    f"{param_where}.ty",
+                    free_code="non-closed-type",
+                )
+                if (
+                    isinstance(param.ty, GenericFnTy)
+                    and isinstance(param.ty.type_params, tuple)
+                    and all(isinstance(witness, TyVar) for witness in param.ty.type_params)
+                ):
+                    self.scheme_type_params[param.decl] = param.ty.type_params
             if param.default is not None:
                 # Defaults são convertidos fora da unidade da função (escopo lexical de
                 # quem declarou), então o Ref/CAPTURE pertence ao `outer_fn`.
@@ -1267,10 +1393,90 @@ class _Verifier:
                         )
                     current = self.function_parents.get(current)
 
+    def _add_generic_link(
+        self,
+        where: str,
+        generic: GenericFnTy,
+        target: DeclId,
+        kind: DeclKind,
+    ) -> None:
+        self.pending_generic_links.append(
+            _GenericLink(where=where, generic=generic, target=target, kind=kind)
+        )
+
+    def _record_call_links(
+        self,
+        expression: thir_model.TCall,
+        where: str,
+    ) -> None:
+        """Registra o elo chamada→declaração para conferir as testemunhas depois.
+
+        A declaração pode aparecer depois no módulo (referência para frente), então a
+        comparação roda no fim da travessia, quando `function_type_params`/
+        `enum_type_params` já têm todas as declarações.
+        """
+        callee = expression.callee
+        target: DeclId | None = None
+        kind: DeclKind | None = None
+        candidate: object = None
+        if isinstance(callee, thir_model.TVar):
+            candidate = callee.ref
+        elif isinstance(callee, thir_model.TGet):
+            receiver = callee.receiver
+            if isinstance(receiver, thir_model.TVar):
+                candidate = receiver.ref
+        if isinstance(candidate, Ref):
+            decl_id = candidate.decl
+            if isinstance(decl_id, int) and not isinstance(decl_id, bool):
+                decl = self.decls.get(decl_id)
+                if decl is not None and isinstance(decl.kind, DeclKind):
+                    target = decl.id
+                    kind = decl.kind
+        if target is None or kind not in (
+            DeclKind.FUNCTION,
+            DeclKind.ENUM,
+            DeclKind.VAR,
+            DeclKind.PARAM,
+        ):
+            return
+        seen: list[GenericFnTy] = []
+        for value in (getattr(callee, "ty", None), getattr(callee, "storage_ty", None)):
+            if not isinstance(value, GenericFnTy):
+                continue
+            if any(value == existing for existing in seen):
+                continue
+            seen.append(value)
+            self._add_generic_link(where, value, target, kind)
+
+    def _check_generic_links(self) -> None:
+        for link in self.pending_generic_links:
+            if link.kind is DeclKind.FUNCTION:
+                expected = self.function_type_params.get(link.target)
+                label = "function declaration"
+            elif link.kind is DeclKind.ENUM:
+                expected = self.enum_type_params.get(link.target)
+                label = "enum declaration"
+            elif link.kind in (DeclKind.VAR, DeclKind.PARAM):
+                expected = self.scheme_type_params.get(link.target)
+                label = "binding scheme"
+            else:  # pragma: no cover - filtrado em _record_call_links
+                continue
+            if expected is None:
+                continue
+            actual = link.generic.type_params
+            if isinstance(actual, tuple) and actual != expected:
+                self._add(
+                    "type-param-mismatch",
+                    link.where,
+                    f"GenericFnTy {link.generic.name!r} does not match its {label} "
+                    f"witness identity: expected {_type_params_text(expected)}, "
+                    f"found {_type_params_text(actual)}",
+                )
+
     def _visit_call_instance(
         self,
         instance: TInstance,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         where: str,
     ) -> None:
         if not isinstance(instance, TInstance):
@@ -1310,7 +1516,6 @@ class _Verifier:
                 scope,
                 arg_where,
                 free_code="non-ground-instance",
-                record=True,
             )
             if _contains_generic_fn(arg):
                 self._add(
@@ -1323,7 +1528,7 @@ class _Verifier:
     def _visit_class(
         self,
         klass: object,
-        outer_scope: dict[str, TyVar | None],
+        outer_scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1343,8 +1548,8 @@ class _Verifier:
         )
         type_params = self._check_type_params(klass.type_params, f"{where}.type_params")
         scope = dict(outer_scope)
-        for name in type_params:
-            scope[name] = None
+        for param in type_params:
+            scope[param.name] = param
         fields_value = klass.fields if isinstance(klass.fields, tuple) else ()
         if not isinstance(klass.fields, tuple):
             self._add(
@@ -1369,7 +1574,12 @@ class _Verifier:
                 name=field.name,
             )
             if field.ty is not None:
-                self._check_closed(field.ty, f"{field_where}.ty")
+                self._check_type(
+                    field.ty,
+                    scope,
+                    f"{field_where}.ty",
+                    free_code="non-closed-type",
+                )
             if field.initializer is not None:
                 self._visit_expr(
                     field.initializer,
@@ -1395,7 +1605,7 @@ class _Verifier:
     def _visit_interface(
         self,
         interface: object,
-        outer_scope: dict[str, TyVar | None],
+        outer_scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1431,6 +1641,7 @@ class _Verifier:
     def _visit_enum(
         self,
         enum: object,
+        outer_scope: dict[str, TyVar],
         where: str,
     ) -> None:
         if not isinstance(enum, thir_model.TEnum):
@@ -1447,7 +1658,12 @@ class _Verifier:
             f"TEnum {enum.name!r}",
             name=enum.name,
         )
-        self._check_type_params(enum.type_params, f"{where}.type_params")
+        type_params = self._check_type_params(enum.type_params, f"{where}.type_params")
+        if isinstance(enum.decl, int) and not isinstance(enum.decl, bool):
+            self.enum_type_params[enum.decl] = type_params
+        scope = dict(outer_scope)
+        for param in type_params:
+            scope[param.name] = param
         variants = enum.variants if isinstance(enum.variants, tuple) else ()
         if not isinstance(enum.variants, tuple):
             self._add(
@@ -1471,17 +1687,17 @@ class _Verifier:
                     f"TEnumVariant payload must be a tuple, got {type(variant.payload).__name__}",
                 )
             for payload_index, payload in enumerate(payload_value):
-                self._check_closed(
+                self._check_required_type(
                     payload,
+                    scope,
                     f"{where}.variants[{variant_index}].payload[{payload_index}]",
+                    free_code="non-closed-type",
                 )
-        # Variantes não têm expressões; o payload genérico é `ClassTy('T')`, fechado
-        # por construção, então o escopo de `type_params` não é consultado aqui.
 
     def _visit_pattern(
         self,
         pattern: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         where: str,
     ) -> None:
         if isinstance(pattern, thir_model.TVariantPattern):
@@ -1506,7 +1722,6 @@ class _Verifier:
                         scope,
                         f"{where}.bindings[{index}].ty",
                         free_code="non-closed-type",
-                        record=False,
                     )
             return
         if isinstance(pattern, (thir_model.TWildcardPattern, thir_model.TLiteralPattern)):
@@ -1520,7 +1735,7 @@ class _Verifier:
     def _visit_destructure_pattern(
         self,
         pattern: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         where: str,
     ) -> None:
         if isinstance(pattern, thir_model.TNamePattern):
@@ -1536,7 +1751,6 @@ class _Verifier:
                     scope,
                     f"{where}.ty",
                     free_code="non-closed-type",
-                    record=False,
                 )
             return
         if isinstance(pattern, thir_model.TTuplePattern):
@@ -1564,7 +1778,7 @@ class _Verifier:
     def _visit_handler(
         self,
         handler: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1601,7 +1815,7 @@ class _Verifier:
     def _visit_stmt(
         self,
         statement: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1629,6 +1843,17 @@ class _Verifier:
                     fn,
                     f"{where}.initializer",
                 )
+                for candidate in (
+                    getattr(statement.initializer, "ty", None),
+                    getattr(statement.initializer, "storage_ty", None),
+                ):
+                    if (
+                        isinstance(candidate, GenericFnTy)
+                        and isinstance(candidate.type_params, tuple)
+                        and all(isinstance(param, TyVar) for param in candidate.type_params)
+                    ):
+                        self.scheme_type_params[statement.decl] = candidate.type_params
+                        break
             return
         if isinstance(statement, thir_model.TDestructureStmt):
             self._visit_destructure_pattern(statement.pattern, scope, f"{where}.pattern")
@@ -1691,7 +1916,7 @@ class _Verifier:
             )
             return
         if isinstance(statement, thir_model.TEnumDecl):
-            self._visit_enum(statement.enum, f"{where}.enum")
+            self._visit_enum(statement.enum, scope, f"{where}.enum")
             return
         if isinstance(statement, thir_model.TTry):
             body = statement.body if isinstance(statement.body, tuple) else ()
@@ -1751,7 +1976,7 @@ class _Verifier:
     def _visit_expr(
         self,
         expression: object,
-        scope: dict[str, TyVar | None],
+        scope: dict[str, TyVar],
         fn: thir_model.TFunction | None,
         where: str,
     ) -> None:
@@ -1762,13 +1987,14 @@ class _Verifier:
                 f"expected TExpr, got {type(expression).__name__}",
             )
             return
-        self._check_type(expression.ty, scope, f"{where}.ty", record=True)
-        self._check_type(expression.storage_ty, scope, f"{where}.storage_ty", record=True)
+        self._check_type(expression.ty, scope, f"{where}.ty")
+        self._check_type(expression.storage_ty, scope, f"{where}.storage_ty")
         if isinstance(expression, thir_model.TIs):
             self._check_closed(expression.test_type, f"{where}.test_type")
         if isinstance(expression, thir_model.TAs):
             self._check_closed(expression.target_type, f"{where}.target_type")
         if isinstance(expression, thir_model.TCall):
+            self._record_call_links(expression, where)
             if expression.instance is not None:
                 self._visit_call_instance(
                     expression.instance,
@@ -1784,10 +2010,13 @@ class _Verifier:
         if isinstance(expression, thir_model.TLambda):
             lambda_scope = dict(scope)
             for candidate in (expression.ty, expression.storage_ty):
-                if isinstance(candidate, GenericFnTy):
-                    for param in candidate.type_params:
-                        if isinstance(param, TyVar):
-                            lambda_scope[param.name] = None
+                if isinstance(candidate, GenericFnTy) and isinstance(candidate.type_params, tuple):
+                    for candidate_param in candidate.type_params:
+                        if (
+                            isinstance(candidate_param, TyVar)
+                            and self._tyvar_shape_problem(candidate_param) is None
+                        ):
+                            lambda_scope[candidate_param.name] = candidate_param
             for item in fields(expression):
                 if item.name in ("ty", "storage_ty", "fn"):
                     continue

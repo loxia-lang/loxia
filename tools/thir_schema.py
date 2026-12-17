@@ -31,7 +31,7 @@ from typing import Any, Union, cast, get_args, get_origin, get_type_hints
 
 from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
-from loxia_core.frontend.ty import Ty
+from loxia_core.frontend.ty import Ty, TyVar
 from loxia_core.thir import model
 from loxia_core.thir.model import THIR_SCHEMA_VERSION
 
@@ -97,20 +97,24 @@ def _variant(kind: str, fields_: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _tyvar_schema() -> dict[str, object]:
+    return _variant(
+        "var",
+        {
+            "name": _type_schema(str),
+            "id": _type_schema(int),
+            "bounds": {"type": "array", "items": _type_schema(str)},
+        },
+    )
+
+
 def _ty_schema() -> dict[str, object]:
     """`Ty` é estruturado (não `display()`), então o schema é escrito por variante."""
     ty = _ref("Ty")
     return {
         "oneOf": [
             _variant("prim", {"name": _type_schema(str)}),
-            _variant(
-                "var",
-                {
-                    "name": _type_schema(str),
-                    "id": _type_schema(int),
-                    "bounds": {"type": "array", "items": _type_schema(str)},
-                },
-            ),
+            _tyvar_schema(),
             _variant("list", {"element": ty}),
             _variant("map", {"key": ty, "value": ty}),
             _variant("tuple", {"items": {"type": "array", "items": ty}}),
@@ -140,7 +144,7 @@ def _ty_schema() -> dict[str, object]:
                 "generic_fn",
                 {
                     "name": _type_schema(str),
-                    "type_params": {"type": "array", "items": ty},
+                    "type_params": {"type": "array", "items": _ref("TyVar")},
                     "fn": ty,
                 },
             ),
@@ -150,6 +154,8 @@ def _ty_schema() -> dict[str, object]:
 
 
 def _type_schema(tp: object) -> dict[str, object]:
+    if tp is TyVar:
+        return _ref("TyVar")
     if isinstance(tp, type) and issubclass(tp, Ty):
         return _ref("Ty")
     if isinstance(tp, type) and tp.__name__ in _BASES:
@@ -231,6 +237,7 @@ def build_schema() -> dict[str, object]:
             },
         },
         "Ty": _ty_schema(),
+        "TyVar": _tyvar_schema(),
     }
     classes = _node_classes()
     for name, cls in classes.items():

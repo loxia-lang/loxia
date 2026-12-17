@@ -96,7 +96,7 @@ check (`make check` builds it).
 
 `loxia_core/c_backend/` is the compiler written in Loxia (ADR-0171/ADR-0173), built by
 `loxia/c_backend.py` with the Python backend (stage0) and cached by the compiler's own
-closure. `main.lx` is the entry: it reads the THIR v1 payload through `payload.lx` (the
+closure. `main.lx` is the entry: it reads the THIR v2 payload through `payload.lx` (the
 total accessors leaf), validates the envelope/schema, expands type aliases, and writes the
 C only after the module emitted. There is no source parser and no fallback; the S6 subset
 (scalars, strings, `Bytes`, interpolation, ternary, optionals/`Any`, containers, index,

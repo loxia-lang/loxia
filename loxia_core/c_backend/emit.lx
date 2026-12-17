@@ -1490,7 +1490,7 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
     } elif patternKind == "TVariantPattern" {
       condition = variantCondition(enumInfo as EnumInfo, pattern, boxed, state)
     } elif patternKind != "TWildcardPattern" {
-      # O THIR v1 só publica literal/wildcard/variante; qualquer outro é recusa
+      # O THIR v2 só publica literal/wildcard/variante; qualquer outro é recusa
       # defensiva, nunca um "quase certo".
       refuse(state.diagnostics, pattern)
       return CValue(nilType(), "0", false)

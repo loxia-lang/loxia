@@ -196,7 +196,7 @@ class GenericLowering(LoweringBase):
 
         class_line = self._decl_line(stmt.decl)
         self.budget.spend_class(class_ty.args, key, class_line)
-        names = list(stmt.type_params)
+        names = [parameter.name for parameter in stmt.type_params]
         if len(names) != len(class_ty.args):
             raise BackendError(
                 f"Generic class '{class_ty.name}' has the wrong arity.",
@@ -420,7 +420,7 @@ class GenericLowering(LoweringBase):
         return name + "$" + "$".join(parts)
 
     def _generic_subst(self, fn: TFunction, type_args: tuple[Ty, ...]) -> dict[str, Ty]:
-        names = list(fn.type_params)
+        names = [parameter.name for parameter in fn.type_params]
         if len(names) != len(type_args):
             raise BackendError(
                 f"Generic function '{fn.name}' expected {len(names)} type argument(s).",

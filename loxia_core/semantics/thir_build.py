@@ -93,7 +93,7 @@ from loxia_core.frontend.stmt import (
     While,
 )
 from loxia_core.frontend.tokens import Token
-from loxia_core.frontend.ty import ClassTy, FnTy, TupleTy, Ty, display
+from loxia_core.frontend.ty import ClassTy, FnTy, TupleTy, Ty, TyVar, display
 from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.thir.model import (
     Decl,
@@ -234,6 +234,7 @@ class _Builder:
         generic_class_sites: dict[Call, ClassTy] | None = None,
         type_aliases: dict[str, Ty] | None = None,
         function_types: dict[Any, FnTy] | None = None,
+        type_param_witnesses: dict[Function | Class | EnumDecl, tuple[TyVar, ...]] | None = None,
         entry: Function | None = None,
         globals_scope: dict[str, Ty] | None = None,
         source_path: str = "<lox>",
@@ -244,6 +245,7 @@ class _Builder:
         self._generic_classes = generic_classes
         self._generic_class_sites = generic_class_sites or {}
         self._function_types = function_types or {}
+        self._type_param_witnesses = type_param_witnesses or {}
         self._type_aliases = dict(type_aliases or {})
         self._entry_node = entry
         # Escopo global do checker: a autoridade sobre nomes pré-declarados
@@ -479,9 +481,7 @@ class _Builder:
             ret_ty=node.return_type,
             fn_ty=self._function_types.get(node),
             type_params=(
-                tuple(token.lexeme for token in node.type_params)
-                if isinstance(node, Function)
-                else ()
+                self._type_param_witnesses.get(node, ()) if isinstance(node, Function) else ()
             ),
             is_init=is_init,
             is_method=is_method,
@@ -782,7 +782,7 @@ class _Builder:
                 self._tok(stmt.superclass.name) if stmt.superclass is not None else None
             ),
             interfaces=tuple(token.lexeme for token in stmt.implements),
-            type_params=tuple(token.lexeme for token in stmt.type_params),
+            type_params=self._type_param_witnesses.get(stmt, ()),
             fields=tuple(fields),
             methods=methods,
             display_name=stmt.display_name or stmt.name.lexeme,
@@ -836,7 +836,7 @@ class _Builder:
         return TEnum(
             decl=decl,
             name=stmt.name.lexeme,
-            type_params=tuple(token.lexeme for token in stmt.type_params),
+            type_params=self._type_param_witnesses.get(stmt, ()),
             variants=variants,
             display_name=stmt.display_name or stmt.name.lexeme,
             span=self._span(stmt),
@@ -1116,6 +1116,7 @@ def build_thir(
         generic_class_sites=artifacts.generic_class_sites,
         type_aliases=artifacts.type_aliases,
         function_types=artifacts.function_types,
+        type_param_witnesses=artifacts.type_param_witnesses,
         entry=artifacts.entry,
         globals_scope=artifacts.globals_scope,
         source_path=source_path,
