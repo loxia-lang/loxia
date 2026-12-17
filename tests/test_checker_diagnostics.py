@@ -19,9 +19,22 @@ from loxia_core.execution.interpreter import Interpreter
 from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.source_index import SourceIndex
+from loxia_core.frontend.ty import (
+    INT,
+    STRING,
+    ClassTy,
+    EnumTy,
+    FnTy,
+    GenericFnTy,
+    MapTy,
+    TupleTy,
+    Ty,
+    UnionTy,
+)
 from loxia_core.semantics.check_mode import CheckMode
 from loxia_core.semantics.check_result import CheckDiagnosticPolicy, CheckResult
 from loxia_core.semantics.checker import Checker
+from loxia_core.semantics.checker.base import _fn_arity_note
 from loxia_core.semantics.resolver import Resolver
 from tests.inprocess import ENTRYPOINT, run_cli
 
@@ -115,6 +128,160 @@ def test_check_json_dedupes_and_preserves_merged_notes(tmp_path: Path) -> None:
     ]
 
 
+def test_check_function_arity_mismatch_explains_ranges(tmp_path: Path) -> None:
+    """#604: E3001 entre FnTy de display igual revela defaults/aridade dos dois lados."""
+    case = tmp_path / "arity.lx"
+    case.write_text(
+        "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+        "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+        "var f = opt\n"
+        "f = req\n",
+        encoding="utf-8",
+    )
+    message = (
+        "Expected fn(Int, Int) -> Int, found fn(Int, Int) -> Int. "
+        "The expected type accepts 1 to 2 arguments; the found type requires 2 arguments."
+    )
+
+    result = run_cli("check", str(case))
+
+    assert result.returncode == 65
+    assert f"error[E3001]: {message}" in result.stderr
+
+    json_result = run_cli("check", "--error-format=json", str(case))
+
+    assert json_result.returncode == 65
+    diagnostics = json.loads(json_result.stdout)["diagnostics"]
+    assert [diagnostic["code"] for diagnostic in diagnostics] == ["E3001"]
+    assert diagnostics[0]["message"] == message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            "var fns = [opt]\n"
+            "fns[0] = req\n"
+        ),
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            'var m = {"x": opt}\n'
+            'm["x"] = req\n'
+        ),
+    ],
+    ids=["list-index-set", "map-index-set"],
+)
+def test_check_function_arity_mismatch_explains_ranges_in_container_assignment(
+    tmp_path: Path, source: str
+) -> None:
+    case = tmp_path / "container_arity.lx"
+    case.write_text(source, encoding="utf-8")
+
+    result = run_cli("check", str(case))
+
+    assert result.returncode == 65
+    assert (
+        "error[E3001]: Expected fn(Int, Int) -> Int, found fn(Int, Int) -> Int. "
+        "The expected type accepts 1 to 2 arguments; the found type requires 2 arguments."
+    ) in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            "var a = [opt]\n"
+            "var b = [req]\n"
+            "a = b\n",
+            "Expected List[fn(Int, Int) -> Int], found List[fn(Int, Int) -> Int]. "
+            "The expected element type accepts 1 to 2 arguments; "
+            "the found element type requires 2 arguments.",
+        ),
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            'var a = {"x": opt}\n'
+            'var b = {"x": req}\n'
+            "a = b\n",
+            "Expected Map[String, fn(Int, Int) -> Int], "
+            "found Map[String, fn(Int, Int) -> Int]. "
+            "The expected value type accepts 1 to 2 arguments; "
+            "the found value type requires 2 arguments.",
+        ),
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            "var a = (opt, 1)\n"
+            "var b = (req, 1)\n"
+            "a = b\n",
+            "Expected (fn(Int, Int) -> Int, Int), found (fn(Int, Int) -> Int, Int). "
+            "The expected item 1 type accepts 1 to 2 arguments; "
+            "the found item 1 type requires 2 arguments.",
+        ),
+    ],
+    ids=["list-type", "map-type", "tuple-type"],
+)
+def test_check_function_arity_mismatch_explains_ranges_in_container_types(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    case = tmp_path / "container_type_arity.lx"
+    case.write_text(source, encoding="utf-8")
+
+    result = run_cli("check", str(case))
+
+    assert result.returncode == 65
+    assert f"error[E3001]: {expected}" in result.stderr
+
+
+def test_fn_arity_note_covers_nested_container_branches() -> None:
+    optional = FnTy((INT, INT), INT, 1)
+    required = FnTy((INT, INT), INT, 2)
+
+    def note(expected: Ty, actual: Ty) -> str | None:
+        return _fn_arity_note(expected, actual)
+
+    assert note(optional, required) == (
+        "The expected type accepts 1 to 2 arguments; the found type requires 2 arguments."
+    )
+    assert note(FnTy((optional,), INT, 1), FnTy((required,), INT, 1)) == (
+        "The expected parameter 1 type accepts 1 to 2 arguments; the found parameter 1 "
+        "type requires 2 arguments."
+    )
+    assert note(MapTy(optional, INT), MapTy(required, INT)) == (
+        "The expected key type accepts 1 to 2 arguments; the found key type requires 2 arguments."
+    )
+    assert note(TupleTy((optional,)), TupleTy((required,))) == (
+        "The expected item 1 type accepts 1 to 2 arguments; the found item 1 type "
+        "requires 2 arguments."
+    )
+    assert note(TupleTy((INT,)), TupleTy((INT,))) is None
+    assert note(UnionTy((optional, INT)), UnionTy((required, INT))) == (
+        "The expected union member 1 type accepts 1 to 2 arguments; the found union "
+        "member 1 type requires 2 arguments."
+    )
+    assert note(UnionTy((INT, STRING)), UnionTy((INT, STRING))) is None
+    assert note(GenericFnTy("g", (), optional), GenericFnTy("g", (), required)) == (
+        "The expected function signature accepts 1 to 2 arguments; the found function "
+        "signature requires 2 arguments."
+    )
+    assert note(ClassTy("Box", (optional,)), ClassTy("Box", (required,))) == (
+        "The expected type argument 1 accepts 1 to 2 arguments; the found type argument "
+        "1 requires 2 arguments."
+    )
+    assert note(ClassTy("Box", (INT,)), ClassTy("Box", (INT,))) is None
+    assert note(EnumTy("E", (optional,)), EnumTy("E", (required,))) == (
+        "The expected type argument 1 accepts 1 to 2 arguments; the found type argument "
+        "1 requires 2 arguments."
+    )
+    assert note(EnumTy("E", (INT,)), EnumTy("E", (INT,))) is None
+    assert note(INT, STRING) is None
+
+
 def test_checker_dedupe_keeps_a_fatal_duplicate_fatal() -> None:
     """#536: uma duplicata fatal não pode ser engolida por uma rebaixável de mesma chave."""
     source = 'fn f[T](x: T, s: String) -> T { return s + x }\nprint(f("a", "b"))\n'
@@ -191,6 +358,47 @@ def test_run_does_not_hide_fatal_constraint_behind_deferrable_duplicate(tmp_path
         (
             "class A {}\nval f: fn() -> Int = A\n",
             "Expected a function fn() -> Int, found the class A.",
+            Code.TYPE_MISMATCH,
+        ),
+        (
+            "fn opt(a: Int, b: Int = 1, c: Int = 2) -> Int { return a + b + c }\n"
+            "fn req(a: Int, b: Int, c: Int = 1) -> Int { return a + b + c }\n"
+            "var f = opt\n"
+            "f = req\n",
+            "Expected fn(Int, Int, Int) -> Int, found fn(Int, Int, Int) -> Int. "
+            "The expected type accepts 1 to 3 arguments; "
+            "the found type accepts 2 to 3 arguments.",
+            Code.TYPE_MISMATCH,
+        ),
+        (
+            "fn opt(a: Int = 1, ...xs: Int) -> Int { return a }\n"
+            "fn req(a: Int, ...xs: Int) -> Int { return a }\n"
+            "var f = opt\n"
+            "f = req\n",
+            "Expected fn(Int, ...Int) -> Int, found fn(Int, ...Int) -> Int. "
+            "The expected type accepts any number of arguments; "
+            "the found type accepts at least 1 argument.",
+            Code.TYPE_MISMATCH,
+        ),
+        (
+            "fn opt(a: Int = 1) -> Int { return a }\n"
+            "fn req(a: Int) -> Int { return a }\n"
+            "var f = opt\n"
+            "f = req\n",
+            "Expected fn(Int) -> Int, found fn(Int) -> Int. "
+            "The expected type accepts at most 1 argument; "
+            "the found type requires 1 argument.",
+            Code.TYPE_MISMATCH,
+        ),
+        (
+            "fn opt(a: Int, b: Int = 1) -> Int { return a + b }\n"
+            "fn req(a: Int, b: Int) -> Int { return a + b }\n"
+            "var g = fn() => opt\n"
+            "var h = fn() => req\n"
+            "g = h\n",
+            "Expected fn() -> fn(Int, Int) -> Int, found fn() -> fn(Int, Int) -> Int. "
+            "The expected return type accepts 1 to 2 arguments; "
+            "the found return type requires 2 arguments.",
             Code.TYPE_MISMATCH,
         ),
         (

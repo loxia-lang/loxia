@@ -908,7 +908,7 @@ class ExprMixin(CheckerContract):
             if not self._assignable(obj.key, index):
                 self._error(
                     expr.bracket,
-                    f"Expected {display(obj.key)}, found {display(index)}.",
+                    self._mismatch_message(obj.key, index),
                     notes=self._provenance_notes(expr.index, expr.bracket),
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.key, index),
@@ -999,7 +999,7 @@ class ExprMixin(CheckerContract):
             if not self._assignable(obj.key, index):
                 self._error(
                     expr.bracket,
-                    f"Expected {display(obj.key)}, found {display(index)}.",
+                    self._mismatch_message(obj.key, index),
                     notes=self._provenance_notes(expr.index, expr.bracket),
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.key, index),
@@ -1007,7 +1007,7 @@ class ExprMixin(CheckerContract):
             if not self._assignable(obj.value, value):
                 self._error(
                     expr.bracket,
-                    f"Expected {display(obj.value)}, found {display(value)}.",
+                    self._mismatch_message(obj.value, value),
                     notes=self._provenance_notes(expr.value, expr.bracket),
                     code=Code.TYPE_MISMATCH,
                     help=self._any_cast_help(obj.value, value),
@@ -1033,7 +1033,7 @@ class ExprMixin(CheckerContract):
         if not self._assignable(obj.element, value):
             self._error(
                 expr.bracket,
-                f"Expected {display(obj.element)}, found {display(value)}.",
+                self._mismatch_message(obj.element, value),
                 notes=self._provenance_notes(expr.value, expr.bracket),
                 code=Code.TYPE_MISMATCH,
                 help=self._any_cast_help(obj.element, value),

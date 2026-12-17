@@ -40,7 +40,12 @@ from loxia_core.frontend.ty import (
     CastViewTy,
     ClassObjectTy,
     ClassTy,
+    EnumTy,
     FnTy,
+    GenericFnTy,
+    ListTy,
+    MapTy,
+    TupleTy,
     Ty,
     TyVar,
     UnionTy,
@@ -85,6 +90,126 @@ from loxia_core.semantics.type_instrumentation import (
     TypeInstrumentation,
 )
 from loxia_core.semantics.type_ops import TypeOps
+
+
+def _argument_count(count: int) -> str:
+    return f"{count} argument" if count == 1 else f"{count} arguments"
+
+
+def _fn_arity_text(ty: FnTy) -> str:
+    """Faixa de aridade aceita por um `FnTy`, para o diagnóstico de incompatibilidade (#604)."""
+    if ty.variadic:
+        if ty.min_params == 0:
+            return "accepts any number of arguments"
+        return f"accepts at least {_argument_count(ty.min_params)}"
+    if ty.min_params == len(ty.params):
+        return f"requires {_argument_count(ty.min_params)}"
+    if len(ty.params) == 1:
+        return "accepts at most 1 argument"
+    return f"accepts {ty.min_params} to {len(ty.params)} arguments"
+
+
+def _nested_type_path(path: str, part: str) -> str:
+    return f"{part} of the {path}" if path else part
+
+
+def _fn_arity_note(expected: Ty, actual: Ty, path: str = "") -> str | None:
+    """Explica a diferença de aridade/defaults, inclusive dentro de tipos compostos."""
+    if isinstance(expected, FnTy) and isinstance(actual, FnTy):
+        expected_text = _fn_arity_text(expected)
+        actual_text = _fn_arity_text(actual)
+        if expected_text != actual_text:
+            subject = path or "type"
+            return f"The expected {subject} {expected_text}; the found {subject} {actual_text}."
+        for index, (expected_param, actual_param) in enumerate(
+            zip(expected.params, actual.params, strict=False), start=1
+        ):
+            note = _fn_arity_note(
+                expected_param,
+                actual_param,
+                _nested_type_path(path, f"parameter {index} type"),
+            )
+            if note is not None:
+                return note
+        return _fn_arity_note(
+            expected.ret,
+            actual.ret,
+            _nested_type_path(path, "return type"),
+        )
+    if isinstance(expected, ListTy) and isinstance(actual, ListTy):
+        return _fn_arity_note(
+            expected.element,
+            actual.element,
+            _nested_type_path(path, "element type"),
+        )
+    if isinstance(expected, MapTy) and isinstance(actual, MapTy):
+        note = _fn_arity_note(
+            expected.key,
+            actual.key,
+            _nested_type_path(path, "key type"),
+        )
+        if note is not None:
+            return note
+        return _fn_arity_note(
+            expected.value,
+            actual.value,
+            _nested_type_path(path, "value type"),
+        )
+    if isinstance(expected, TupleTy) and isinstance(actual, TupleTy):
+        for index, (expected_item, actual_item) in enumerate(
+            zip(expected.items, actual.items, strict=False), start=1
+        ):
+            note = _fn_arity_note(
+                expected_item,
+                actual_item,
+                _nested_type_path(path, f"item {index} type"),
+            )
+            if note is not None:
+                return note
+        return None
+    if isinstance(expected, UnionTy) and isinstance(actual, UnionTy):
+        for index, (expected_member, actual_member) in enumerate(
+            zip(expected.members, actual.members, strict=False), start=1
+        ):
+            note = _fn_arity_note(
+                expected_member,
+                actual_member,
+                _nested_type_path(path, f"union member {index} type"),
+            )
+            if note is not None:
+                return note
+        return None
+    if isinstance(expected, GenericFnTy) and isinstance(actual, GenericFnTy):
+        return _fn_arity_note(
+            expected.fn,
+            actual.fn,
+            _nested_type_path(path, "function signature"),
+        )
+    if isinstance(expected, ClassTy) and isinstance(actual, ClassTy):
+        for index, (expected_arg, actual_arg) in enumerate(
+            zip(expected.args, actual.args, strict=False), start=1
+        ):
+            note = _fn_arity_note(
+                expected_arg,
+                actual_arg,
+                _nested_type_path(path, f"type argument {index}"),
+            )
+            if note is not None:
+                return note
+        return None
+    if isinstance(expected, EnumTy) and isinstance(actual, EnumTy):
+        for index, (expected_arg, actual_arg) in enumerate(
+            zip(expected.args, actual.args, strict=False), start=1
+        ):
+            note = _fn_arity_note(
+                expected_arg,
+                actual_arg,
+                _nested_type_path(path, f"type argument {index}"),
+            )
+            if note is not None:
+                return note
+        return None
+    return None
 
 
 class BaseMixin(CheckerContract):
@@ -394,6 +519,12 @@ class BaseMixin(CheckerContract):
             return f"Expected the class object {expected.name}, found `Any`."
         if expected == FLOAT and actual == INT:
             return "Expected Float, found Int. Write `2.0` or use `2 as Float`."
+        if display(expected) == display(actual):
+            # #604: `display(FnTy)` omite `min_params`; sem isto um alvo com defaults
+            # e uma origem de aridade diferente viram "esperado X, encontrado X".
+            note = _fn_arity_note(expected, actual)
+            if note is not None:
+                return f"Expected {display(expected)}, found {display(actual)}. {note}"
 
         return f"Expected {display(expected)}, found {display(actual)}."
 
