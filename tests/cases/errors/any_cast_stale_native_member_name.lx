@@ -1,0 +1,24 @@
+# #616: um campo de função chamado `write` não é puro só porque o módulo nativo `io`
+# também tem um membro `write`; a chamada que executa o callback invalida a view.
+class C {
+  var write: fn() -> Nil
+
+  fn init(f: fn() -> Nil) {
+    this.write = f
+  }
+}
+
+fn invoke(c: C) -> Nil {
+  c.write()
+  return nil
+}
+
+val original: List[Any] = []
+val boxed: Any = original
+val s = boxed as List[String]
+val f = fn() {
+  original.push(1)
+}
+invoke(C(f))
+print(s[0] + "!")
+# expect error: is stale after a mutation; cast again with `as`

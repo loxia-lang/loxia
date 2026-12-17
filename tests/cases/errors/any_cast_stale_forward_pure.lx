@@ -1,0 +1,15 @@
+# #616: dependência para frente no resumo checado é conservadora (`true`); uma
+# função pura declarada depois do chamador invalida a view como escritora.
+val original: List[Any] = ["a"]
+val boxed: Any = original
+val s = boxed as List[String]
+
+fn caller() -> String {
+  late()
+  return s[0]
+}
+
+fn late() -> Nil {}
+
+print(caller())
+# expect error: is stale after a mutation; cast again with `as`

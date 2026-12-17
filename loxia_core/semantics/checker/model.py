@@ -170,11 +170,22 @@ class _HeapEffectFrame:
     `true` no primeiro `Set`/`IndexSet`, escrita em capturada/global, método mutador,
     iteração de tipo de usuário ou chamada não provadamente pura. Dependência para
     frente (função ainda não checada) é tratada como escritora pelo chamador.
+    `containers` é a projeção de escrita em container (mutação que invalida views de
+    cast, #579); todo write de container também é write de heap.
     """
 
     function: Function | Lambda
     scope_floor: int
     writes: bool = False
+    containers: bool = False
+
+
+@dataclass(frozen=True)
+class _EffectSummary:
+    """Resumo checado único de efeitos por função/método/lambda (#519/#616)."""
+
+    heap: bool = False
+    containers: bool = False
 
 
 def _ast_children(node: object) -> list[object]:

@@ -123,7 +123,7 @@ class StmtMixin(CheckerContract):
             iterable in (RANGE, STRING, BYTES) or isinstance(iterable, (ListTy, MapTy, TupleTy))
         ):
             # `iter`/`next` de tipo de usuário (ou `Any`/desconhecido) podem escrever.
-            self._mark_heap_effect()
+            self._mark_container_effect()
         element = self.element_type(iterable, stmt.name)
 
         if isinstance(iterable, (ClassTy, InterfaceTy)) or iterable == ANY:

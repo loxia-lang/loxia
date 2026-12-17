@@ -59,6 +59,7 @@ from loxia_core.semantics.checker.contract import CheckerContract
 from loxia_core.semantics.checker.model import (
     THIS_ROOT,
     DroppedRefinement,
+    _EffectSummary,
     _HeapEffectFrame,
     _PatternSource,
     _ReturnProvenance,
@@ -69,6 +70,8 @@ from loxia_core.semantics.flow import (
     RefinementState,
     write_affects,
 )
+
+_UNKNOWN_EFFECT = _EffectSummary(heap=True, containers=True)
 
 
 class ViewsMixin(CheckerContract):
@@ -406,40 +409,6 @@ class ViewsMixin(CheckerContract):
                 return True
         return False
 
-    def _call_writes_containers(self, expr: Call) -> bool:
-        """A chamada pode mutar um container (invalida views de cast)?"""
-        callee = expr.callee
-        if isinstance(callee, Variable):
-            if self._is_builtin_callee(callee):
-                return False
-            direct = self._direct_function_callees(callee)
-            if direct is not None:
-                return any(self._write_effects.get(fn, True) for fn in direct)
-            init = self._direct_class_init(callee)
-            if init is not None:
-                return self._write_effects.get(init, True)
-            return True
-        if isinstance(callee, Get):
-            method = callee.name.lexeme
-            if method in ("push", "pop", "remove"):
-                return True
-            receiver_ty = self.types.get(callee.object)
-            if isinstance(receiver_ty, (ListTy, MapTy)):
-                return False
-            if isinstance(receiver_ty, NativeModuleTy):
-                return False
-            if isinstance(receiver_ty, EnumObjectTy):
-                return False
-            if isinstance(receiver_ty, (ClassTy, InterfaceTy)):
-                dispatched = self._dispatch_methods(receiver_ty, method)
-                if dispatched:
-                    return any(self._write_effects.get(fn, True) for fn in dispatched)
-            methods_by_name = self._methods_by_name.get(method)
-            if methods_by_name:
-                return any(self._write_effects.get(fn, True) for fn in methods_by_name)
-            return method not in ("get", "has", "keys", "values")
-        return True
-
     def _record_invalidation(self, entry: Invalidation) -> None:
         """Grava a invalidação em todos os `finally` em análise (ADR-0141)."""
         for journal in self._journals:
@@ -478,6 +447,53 @@ class ViewsMixin(CheckerContract):
                 return False
         return self._call_writes_heap(expr, callee)
 
+    def _effect_summary(self, fn: Function | Lambda) -> _EffectSummary:
+        return self._effects.get(fn, _UNKNOWN_EFFECT)
+
+    def _call_writes_containers(self, expr: Call) -> bool:
+        """A chamada pode mutar um container (invalida views de cast)?
+
+        Usa a projeção `containers` do mesmo resumo checado (#616).
+        """
+        callee = self.types.get(expr.callee)
+        if isinstance(callee, NativeFnTy):
+            return False
+        node = expr.callee
+        if isinstance(node, Variable):
+            if self._is_builtin_callee(node):
+                return False
+            direct = self._direct_function_callees(node)
+            if direct is not None:
+                return any(self._effect_summary(fn).containers for fn in direct)
+            init = self._direct_class_init(node)
+            if init is not None:
+                return self._effect_summary(init).containers
+            return True
+        if isinstance(node, Get):
+            method = node.name.lexeme
+            if method in ("push", "pop", "remove"):
+                return True
+            receiver = self.types.get(node.object)
+            if isinstance(receiver, (ListTy, MapTy)):
+                return False
+            if isinstance(receiver, NativeModuleTy):
+                return False
+            if isinstance(receiver, EnumObjectTy):
+                return False
+            if isinstance(receiver, (ClassTy, InterfaceTy)):
+                dispatched = self._dispatch_methods(receiver, method)
+                concrete = [fn for fn in dispatched if not getattr(fn, "abstract", False)]
+                if not concrete:
+                    # Campo chamável/método não despachado: conservador (o nome do
+                    # campo não herda pureza de outro método nem de `get`/`has`).
+                    return True
+                return any(self._effect_summary(fn).containers for fn in concrete)
+            methods_by_name = self._methods_by_name.get(method)
+            if methods_by_name:
+                return any(self._effect_summary(fn).containers for fn in methods_by_name)
+            return True
+        return True
+
     def _call_writes_heap(self, expr: Call, callee: Ty | None = None) -> bool:
         """A chamada pode escrever estado observável (`escreve_heap`, #519)?
 
@@ -494,12 +510,14 @@ class ViewsMixin(CheckerContract):
             return False
         node = expr.callee
         if isinstance(node, Variable):
+            if self._is_builtin_callee(node):
+                return False
             if self._direct_class_init(node) is not None:
                 return True
             direct = self._direct_function_callees(node)
             if direct is None:
                 return True
-            return any(self._heap_effects.get(fn, True) for fn in direct)
+            return any(self._effect_summary(fn).heap for fn in direct)
         if isinstance(node, Get):
             receiver = self.types.get(node.object)
             method = node.name.lexeme
@@ -507,12 +525,14 @@ class ViewsMixin(CheckerContract):
                 return method in ("push", "pop", "remove")
             if isinstance(receiver, NativeModuleTy):
                 return False
+            if isinstance(receiver, EnumObjectTy):
+                return False
             if isinstance(receiver, (ClassTy, InterfaceTy)):
                 dispatched = self._dispatch_methods(receiver, method)
                 concrete = [fn for fn in dispatched if not getattr(fn, "abstract", False)]
                 if not concrete:
                     return True
-                return any(self._heap_effects.get(fn, True) for fn in concrete)
+                return any(self._effect_summary(fn).heap for fn in concrete)
             return True
         return True
 
@@ -521,14 +541,19 @@ class ViewsMixin(CheckerContract):
         if not self._heap_frames:
             return
         frame = self._heap_frames[-1]
-        if frame.writes:
-            return
-        if self._call_writes_heap(expr, callee):
+        if not frame.writes and self._call_writes_heap(expr, callee):
             frame.writes = True
+        if not frame.containers and self._call_writes_containers(expr):
+            frame.containers = True
 
     def _mark_heap_effect(self) -> None:
         if self._heap_frames:
             self._heap_frames[-1].writes = True
+
+    def _mark_container_effect(self) -> None:
+        if self._heap_frames:
+            self._heap_frames[-1].writes = True
+            self._heap_frames[-1].containers = True
 
     def _push_heap_frame(
         self,
@@ -547,8 +572,10 @@ class ViewsMixin(CheckerContract):
             self._heap_frames.remove(frame)
         # O resumo só é publicado quando o corpo termina: durante a checagem o alvo
         # ainda é desconhecido (dependência para frente/recursiva ⇒ `true`).
-        self._heap_effects[frame.function] = (
-            self._heap_effects.get(frame.function, False) or frame.writes
+        previous = self._effects.get(frame.function, _EffectSummary())
+        self._effects[frame.function] = _EffectSummary(
+            heap=previous.heap or frame.writes,
+            containers=previous.containers or frame.containers,
         )
 
     def _invalidate_captured(self, *, token: Token | None = None) -> None:

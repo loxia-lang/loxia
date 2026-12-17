@@ -4382,6 +4382,31 @@ CAST_STALE_READS = [
     'fn f() -> Nil {\n  val broad: List[Any] = ["a"]\n  val boxed: Any = broad\n'
     "  val b = Box()\n  b.items = boxed as List[String]\n  broad.push(1)\n"
     '  val got = b.read()\n  print(join(got, ","))\n}\nf()\n',
+    # #616: user iterator and native-module member names are writes in the checked summary.
+    "class Mut {\n  var xs: List[Any]\n  init(xs: List[Any]) { this.xs = xs }\n"
+    "  fn iter() -> Mut { this.xs.push(1); return this }\n"
+    "  fn next() -> Int? { return nil }\n}\n"
+    "fn drain(m: Mut) -> Nil { for v in m { } return nil }\n"
+    "val original: List[Any] = []\nval boxed: Any = original\n"
+    'val s = boxed as List[String]\ndrain(Mut(original))\nprint(s[0] + "!")\n',
+    "class C {\n  var write: fn() -> Nil\n  init(f: fn() -> Nil) { this.write = f }\n}\n"
+    "fn invoke(c: C) -> Nil { c.write(); return nil }\n"
+    "val original: List[Any] = []\nval boxed: Any = original\n"
+    "val s = boxed as List[String]\n"
+    'val f = fn() { original.push(1) }\ninvoke(C(f))\nprint(s[0] + "!")\n',
+    # #616 converge: callable fields named get/has/keys/values are not pure; class
+    # receivers with no dispatched method are conservative.
+    "class C {\n  var get: fn() -> Nil\n  init(f: fn() -> Nil) { this.get = f }\n}\n"
+    "fn invoke(c: C) -> Nil { c.get(); return nil }\n"
+    "val original: List[Any] = []\nval boxed: Any = original\n"
+    "val s = boxed as List[String]\n"
+    'val f = fn() { original.push(1) }\ninvoke(C(f))\nprint(s[0] + "!")\n',
+    "class D { fn write() -> Nil {} }\n"
+    "class C {\n  var write: fn() -> Nil\n  init(f: fn() -> Nil) { this.write = f }\n}\n"
+    "fn invoke(c: C) -> Nil { c.write(); return nil }\n"
+    "val original: List[Any] = []\nval boxed: Any = original\n"
+    "val s = boxed as List[String]\n"
+    'val f = fn() { original.push(1) }\ninvoke(C(f))\nprint(s[0] + "!")\n',
 ]
 
 

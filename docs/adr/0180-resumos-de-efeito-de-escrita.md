@@ -135,12 +135,50 @@ Nenhuma mudança de aceitação de soundness: só um falso positivo de refino de
 recusado (`tests/test_checker.py::test_native_module_calls_preserve_field_refinement`).
 As demais chamadas nativas sem efeito de heap continuam cobertas pelo mesmo caso.
 
+## Emenda 2026-12-17 — resumo checado único para refinamentos e views (#616)
+
+O resumo sintático paralelo (`_write_effects`/`_compute_write_effects`) foi removido. O
+`_HeapEffectFrame` acumulado no passe do corpo passa a publicar um único
+`_EffectSummary(heap, containers)` por função/método/lambda (#616):
+
+- `heap` é a projeção já publicada em `CheckArtifacts.write_effects` e consultada por
+  refinamentos/capturadas;
+- `containers` é a projeção consultada por `_call_writes_containers` para invalidar views
+  de cast: `IndexSet` e `for-in` de tipo de usuário/`Any` marcam `containers` (além de
+  `heap`); chamadas de usuário usam o `containers` dos alvos diretos/despachados já
+  checados, com dependência para frente/desconhecida/override/construtor sem `init`
+  checado conservadoramente `true`; um receptor de classe/interface sem método
+  despachado (por exemplo um campo chamável) também é `true`, sem allow-list por nome
+  (`get`/`has`/`keys`/`values` não são resgatados); nativas puras, membros de módulo
+  nativo (#617), construtores de enum e métodos de `List`/`Map` (exceto
+  `push`/`pop`/`remove`) são não-escritores.
+
+Assim as duas autoridades viram uma só: os dois repros da #616 passam a ser `E3025`
+(`for-in` de iterador de usuário e campo de função chamado `write`, colidindo com o membro
+do módulo nativo `io`, que o resumo sintático considerava puro); um campo chamável chamado
+`get`/`has`/`keys`/`values` também deixa de ser tratado como puro. Um `init` que só
+atribui campos em `this` não é escritor de container e `foo.pure_m()` continua puro.
+
+**Custo de precisão declarado:** como no `heap`, dependência para frente e recursão são
+desconhecidas e valem `true` também na projeção `containers`; uma função pura declarada
+depois do chamador (ou recursão pura) pode gerar `E3025` falso, e o resultado passa a
+depender da ordem de declaração. O resumo sintático antigo fazia ponto fixo global antes
+dos corpos e aceitava esses programas; a troca é aceita para manter uma única autoridade
+checada e conservadora, alinhada ao item 1 desta ADR. Regressões explícitas:
+`tests/cases/errors/any_cast_stale_forward_pure.lx` e
+`tests/cases/errors/any_cast_stale_callable_field_get.lx`; o follow-up de precisão
+(ordem-independente para alvos puros) fica fora desta emenda.
+
+`_compute_write_effects` foi renomeado para `_collect_program_metadata` e só coleta
+declarações; `_write_effects`/`_compute_write_effects` não existem mais. Sem mudança de
+THIR/ABI/backend/sintaxe, sem diagnóstico novo.
+
 ## Alternativas consideradas
 
 | Alternativa | Por que não |
 | --- | --- |
 | Fixed point global de efeitos antes do check | Inventaria resumo para função ainda não checada (dependência para frente otimista) e pagaria nova varredura; o passe do corpo já tem o acumulado barato. |
-| Reusar o resumo sintático de containers do #579 para heap | Ele não modela `Set`, escrita em capturada/global nem construtor, e trata recursos sem a precisão de corpo; manter as duas noções evita regressão nas views. |
+| Reusar o resumo sintático de containers do #579 para heap | Ele não modela `Set`, escrita em capturada/global nem construtor; a #616 o aposentou em favor de uma projeção `containers` no mesmo resumo checado. |
 | Considerar toda chamada de usuário pura ou não invalidar | Furo de soundness (escrita via alias/override/global/capturada); o reticulado nunca é otimista. |
 | Mover a decisão ao backend | Viola I4 (o checker é a fonte única) e não mudaria o `--check`/LSP; o resumo é decisão de fluxo do checker. |
 | Publicar no THIR (campo novo no schema) | Muda schema/THIR v1 sem consumidor; o resumo é do checker e o `build_thir` não o usa. |

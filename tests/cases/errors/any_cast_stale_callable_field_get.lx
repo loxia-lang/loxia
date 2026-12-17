@@ -1,0 +1,24 @@
+# #616 converge: um campo chamável chamado `get` não é puro; a chamada que executa
+# o callback pode mutar o container e invalida a view.
+class C {
+  var get: fn() -> Nil
+
+  fn init(f: fn() -> Nil) {
+    this.get = f
+  }
+}
+
+fn invoke(c: C) -> Nil {
+  c.get()
+  return nil
+}
+
+val original: List[Any] = []
+val boxed: Any = original
+val s = boxed as List[String]
+val f = fn() {
+  original.push(1)
+}
+invoke(C(f))
+print(s[0] + "!")
+# expect error: is stale after a mutation; cast again with `as`

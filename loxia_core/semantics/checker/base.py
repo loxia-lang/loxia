@@ -67,6 +67,7 @@ from loxia_core.semantics.checker.model import (
     DROP_REASON_TEXT,
     DroppedRefinement,
     GenericFnInstance,
+    _EffectSummary,
     _HeapEffectFrame,
     _index_literal_text,
     _PatternSource,
@@ -264,13 +265,10 @@ class BaseMixin(CheckerContract):
         self._cast_view_nodes: set[Expr] = set()
         # Chamadas que devolvem container novo cujos elementos carregam view/alias.
         self._element_view_nodes: set[Expr] = set()
-        # Resumo sintático conservador de efeitos de escrita em container (para não
-        # invalidar views de cast em chamadas sabidamente puras, como `len`/`field`).
-        self._write_effects: dict[Function, bool] = {}
-        # Resumo de `escreve_heap` (#519) acumulado no passe do corpo e publicado em
-        # `CheckArtifacts.write_effects`. `_write_effects` acima continua sendo o
-        # resumo de containers que o #579 usa para views de cast.
-        self._heap_effects: dict[Function | Lambda, bool] = {}
+        # Resumo conservador checado (#519/#616) acumulado no passe do corpo: `heap` é
+        # publicado em `CheckArtifacts.write_effects` e usado por refinamentos; a
+        # projeção `containers` invalida views de cast.
+        self._effects: dict[Function | Lambda, _EffectSummary] = {}
         self._heap_frames: list[_HeapEffectFrame] = []
         self._functions_by_name: dict[str, list[Function]] = {}
         self._class_inits: dict[str, Function] = {}
@@ -375,7 +373,7 @@ class BaseMixin(CheckerContract):
             type_aliases=self.type_aliases(),
             function_types=self.function_types,
             type_param_witnesses=dict(self._type_param_witnesses),
-            write_effects=self._heap_effects,
+            write_effects={node: effect.heap for node, effect in self._effects.items()},
             entry=self.entry,
             globals_scope=self.global_scope,
         )
@@ -418,7 +416,7 @@ class BaseMixin(CheckerContract):
         self._predeclare_aliases(statements)
         self._check_duplicate_declarations(statements)
         self._predeclare_functions(statements)
-        self._compute_write_effects(statements)
+        self._collect_program_metadata(statements)
         self._compute_return_provenance(statements)
         self._detect_entry(statements)
         for statement in statements:

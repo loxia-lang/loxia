@@ -113,6 +113,10 @@
     "tests/cases/equality.lx": "8746702bfac2a8d2d9270089d46ce06cfd2adc8383a0c6e3d923863c1e335408",
     "tests/cases/errors/any_call.lx": "f8092f1eed8a0527a4444c0d15b7c9d45002c660db855db3671e68c5824a37f6",
     "tests/cases/errors/any_cast_alias_mutation.lx": "860b88a76c59d0aa1aa76604f94d605f75ebea241a24396a51478ff429145b70",
+    "tests/cases/errors/any_cast_stale_callable_field_get.lx": "e63c8e2054fdcc6d3857c985bdb7addf6f97086c3e37e2f32c4c7c91608be68f",
+    "tests/cases/errors/any_cast_stale_forward_pure.lx": "75fb58aeb3caaeee1443d8b20219404d14ad45b25f76bd5c35c114a42d806c75",
+    "tests/cases/errors/any_cast_stale_native_member_name.lx": "da82618a88f03fc1d7377e80cdb255bb16a808fff5f52dfb1a6421e23a0b89a4",
+    "tests/cases/errors/any_cast_stale_user_iteration.lx": "b9db63eff614cf23f0cf41364927a2f577befaab786d0732b8bd55383529674f",
     "tests/cases/errors/any_field_member.lx": "2aa8ff778221e33cca85c9e2d1c7c9fd17ad73d103e9af3032da63b2ba310db2",
     "tests/cases/errors/any_index.lx": "dfdf6a78fa4f63a75ef2e3b46c61db8cb40023c3f3ed8325884702aabe8c6cf7",
     "tests/cases/errors/any_interface_cast.lx": "2331751638837006aa5a085030738a009eda1c09036869e958cab0ccf0a18625",
@@ -580,6 +584,154 @@
             "column": 6,
             "line": 7,
             "offset": 309
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_callable_field_get.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 23,
+            "offset": 419
+          },
+          "file": "tests/cases/errors/any_cast_stale_callable_field_get.lx",
+          "start": {
+            "column": 7,
+            "line": 23,
+            "offset": 418
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 23,
+            "offset": 424
+          },
+          "file": "tests/cases/errors/any_cast_stale_callable_field_get.lx",
+          "start": {
+            "column": 12,
+            "line": 23,
+            "offset": 423
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_forward_pure.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 9,
+            "offset": 290
+          },
+          "file": "tests/cases/errors/any_cast_stale_forward_pure.lx",
+          "start": {
+            "column": 10,
+            "line": 9,
+            "offset": 289
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_native_member_name.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 23,
+            "offset": 458
+          },
+          "file": "tests/cases/errors/any_cast_stale_native_member_name.lx",
+          "start": {
+            "column": 7,
+            "line": 23,
+            "offset": 457
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 23,
+            "offset": 463
+          },
+          "file": "tests/cases/errors/any_cast_stale_native_member_name.lx",
+          "start": {
+            "column": 12,
+            "line": 23,
+            "offset": 462
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_user_iteration.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 29,
+            "offset": 510
+          },
+          "file": "tests/cases/errors/any_cast_stale_user_iteration.lx",
+          "start": {
+            "column": 7,
+            "line": 29,
+            "offset": 509
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 29,
+            "offset": 515
+          },
+          "file": "tests/cases/errors/any_cast_stale_user_iteration.lx",
+          "start": {
+            "column": 12,
+            "line": 29,
+            "offset": 514
           }
         }
       }
@@ -2889,6 +3041,154 @@
             "column": 6,
             "line": 7,
             "offset": 309
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_callable_field_get.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 23,
+            "offset": 419
+          },
+          "file": "tests/cases/errors/any_cast_stale_callable_field_get.lx",
+          "start": {
+            "column": 7,
+            "line": 23,
+            "offset": 418
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 23,
+            "offset": 424
+          },
+          "file": "tests/cases/errors/any_cast_stale_callable_field_get.lx",
+          "start": {
+            "column": 12,
+            "line": 23,
+            "offset": 423
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_forward_pure.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 11,
+            "line": 9,
+            "offset": 290
+          },
+          "file": "tests/cases/errors/any_cast_stale_forward_pure.lx",
+          "start": {
+            "column": 10,
+            "line": 9,
+            "offset": 289
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_native_member_name.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 23,
+            "offset": 458
+          },
+          "file": "tests/cases/errors/any_cast_stale_native_member_name.lx",
+          "start": {
+            "column": 7,
+            "line": 23,
+            "offset": 457
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 23,
+            "offset": 463
+          },
+          "file": "tests/cases/errors/any_cast_stale_native_member_name.lx",
+          "start": {
+            "column": 12,
+            "line": 23,
+            "offset": 462
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/any_cast_stale_user_iteration.lx": [
+      {
+        "code": "E3025",
+        "message": "The cast from `Any` to List[String] is stale after a mutation; cast again with `as` before using it.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 8,
+            "line": 29,
+            "offset": 510
+          },
+          "file": "tests/cases/errors/any_cast_stale_user_iteration.lx",
+          "start": {
+            "column": 7,
+            "line": 29,
+            "offset": 509
+          }
+        }
+      },
+      {
+        "code": "E3007",
+        "message": "Operands must be numbers.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 13,
+            "line": 29,
+            "offset": 515
+          },
+          "file": "tests/cases/errors/any_cast_stale_user_iteration.lx",
+          "start": {
+            "column": 12,
+            "line": 29,
+            "offset": 514
           }
         }
       }
@@ -7101,6 +7401,10 @@
     "tests/cases/equality.lx": "5cfe1da8c3fb1941dfd529a39b948e630a3624e5d9199dd6a7b4bf77690c258e",
     "tests/cases/errors/any_call.lx": "5d366141857d92244b1ce0b75d51190b1c1dc71ed3402e03da9c938f8b9df1b5",
     "tests/cases/errors/any_cast_alias_mutation.lx": "1cc1fa7072b50db7f36999b2553221b8c12ea01daa30194953e2b4e88a8cf0dc",
+    "tests/cases/errors/any_cast_stale_callable_field_get.lx": "8a45d0a84e25c8ca203d8dbae31fb63da0f3e8666828c5987e09a04d16152d7a",
+    "tests/cases/errors/any_cast_stale_forward_pure.lx": "7912323e4ead98bc325fa416b6bfc159c4b611f50201d36700034bf137bfb5fb",
+    "tests/cases/errors/any_cast_stale_native_member_name.lx": "0dfd5816609852f3afbf2a2b15a068c18cbc9f60db41c6d1141b90f1da2db245",
+    "tests/cases/errors/any_cast_stale_user_iteration.lx": "dab9dea6f13f07cd23a3c7d812e12518acb1ee97fb03dfb2be587a373cc2514f",
     "tests/cases/errors/any_field_member.lx": "1fd7e0b04b58c4b5e463441db64383e89ed07b6cdd55b3a77b935c9f16115373",
     "tests/cases/errors/any_index.lx": "eb030bf1373c3598711f1e6d0f957e1c5b95cba866bf38751dc6dd3c56cc850a",
     "tests/cases/errors/any_interface_cast.lx": "cd8d749158c419f29c0452e348464c8e44cb50ea2817453b134f081127c0b8e1",

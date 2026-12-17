@@ -579,18 +579,23 @@ from the call site.
   override/`Any` e função ainda não checada/tardia ⇒ `true`; só
   leitura/cálculo e chamadas diretas de alvos já checados e `false` ⇒ `false`. O resumo é
   publicado em `CheckArtifacts.write_effects` (`dict[Function | Lambda, bool]`); o THIR
-  não o consome, mantendo assinatura/schema. `_call_may_run_user_code` o consulta: chamada
-  de usuário provadamente pura não invalida refinos de campo/índice nem de `var`
-  capturado/global; escritor/desconhecido continua invalidando. Nativas puras atuais
-  (`NativeFnTy`) e métodos não mutadores de `List`/`Map` mantêm o comportamento anterior;
-  o resumo sintático de containers do ADR-0179 (`_compute_write_effects`/
-  `_call_writes_containers`) permanece para a invalidação das views de cast.
+  não o consome, mantendo assinatura/schema. O mesmo passe publica `containers` no
+  `_EffectSummary` único (#616); `_call_may_run_user_code` consulta `heap` (chamada de
+  usuário provadamente pura não invalida refinos de campo/índice nem de `var`
+  capturado/global; escritor/desconhecido continua invalidando) e
+  `_call_writes_containers` consulta `containers` para views de cast. Nativas puras
+  atuais (`NativeFnTy`), membros de módulos nativos (`NativeModuleTy`, #617), construtores
+  de enum e métodos não mutadores de `List`/`Map` mantêm o comportamento anterior. O
+  resumo sintático antigo (`_write_effects`/`_compute_write_effects`) foi removido;
+  `_collect_program_metadata` só coleta declarações. Dependência para frente/recursão e
+  receptor de classe/interface sem método despachado contam como escritores nas duas
+  projeções; campo chamável não é resgatado por nome (`get`/`has`/`keys`/`values`).
 - `CastViewTy(base, stale)` é um tipo interno (como `LiteralSetTy`) guardado só em
   `_narrowings` para a view de um `as` explícito de `Any` para `List`/`Map` (#579,
   ADR-0179): `erase_literals`/`_lookup`/`_publish` apagam a marca antes do THIR;
   `join_states` preserva a view e o `stale`. Mutar por uma view é `E3025`; escritas em
-  container e chamadas de usuário com resumo sintático conservador de escrita
-  (`_compute_write_effects`/`_call_writes_containers`) invalidam as views alcançáveis,
+  container e chamadas de usuário com a projeção `containers` do resumo checado único
+  (`_call_writes_containers`, ADR-0180/#616) invalidam as views alcançáveis,
   e a leitura de uma view `stale` reporta `E3025` pedindo novo `as`. O resumo resolve
   dispatch virtual pela hierarquia (classe/interface) e detecta sombreamento local de
   função/builtin; o check-time rastreia aliases de container via `_alias_sets`/
