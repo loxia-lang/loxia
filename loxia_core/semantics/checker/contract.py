@@ -110,6 +110,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _decl_tokens: list[dict[str, Token]]
     _decls: DeclTable
     _deferred_body: tuple[str, str | None] | None
+    _diagnostic_keys: dict[tuple[Code, Span | None], int]
     _diagnostics: list[CheckDiagnostic]
     _dropped: dict[RefinementKey, DroppedRefinement]
     _element_view_nodes: set[Expr]

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,16 @@ import pytest
 
 from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
+from loxia_core.diagnostics.error_reporter import ErrorReporter
+from loxia_core.diagnostics.source import SourceMap
+from loxia_core.execution.interpreter import Interpreter
+from loxia_core.frontend.parser import Parser
+from loxia_core.frontend.scanner import Scanner
+from loxia_core.frontend.source_index import SourceIndex
+from loxia_core.semantics.check_mode import CheckMode
+from loxia_core.semantics.check_result import CheckDiagnosticPolicy, CheckResult
+from loxia_core.semantics.checker import Checker
+from loxia_core.semantics.resolver import Resolver
 from tests.inprocess import ENTRYPOINT, run_cli
 
 
@@ -20,6 +31,115 @@ def check(source: str) -> Loxia:
     lox.use_file("diag.lx")
     lox.check(source)
     return lox
+
+
+def check_result(
+    source: str,
+    *,
+    mode: CheckMode = CheckMode.STRICT,
+    defer_lowerable: bool = False,
+) -> tuple[Checker, CheckResult]:
+    """Roda só o kernel (parse + resolve + checker), sem passar pelo reporter."""
+    reporter = ErrorReporter()
+    reporter.file = "diag.lx"
+    statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
+    assert statements is not None
+    assert not reporter.had_error
+    Resolver(Interpreter(reporter), reporter).resolve(statements)
+    assert not reporter.had_error
+    sources = SourceMap()
+    sources.add("diag.lx", source)
+    checker = Checker(
+        source_index=SourceIndex(
+            statements,
+            source,
+            sources=sources,
+            navigation_file="diag.lx",
+            lazy=True,
+        ),
+        source_file="diag.lx",
+        mode=mode,
+        diagnostic_policy=CheckDiagnosticPolicy(mode=mode, defer_lowerable=defer_lowerable),
+    )
+    return checker, checker.check(statements)
+
+
+def test_checker_dedupes_duplicate_diagnostic_in_result() -> None:
+    """#536: o destructuring aninhado emitia o mesmo E3001 duas vezes no kernel."""
+    checker, result = check_result("val (a, (b, c)) = (1, 2)\n")
+
+    assert len(result.diagnostics) == 1
+    diagnostic = result.diagnostics[0]
+    assert diagnostic.code is Code.TYPE_MISMATCH
+    assert diagnostic.message == "Can only destructure tuples, found Int."
+    assert checker._had_error is True
+    assert checker._error_count == 1
+
+
+def test_checker_dedupe_merges_notes_from_duplicate_diagnostics() -> None:
+    """A primeira ocorrência vence, mas notas distintas das duplicatas não se perdem."""
+    source = "val a: Int = 1\nval b: Int = 2\nval xs: List[Bool] = [a, b]\n"
+    checker, result = check_result(source)
+
+    assert len(result.diagnostics) == 1
+    diagnostic = result.diagnostics[0]
+    assert diagnostic.code is Code.TYPE_MISMATCH
+    assert diagnostic.message == "Expected Bool, found Int."
+    assert diagnostic.notes == (
+        "the value comes from `a` (line 3)",
+        "the value comes from `b` (line 3)",
+    )
+    assert checker._error_count == 1
+
+
+def test_check_json_dedupes_and_preserves_merged_notes(tmp_path: Path) -> None:
+    """O caminho `--json` recebe o diagnóstico único com todas as notas."""
+    case = tmp_path / "dup.lx"
+    case.write_text(
+        "val a: Int = 1\nval b: Int = 2\nval xs: List[Bool] = [a, b]\n",
+        encoding="utf-8",
+    )
+
+    result = run_cli("--check", "--error-format=json", str(case))
+
+    assert result.returncode == 65
+    payload = json.loads(result.stdout)
+    diagnostics = payload["diagnostics"]
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["code"] == "E3001"
+    assert diagnostics[0]["notes"] == [
+        "the value comes from `a` (line 3)",
+        "the value comes from `b` (line 3)",
+    ]
+
+
+def test_checker_dedupe_keeps_a_fatal_duplicate_fatal() -> None:
+    """#536: uma duplicata fatal não pode ser engolida por uma rebaixável de mesma chave."""
+    source = 'fn f[T](x: T, s: String) -> T { return s + x }\nprint(f("a", "b"))\n'
+    checker, result = check_result(source, mode=CheckMode.RUN, defer_lowerable=True)
+
+    assert len(result.diagnostics) == 1
+    diagnostic = result.diagnostics[0]
+    assert diagnostic.code is Code.INVALID_OPERANDS
+    assert diagnostic.message == "Operands must be numbers."
+    assert diagnostic.lowerable is False
+    assert checker._error_count == 1
+    policy = CheckDiagnosticPolicy(mode=CheckMode.RUN, defer_lowerable=True)
+    assert policy.is_fatal(diagnostic) is True
+
+
+def test_run_does_not_hide_fatal_constraint_behind_deferrable_duplicate(tmp_path: Path) -> None:
+    """#536: `run --engine=tree` deve continuar bloqueando o erro fatal de restrição."""
+    case = tmp_path / "constraint.lx"
+    case.write_text(
+        'fn f[T](x: T, s: String) -> T { return s + x }\nprint(f("a", "b"))\n',
+        encoding="utf-8",
+    )
+
+    result = run_cli("--engine=tree", str(case))
+
+    assert result.returncode == 65
+    assert "error[E3007]: Operands must be numbers." in result.stderr
 
 
 @pytest.mark.parametrize(

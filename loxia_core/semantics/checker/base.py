@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import (
     Fix,
     Label,
+    Span,
 )
 from loxia_core.frontend.destructuring import (
     pattern_names,
@@ -116,6 +119,7 @@ class BaseMixin(CheckerContract):
         self._policy = diagnostic_policy or CheckDiagnosticPolicy(mode=mode)
         self._source_file = source_file
         self._diagnostics: list[CheckDiagnostic] = []
+        self._diagnostic_keys: dict[tuple[Code, Span | None], int] = {}
         self._had_error = False
         self._error_count = 0
         self._scopes: list[dict[str, Ty]] = [{}]
@@ -262,6 +266,7 @@ class BaseMixin(CheckerContract):
 
     def check(self, statements: list[Stmt]) -> CheckResult:
         self._diagnostics = []
+        self._diagnostic_keys = {}
         self._had_error = False
         self._error_count = 0
         self._module_globals = {}
@@ -313,7 +318,13 @@ class BaseMixin(CheckerContract):
         label_tokens: tuple[tuple[Token, str], ...] = (),
         fixes: tuple[Fix, ...] = (),
     ) -> None:
-        """Acumula um diagnóstico cru; a política fica na borda (CHK-ARQ.3, #526)."""
+        """Acumula um diagnóstico cru; a política fica na borda (CHK-ARQ.3, #526).
+
+        O sink deduplica por `(código, span primário)` (CHK-HRD.11, #536): a primeira
+        ocorrência vence (mensagem, span, help, labels, fixes), mas as notas distintas de
+        ocorrências posteriores são preservadas na primeira e `lowerable` só continua
+        verdadeiro se todas as ocorrências forem rebaixáveis.
+        """
         if self._predeclaring:
             # Assinaturas são pré-declaradas sem diagnóstico: a passagem real reporta.
             return
@@ -330,6 +341,27 @@ class BaseMixin(CheckerContract):
             fixes=fixes,
             lowerable=lowerable,
         )
+        key = (diagnostic.code, diagnostic.span)
+        previous_index = self._diagnostic_keys.get(key)
+        if previous_index is not None:
+            previous = self._diagnostics[previous_index]
+            extra_notes = tuple(note for note in diagnostic.notes if note not in previous.notes)
+            merged = replace(
+                previous,
+                notes=previous.notes + extra_notes,
+                # Uma duplicata fatal não pode ser escondida atrás de uma ocorrência
+                # rebaixável: o `run`/`build` adia o rebaixável, mas a restrição fatal
+                # continua bloqueando.
+                lowerable=previous.lowerable and diagnostic.lowerable,
+            )
+            if merged != previous:
+                self._diagnostics[previous_index] = merged
+                if self._policy.counts_for_error_count(
+                    merged
+                ) and not self._policy.counts_for_error_count(previous):
+                    self._error_count += 1
+            return
+        self._diagnostic_keys[key] = len(self._diagnostics)
         self._diagnostics.append(diagnostic)
         if self._policy.counts_as_error(diagnostic):
             self._had_error = True
