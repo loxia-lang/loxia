@@ -16,6 +16,7 @@ sources:
   - tests/test_thir_serialization.py
   - tests/test_thir_schema.py
   - tests/test_thir_snapshot.py
+  - tests/test_thir_verify.py
   - tests/test_lowering_ll.py
   - tests/ll/manifest.json
   - tools/lowering_snapshot.py
@@ -208,6 +209,58 @@ lugar só: declaração no escopo de topo é `GLOBAL`, declaração interna é `
 dona, uso de fora é `CAPTURE`, e binding capturado vira `cell`. Com o lowering já consumindo o
 THIR, não há segunda implementação a comparar: a equivalência é policiada pelo gate `.ll`
 byte a byte e por `tests/test_captures.py`, que fixa captura/célula no produtor.
+
+## Verificador (CHK-HRD.4)
+
+`loxia_core/thir/verify.py` é o passe de verificação do contrato, **fora do caminho de
+produção**: `verify_thir(module)` levanta `ThirVerificationError` com todos os
+`ThirProblem` (código, nó/campo e mensagem) e `collect_problems(module)` devolve a
+tupla sem levantar. É diagnóstico interno de teste/debug — nunca um erro de tipo do
+usuário nem uma recusa silenciosa. Nenhum comando, o lowering ou o avaliador o chama;
+os testes (`tests/test_thir_verify.py`) o invocam explicitamente sobre o corpus aceito
+(`LEVELS`), os módulos `std/` e `examples/`.
+
+O que o passe prova:
+
+- **totalidade das tabelas**: `schema_version`; ids de `Decl` únicos e sequenciais; todo
+  `DeclId`/`FnId` referenciado (`Decl`, `Ref`, parâmetros, campos, capturas, handlers,
+  padrões, `entry` e `TFunction.id`) existe e tem o `DeclKind` esperado; toda declaração
+  de função/lambda tem `TFunction` e todo `FnId` é único; o `entry` aponta para o `main`
+  de topo quando existe;
+- **capturas**: `TFunction.captures` em ordem canônica (nome), sem duplicata, com
+  declaração existente, mesmo nome e `Decl.cell`; todo `Ref` `CAPTURE` está nas capturas
+  da função onde aparece; toda declaração `cell` é capturada por alguém; e a cadeia de
+  capturas é fechada — toda unidade intermediária entre a dona do `Decl` e o uso também
+  carrega a captura;
+- **tipos**: nenhum `LiteralSetTy`/`CastViewTy` (internos do checker), nenhum
+  `Prim("<error>")` e nenhum primitivo desconhecido; slots de declaração/anotação
+  (`Decl.ty`, `TParam.ty`, `TField.ty`, `TFunction.ret_ty`, `TEnumVariant.payload`,
+  `TIs.test_type`, `TAs.target_type` e `type_aliases`) são fechados (sem `TyVar`), exceto
+  `Decl.ty` de bindings `PATTERN` inferidos dentro de função genérica, que é conferido no
+  escopo dessa função;
+- **escopo de `TyVar`**: só é legal no corpo de `TFunction` genérica (incluindo método de
+  classe genérica), em lambda genérica (`TLambda` cujo tipo é `GenericFnTy`) ou dentro da
+  assinatura do próprio `GenericFnTy`; um `TyVar` livre em tipo de expressão é reportado.
+  O THIR carrega `type_params` por **nome**, então o escopo do corpo é conferido por
+  nome; a tabela global de instâncias confere a testemunha `TyVar` estruturalmente
+  (id/bounds) contra as testemunhas vistas no módulo. A identidade de alocação do
+  `TyVar` dentro de um corpo genérico não é distinguível no contrato atual
+  (follow-up [#601](https://github.com/loxia-lang/loxia/issues/601)); o verificador
+  exige `type_params` bem formados e fechados onde o contrato permite;
+- **forma**: campos `Ty` obrigatórios não aceitam `None`, `Ref.storage` é um `Storage`,
+  `type_params` são strings não vazias e únicas, e um THIR malformado vira `ThirProblem`
+  em vez de traceback;
+- **instanciações**: todo `TInstance` de chamada está em `module.instances`; em contexto
+  concreto os argumentos são ground; a tabela global não tem duplicata, está na ordem
+  canônica e um `TyVar` ali só passa se casar com uma testemunha `TyVar` (id/bounds)
+  ligada por declaração genérica do módulo e a instância for referenciada por uma `TCall`.
+
+`KNOWN_TY_CLASSES` é o registro exaustivo de variantes de `Ty` que o verificador
+classifica; `tests/test_thir_verify.py` confronta-o com todas as subclasses concretas em
+`frontend/ty.py`, então um tipo novo não pode ficar sem tratamento. O mesmo teste recusa
+imports (estáticos absolutos/relativos e dinâmicos reconhecidos) de
+`loxia_core.thir.verify` por `loxia_core/` ou `loxia/` (produção), garantindo o custo zero
+fora dos testes.
 
 ## Determinismo (I3)
 

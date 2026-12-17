@@ -63,7 +63,7 @@ Packages by phase (dependency only downward):
 | Package | Phase |
 | --- | --- |
 | [`loxia_core/frontend/`](../../loxia_core/frontend) | lexing → tokens → AST → parser; annotation types (`ty.py`), `ast_printer` (debug) and `ast_json` (oracle, ADR-0129) |
-| [`loxia_core/thir/`](../../loxia_core/thir) | THIR model (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
+| [`loxia_core/thir/`](../../loxia_core/thir) | THIR model and verifier (ADR-0149 §2, ADR-0154): the typed tree the checker publishes and the lowering consumes (F2's migration slice is done); no layout, no CFG, no target values |
 | [`loxia_core/semantics/`](../../loxia_core/semantics) | `resolver` (scopes/`depth`), `flow` (refinamentos, merge e política de fluxo), `type_ops`/`decl_table` (split do ADR-0141), `check_mode` (matriz `CheckMode`; ADR-0142 emenda #525), `checker/` (gradual checker split by judgment; CHK-ARQ.4/#527) and `thir_build` (AST + checker tables → THIR) |
 | [`loxia_core/execution/`](../../loxia_core/execution) | values, environment, objects, natives and `interpreter` |
 | [`loxia_core/diagnostics/`](../../loxia_core/diagnostics) | `errors` and `error_reporter` |
@@ -121,6 +121,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/semantics/check_artifacts.py`](../../loxia_core/semantics/check_artifacts.py) | `CheckArtifacts`: the frozen contract the checker publishes to the THIR producer (`types`, `flow_types`, instantiations, aliases, function types, `write_effects` and entry) — CHK-ARQ.1/CHK-P1.1; `write_effects` is the conservative `escreve_heap` summary per function/method/lambda (ADR-0180) not consumed by the THIR; the boundary is the compilation route, while the editor/LSP still read `checker.types` for tooling |
 | [`loxia_core/semantics/thir_build.py`](../../loxia_core/semantics/thir_build.py) | the only reader of `CheckArtifacts`; assigns `DeclId`, resolves bindings/captures and preserves spans; does not consume `write_effects` |
 | [`loxia_core/thir/model.py`](../../loxia_core/thir/model.py) | THIR nodes, `Decl`/`Ref`/`Storage`, `TModule`; documented in [`thir.md`](thir.md) |
+| [`loxia_core/thir/verify.py`](../../loxia_core/thir/verify.py) | THIR contract verifier (CHK-HRD.4/#531), test/debug only: table totality, bindings/captures, closed storage types, scoped `TyVar` and ground instances; internal `ThirProblem` diagnostics, never in production |
 | [`loxia_core/backend/llvm_ir.py`](../../loxia_core/backend/llvm_ir.py) | single boundary with `llvmlite` (module, target machine, object file); no language ABI |
 | [`loxia_core/backend/lower.py`](../../loxia_core/backend/lower.py) | lowering coordination: program, statements, expressions, arithmetic and control flow |
 | [`loxia_core/backend/lower_model.py`](../../loxia_core/backend/lower_model.py) | types, values, bindings, field/class layouts and the ABI mirror (ADR-0048/ADR-0171), gated by `tests/test_abi.py` |
