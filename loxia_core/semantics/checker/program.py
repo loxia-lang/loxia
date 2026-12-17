@@ -404,7 +404,7 @@ class ProgramMixin(CheckerContract):
                     returns.append(node)
                 elif isinstance(node, Var):
                     declarations.setdefault(node.name.lexeme, []).append(node.initializer)
-                    if node.type_annotation is ANY:
+                    if node.type_annotation == ANY:
                         declared_any.add(node.name.lexeme)
                     if node.initializer is not None:
                         assignments.setdefault(node.name.lexeme, []).append(node.initializer)
@@ -439,7 +439,7 @@ class ProgramMixin(CheckerContract):
             maybe_any = {
                 param.name.lexeme
                 for param in fn.params
-                if param.type_annotation is None or param.type_annotation is ANY
+                if param.type_annotation is None or param.type_annotation == ANY
             }
             maybe_any.update(declared_any)
             changed_any = True
@@ -561,7 +561,7 @@ class ProgramMixin(CheckerContract):
                 code=Code.INVALID_ENTRY_POINT,
             )
             return
-        if len(ret.args) != 2 or ret.args[1] is not STRING:
+        if len(ret.args) != 2 or ret.args[1] != STRING:
             self._error(
                 candidate.name,
                 f"Entry point 'main' must return Result[T, String], found {display(ret)}.",

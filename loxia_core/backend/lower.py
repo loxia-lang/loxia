@@ -1625,7 +1625,7 @@ class Lowerer(
             # `Any` carrega o próprio nil na tag: a otimização "não-opcional logo
             # não-nil" não vale e o lado direito não é morto.
             return self._coalesce_any(left, expr)
-        if expr.right.storage_ty is TY_NIL:
+        if expr.right.storage_ty == TY_NIL:
             # `a ?? nil` é o próprio `a`: nil ou o valor, sem mudar a
             # representação (importante para a sentinela de função).
             return left

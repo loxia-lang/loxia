@@ -342,7 +342,7 @@ def test_narrowing_does_not_rewrite_the_storage_type() -> None:
         expression
         for expression in _iter_texprs(module.statements)
         if isinstance(expression, TExpr)
-        and expression.ty is INT
+        and expression.ty == INT
         and expression.storage_ty is not None
         and expression.storage_ty == union(INT, NIL)
     ]

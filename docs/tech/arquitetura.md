@@ -84,7 +84,7 @@ Packages by phase (dependency only downward):
 | [`loxia/native_cache.py`](../../loxia/native_cache.py) | content-addressed binary cache for `run`/`test --native` (ADR-0152): closure key, toolchain fingerprint with a memoized `cc` identity, atomic store, size limit and `prune` |
 | [`loxia/thir_eval.py`](../../loxia/thir_eval.py) | THIR eval front door (F3, ADR-0157): locates `loxia_core/thir_eval/main.lx`, builds it with the native backend and caches the binary by the evaluator's own closure (never by the user program) |
 | [`loxia/c_backend.py`](../../loxia/c_backend.py) | F4 compiler front door (ADR-0171/ADR-0173): builds `loxia_core/c_backend/main.lx` with the Python backend (stage0), caches it by the compiler's own closure and invokes it with the THIR payload |
-| [`loxia_core/thir_eval/`](../../loxia_core/thir_eval) | the evaluator written in Loxia: no parser, reads the `canonical` THIR payload. `main.lx` is only the entry/payload wiring; `payload` is the leaf, `errors`/`values` sit above it, `state` tops that DAG, and `eval`/`exec`/`call` are mutually recursive and declare no types (ADR-0164/0165). `state.lx` owns `EvalState` |
+| [`loxia_core/thir_eval/`](../../loxia_core/thir_eval) | the evaluator written in Loxia: no parser, reads the `canonical` THIR payload. `main.lx` is only the entry/payload wiring; `payload` and the generated `representation_gen` are the leaves, `errors`/`values` sit above it, `state` tops that DAG, and `eval`/`exec`/`call` are mutually recursive and declare no types (ADR-0164/0165). `state.lx` owns `EvalState` |
 | [`loxia/scaffold.py`](../../loxia/scaffold.py) | `loxia new`/`init` (ADR-0106): minimal deterministic template, name normalization, `git init` and empty lock |
 | [`loxia/fixer.py`](../../loxia/fixer.py) | `loxia fix`: applies only `safe` fixes, with reparse/check per round (ADR-0093) |
 | [`loxia/manifest_edit.py`](../../loxia/manifest_edit.py) | scoped `loxia.toml` editing for `loxia add`/`remove` (ADR-0118) |
@@ -222,6 +222,12 @@ Packages by phase (dependency only downward):
 `loxia_core` is a normal package (`__init__.py`). Imports are always absolute and point to
 the phase package (`from loxia_core.frontend.expr import Binary`, `from loxia_core.execution.numeric
 import wrap_int`). The program runs from the repository root.
+
+**Type witnesses (CHK-ARQ.7).** `loxia_core/frontend/ty.py` owns the canonical primitive
+witnesses (`PRIMITIVES`, `prim(name)`). Outside that module, `Ty` values are compared with
+`==`/`!=`, never with `is`/`is not`; `tests/test_ty_identity.py` walks the Python AST of
+the production modules and rejects identity comparisons involving `Ty`. THIR decoding uses
+`prim(name)`, so a round-tripped primitive keeps the same witness.
 
 ### Front-end baseline (2026-11-23)
 

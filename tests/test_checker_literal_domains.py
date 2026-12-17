@@ -36,8 +36,8 @@ def test_literal_set_is_canonical_and_erased() -> None:
 
     assert domain.values == (1, 2)
     assert display(domain) == "Int"
-    assert erase_literals(domain) is INT
-    assert union(domain, literal_set(INT, (3,))) is INT
+    assert erase_literals(domain) == INT
+    assert union(domain, literal_set(INT, (3,))) == INT
     assert isinstance(union(domain, literal_set(BOOL, (True,))), UnionTy)
 
 

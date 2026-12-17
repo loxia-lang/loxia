@@ -823,7 +823,7 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
             # (o checker já validou o alvo).
             return value
 
-        if target is INT:
+        if target == INT:
             if numeric.is_int(value):
                 return value
             if numeric.is_float(value):
@@ -835,12 +835,12 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
                         "Can't cast this Float to Int.",
                         code=Code.RUNTIME_CAST,
                     ) from None
-        elif target is FLOAT:
+        elif target == FLOAT:
             if numeric.is_float(value):
                 return value
             if numeric.is_int(value):
                 return numeric.int_to_float(value)
-        elif target is ANY:
+        elif target == ANY:
             return value
         elif isinstance(target, UnionTy):
             raise LoxRuntimeError(

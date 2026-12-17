@@ -207,7 +207,7 @@ def _expr_maybe_any(expr: Expr, maybe_any: set[str]) -> bool:
     if isinstance(expr, Match):
         return any(_expr_maybe_any(arm.body, maybe_any) for arm in expr.arms)
     if isinstance(expr, As):
-        return expr.target_type is ANY
+        return expr.target_type == ANY
     if isinstance(expr, Assign):
         return _expr_maybe_any(expr.value, maybe_any)
     return False

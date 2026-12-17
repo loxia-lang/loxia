@@ -161,7 +161,7 @@ class TypesMixin(CheckerContract):
             # (ADR-0144). Antes esta passagem invalidava mesmo `len(...)` em contexto
             # esperado, divergindo do caminho de `_infer`.
             self._after_call_effects(expr, expr.paren, result=actual)
-            if actual is ERROR:
+            if actual == ERROR:
                 return ERROR
             # `_check` não passa por `_infer`; o lowering lê o tipo de chamadas
             # esperadas (ex.: `return math.sqrt(x)`) daqui.
@@ -180,7 +180,7 @@ class TypesMixin(CheckerContract):
             errors_before = self._error_count
             actual = self._match(expr, expected)
             self._publish(expr, actual)
-            if actual is ERROR:
+            if actual == ERROR:
                 return ERROR
             if (
                 not self._assignable_value(expected, actual, expr)
@@ -280,7 +280,7 @@ class TypesMixin(CheckerContract):
         return actual
 
     def _expected_element(self, expected: Ty) -> Ty | None:
-        if expected is ANY:
+        if expected == ANY:
             return ANY
         if isinstance(expected, ListTy):
             return expected.element
@@ -299,7 +299,7 @@ class TypesMixin(CheckerContract):
         return None
 
     def _expected_map(self, expected: Ty) -> tuple[Ty, Ty] | None:
-        if expected is ANY:
+        if expected == ANY:
             return (ANY, ANY)
         if isinstance(expected, MapTy):
             return (expected.key, expected.value)
@@ -365,7 +365,7 @@ class TypesMixin(CheckerContract):
                         )
                         return ERROR
                     args = tuple(self._resolve_type(arg, token) for arg in ty.args)
-                    if any(arg is ERROR for arg in args):
+                    if any(arg == ERROR for arg in args):
                         return ERROR
                     return EnumTy(ty.name, args)
                 if ty.args:
@@ -413,7 +413,7 @@ class TypesMixin(CheckerContract):
                     return ERROR
 
                 args = tuple(self._resolve_type(arg, token) for arg in ty.args)
-                if any(arg is ERROR for arg in args):
+                if any(arg == ERROR for arg in args):
                     return ERROR
                 return ClassTy(ty.name, args)
 
@@ -454,7 +454,7 @@ class TypesMixin(CheckerContract):
         return ty
 
     def _valid_map_key(self, ty: Ty) -> bool:
-        if ty is ANY or ty is ERROR or ty is STRING or ty is INT or ty is BOOL:
+        if ty in (ANY, ERROR, STRING, INT, BOOL):
             return True
         if isinstance(ty, UnionTy):
             return all(self._valid_map_key(member) for member in ty.members)
@@ -523,9 +523,9 @@ class TypesMixin(CheckerContract):
         return self._types.intersect_types(left, right)
 
     def _numeric(self, ty: Ty, token: Token) -> Ty:
-        if ty is ANY:
+        if ty == ANY:
             return ANY
-        if ty is INT or ty is FLOAT:
+        if ty in (INT, FLOAT):
             return ty
         if isinstance(ty, TyVar):
             if "Num" in ty.bounds:
@@ -554,9 +554,9 @@ class TypesMixin(CheckerContract):
         return ERROR
 
     def _promote(self, left: Ty, right: Ty, token: Token) -> Ty:
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
-        if left is ERROR or right is ERROR:
+        if left == ERROR or right == ERROR:
             return ERROR
         if isinstance(left, TyVar) or isinstance(right, TyVar):
             if (
@@ -572,14 +572,14 @@ class TypesMixin(CheckerContract):
                 code=Code.INVALID_OPERANDS,
             )
             return ERROR
-        if left is FLOAT or right is FLOAT:
+        if left == FLOAT or right == FLOAT:
             return FLOAT
 
         return INT
 
     def _is_promise_type(self, ty: Ty) -> bool:
         """Tipo que ainda promete um container concreto (não `Any`/`List[Any]`)."""
-        if ty is ANY or ty is ERROR or ty is NIL:
+        if ty in (ANY, ERROR, NIL):
             return False
         if self._is_tracked_container(ty):
             return True

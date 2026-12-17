@@ -121,10 +121,10 @@ class ViewsMixin(CheckerContract):
         self._field_view_states[token] = CastViewTy(ty, stale=stale)
 
     def _field_view_state(self, obj: Ty | None, name: str) -> CastViewTy | None:
-        if obj is None or obj is ERROR or obj is ANY:
+        if obj is None or obj in (ERROR, ANY):
             return None
         members = (
-            [member for member in obj.members if member is not NIL]
+            [member for member in obj.members if member != NIL]
             if isinstance(obj, UnionTy)
             else [obj]
         )
@@ -161,12 +161,10 @@ class ViewsMixin(CheckerContract):
         return False
 
     def _stale_field_state_for_type(self, ty: Ty | None) -> CastViewTy | None:
-        if ty is None or ty is ERROR or ty is ANY:
+        if ty is None or ty in (ERROR, ANY):
             return None
         members = (
-            [member for member in ty.members if member is not NIL]
-            if isinstance(ty, UnionTy)
-            else [ty]
+            [member for member in ty.members if member != NIL] if isinstance(ty, UnionTy) else [ty]
         )
         for member in members:
             if not isinstance(member, ClassTy):
@@ -186,9 +184,9 @@ class ViewsMixin(CheckerContract):
     def _arg_can_alias_view(self, arg: Expr, ty: Ty | None) -> bool:
         if self._is_view_expr(arg) or self._is_view_alias_expr(arg):
             return True
-        if ty is ERROR:
+        if ty == ERROR:
             return False
-        if ty is ANY:
+        if ty == ANY:
             return True
         if self._is_alias_carrier_expr(arg):
             return True
@@ -205,7 +203,7 @@ class ViewsMixin(CheckerContract):
     @staticmethod
     def _type_may_carry_alias(ty: Ty) -> bool:
         """O tipo pode esconder uma view/alias em `Any` ou callback?"""
-        if ty is ANY:
+        if ty == ANY:
             return True
         if isinstance(ty, (FnTy, GenericFnTy, NativeFnTy)):
             return True
@@ -219,9 +217,9 @@ class ViewsMixin(CheckerContract):
         if self._is_view_expr(expr) or self._is_alias_carrier_expr(expr):
             return True
         ty = self.types.get(expr)
-        if ty is ERROR:
+        if ty == ERROR:
             return False
-        if ty is ANY:
+        if ty == ANY:
             return True
         if isinstance(ty, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy)):
             return True
@@ -231,9 +229,9 @@ class ViewsMixin(CheckerContract):
             ) or self._type_may_carry_alias(ty)
         if isinstance(ty, UnionTy):
             return any(
-                member is ANY
+                member == ANY
                 or (
-                    member is not ERROR
+                    member != ERROR
                     and isinstance(member, (ListTy, MapTy, FnTy, GenericFnTy, NativeFnTy))
                 )
                 or self._type_may_carry_alias(member)
@@ -309,7 +307,7 @@ class ViewsMixin(CheckerContract):
         return False
 
     def _mark_call_result(self, expr: Call, result: Ty | None) -> None:
-        if result is None or result is ERROR:
+        if result is None or result == ERROR:
             return
         if isinstance(result, (ClassTy, InterfaceTy)):
             carries = any(
@@ -322,14 +320,14 @@ class ViewsMixin(CheckerContract):
             return
         if not (
             self._is_mutable_container(result)
-            or result is ANY
+            or result == ANY
             or isinstance(result, (TupleTy, UnionTy))
         ):
             return
         prov = self._call_return_provenance(expr)
         keys = self._call_param_alias_keys(expr, prov)
         carries = self._call_param_carries_carrier(expr, prov)
-        if result is ANY:
+        if result == ANY:
             if prov.view or prov.external or prov.params:
                 self._alias_carrier_nodes.add(expr)
             return
@@ -652,9 +650,9 @@ class ViewsMixin(CheckerContract):
     def _is_tracked_container(ty: Ty) -> bool:
         """Container mutável com promessa além de `Any` (leitura sensível a mutação)."""
         if isinstance(ty, ListTy):
-            return ty.element is not ANY
+            return ty.element != ANY
         if isinstance(ty, MapTy):
-            return ty.key is not ANY or ty.value is not ANY
+            return ty.key != ANY or ty.value != ANY
         return False
 
     @classmethod
@@ -727,7 +725,7 @@ class ViewsMixin(CheckerContract):
                 return set()
             key = (found[0], expr.name.lexeme, ())
             result = set(self._alias_sets.get(key, set()))
-            if self._is_mutable_container(found[1]) or found[1] is ANY:
+            if self._is_mutable_container(found[1]) or found[1] == ANY:
                 result.add(key)
             return result
         if isinstance(expr, As):
@@ -836,7 +834,7 @@ class ViewsMixin(CheckerContract):
     def _shape_ty(ty: Ty | None) -> Ty | None:
         """Desembrulha `T?` (união com um único membro não-nil) para o container interno."""
         if isinstance(ty, UnionTy):
-            members = [member for member in ty.members if member is not NIL]
+            members = [member for member in ty.members if member != NIL]
             if len(members) == 1:
                 return ViewsMixin._shape_ty(members[0])
         return ty
@@ -883,7 +881,7 @@ class ViewsMixin(CheckerContract):
         for path, node_ty, node in self._walk_source_nodes(source, ty):
             if not path or not node.view:
                 continue
-            base = node_ty if node_ty is not None and node_ty is not ERROR else ANY
+            base = node_ty if node_ty is not None and node_ty != ERROR else ANY
             self._narrowings[self._nested_view_key(key, path)] = CastViewTy(base, stale=node.stale)
 
     def _refresh_source(
@@ -1171,7 +1169,7 @@ class ViewsMixin(CheckerContract):
         return False
 
     def _mark_alias_carrier_binding(self, key: RefinementKey, ty: Ty, expr: Expr) -> None:
-        if ty is ANY:
+        if ty == ANY:
             self._alias_carrier_keys.add(key)
             return
         if (

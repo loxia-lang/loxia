@@ -16,6 +16,7 @@ from loxia_core.frontend.ty import (
     INT,
     NEVER,
     NIL,
+    PRIMITIVES,
     RANGE,
     STRING,
     ClassObjectTy,
@@ -25,6 +26,7 @@ from loxia_core.frontend.ty import (
     InterfaceTy,
     ListTy,
     MapTy,
+    Prim,
     TupleTy,
     UnionTy,
 )
@@ -99,3 +101,15 @@ def test_representation_survives_thir_serialization() -> None:
         payload = _encode_ty(ty)
         decoded = _decode_ty(payload)
         assert rep_code(decoded) == rep_code(ty), (ty, payload, decoded)
+
+
+def test_thir_decode_uses_canonical_primitive_witnesses() -> None:
+    for name, expected in PRIMITIVES.items():
+        decoded = _decode_ty({"k": "prim", "name": name})
+        assert decoded is expected, name
+        assert decoded == expected
+
+    unknown = _decode_ty({"k": "prim", "name": "Future"})
+    assert isinstance(unknown, Prim)
+    assert unknown == Prim("Future")
+    assert rep_code(unknown) == 0

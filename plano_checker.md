@@ -32,7 +32,10 @@ global de topo declarado depois em corpo diferido é `E3003` fatal, emenda no
 módulos por juízo; **CHK-DOC.4** (#542) publicou o mapa de módulos, o dono de cada juízo,
 o fluxo e a regra dos três lugares em `docs/tech/arquitetura.md`. **CHK-HRD.7** (#533)
 entregou o fuzz do checker (`fuzz/fuzz_checker.py`, gerador bem tipado + mutação de
-tokens, suite Hypothesis e alvo Atheris). Restam ARQ.5–ARQ.7, HRD.4/5/9–13, DOC.1–DOC.3,
+tokens, suite Hypothesis e alvo Atheris). Em 2026-12-17, **CHK-ARQ.5** (#528) moveu a
+tabela de representação para o leaf `loxia_core/representation.py` e gerou as cópias
+C/THIR, e **CHK-ARQ.7** (#530) baniu `is` sobre `Ty` fora do módulo de tipos e canonicalizou
+a desserialização dos primitivos. Restam ARQ.6 (onda 6), HRD.4/5/9–13, DOC.1–DOC.3,
 CHK-P2 e os follow-ups pós-freeze (#567/#572).
 
 ## 1. Objetivo e não-objetivo
@@ -107,12 +110,12 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência. Restam ARQ.5–ARQ.7, HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; ARQ.6 e CHK-P2 ficam na onda 6).
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência; CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues em 2026-12-17. Restam ARQ.6 (onda 6), HRD.4/5/9–13 e DOC.1–DOC.3 (P1.3/#572 e P1.5/#567 são pós-freeze; CHK-P2 fica na onda 6).
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | concluída: HRD.3, HRD.7 e HRD.8 entregues |
-| **4** | Arquitetura | ARQ.5 → ARQ.7, HRD.4, HRD.11, HRD.12, DOC.1 → DOC.2 (ARQ.1–ARQ.4 e DOC.4 entregues) |
+| **4** | Arquitetura | HRD.4, HRD.11, HRD.12, DOC.1 → DOC.2 (ARQ.1–ARQ.5, ARQ.7 e DOC.4 entregues) |
 | **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
 | **6** | Longo prazo | ARQ.6, P1.3 (#572 pós-freeze), CHK-P2 |
 
@@ -178,9 +181,17 @@ booleanos de fase por `CheckMode` em `loxia_core/semantics/check_mode.py`, com e
 `loxia_core/semantics/checker/` por juízo (`program`, `stmt`, `expr`, `call`, `class_`,
 `enum_`, `lambda_`, `flow_checks`, `views`, `scopes`, `model`, `base`, `types`,
 `contract`), com `docs/tech/arquitetura.md` e `tests/test_checker_modules.py` atualizados e
-snapshot idêntico. A onda 4 segue em ARQ.5 → ARQ.7, HRD.4/11/12 e DOC.1 → DOC.2 (DOC.4
-entregue);
-ARQ.6 e CHK-P2 ficam na onda 6.
+snapshot idêntico.
+
+**Entregue em 2026-12-17 (CHK-ARQ.5 e CHK-ARQ.7):** ARQ.5
+([#528](https://github.com/loxia-lang/loxia/issues/528)) moveu `rep_code`/`same_rep` para
+o leaf `loxia_core/representation.py`, consumido pelo checker, tree-walk e testes, e
+gerou a tabela única para o runtime C (`runtime/representation_gen.h`) e o avaliador THIR
+(`loxia_core/thir_eval/representation_gen.lx`) via `runtime/gen_representation.py`; ARQ.7
+([#530](https://github.com/loxia-lang/loxia/issues/530)) trocou as comparações de `Ty`
+por `==`/`!=`, canonicalizou `Prim` no decode do THIR (`prim(name)`) e adicionou o lint de
+AST `tests/test_ty_identity.py`. A onda 4 segue em HRD.4/11/12 e DOC.1 → DOC.2 (DOC.4
+entregue); ARQ.6 e CHK-P2 ficam na onda 6.
 
 ### CHK-ARQ.5 — Representação num leaf único
 
@@ -431,9 +442,7 @@ HRD.1/2/3/6/7/8 entregues; as arestas que os citavam estão satisfeitas.
 | HRD.11 | — | — |
 | HRD.12 | — | — |
 | HRD.13 | — | — |
-| ARQ.5 | — | ARQ.7 |
 | ARQ.6 | — | — |
-| ARQ.7 | ARQ.5 | — |
 | DOC.1 | — | DOC.2 |
 | DOC.2 | DOC.1 | — |
 | DOC.3 | — | — |
@@ -470,7 +479,7 @@ issue ou como critério:
 - [x] CHK-P0 fechada e ratchet de soundness ≤ inicial.
 - [x] CHK-HRD.1/2/3/8 (snapshot, ratchet, instrumentação e benchmark local de `--check`).
 - [x] CHK-P1.1–P1.5 decididas (P1.1/P1.2/P1.5 entregues; P1.3 com #572 pós-freeze; P1.4 medida e recusada com ADR-0181).
-- [x] CHK-ARQ.1–ARQ.4 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
+- [x] CHK-ARQ.1–ARQ.5 e CHK-ARQ.7 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
 - [ ] CHK-DOC.1 e CHK-DOC.2 publicados; `semantica.md` sem drift.
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
 - [x] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
@@ -486,6 +495,7 @@ Entregues em 2026-12-15 (removidas da tabela): CHK-P1.1 (#519), CHK-ARQ.2 (#525)
 CHK-ARQ.3 (#526), CHK-ARQ.4 (#527) e CHK-DOC.4 (#542); CHK-P1.4 (#523, ADR-0181) foi
 decidida e recusada.
 Entregue em 2026-12-16 (removida da tabela): CHK-HRD.7 (#533).
+Entregues em 2026-12-17 (removidas da tabela): CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530).
 
 Mães abertas: CHK-P1 [#505](https://github.com/loxia-lang/loxia/issues/505) ·
 CHK-ARQ [#506](https://github.com/loxia-lang/loxia/issues/506) ·
@@ -494,9 +504,7 @@ CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
 
 | ID | Issue |
 | --- | --- |
-| CHK-ARQ.5 | [#528](https://github.com/loxia-lang/loxia/issues/528) |
 | CHK-ARQ.6 | [#529](https://github.com/loxia-lang/loxia/issues/529) |
-| CHK-ARQ.7 | [#530](https://github.com/loxia-lang/loxia/issues/530) |
 | CHK-HRD.4 | [#531](https://github.com/loxia-lang/loxia/issues/531) |
 | CHK-HRD.5 | [#532](https://github.com/loxia-lang/loxia/issues/532) |
 | CHK-HRD.9 | [#534](https://github.com/loxia-lang/loxia/issues/534) |

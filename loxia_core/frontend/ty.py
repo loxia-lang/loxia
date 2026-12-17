@@ -51,6 +51,18 @@ PRIMITIVES: dict[str, Ty] = {
 }
 
 
+def prim(name: str) -> Ty:
+    """Devolve a testemunha canônica do primitivo `name` (CHK-ARQ.7).
+
+    Nomes conhecidos reutilizam o singleton de `PRIMITIVES`; nomes desconhecidos
+    continuam sendo um `Prim` novo e devem ser comparados por `==`, nunca por `is`.
+    """
+    known = PRIMITIVES.get(name)
+    if known is not None:
+        return known
+    return Prim(name)
+
+
 @dataclass(frozen=True)
 class TyVar(Ty):
     """Parâmetro de tipo de uma função genérica.

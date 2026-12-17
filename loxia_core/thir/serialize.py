@@ -49,6 +49,7 @@ from loxia_core.frontend.ty import (
     Ty,
     TyVar,
     UnionTy,
+    prim,
 )
 from loxia_core.thir import model as thir_model
 from loxia_core.thir.model import THIR_SCHEMA_VERSION, TModule
@@ -342,7 +343,7 @@ def _decode_ty(value: object) -> Ty:
         raise ThirFormatError(f"unsupported Ty kind in THIR: {kind!r}")
     _expect_fields(payload, allowed, f"Ty[{kind}]")
     if kind == "prim":
-        return Prim(cast(str, payload["name"]))
+        return prim(cast(str, payload["name"]))
     if kind == "var":
         return TyVar(
             name=cast(str, payload["name"]),

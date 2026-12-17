@@ -110,12 +110,12 @@ class ExprMixin(CheckerContract):
         self._validate_as_target(target, expr.operator)
         source = self._infer(expr.left)
 
-        if target is ERROR or source is ERROR:
-            return target if target is not ERROR else ERROR
-        if target is ANY:
+        if target == ERROR or source == ERROR:
+            return target if target != ERROR else ERROR
+        if target == ANY:
             return ANY
-        if source is ANY or source is target:
-            if source is ANY and self._is_mutable_container(target):
+        if source in (ANY, target):
+            if source == ANY and self._is_mutable_container(target):
                 self._cast_view_nodes.add(expr)
                 self._cast_view_aliases[expr] = self._expr_alias_keys(expr.left)
             return target
@@ -178,7 +178,7 @@ class ExprMixin(CheckerContract):
         return ERROR
 
     def _validate_as_target(self, ty: Ty, token: Token) -> None:
-        if ty is ERROR or ty is ANY:
+        if ty in (ERROR, ANY):
             return
         if isinstance(ty, TyVar):
             # `x as T` é o cast dinâmico explícito de `Any` para um parâmetro
@@ -229,7 +229,7 @@ class ExprMixin(CheckerContract):
         self._error(token, "as doesn't support this type yet.", code=Code.INVALID_CAST)
 
     def _validate_is_type(self, ty: Ty, token: Token) -> None:
-        if ty is ERROR or ty is ANY or ty is NEVER:
+        if ty in (ERROR, ANY, NEVER):
             return
         if isinstance(ty, FnTy):
             for param in ty.params:
@@ -288,7 +288,7 @@ class ExprMixin(CheckerContract):
         if found is not None:
             index = found[0]
             self._invalidate(expr.name.lexeme, index, token=expr.name)
-            if assigned is not ERROR:
+            if assigned != ERROR:
                 key = (index, expr.name.lexeme, ())
                 is_view = self._is_view_binding_type(assigned) and self._is_view_expr(expr.value)
                 view_ty = expected if self._is_view_binding_type(expected) else assigned
@@ -299,7 +299,7 @@ class ExprMixin(CheckerContract):
                     self._narrowings[key] = assigned
                 self._record_alias_set(key, expr.value, is_view=is_view)
                 self._mark_alias_carrier_binding(key, assigned, expr.value)
-                source_ty = expected if expected is not ERROR else assigned
+                source_ty = expected if expected != ERROR else assigned
                 source = self._expr_provenance(expr.value, source_ty)
                 self._store_binding_source(key, source_ty, source)
         return expected
@@ -313,19 +313,19 @@ class ExprMixin(CheckerContract):
             case TokenType.PLUS:
                 if self._is_string(left) and self._is_string(right):
                     return STRING
-                if left is ANY or right is ANY:
+                if left == ANY or right == ANY:
                     return ANY
                 self._numeric(left, operator)
                 self._numeric(right, operator)
                 return self._promote(left, right, operator)
             case TokenType.MINUS | TokenType.STAR | TokenType.PERCENT:
-                if left is ANY or right is ANY:
+                if left == ANY or right == ANY:
                     return ANY
                 self._numeric(left, operator)
                 self._numeric(right, operator)
                 return self._promote(left, right, operator)
             case TokenType.SLASH:
-                if left is ANY or right is ANY:
+                if left == ANY or right == ANY:
                     return ANY
                 if isinstance(left, TyVar) or isinstance(right, TyVar):
                     self._error(
@@ -361,7 +361,7 @@ class ExprMixin(CheckerContract):
         return ANY
 
     def _integer_result(self, left: Ty, right: Ty, operator: Token) -> Ty:
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
 
         self._integer(left, operator)
@@ -369,13 +369,13 @@ class ExprMixin(CheckerContract):
         return INT
 
     def _integer(self, ty: Ty, token: Token) -> None:
-        if ty is INT or ty is ANY:
+        if ty in (INT, ANY):
             return
 
         self._error(token, "Operands must be integers.", lowerable=True, code=Code.INVALID_OPERANDS)
 
     def _power_type(self, left: Ty, right: Ty, operator: Token) -> Ty:
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
         if isinstance(left, TyVar) or isinstance(right, TyVar):
             if (
@@ -402,23 +402,23 @@ class ExprMixin(CheckerContract):
                 )
             return ERROR
         for ty in (left, right):
-            if ty is INT or ty is FLOAT:
+            if ty in (INT, FLOAT):
                 continue
             self._error(
                 operator, "Operands must be numbers.", lowerable=True, code=Code.INVALID_OPERANDS
             )
             return ERROR
 
-        if left is FLOAT or right is FLOAT:
+        if left == FLOAT or right == FLOAT:
             return FLOAT
 
         return INT
 
     def _is_string(self, ty: Ty) -> bool:
-        return ty is STRING
+        return ty == STRING
 
     def _comparison(self, left: Ty, right: Ty, operator: Token) -> Ty:
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return BOOL
         if isinstance(left, TyVar) or isinstance(right, TyVar):
             if (
@@ -484,13 +484,13 @@ class ExprMixin(CheckerContract):
         return ListTy(element)
 
     def _join_element(self, left: Ty, right: Ty, token: Token) -> Ty:
-        if left is ERROR or right is ERROR:
+        if left == ERROR or right == ERROR:
             return ERROR
         if left == right:
             return left
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
-        if (left is INT and right is FLOAT) or (left is FLOAT and right is INT):
+        if (left == INT and right == FLOAT) or (left == FLOAT and right == INT):
             return FLOAT
         if isinstance(left, UnionTy) or isinstance(right, UnionTy):
             self._error(
@@ -543,11 +543,11 @@ class ExprMixin(CheckerContract):
         return MapTy(key_ty, value_ty)
 
     def _join_map_key(self, left: Ty, right: Ty, token: Token) -> Ty:
-        if left is ERROR or right is ERROR:
+        if left == ERROR or right == ERROR:
             return ERROR
         if left == right:
             return left
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
         if isinstance(left, UnionTy) or isinstance(right, UnionTy):
             self._error(
@@ -572,13 +572,13 @@ class ExprMixin(CheckerContract):
         return ERROR
 
     def _join_map_value(self, left: Ty, right: Ty, token: Token) -> Ty:
-        if left is ERROR or right is ERROR:
+        if left == ERROR or right == ERROR:
             return ERROR
         if left == right:
             return left
-        if left is ANY or right is ANY:
+        if left == ANY or right == ANY:
             return ANY
-        if (left is INT and right is FLOAT) or (left is FLOAT and right is INT):
+        if (left == INT and right == FLOAT) or (left == FLOAT and right == INT):
             return FLOAT
         if isinstance(left, UnionTy) or isinstance(right, UnionTy):
             self._error(
@@ -637,11 +637,11 @@ class ExprMixin(CheckerContract):
 
     def _match(self, expr: Match, expected: Ty | None) -> Ty:
         scrutinee = self._infer(expr.scrutinee)
-        if scrutinee is ERROR:
+        if scrutinee == ERROR:
             return ERROR
         if isinstance(scrutinee, EnumTy):
             return self._match_enum(expr, scrutinee, expected)
-        if scrutinee is INT or scrutinee is STRING or scrutinee is BOOL or scrutinee is NIL:
+        if scrutinee in (INT, STRING, BOOL, NIL):
             return self._match_literal(expr, scrutinee, expected)
 
         self._error(
@@ -727,7 +727,7 @@ class ExprMixin(CheckerContract):
                 self._error(pattern.token, "Unreachable match arm.", code=Code.UNREACHABLE_MATCH)
 
             literal_ty = self._literal_ty(pattern.value)
-            if literal_ty is not scrutinee:
+            if literal_ty != scrutinee:
                 self._error(
                     pattern.token,
                     f"Pattern of type {display(literal_ty)} doesn't match {display(scrutinee)}.",
@@ -804,9 +804,9 @@ class ExprMixin(CheckerContract):
     @staticmethod
     def _finite_domain(ty: Ty) -> LiteralSetTy | None:
         """Domínio finito intrínseco do tipo base (só `Bool` e `Nil`)."""
-        if ty is BOOL:
+        if ty == BOOL:
             return literal_set(BOOL, (False, True))
-        if ty is NIL:
+        if ty == NIL:
             return literal_set(NIL, (None,))
 
         return None
@@ -880,9 +880,9 @@ class ExprMixin(CheckerContract):
 
         index = self._infer(expr.index)
 
-        if obj is ERROR:
+        if obj == ERROR:
             return ERROR
-        if obj is ANY:
+        if obj == ANY:
             self._error(
                 expr.bracket,
                 "Can't index a value of type `Any`; cast it with `as` first.",
@@ -928,7 +928,7 @@ class ExprMixin(CheckerContract):
                     self._cast_view_aliases[expr] = set(element_source.aliases)
                     self._alias_carrier_nodes.add(expr)
             return obj.value
-        if obj is BYTES:
+        if obj == BYTES:
             self._check_index_type(index, expr, expr.index, owner="Bytes")
             return INT
         if not isinstance(obj, ListTy):
@@ -959,7 +959,7 @@ class ExprMixin(CheckerContract):
         result = self._index_set(expr)
         receiver_ty = self.types.get(expr.object)
         if self._is_view_expr(expr.object):
-            if receiver_ty is not None and receiver_ty is not ERROR:
+            if receiver_ty is not None and receiver_ty != ERROR:
                 self._view_mutation_error(expr.bracket, receiver_ty)
         else:
             self._stale_views(keep_ty=receiver_ty, token=expr.bracket)
@@ -977,9 +977,9 @@ class ExprMixin(CheckerContract):
         index = self._infer(expr.index)
         value = self._infer(expr.value)
 
-        if obj is ANY:
+        if obj == ANY:
             return value
-        if obj is ERROR:
+        if obj == ERROR:
             return ERROR
         if isinstance(obj, MapTy):
             self._record_probe(
@@ -1047,7 +1047,7 @@ class ExprMixin(CheckerContract):
         *,
         owner: str = "List",
     ) -> None:
-        if index is INT or index is ERROR:
+        if index in (INT, ERROR):
             return
 
         notes = self._provenance_notes(index_expr, expr.bracket) if index_expr is not None else ()
@@ -1090,7 +1090,7 @@ class ExprMixin(CheckerContract):
             right_start = self._refine_state(after_left, expr.left, False)
 
         self._narrowings = dict(right_start if right_start is not None else after_left)
-        if operator is TokenType.QUESTION_QUESTION and left is not ANY and is_nilable(left):
+        if operator is TokenType.QUESTION_QUESTION and left != ANY and is_nilable(left):
             expected = non_nil(left)
             if isinstance(expr.right, ListLiteral) and self._expected_element(expected) is not None:
                 right = self._check(expr.right, expected, expr.operator)
@@ -1110,7 +1110,7 @@ class ExprMixin(CheckerContract):
         self._narrowings = join_exits(*exits) if exits else {}
 
         if operator is TokenType.QUESTION_QUESTION:
-            if left is ANY:
+            if left == ANY:
                 return ANY
             if not is_nilable(left):
                 return left
@@ -1135,9 +1135,9 @@ class ExprMixin(CheckerContract):
         end = self._infer(expr.end)
 
         for bound in (start, end):
-            if bound is INT:
+            if bound == INT:
                 continue
-            if bound is ANY:
+            if bound == ANY:
                 return RANGE
 
             self._error(expr.operator, "Range bounds must be integers.", code=Code.INVALID_OPERANDS)
@@ -1149,7 +1149,7 @@ class ExprMixin(CheckerContract):
         self._mark_heap_effect()
         obj = self._infer(expr.object)
 
-        if obj is ANY:
+        if obj == ANY:
             self._infer(expr.value)
             self._error(
                 expr.name,
@@ -1250,9 +1250,9 @@ class ExprMixin(CheckerContract):
         if expr.operator.type is TokenType.NOT:
             return BOOL
         if expr.operator.type is TokenType.TILDE:
-            if right is ANY:
+            if right == ANY:
                 return ANY
-            if right is INT:
+            if right == INT:
                 return INT
             self._error(
                 expr.operator,
@@ -1261,7 +1261,7 @@ class ExprMixin(CheckerContract):
                 code=Code.INVALID_OPERANDS,
             )
             return ERROR
-        if right is ANY:
+        if right == ANY:
             return ANY
         if isinstance(right, TyVar):
             if "Num" in right.bounds:
@@ -1280,7 +1280,7 @@ class ExprMixin(CheckerContract):
                 lowerable=True,
             )
             return ERROR
-        if right is INT or right is FLOAT:
+        if right in (INT, FLOAT):
             return right
 
         self._error(

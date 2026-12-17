@@ -57,9 +57,9 @@ def matches_type(
     objeto de classe (identidade por objeto, ADR-0044); sem lookup, cai no nome. Tipos de
     função ainda não são suportados pelo checker em `is`, então aqui devolvem `False`.
     """
-    if ty is ANY:
+    if ty == ANY:
         return True
-    if ty is NEVER or ty is ERROR:
+    if ty in (NEVER, ERROR):
         return False
     if isinstance(ty, FnTy):
         actual = getattr(value, "fn_type", None)
@@ -70,19 +70,19 @@ def matches_type(
             and fn_assignable(ty, actual)
             and rep_equal(ty, actual)
         )
-    if ty is NIL:
+    if ty == NIL:
         return value is None
-    if ty is BOOL:
+    if ty == BOOL:
         return isinstance(value, bool)
-    if ty is INT:
+    if ty == INT:
         return numeric.is_int(value)
-    if ty is FLOAT:
+    if ty == FLOAT:
         return numeric.is_float(value)
-    if ty is STRING:
+    if ty == STRING:
         return isinstance(value, str)
-    if ty is BYTES:
+    if ty == BYTES:
         return isinstance(value, bytes)
-    if ty is RANGE:
+    if ty == RANGE:
         return isinstance(value, LoxRange)
     if isinstance(ty, ListTy):
         return isinstance(value, LoxList) and all(

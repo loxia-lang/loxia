@@ -70,21 +70,21 @@ from loxia_core.thir import TExpr
 
 class OptionalLowering(LoweringBase):
     def _type_desc(self, ty: Ty, line: int | None) -> TypeDesc:
-        if ty is TY_INT:
+        if ty == TY_INT:
             return TypeDesc(ValueType.INT)
-        if ty is TY_FLOAT:
+        if ty == TY_FLOAT:
             return TypeDesc(ValueType.FLOAT)
-        if ty is TY_BOOL:
+        if ty == TY_BOOL:
             return TypeDesc(ValueType.BOOL)
-        if ty is TY_STRING:
+        if ty == TY_STRING:
             return TypeDesc(ValueType.STRING)
-        if ty is TY_BYTES:
+        if ty == TY_BYTES:
             return TypeDesc(ValueType.BYTES)
-        if ty is TY_NIL:
+        if ty == TY_NIL:
             return TypeDesc(ValueType.NIL)
-        if ty is TY_ANY:
+        if ty == TY_ANY:
             return TypeDesc(ValueType.ANY)
-        if ty is RANGE:
+        if ty == RANGE:
             return TypeDesc(ValueType.RANGE)
         if isinstance(ty, ListTy):
             return TypeDesc(ValueType.LIST)
@@ -105,7 +105,7 @@ class OptionalLowering(LoweringBase):
             return self._type_desc(mapped, line)
         if isinstance(ty, UnionTy):
             members = ty.members
-            non_nil = [member for member in members if member is not TY_NIL]
+            non_nil = [member for member in members if member != TY_NIL]
             if len(members) == 2 and len(non_nil) == 1:
                 inner = self._type_desc(non_nil[0], line)
                 if inner.ty is ValueType.NIL or inner.optional:
@@ -619,7 +619,7 @@ class OptionalLowering(LoweringBase):
         um erro estático adiado em `internal lowering error` — o binário precisa do
         mesmo `Rxxxx` do tree-walk (I1).
         """
-        if value.error or (source is not None and source.storage_ty is TY_ERROR):
+        if value.error or (source is not None and source.storage_ty == TY_ERROR):
             return self._zero_desc(expected)
 
         if (
