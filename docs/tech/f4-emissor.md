@@ -18,7 +18,7 @@ sources:
 
 # F4 compiler — THIR → C11
 
-The Loxia compiler that consumes the serialized THIR v1 and emits C11 for the system C
+The Loxia compiler that consumes the serialized THIR v2 and emits C11 for the system C
 compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, packaged like the
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
@@ -55,10 +55,10 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S6** |
 
-**Contract:** the compiler has no source parser and no fallback. It reads the THIR v1
+**Contract:** the compiler has no source parser and no fallback. It reads the THIR v2
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
 declared subset with `E4001` (`not supported by the backend yet`) **with the node site**.
-A payload that is not a `TModule` of schema 1 is `E4002`. The CLI protocol is the THIR
+A payload that is not a `TModule` of schema 2 is `E4002`. The CLI protocol is the THIR
 eval's: `--diagnostics` and `--diagnostics-file` before the payload; stdout carries the C
 only when it is the requested artifact, stderr never carries the payload.
 
@@ -80,7 +80,7 @@ emitted; a refusal leaves no file. The CLI:
 - `E4001` — a node the emitter does not represent yet, with `file:line:column` of the node.
   Exit 65, no C.
 - `E4002` — payload contract failure (unreadable, truncated, not an object, not a
-  `TModule`, `schema_version != 1`) or an internal model/verification failure. Exit 65, no
+  `TModule`, `schema_version != 2`) or an internal model/verification failure. Exit 65, no
   traceback, no C.
 - The check comes first: a program with a type error dies in the CLI (`E3001` and friends)
   before the compiler is invoked.

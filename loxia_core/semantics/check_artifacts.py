@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from loxia_core.frontend.expr import Call, Expr, Lambda
-from loxia_core.frontend.stmt import Function
-from loxia_core.frontend.ty import ClassTy, FnTy, Ty
+from loxia_core.frontend.stmt import Class, EnumDecl, Function
+from loxia_core.frontend.ty import ClassTy, FnTy, Ty, TyVar
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,11 @@ class CheckArtifacts:
     generic_class_sites: dict[Call, ClassTy]
     type_aliases: dict[str, Ty]
     function_types: dict[Function | Lambda, FnTy]
+    # Testemunhas `TyVar` que o checker ligou a cada declaração genérica
+    # (`fn`/`class`/`enum`), no mesmo sítio de `_declare_type_params` (#601). O
+    # produtor do THIR copia essas testemunhas para `type_params`; sem elas o
+    # contrato só carregaria nomes.
+    type_param_witnesses: dict[Function | Class | EnumDecl, tuple[TyVar, ...]]
     # Resumo conservador de `escreve_heap` por função/método/lambda (#519): `true`
     # quando o corpo pode escrever campo/índice, mutar container, escrever em
     # capturada/global ou chamar algo não provadamente puro. Não consumido pelo THIR.

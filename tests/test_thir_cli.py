@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from loxia_core.thir.model import THIR_SCHEMA_VERSION
 from tests.inprocess import run_cli
 from tests.thir_support import missing_toolchain
 
@@ -243,7 +244,7 @@ def test_keep_thir_grava_o_payload_e_mantem_a_saida(tmp_path: Path) -> None:
     )
     document = json.loads(payload.read_text(encoding="utf-8"))
     assert document["k"] == "TModule"
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == THIR_SCHEMA_VERSION
     # O caminho de exibição do payload é o do programa, nunca o do temporário (I3).
     assert document["source_path"] == case
 

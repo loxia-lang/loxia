@@ -28,6 +28,7 @@ from loxia_core.frontend.expr import Visitor as ExprVisitor
 from loxia_core.frontend.source_index import SourceIndex
 from loxia_core.frontend.stmt import (
     Class,
+    EnumDecl,
     Field,
     Function,
     Param,
@@ -154,6 +155,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _source_index: SourceIndex | None
     _top_level_value_names: set[str]
     _tuple_provenance: dict[RefinementKey, _PatternSource]
+    _type_param_witnesses: dict[Function | Class | EnumDecl, tuple[TyVar, ...]]
     _type_param_scopes: list[dict[str, TyVar]]
     _types: TypeOps
     _view_aliases: set[RefinementKey]

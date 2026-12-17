@@ -245,7 +245,7 @@ def test_payload_contrato_e4002(tmp_path: Path, toolchain: None) -> None:
         "truncado": '{"k": "TModule"',
         "lista": "[]",
         "nao_modulo": '{"k": "TConst"}',
-        "schema_v2": '{"k": "TModule", "schema_version": 2}',
+        "schema_v1": '{"k": "TModule", "schema_version": 1}',
         "sem_schema": '{"k": "TModule"}',
     }
     for name, text in cases.items():
@@ -268,7 +268,7 @@ def _raw_payload(statements: list[dict[str, object]]) -> str:
     return json.dumps(
         {
             "k": "TModule",
-            "schema_version": 1,
+            "schema_version": 2,
             "source_path": "p.lx",
             "statements": statements,
             "decls": [],
@@ -289,7 +289,7 @@ def _span() -> dict[str, object]:
 
 @pytest.mark.backend
 def test_payload_com_slot_desconhecido_e_e4002(tmp_path: Path, toolchain: None) -> None:
-    """Payload schema-1 com um `decl` fora de `decls`: E4002, nunca crash/C parcial."""
+    """Payload schema-2 com um `decl` fora de `decls`: E4002, nunca crash/C parcial."""
     binary = c_backend.Compiler().ensure()
     assert binary is not None
     ty = {"k": "prim", "name": "Int"}

@@ -255,7 +255,7 @@ fn predeclareEnums(state: EmitState, root: Map[String, Any]) -> Nil {
     }
     val typeParams: List[String] = []
     for param in nodeList(enumNode, "type_params") {
-      typeParams.push(textField(param))
+      typeParams.push(textField(field(param, "name")))
     }
     var display = textField(field(enumNode, "display_name"))
     if len(display) == 0 {

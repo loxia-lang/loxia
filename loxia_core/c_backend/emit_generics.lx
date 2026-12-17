@@ -99,8 +99,8 @@ fn typeParamNames(fnNode: Any, templateTy: Any) -> List[String] {
   val names: List[String] = []
   val declared = nodeList(fnNode, "type_params")
   if len(declared) > 0 {
-    for name in declared {
-      names.push(textField(name))
+    for parameter in declared {
+      names.push(textField(field(parameter, "name")))
     }
     return names
   }
@@ -175,7 +175,7 @@ fn genericClassSubst(state: EmitState, layout: ClassInfo) -> Map[String, Any] {
   }
   val names: List[String] = []
   for param in nodeList(found, "type_params") {
-    names.push(textField(param))
+    names.push(textField(field(param, "name")))
   }
   return genericSubst(names, info.typeArgs)
 }

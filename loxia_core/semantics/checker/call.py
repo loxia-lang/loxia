@@ -765,7 +765,11 @@ class CallMixin(CheckerContract):
         if all(variable in bindings for variable in instance.type_params):
             self.generic_fn_instances[expr] = GenericFnInstance(
                 callee.name,
-                tuple(bindings[variable] for variable in instance.type_params),
+                # Resolve a cadeia de bindings até a testemunha canônica: um
+                # argumento de tipo pode ter sido ligado a uma variável fresca da
+                # instanciação externa (`sort(slice(...))`), e o THIR publica o
+                # tipo substituído, não o id transitório da inferência (#601).
+                tuple(self._substitute(variable, bindings) for variable in instance.type_params),
             )
         return result
 

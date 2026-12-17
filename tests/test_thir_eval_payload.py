@@ -49,26 +49,26 @@ def _run(binary: Path, path: Path) -> subprocess.CompletedProcess[str]:
     [
         ("{}", "E4002", "has no 'k'"),
         ('{"k":"TModule"}', "E4002", "has no schema_version"),
-        ('{"k":"TModule","schema_version":1}', "E4002", "has no statement list"),
+        ('{"k":"TModule","schema_version":2}', "E4002", "has no statement list"),
         (
-            '{"k":"TModule","schema_version":2,"statements":[]}',
+            '{"k":"TModule","schema_version":1,"statements":[]}',
             "E4002",
-            "unsupported THIR schema_version 2",
+            "unsupported THIR schema_version 1",
         ),
         (
-            '{"k":"TModule","schema_version":1,"statements":[],"decls":[],"entry":7}',
+            '{"k":"TModule","schema_version":2,"statements":[],"decls":[],"entry":7}',
             "E4002",
             "entry does not name a function",
         ),
         ('{"k":', "E4002", "invalid THIR payload"),
         ('{"k":1}', "E4002", "does not describe a TModule"),
         (
-            '{"k":"TModule","schema_version":1,"statements":"x","decls":[],"entry":null}',
+            '{"k":"TModule","schema_version":2,"statements":"x","decls":[],"entry":null}',
             "E4002",
             "has no statement list",
         ),
         (
-            '{"k":"TModule","schema_version":1,"statements":[{"k":"TNoSuchNode"}],'
+            '{"k":"TModule","schema_version":2,"statements":[{"k":"TNoSuchNode"}],'
             '"decls":[],"entry":null}',
             "E4001",
             "TNoSuchNode",
@@ -98,7 +98,7 @@ def test_payload_invalido_e_erro_de_contrato(
 def test_payload_minimo_valido_executa(evaluator_binary: Path, tmp_path: Path) -> None:
     path = tmp_path / "payload.json"
     path.write_text(
-        '{"k":"TModule","schema_version":1,"statements":[],"decls":[],"entry":null,'
+        '{"k":"TModule","schema_version":2,"statements":[],"decls":[],"entry":null,'
         '"source_path":"mini.lx"}',
         encoding="utf-8",
     )

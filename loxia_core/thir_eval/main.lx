@@ -85,8 +85,8 @@ fn start() -> Nil {
     return
   }
   val version = root["schema_version"]
-  if version != 1 {
-    abort(diagnostics, "E4002", "unsupported THIR schema_version ${version} (expected 1).")
+  if version != 2 {
+    abort(diagnostics, "E4002", "unsupported THIR schema_version ${version} (expected 2).")
     return
   }
   if not root.has("statements") {

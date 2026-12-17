@@ -105,7 +105,7 @@ class EnumLowering(LoweringBase):
             layouts[enum.name] = EnumLayout(
                 enum.display_name,
                 next_id,
-                enum.type_params,
+                tuple(parameter.name for parameter in enum.type_params),
                 variants,
             )
             next_id += 1

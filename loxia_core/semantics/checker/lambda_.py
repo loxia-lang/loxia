@@ -96,6 +96,7 @@ class LambdaMixin(CheckerContract):
 
         type_params = variables
         type_param_names = names
+        self._type_param_witnesses[stmt] = type_params
         public = self._function_depth == 0
         self._push_type_params(type_param_names, type_params)
         try:

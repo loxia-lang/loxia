@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Serialização do THIR: JSON v1 determinístico, com round-trip.
+"""Serialização do THIR: JSON v2 determinístico, com round-trip.
 
 O THIR é o contrato entre o checker Python (build-time) e os motores em Loxia (runtime);
 por isso ele é **serializado** e versionado (ADR-0149 §2, ADR-0154). Este módulo é a única
@@ -86,6 +86,11 @@ def to_payload(module: TModule) -> dict[str, object]:
 
 
 def from_payload(payload: dict[str, object]) -> TModule:
+    raw_version = payload.get("schema_version")
+    if raw_version != THIR_SCHEMA_VERSION:
+        raise ThirFormatError(
+            f"unsupported THIR schema_version {raw_version!r} (expected {THIR_SCHEMA_VERSION})"
+        )
     module = _decode(payload, TModule)
     if not isinstance(module, TModule):
         raise ThirFormatError("THIR payload does not describe a TModule")
@@ -191,7 +196,10 @@ def _decode(value: object, annotation: object) -> object:
     if annotation is None or annotation is Any or annotation is object:
         return value
     if isinstance(annotation, type) and issubclass(annotation, Ty):
-        return _decode_ty(value)
+        decoded = _decode_ty(value)
+        if annotation is TyVar and not isinstance(decoded, TyVar):
+            raise ThirFormatError(f"expected TyVar in THIR field, got {type(decoded).__name__}")
+        return decoded
     if annotation is Span:
         return _decode_span(value)
     if annotation is TokenType:
@@ -336,6 +344,8 @@ _TY_FIELDS: dict[str, set[str]] = {
 
 
 def _decode_ty(value: object) -> Ty:
+    if not isinstance(value, dict):
+        raise ThirFormatError(f"THIR Ty must be a JSON object, got {type(value).__name__}")
     payload = cast(dict[str, object], value)
     kind = payload.get("k")
     allowed = _TY_FIELDS.get(str(kind))
@@ -386,12 +396,18 @@ def _decode_ty(value: object) -> Ty:
             variadic=cast(bool, payload.get("variadic", False)),
         )
     if kind == "generic_fn":
+        params: list[TyVar] = []
+        for param in cast(list[object], payload["type_params"]):
+            decoded_param = _decode_ty(param)
+            if not isinstance(decoded_param, TyVar):
+                raise ThirFormatError(
+                    "GenericFnTy.type_params must contain TyVar, "
+                    f"got {type(decoded_param).__name__}"
+                )
+            params.append(decoded_param)
         return GenericFnTy(
             cast(str, payload["name"]),
-            tuple(
-                cast(TyVar, _decode_ty(param))
-                for param in cast(list[object], payload["type_params"])
-            ),
+            tuple(params),
             cast(FnTy, _decode_ty(payload["fn"])),
         )
     if kind == "native_fn":
