@@ -153,11 +153,15 @@ class TypeOps:
         """Função é contravariante nos parâmetros e covariante no retorno."""
         if expected.variadic != actual.variadic:
             return False
-        count = len(expected.params)
-        if actual.variadic:
-            if len(actual.params) != len(expected.params):
-                return False
-        elif not actual.min_params <= count <= len(actual.params):
+        # O alvo aceita aridades em `[min_params, len(params)]` (ou todas a partir
+        # de `min_params` no variádico). A assinatura real precisa aceitar todo o
+        # intervalo do alvo: sem isso `A <- B` e `B <- C` não implicam `A <- C`
+        # quando os defaults diferem (CHK-HRD.12, #537).
+        if len(expected.params) > len(actual.params):
+            return False
+        if actual.variadic and len(actual.params) != len(expected.params):
+            return False
+        if actual.min_params > expected.min_params:
             return False
 
         for expected_param, actual_param in zip(expected.params, actual.params, strict=False):
@@ -175,6 +179,28 @@ class TypeOps:
     ) -> bool:
         _require_known_ty(expected)
         _require_known_ty(actual)
+        # Contrato observável (CHK-HRD.12, #537): um sucesso deixa `expected` e
+        # `actual` atribuíveis depois da substituição, e uma falha não deixa
+        # vínculos parciais. `_unify` é a busca recursiva; o wrapper transacional
+        # abaixo fecha os dois lados.
+        before = dict(bindings)
+        ok = self._unify(expected, actual, bindings, token)
+        if ok:
+            substituted_expected = self.substitute(expected, bindings)
+            substituted_actual = self.substitute(actual, bindings)
+            ok = self.assignable(substituted_expected, substituted_actual)
+        if not ok:
+            bindings.clear()
+            bindings.update(before)
+        return ok
+
+    def _unify(
+        self,
+        expected: Ty,
+        actual: Ty,
+        bindings: dict[TyVar, Ty],
+        token: Token,
+    ) -> bool:
         expected = self.substitute(expected, bindings)
         actual = self.substitute(actual, bindings)
 
@@ -232,14 +258,14 @@ class TypeOps:
             return self.assignable(expected, actual)
 
         if isinstance(expected, ListTy) and isinstance(actual, ListTy):
-            return self.unify(expected.element, actual.element, bindings, token)
+            return self._unify(expected.element, actual.element, bindings, token)
         if isinstance(expected, MapTy) and isinstance(actual, MapTy):
-            return self.unify(expected.key, actual.key, bindings, token) and self.unify(
+            return self._unify(expected.key, actual.key, bindings, token) and self._unify(
                 expected.value, actual.value, bindings, token
             )
         if isinstance(expected, TupleTy) and isinstance(actual, TupleTy):
             return len(expected.items) == len(actual.items) and all(
-                self.unify(expected_item, actual_item, bindings, token)
+                self._unify(expected_item, actual_item, bindings, token)
                 for expected_item, actual_item in zip(expected.items, actual.items, strict=True)
             )
         if isinstance(expected, FnTy) and isinstance(actual, FnTy):
@@ -251,16 +277,16 @@ class TypeOps:
             elif not actual.min_params <= len(expected.params) <= len(actual.params):
                 return False
             for expected_param, actual_param in zip(expected.params, actual.params, strict=False):
-                if not self.unify(expected_param, actual_param, bindings, token):
+                if not self._unify(expected_param, actual_param, bindings, token):
                     return False
-            return self.unify(expected.ret, actual.ret, bindings, token)
+            return self._unify(expected.ret, actual.ret, bindings, token)
         if isinstance(expected, UnionTy):
             # `T?` unifica com `Int?` como T=Int, não T=Int? (opcional aninhado).
             if isinstance(actual, UnionTy):
                 expected_non_nil = [member for member in expected.members if member != NIL]
                 actual_non_nil = [member for member in actual.members if member != NIL]
                 if len(expected_non_nil) == 1 and len(actual_non_nil) == 1:
-                    return self.unify(
+                    return self._unify(
                         expected_non_nil[0],
                         actual_non_nil[0],
                         bindings,
@@ -268,7 +294,7 @@ class TypeOps:
                     )
             for member in expected.members:
                 trial = dict(bindings)
-                if self.unify(member, actual, trial, token):
+                if self._unify(member, actual, trial, token):
                     bindings.clear()
                     bindings.update(trial)
                     return True
