@@ -5,12 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from loxia_core.execution.type_test import (
-    _fn_abi_compatible,
-    _rep_code,
-    matches_type,
-    same_rep,
-)
+from loxia_core.execution.type_test import matches_type
 from loxia_core.frontend.ty import (
     ANY,
     BOOL,
@@ -34,6 +29,7 @@ from loxia_core.frontend.ty import (
     TyVar,
     UnionTy,
 )
+from loxia_core.representation import _fn_abi_compatible, _rep_code, same_rep
 
 
 def test_rep_code_covers_scalars_pointers_and_unions() -> None:

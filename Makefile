@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives representation grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -85,6 +85,7 @@ help:
 	@echo "make codes                     regenera o catálogo em docs/spec/erros.md"
 	@echo "make levels                    regenera docs/spec/garantias.md (níveis do corpus)"
 	@echo "make primitives                regenera runtime/kernel_gen.h da tabela"
+	@echo "make representation            regenera as tabelas C/THIR de representação"
 	@echo "make grammar                   regenera a grammar TextMate de editors/grammar/"
 	@echo "make grammar-assets            empacota a grammar + SHA256SUMS em dist/ (release)"
 	@echo "make docs-fresh                relatório de páginas desatualizadas (git)"
@@ -305,6 +306,7 @@ regen:
 	@$(MAKE) --no-print-directory ll-snapshot
 	@$(MAKE) --no-print-directory oracle-update
 	@$(MAKE) --no-print-directory primitives
+	@$(MAKE) --no-print-directory representation
 	@$(MAKE) --no-print-directory grammar
 	@$(MAKE) --no-print-directory ast-schema
 	@$(MAKE) --no-print-directory thir-schema
@@ -341,6 +343,9 @@ codes:
 
 primitives:
 	uv run python runtime/gen_kernel.py --write
+
+representation:
+	uv run python runtime/gen_representation.py --write
 
 grammar:
 	uv run python editors/build_grammar.py --write

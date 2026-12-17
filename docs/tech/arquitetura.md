@@ -155,12 +155,14 @@ Packages by phase (dependency only downward):
 | [`native/regex/`](../../native/regex) | Rust engine (ADR-0131): `regex` + `fancy-regex`, C ABI in `include/lox_regex.h`, vendored crates and offline builds |
 | [`bundled/regex.lx`](../../bundled/regex.lx) | public Lox API over the native module: imported by the short name (`import regex`), reserved and never shadowed by the project (ADR-0126) |
 | [`runtime/kernel_gen.h`](../../runtime/kernel_gen.h) | primitive ABI, **generated** from `primitives.py` by `runtime/gen_kernel.py` |
+| [`runtime/representation_gen.h`](../../runtime/representation_gen.h) | machine-representation table for `is`/`as fn`, **generated** from `loxia_core/representation.py` by `runtime/gen_representation.py` |
 | [`loxia_core/semantics/resolver.py`](../../loxia_core/semantics/resolver.py) | lexical scopes, static validations, `depth` |
 | [`loxia_core/execution/interpreter.py`](../../loxia_core/execution/interpreter.py) | execution; `globals`, `environment`, `locals` |
 | [`loxia_core/execution/environment.py`](../../loxia_core/execution/environment.py) | chained scopes (`values` + `enclosing`) |
 | [`loxia_core/execution/values.py`](../../loxia_core/execution/values.py) | single `stringify` |
 | [`loxia_core/execution/numeric.py`](../../loxia_core/execution/numeric.py) | `Int`/`Float`, promotion, wrapping, `//`, `**` and bits |
 | [`loxia_core/numeric_bounds.py`](../../loxia_core/numeric_bounds.py) | i64 bounds (`INT_MIN`/`INT_MAX`) shared by the scanner and the numeric model; leaf module (no `loxia_core` imports) |
+| [`loxia_core/representation.py`](../../loxia_core/representation.py) | single source of machine representation codes for `is`/`as fn` (`rep_code`/`same_rep`); leaf module; THIR and C consume generated tables (ADR-0147, CHK-ARQ.5) |
 | [`loxia_core/frontend/ty.py`](../../loxia_core/frontend/ty.py) | types (`Ty`), `TyVar`, `GenericFnTy`, unions, `T?`, `FnTy` and helpers |
 | [`loxia_core/semantics/flow.py`](../../loxia_core/semantics/flow.py) | refinement key, state merge, `LoopContext` and the per-node flow policy (ADR-0141) |
 | [`loxia_core/semantics/type_ops.py`](../../loxia_core/semantics/type_ops.py) | type algebra: assignment, unification, substitution (ADR-0141) |
@@ -744,6 +746,12 @@ essentials for anyone who opens the file directly.
 `runtime/gen_kernel.py`) and included by `kernel.c`: divergent table and C definition break
 the compilation, not the test. `tests/test_primitives_gen.py` polices the freshness of the
 generated file.
+
+`runtime/representation_gen.h` and `loxia_core/thir_eval/representation_gen.lx` are
+generated from `loxia_core/representation.py` (`make representation`,
+`runtime/gen_representation.py`). The checker, tree-walk, THIR evaluator and C runtime
+therefore read the same machine-representation table; `tests/test_representation.py`
+polices freshness and THIR round-trip consistency.
 
 The table also carries the **budget**
 ([ADR-0123](../adr/0123-orcamento-do-kernel-por-grupo.md)): a primitive's group is its

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from loxia_core.diagnostics.codes import Code
-from loxia_core.execution.type_test import same_rep
 from loxia_core.frontend.expr import (
     As,
     Assign,
@@ -68,6 +67,7 @@ from loxia_core.frontend.ty import (
     truthy,
     union,
 )
+from loxia_core.representation import same_rep
 from loxia_core.semantics.checker.contract import CheckerContract
 from loxia_core.semantics.flow import (
     RefinementState,

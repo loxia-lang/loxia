@@ -30,7 +30,17 @@ from loxia_core.frontend.stmt import (
 from loxia_core.frontend.ty import ClassTy
 
 EXPECTED_MODULES = frozenset(
-    {"main", "errors", "payload", "values", "state", "eval", "exec", "call"}
+    {
+        "main",
+        "errors",
+        "payload",
+        "representation_gen",
+        "values",
+        "state",
+        "eval",
+        "exec",
+        "call",
+    }
 )
 MODULES = tuple(sorted(EXPECTED_MODULES))
 CYCLE = ("eval", "exec", "call")
@@ -65,7 +75,8 @@ STATE_FIELDS = (
 ALLOWED_IMPORTS = {
     "payload": frozenset(),
     "errors": frozenset({"payload"}),
-    "values": frozenset({"payload"}),
+    "representation_gen": frozenset({"payload"}),
+    "values": frozenset({"payload", "representation_gen"}),
     "state": frozenset({"errors", "payload", "values"}),
     "eval": frozenset({"state", "errors", "payload", "values", "call", "exec"}),
     "exec": frozenset({"state", "errors", "payload", "values", "eval", "call"}),

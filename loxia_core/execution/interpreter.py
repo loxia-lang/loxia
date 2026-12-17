@@ -51,7 +51,7 @@ from loxia_core.execution.primitives import (
     PrimitiveCallable,
     is_sandbox_denied,
 )
-from loxia_core.execution.type_test import matches_type, same_rep
+from loxia_core.execution.type_test import matches_type
 from loxia_core.execution.values import stringify
 from loxia_core.frontend.destructuring import (
     DestructurePattern,
@@ -131,6 +131,7 @@ from loxia_core.frontend.ty import (
     UnionTy,
     display,
 )
+from loxia_core.representation import same_rep
 
 _RELATIONAL = frozenset(
     {
