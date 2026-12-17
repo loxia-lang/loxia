@@ -162,7 +162,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     types: dict[Expr, Ty]
 
     @abstractmethod
-    def concrete_class_types(self) -> set[ClassTy]: ...
+    def concrete_class_types(self) -> tuple[ClassTy, ...]: ...
 
     @property
     @abstractmethod

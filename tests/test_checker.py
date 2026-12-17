@@ -14,7 +14,7 @@ from loxia_core.frontend.expr import Get, Lambda, Variable
 from loxia_core.frontend.parser import Parser
 from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.stmt import Function
-from loxia_core.frontend.ty import INT, STRING, is_nilable
+from loxia_core.frontend.ty import INT, STRING, display, is_nilable
 from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.semantics.checker import Checker
 from loxia_core.semantics.resolver import Resolver
@@ -2995,6 +2995,38 @@ def test_generic_class_inference_members_and_interop() -> None:
     )
 
     assert lox.reporter.had_error is False
+
+
+def test_published_generic_class_types_have_a_deterministic_order() -> None:
+    """CHK-HRD.13: o contrato publica instanciações em ordem canônica, não de hash."""
+    lox = check(
+        """
+        class Zeta[T] {
+          var value: T
+          init(value: T) { this.value = value }
+        }
+        class Alpha[T] {
+          var value: T
+          init(value: T) { this.value = value }
+        }
+        val zs = Zeta("s")
+        val zi = Zeta(1)
+        val ab = Alpha(true)
+        """
+    )
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+    checker = lox.last_checker
+    assert checker is not None
+    artifacts = checker.artifacts()
+
+    assert [display(ty) for ty in artifacts.generic_classes] == [
+        "Alpha[Bool]",
+        "Zeta[Int]",
+        "Zeta[String]",
+    ]
+    assert checker.concrete_class_types() == artifacts.generic_classes
 
 
 def test_generic_class_without_init_needs_annotation() -> None:

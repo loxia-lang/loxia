@@ -3,13 +3,28 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from loxia.engine import Loxia
 from loxia_core.diagnostics.codes import Code
 from loxia_core.frontend import expr as ast_expr
 from loxia_core.frontend import stmt as ast_stmt
-from loxia_core.semantics.flow import EXPR_FLOW, STMT_FLOW, FlowPolicy, write_affects
+from loxia_core.frontend.ty import INT, STRING, Ty, union
+from loxia_core.semantics.flow import (
+    EXPR_FLOW,
+    STMT_FLOW,
+    FlowPolicy,
+    RefinementKey,
+    join_states,
+    write_affects,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(source: str) -> Loxia:
@@ -178,3 +193,67 @@ def test_write_affects(
 ) -> None:
     """A regra de escrita do ADR-0141, caso a caso."""
     assert write_affects(candidate, written) is affects
+
+
+MIXED_REFINEMENT_KEYS: list[RefinementKey] = [
+    (0, "x", ()),
+    (0, "x", (("field", "n"),)),
+    (0, "x", (("field", "m"),)),
+    (0, "alpha", (("field", "items"),)),
+    (0, "alpha", (("index", ("int", 1)),)),
+    (0, "alpha", (("index", ("int", 2)),)),
+    (0, "beta", (("index", ("string", "a")),)),
+    (0, "beta", (("index", ("string", "b")),)),
+    (0, "gamma", (("index", ("bool", True)),)),
+    (0, "gamma", (("index", ("bool", False)),)),
+    (0, "delta", (("index", ("nil", None)),)),
+    (0, "delta", (("index", ("float", 1.5)),)),
+    (-1, "this", (("field", "value"),)),
+]
+
+
+def test_join_states_insertion_order_is_stable_and_mixes_segment_types() -> None:
+    """CHK-HRD.13: join ordena a interseção por chave total, sem comparar tipos mistos."""
+    forward: dict[RefinementKey, Ty] = {key: INT for key in MIXED_REFINEMENT_KEYS}
+    reverse: dict[RefinementKey, Ty] = {key: INT for key in reversed(MIXED_REFINEMENT_KEYS)}
+
+    expected = list(join_states(forward, forward))
+    assert list(join_states(reverse, reverse)) == expected
+    assert list(join_states(forward, reverse)) == expected
+    assert list(join_states(reverse, forward)) == expected
+    assert set(expected) == set(MIXED_REFINEMENT_KEYS)
+
+
+def test_join_states_preserves_the_merged_content() -> None:
+    left: dict[RefinementKey, Ty] = {key: INT for key in MIXED_REFINEMENT_KEYS}
+    right: dict[RefinementKey, Ty] = {key: STRING for key in reversed(MIXED_REFINEMENT_KEYS[:-1])}
+
+    merged = join_states(left, right)
+
+    assert list(merged) == [key for key in list(join_states(left, left)) if key in right]
+    assert all(ty == union(INT, STRING) for ty in merged.values())
+
+
+def test_join_states_order_does_not_depend_on_hash_seed() -> None:
+    """Sem o sort estável, `set` da interseção vazaria ordem de hash (I3)."""
+    script = (
+        "from loxia_core.frontend.ty import INT\n"
+        "from loxia_core.semantics.flow import join_states\n"
+        f"keys = {MIXED_REFINEMENT_KEYS!r}\n"
+        "state = {key: INT for key in reversed(keys)}\n"
+        "print(list(join_states(state, state)))\n"
+    )
+    expected_state: dict[RefinementKey, Ty] = {key: INT for key in MIXED_REFINEMENT_KEYS}
+    expected = repr(list(join_states(expected_state, expected_state))) + "\n"
+    for seed in ("0", "12345"):
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            env=dict(os.environ, PYTHONHASHSEED=seed),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == expected

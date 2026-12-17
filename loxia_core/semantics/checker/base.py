@@ -42,6 +42,7 @@ from loxia_core.frontend.ty import (
     TyVar,
     UnionTy,
     display,
+    ty_sort_key,
 )
 from loxia_core.semantics.check_artifacts import CheckArtifacts
 from loxia_core.semantics.check_mode import CheckMode
@@ -213,13 +214,13 @@ class BaseMixin(CheckerContract):
         # Sessões (REPL) enxergam os nomes declarados em snippets anteriores.
         self._scopes[0].update(seed_globals or {})
 
-    def concrete_class_types(self) -> set[ClassTy]:
-        """Todas as instanciações de classe concretas vistas pelo checker."""
+    def concrete_class_types(self) -> tuple[ClassTy, ...]:
+        """Todas as instanciações de classe concretas, em ordem estável de publicação."""
         result = {ty for ty in self.generic_classes if not self._contains_type_var(ty)}
         for ty in self.storage_types.values():
             if isinstance(ty, ClassTy) and ty.args and not self._contains_type_var(ty):
                 result.add(ty)
-        return result
+        return tuple(sorted(result, key=ty_sort_key))
 
     @property
     def global_scope(self) -> dict[str, Ty]:
@@ -231,7 +232,7 @@ class BaseMixin(CheckerContract):
             storage_types=self.storage_types,
             flow_types=self.types,
             generic_instances=self.generic_fn_instances,
-            generic_classes=tuple(self.concrete_class_types()),
+            generic_classes=self.concrete_class_types(),
             generic_class_sites=self.generic_class_sites,
             type_aliases=self.type_aliases(),
             function_types=self.function_types,

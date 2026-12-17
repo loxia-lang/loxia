@@ -12,6 +12,7 @@ produção (o mesmo mecanismo do ADR-0117 para visitantes).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -170,7 +171,9 @@ class Invalidation:
 def join_states(left: RefinementState, right: RefinementState) -> RefinementState:
     """Merge conservador: só sobrevive a chave presente nos dois, com tipo unificado."""
     result: RefinementState = {}
-    for key in left.keys() & right.keys():
+    # A interseção é um conjunto: ordenar por chave total evita que a ordem de hash
+    # vaze para a inserção do resultado (CHK-HRD.13, I3). O conteúdo não muda.
+    for key in sorted(left.keys() & right.keys(), key=refinement_key_sort_key):
         # Domínios literais e views de cast são internos ao checker: antes do merge (e
         # de qualquer `union`) eles já foram ampliados ao tipo base, então o estado de
         # saída nunca carrega um literal para outra fronteira.
@@ -193,6 +196,49 @@ def join_states(left: RefinementState, right: RefinementState) -> RefinementStat
     if __debug__:
         assert_refinement_join(left, right, result)
     return result
+
+
+def _literal_sort_key(value: object) -> tuple[object, ...]:
+    """Chave total para o literal de um segmento de índice, sem comparar tipos distintos."""
+    if value is None:
+        return (0,)
+    if isinstance(value, bool):
+        return (1, int(value))
+    if isinstance(value, int):
+        return (2, value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return (3, 1, 0.0)
+        return (3, 0, value)
+    if isinstance(value, str):
+        return (4, value)
+    return (5, type(value).__qualname__, repr(value))
+
+
+def _segment_sort_key(segment: tuple[str, object]) -> tuple[object, ...]:
+    """Chave total para um segmento (`field` nome vs `index` (tipo, literal))."""
+    kind, value = segment
+    if kind == "field":
+        name = value if isinstance(value, str) else repr(value)
+        return (0, name)
+    if kind == "index":
+        if isinstance(value, tuple) and len(value) == 2:
+            type_name, literal = value
+            name = type_name if isinstance(type_name, str) else repr(type_name)
+            return (1, name, _literal_sort_key(literal))
+        return (1, repr(value))
+    return (2, str(kind), repr(value))
+
+
+def refinement_key_sort_key(key: RefinementKey) -> tuple[object, ...]:
+    """Chave total, determinística e independente de hash para `RefinementKey`.
+
+    Ordena por (escopo, raiz, caminho). O rank do tipo do segmento vem antes do
+    valor, e o literal do índice tem rank de tipo próprio, então `str`, `int`,
+    `bool`, `float` e `None` nunca são comparados diretamente entre si.
+    """
+    scope, root, path = key
+    return (scope, root, tuple(_segment_sort_key(segment) for segment in path))
 
 
 def join_exits(*states: RefinementState) -> RefinementState:
