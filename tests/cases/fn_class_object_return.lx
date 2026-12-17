@@ -1,0 +1,15 @@
+# Regressão CHK-ARQ.5/ADR-0147: objeto de classe é ponteiro (não `Never`/`Any`)
+# na assinatura de função; `is`/`as fn` respeitam a representação nos motores.
+class C {}
+
+val f = fn() {
+  return C
+}
+val boxed: Any = f
+
+print(f is fn() -> Any)      # expect: false
+print(f is fn() -> C)        # expect: false
+print(boxed is fn() -> Any)  # expect: false
+print(boxed is fn() -> C)    # expect: false
+print((boxed as fn() -> Any)())
+# expect runtime error: Can't cast value to fn() -> Any.

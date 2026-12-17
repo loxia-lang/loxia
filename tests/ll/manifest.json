@@ -105,6 +105,7 @@
     "tests/cases/fields_val_var.lx": "2dbca37acb5dce24d7c56514f65264d57551b1efc4311931d3775b114d6efa4d",
     "tests/cases/finally_nested_fn.lx": "7d103b6344af0072f31bf7a551df34e8a3bdaa117e8512336b0485ad0a67b28d",
     "tests/cases/fn_any.lx": "740e8f0814d2cb5e0e5b04723ccf0713d77f05cc261a3bb3d44518be34604fae",
+    "tests/cases/fn_class_object_return.lx": "d34eb51fd095a9ce2c139a54aa934d8fd78bab590cc635b680d1a3e456b4357b",
     "tests/cases/fn_optional_call.lx": "7b257fbff270dd86937e2099dba49632a212a973c7110b996db09dc2e352654f",
     "tests/cases/fn_optional_global.lx": "1af70158e8eaddf73fafd26954bfb921566f5d940a2fc4622a2a013bb51fa01a",
     "tests/cases/fn_uninitialized.lx": "c2ee9b4428bce3adb97ecb49ca77397535e7fdfb1b5e09d623c8cae370c4bb95",

@@ -632,6 +632,13 @@ fn typeTextIds(ty: Any, ids: Map[String, Any]) -> String? {
   if kind == "class" {
     return nominalTypeText("C", textField(field(map, "name")), ids)
   }
+  if kind == "class_object" {
+    val key = "C:${textField(field(map, "name"))}"
+    if not ids.has(key) {
+      return nil
+    }
+    return "O<${intField(ids[key])}>"
+  }
   if kind == "interface" {
     return nominalTypeText("J", textField(field(map, "name")), ids)
   }

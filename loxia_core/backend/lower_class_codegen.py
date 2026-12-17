@@ -859,6 +859,9 @@ class ClassCodegenLowering(LoweringBase):
         if desc.ty is ValueType.ENUM:
             layout = self._enum_layouts.get(desc.class_name or "")
             return f"E<{layout.enum_id}>" if layout is not None else "A"
+        if desc.ty is ValueType.CLASS:
+            layout = self._class_layout_for_type(desc.class_name or "")
+            return f"O<{layout.id}>" if layout is not None else "A"
         if desc.ty is ValueType.INSTANCE:
             if desc.interface_name is not None:
                 interface_id = self._interface_ids.get(desc.interface_name)
@@ -988,7 +991,12 @@ class ClassCodegenLowering(LoweringBase):
                 f"K<{ty.min_params},{1 if ty.variadic else 0},{len(ty.params)},"
                 f"{params}{separator}{self._type_text(ty.ret, line)}>"
             )
-        if isinstance(ty, (NativeFnTy, ClassObjectTy)):
+        if isinstance(ty, ClassObjectTy):
+            layout = self._class_layout_for_type(ty.name)
+            if layout is None:
+                raise _unsupported(f"Class '{ty.name}'", line)
+            return f"O<{layout.id}>"
+        if isinstance(ty, NativeFnTy):
             return "X"
         raise _unsupported(f"Type '{ty}'", line)
 

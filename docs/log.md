@@ -3755,8 +3755,37 @@ Intervalo: `aec5c5f6..HEAD` + este PR.
   da onda 4 e tabela de issues abertas ajustados.
 - `docs/spec/semantica.md`, `docs/spec/erros.md`, `docs/spec/garantias.md`,
   `docs/decisoes.md` — **no-change**: refactor interno sem sintaxe, diagnóstico, contrato
-  THIR/ABI, nível de corpus ou comportamento observável alterado; snapshot de
-  diagnósticos/THIR idêntico.
-- Sem ADR novo: refactor interno guiado por CHK-ARQ.5/ARQ.7, sem decisão externa nova.
+  THIR/ABI ou nível de corpus; snapshot de diagnósticos idêntico. A única mudança
+  observável (mapeamento de `class_object` no avaliador THIR) foi fechada no follow-up
+  abaixo.
+- Sem ADR novo na entrega original; a correção do `ClassObjectTy` em assinatura entrou como
+  emenda do ADR-0147 no follow-up.
 
 <!-- triaged: aec5c5f6 -->
+
+## 2026-12-17 — converge do #597: `ClassObjectTy` em assinatura (`O<id>`)
+
+Intervalo: `8b4b0142..HEAD` + este PR.
+
+- `runtime/lox_runtime.h`, `runtime/objects.c`, `runtime/gen_representation.py`,
+  `runtime/representation_gen.h`, `loxia_core/backend/lower_class_codegen.py`,
+  `loxia_core/c_backend/c_type.lx` — **updated**: `ClassObjectTy` em assinatura de função
+  usa o kind interno `-6` (`O<id>`, ponteiro/rep 5), distinto de instância (`C<id>`); o
+  backend Python, o emissor C e o parser/igualdade/atribuição/matcher do runtime o
+  representam, corrigindo `f is fn() -> Any` (antes o backend emitia `X`/`Never` e o
+  nativo divergia do tree-walk).
+- `tests/cases/fn_class_object_return.lx`, `tests/corpus_manifest.py` — **updated**: caso
+  diferencial de regressão (`is` falso e `as` `R1011` alinhados nos motores).
+- `tests/test_representation.py`, `tests/test_ty_identity.py` — **updated**: matriz das
+  tabelas geradas (inclui `class_object`), `<error>` canônico no decode THIR e lint de
+  atributos/subscritos de `Ty` sem falso positivo em metadados.
+- `docs/adr/0147-valores-de-funcao-assinatura-runtime.md`, `docs/spec/semantica.md`,
+  `docs/decisoes.md`, `docs/tech/arquitetura.md`, `docs/tech/f4-emissor.md`, `AGENTS.md`,
+  `loxia_core/AGENTS.md`, `CHANGELOG.md` — **updated**: emenda do descritor `O<id>`,
+  comportamento de `is`/`as fn` com objeto de classe, mapa de arquitetura/runtime e
+  changelog; a entrada anterior do #597 foi corrigida para apontar a mudança observável.
+- `docs/spec/erros.md`, `docs/spec/garantias.md` — **no-change**: sem diagnóstico novo ou
+  mudança de contrato de erros/níveis; `garantias.md` é regenerado por `make docs-sync` se
+  o corpus mudar.
+
+<!-- triaged: 8b4b0142 -->
