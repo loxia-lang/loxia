@@ -614,6 +614,18 @@ new `tests/cases/fn_class_object_return.lx` (LEVELS l6, emitted): `cases_emitted
 type (`ClassObjectTy`), covering the runtime kind `-6`/pointer rep 5 in the C emitter and
 the shared representation table.
 
+### FIX616 — resumo checado único para views de cast (2026-12-17)
+
+Measured with `make c-measure SLICE=FIX616` after the #616 fix: **464/471 identical** =
+**324 emitted** + **140 front-end**, 7 refusals, 31/31 constructs, 0 divergences. The
+change is checker-only (ADR-0180/0179 amendments): no emitted case changed, and the four
+new strict-check error cases (`any_cast_stale_user_iteration.lx`,
+`any_cast_stale_native_member_name.lx`, `any_cast_stale_callable_field_get.lx`,
+`any_cast_stale_forward_pure.lx`) are front-end, moving `cases_total` 467 → 471 and
+front-end 136 → 140 while `cases_emitted` stays 324. The local measurement used a clang
+wrapper for the missing system `libubsan` runtime; the emitted C digests are compiler
+independent.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do
