@@ -3787,5 +3787,9 @@ Intervalo: `8b4b0142..HEAD` + este PR.
 - `docs/spec/erros.md`, `docs/spec/garantias.md` — **no-change**: sem diagnóstico novo ou
   mudança de contrato de erros/níveis; `garantias.md` é regenerado por `make docs-sync` se
   o corpus mudar.
+- `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json`,
+  `tests/test_c_backend_harness.py`, `docs/tech/f4-emissor.md` — **updated**: medição
+  FIX597 (460/467 = 324 emitidos + 136 front-end, 7 recusas, 0 divergências), manifesto de
+  digests e pino do slice no teste do ledger.
 
 <!-- triaged: 8b4b0142 -->

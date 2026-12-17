@@ -702,6 +702,22 @@
       "constructs_total": 31,
       "corpus_hash": "deaf48c1ee9c0163874be0b30c23ae45bcf0d9832614f5386952d789011e9ad5",
       "notes": "P1.1 medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 135 casos de front-end que falham antes do compilador. Os casos que continuam fora do subset estão declarados na tabela de bloqueados, não contados como recusa acidental."
+    },
+    {
+      "date": "2026-12-17",
+      "slice": "FIX597",
+      "measured": true,
+      "commit": "c96b510a",
+      "cases_total": 467,
+      "cases_identical": 460,
+      "cases_emitted": 324,
+      "front_end": 136,
+      "refusals": 7,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "0985379b5ca54f40b3f5083c1467f01f174c4b81f5af041aeb0ad9202680cfd4",
+      "notes": "FIX597 medido: converge do #597. O caso novo `tests/cases/fn_class_object_return.lx` (LEVELS l6) cobre `is`/`as fn` com retorno ClassObjectTy; o emissor C emite `O<id>` e backend/runtime usam a representação de ponteiro (5) nos três motores. cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 136 casos de front-end que falham antes do compilador. Medição: 460/467 idênticos = 324 emitidos + 136 de front-end, 7 recusas, 31/31, 0 divergências."
     }
   ]
 }

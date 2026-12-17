@@ -604,6 +604,16 @@ gains the accepted `match_literal_domains.lx` (emitted) and the two strict-check
 checker-only literal domain does not change the emitted C of the existing cases (the
 manifest gains only the new digest).
 
+### FIX597 — converge de #528/#530 (2026-12-17)
+
+Measured with `make c-measure SLICE=FIX597` after the converge follow-up: **460/467
+identical** = **324 emitted** + **136 front-end**, 7 refusals, 31/31 constructs, 0
+divergences. Relative to P1.1 (465), the corpus gains `duplicate_method.lx` (#595) and the
+new `tests/cases/fn_class_object_return.lx` (LEVELS l6, emitted): `cases_emitted` goes
+323 → 324 and front-end 135 → 136. The new case emits `O<id>` for the class-object return
+type (`ClassObjectTy`), covering the runtime kind `-6`/pointer rep 5 in the C emitter and
+the shared representation table.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do
