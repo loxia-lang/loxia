@@ -1513,6 +1513,30 @@ def test_lsp_diagnostics_match_check_json(tmp_path: Path) -> None:
         process.wait(timeout=5)
 
 
+def test_lsp_diagnostics_dedupe_and_merge_notes(tmp_path: Path) -> None:
+    script = tmp_path / "dup.lx"
+    source = "val a: Int = 1\nval b: Int = 2\nval xs: List[Bool] = [a, b]\n"
+    script.write_text(source, encoding="utf-8")
+
+    process = _start_with_root(tmp_path)
+    try:
+        published = _open_document(process, script, source)
+        diagnostics = cast(list[dict[str, Any]], published["params"]["diagnostics"])
+
+        assert len(diagnostics) == 1
+        assert diagnostics[0]["code"] == "E3001"
+        assert diagnostics[0]["data"]["notes"] == [
+            "the value comes from `a` (line 3)",
+            "the value comes from `b` (line 3)",
+        ]
+
+        send(process, {"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": {}})
+        read(process)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
 def test_lsp_rename_cross_file_semantico_ignora_homonimo(tmp_path: Path) -> None:
     module = tmp_path / "mod.lx"
     module.write_text("fn foo() -> Int {\n  return 1\n}\n", encoding="utf-8")

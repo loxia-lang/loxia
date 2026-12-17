@@ -324,9 +324,12 @@ this order:
    dispatch/expected types/assignability/publication, `views.py` owns cast views and write
    effects, and `flow_checks.py` owns termination/exception-flow checks.
 3. The kernel returns `CheckResult` (`check_result.py`): `CheckArtifacts` plus raw
-   `CheckDiagnostic`s. `CheckDiagnosticPolicy` (from `check_mode.py` + reporter flags)
-   answers the two internal "would this be an error?" guards; the kernel never prints or
-   touches an `ErrorReporter`.
+   `CheckDiagnostic`s deduplicated at the sink by `(code, primary span)` — first occurrence
+   wins, later duplicate notes are merged and `lowerable` is combined conservatively
+   (a fatal duplicate is never hidden behind a deferrable one) — so error accounting never
+   double-counts.
+   `CheckDiagnosticPolicy` (from `check_mode.py` + reporter flags) answers the two internal
+   "would this be an error?" guards; the kernel never prints or touches an `ErrorReporter`.
 4. At the border, `loxia/check_report.py` applies `CheckMode`/`werror`/`defer_lowerable`
    and feeds `ErrorReporter`; `loxia_core/semantics/thir_build.py` publishes the typed
    tree from `CheckArtifacts` for `build --emit=thir` and the backend path.
