@@ -35,17 +35,17 @@ OUT = ROOT / "runtime" / "kernel_gen.h"
 
 
 def _c_type(ty: Ty, *, result: bool) -> str:
-    if ty is STRING or ty is BYTES or isinstance(ty, (ListTy, TupleTy)):
+    if ty in (STRING, BYTES) or isinstance(ty, (ListTy, TupleTy)):
         return "void *" if result else "const void *"
     if isinstance(ty, UnionTy):
         return "void *"
-    if ty is INT:
+    if ty == INT:
         return "int64_t"
-    if ty is BOOL:
+    if ty == BOOL:
         return "int32_t"
-    if ty is FLOAT:
+    if ty == FLOAT:
         return "double"
-    if ty is NIL:
+    if ty == NIL:
         return "void"
     raise SystemExit(f"type without a C mapping: {ty!r}")
 

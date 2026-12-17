@@ -3740,3 +3740,23 @@ mudança de corpus ou snapshots.
   mudança de níveis/corpus, emissor/ABI ou schema THIR.
 
 <!-- triaged: 8e5b2cab -->
+
+## 2026-12-17 — representação num leaf único e primitivos com testemunha única (#528/#530)
+
+Intervalo: `aec5c5f6..HEAD` + este PR.
+
+- `docs/tech/arquitetura.md` — **updated**: leaf `loxia_core/representation.py`, tabelas
+  geradas `runtime/representation_gen.h`/`loxia_core/thir_eval/representation_gen.lx`,
+  regra de comparar `Ty` por `==`/`!=` fora de `frontend/ty.py` e o lint AST
+  `tests/test_ty_identity.py` (CHK-ARQ.5/ARQ.7).
+- `runtime/AGENTS.md`, `runtime/README.md` — **updated**: `representation_gen.h` e
+  `gen_representation.py` (`make representation`, incluído em `make regen`).
+- `plano_checker.md` — **updated**: CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues; restante
+  da onda 4 e tabela de issues abertas ajustados.
+- `docs/spec/semantica.md`, `docs/spec/erros.md`, `docs/spec/garantias.md`,
+  `docs/decisoes.md` — **no-change**: refactor interno sem sintaxe, diagnóstico, contrato
+  THIR/ABI, nível de corpus ou comportamento observável alterado; snapshot de
+  diagnósticos/THIR idêntico.
+- Sem ADR novo: refactor interno guiado por CHK-ARQ.5/ARQ.7, sem decisão externa nova.
+
+<!-- triaged: aec5c5f6 -->

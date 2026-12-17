@@ -815,7 +815,7 @@ class ClassCodegenLowering(LoweringBase):
         target_desc = self._type_desc(test_type, line)
         value = self._expr(expr.operand)
         if isinstance(test_type, UnionTy):
-            if any(member is TY_ANY for member in test_type.members):
+            if any(member == TY_ANY for member in test_type.members):
                 return Value(ValueType.BOOL, llvm_ir.constant(_BOOL, 1))
             boxed = self._box_value(value, line)
             result = llvm_ir.constant(_BOOL, 0)
@@ -927,23 +927,23 @@ class ClassCodegenLowering(LoweringBase):
         )
 
     def _type_text(self, ty: Ty, line: int) -> str:
-        if ty is TY_ANY:
+        if ty == TY_ANY:
             return "A"
-        if ty is TY_NEVER:
+        if ty == TY_NEVER:
             return "X"
-        if ty is TY_NIL:
+        if ty == TY_NIL:
             return "N"
-        if ty is TY_BOOL:
+        if ty == TY_BOOL:
             return "B"
-        if ty is TY_INT:
+        if ty == TY_INT:
             return "I"
-        if ty is TY_FLOAT:
+        if ty == TY_FLOAT:
             return "F"
-        if ty is TY_STRING:
+        if ty == TY_STRING:
             return "S"
-        if ty is TY_BYTES:
+        if ty == TY_BYTES:
             return "Y"
-        if ty is TY_RANGE:
+        if ty == TY_RANGE:
             return "R"
         if isinstance(ty, ListTy):
             return f"L<{self._type_text(ty.element, line)}>"

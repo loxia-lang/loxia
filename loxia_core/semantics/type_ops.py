@@ -69,13 +69,13 @@ class TypeOps:
         # conversão explícita (`as`), porque os tipos são apagados no runtime —
         # deixar `Any -> T` passar aqui fazia o backend reinterpretar o payload
         # (ponteiro vazado/segfault) e quebrava I1/I2/I3.
-        if expected is ANY or expected is ERROR or actual is ERROR:
+        if expected in (ANY, ERROR) or actual == ERROR:
             return True
-        if actual is NEVER:
+        if actual == NEVER:
             return True
         # Na política gradual o `Any` é consistente com qualquer tipo (o programa roda
         # no tree-walk, sem lowering); o `as` continua obrigatório no `--check` estrito.
-        if self._any_consistent and actual is ANY:
+        if self._any_consistent and actual == ANY:
             return True
         if expected == actual:
             return True
@@ -84,11 +84,11 @@ class TypeOps:
         # representa classe como ponteiro. Um `Any` que não guarda classe é erro
         # do usuário: a divergência entre os motores está registrada em
         # `docs/adr/0150-objeto-de-classe-nao-e-valor-de-funcao.md`.
-        if isinstance(expected, ClassObjectTy) and actual is ANY:
+        if isinstance(expected, ClassObjectTy) and actual == ANY:
             return True
         # Destructuring com anotação de tupla é o formulário explícito previsto
         # em ADR-0069 para um valor vindo de `Any`; o backend desemboxa a tupla.
-        if isinstance(expected, TupleTy) and actual is ANY:
+        if isinstance(expected, TupleTy) and actual == ANY:
             return True
         if isinstance(actual, UnionTy):
             return all(self.assignable(expected, member) for member in actual.members)
@@ -102,13 +102,13 @@ class TypeOps:
         # `val x: Float = 2`, `x = 2`, `f(2)` e `return 2` exigem `2.0`/`as Float`.
         # A promoção continua valendo só como regra de aritmética (ADR-0006).
         if isinstance(expected, ListTy) and isinstance(actual, ListTy):
-            if expected.element is ERROR or actual.element is ERROR:
+            if expected.element == ERROR or actual.element == ERROR:
                 return True
             return expected.element == actual.element
         if isinstance(expected, MapTy) and isinstance(actual, MapTy):
-            if expected.key is ERROR or actual.key is ERROR:
+            if expected.key == ERROR or actual.key == ERROR:
                 return True
-            if expected.value is ERROR or actual.value is ERROR:
+            if expected.value == ERROR or actual.value == ERROR:
                 return True
             return expected.key == actual.key and expected.value == actual.value
         if isinstance(expected, TupleTy) and isinstance(actual, TupleTy):
@@ -170,14 +170,14 @@ class TypeOps:
         expected = self.substitute(expected, bindings)
         actual = self.substitute(actual, bindings)
 
-        if expected is ERROR or actual is ERROR:
+        if expected == ERROR or actual == ERROR:
             return True
-        if expected is ANY:
+        if expected == ANY:
             return True
         if isinstance(expected, TyVar):
             if isinstance(actual, TyVar) and actual == expected:
                 return True
-            if actual is ANY:
+            if actual == ANY:
                 if self._any_consistent:
                     # Sem anotação, o argumento é `Any`: instancia com `Any` e segue.
                     bindings[expected] = ANY
@@ -249,8 +249,8 @@ class TypeOps:
         if isinstance(expected, UnionTy):
             # `T?` unifica com `Int?` como T=Int, não T=Int? (opcional aninhado).
             if isinstance(actual, UnionTy):
-                expected_non_nil = [member for member in expected.members if member is not NIL]
-                actual_non_nil = [member for member in actual.members if member is not NIL]
+                expected_non_nil = [member for member in expected.members if member != NIL]
+                actual_non_nil = [member for member in actual.members if member != NIL]
                 if len(expected_non_nil) == 1 and len(actual_non_nil) == 1:
                     return self.unify(
                         expected_non_nil[0],
@@ -432,7 +432,7 @@ class TypeOps:
         return False
 
     def satisfies_bound(self, actual: Ty, bound: str) -> bool:
-        if self._any_consistent and actual is ANY:
+        if self._any_consistent and actual == ANY:
             # `Any` é consistente com qualquer constraint no modo gradual.
             return True
         if isinstance(actual, TyVar):
@@ -440,9 +440,9 @@ class TypeOps:
         if isinstance(actual, InterfaceTy):
             return actual.name == bound
         if bound == "Ord":
-            return any(actual is candidate for candidate in ORD_TYPES)
+            return any(actual == candidate for candidate in ORD_TYPES)
         if bound == "Num":
-            return any(actual is candidate for candidate in NUM_TYPES)
+            return any(actual == candidate for candidate in NUM_TYPES)
         if isinstance(actual, ClassTy):
             return self._decls.implements_interface(actual.name, bound)
         return False
@@ -453,9 +453,9 @@ class TypeOps:
         `assignable` é a relação de atribuição (aceita `Int` onde se espera `Float`); para
         `is`, `1` não é `Float`, então a relação precisa ser mais estrita.
         """
-        if expected is ANY:
+        if expected == ANY:
             return True
-        if actual is NEVER:
+        if actual == NEVER:
             return True
         if actual == expected:
             return True
@@ -474,10 +474,10 @@ class TypeOps:
                 not expected.args or actual.args == expected.args
             )
         if isinstance(actual, ListTy) and isinstance(expected, ListTy):
-            return expected.element is ANY or self.is_test_subtype(actual.element, expected.element)
+            return expected.element == ANY or self.is_test_subtype(actual.element, expected.element)
         if isinstance(actual, MapTy) and isinstance(expected, MapTy):
-            key_ok = expected.key is ANY or self.is_test_subtype(actual.key, expected.key)
-            value_ok = expected.value is ANY or self.is_test_subtype(actual.value, expected.value)
+            key_ok = expected.key == ANY or self.is_test_subtype(actual.key, expected.key)
+            value_ok = expected.value == ANY or self.is_test_subtype(actual.value, expected.value)
             return key_ok and value_ok
         if isinstance(actual, TupleTy) and isinstance(expected, TupleTy):
             return len(actual.items) == len(expected.items) and all(
@@ -492,13 +492,13 @@ class TypeOps:
         # resultado alimenta refino/publicação e nunca deve vazar um literal.
         left = erase_literals(left)
         right = erase_literals(right)
-        if left is ANY:
+        if left == ANY:
             return right
-        if right is ANY:
+        if right == ANY:
             return left
-        if left is ERROR or right is ERROR:
+        if left == ERROR or right == ERROR:
             return ERROR
-        if left is NEVER or right is NEVER:
+        if left == NEVER or right == NEVER:
             return NEVER
         if left == right:
             return left

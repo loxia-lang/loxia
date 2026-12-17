@@ -351,15 +351,15 @@ class BaseMixin(CheckerContract):
                 f"Class objects aren't function values; drop the annotation or wrap the "
                 f"construction in a function."
             )
-        if isinstance(expected, ClassObjectTy) and actual is ANY:
+        if isinstance(expected, ClassObjectTy) and actual == ANY:
             return f"Expected the class object {expected.name}, found `Any`."
-        if expected is FLOAT and actual is INT:
+        if expected == FLOAT and actual == INT:
             return "Expected Float, found Int. Write `2.0` or use `2 as Float`."
 
         return f"Expected {display(expected)}, found {display(actual)}."
 
     def _any_cast_help(self, expected: Ty, actual: Ty) -> str | None:
-        if isinstance(expected, ClassObjectTy) and actual is ANY:
+        if isinstance(expected, ClassObjectTy) and actual == ANY:
             # ADR-0044/0150: o rebinding só aceita um objeto de classe convertido
             # explicitamente; não existe `as` para recuperar classe de um `Any`
             # arbitrário (#247).
@@ -367,7 +367,7 @@ class BaseMixin(CheckerContract):
                 "A class slot can only be rebound from a class object cast to `Any` "
                 "(`Base = OtherBase as Any`)."
             )
-        if actual is ANY and expected is not ANY and expected is not ERROR:
+        if actual == ANY and expected != ANY and expected != ERROR:
             return "Use an explicit `as` cast to narrow `Any` before using it here."
         return None
 
@@ -381,7 +381,7 @@ class BaseMixin(CheckerContract):
         """
         if (
             isinstance(expected, ClassObjectTy)
-            and actual is ANY
+            and actual == ANY
             and not self._is_class_object_cast(expr)
         ):
             return False
@@ -391,7 +391,7 @@ class BaseMixin(CheckerContract):
         """`X as Any` com `X` de tipo objeto de classe (o escape do ADR-0044)."""
         while isinstance(expr, Grouping):
             expr = expr.expression
-        if not isinstance(expr, As) or self.types.get(expr) is not ANY:
+        if not isinstance(expr, As) or self.types.get(expr) != ANY:
             return False
         left = self.types.get(expr.left)
         return isinstance(left, ClassObjectTy) or (

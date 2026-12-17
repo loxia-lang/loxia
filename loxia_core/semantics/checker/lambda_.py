@@ -303,7 +303,7 @@ class LambdaMixin(CheckerContract):
                 kind = (
                     "Method" if class_info is not None or interface_info is not None else "Function"
                 )
-                if signature.ret is NEVER:
+                if signature.ret == NEVER:
                     # `Never` continua interno e útil: a chamada que diverge é atribuível
                     # a qualquer tipo. A anotação é raise-only para o programa não passar
                     # no check e cair no `nil` do oráculo (#513).
@@ -442,7 +442,7 @@ class LambdaMixin(CheckerContract):
         )
         all_paths_return = self._body_always_returns(expr.body)
         if declared_return is not None:
-            if declared_return is NEVER:
+            if declared_return == NEVER:
                 if not self._body_always_raises(expr.body):
                     self._error(
                         expr.keyword,
@@ -557,7 +557,7 @@ class LambdaMixin(CheckerContract):
 
         all_paths_return = self._body_always_returns(expr.body)
         if declared_return is not None:
-            if declared_return is NEVER:
+            if declared_return == NEVER:
                 if not self._body_always_raises(expr.body):
                     self._error(
                         expr.keyword,
@@ -592,7 +592,7 @@ class LambdaMixin(CheckerContract):
             inferred = union(inferred, NIL)
 
         if isinstance(inferred, UnionTy):
-            non_nil = [member for member in inferred.members if member is not NIL]
+            non_nil = [member for member in inferred.members if member != NIL]
             if len(non_nil) > 1 and len(returns) > 1:
                 self._error(
                     expr.keyword,

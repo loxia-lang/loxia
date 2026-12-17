@@ -23,6 +23,9 @@ them as `-D` flags. Both sides are covered by tests — change one, change the o
 - `runtime/kernel_gen.h` is **generated** from `loxia_core/execution/primitives.py` by
   `runtime/gen_kernel.py` (`make primitives`). Never hand-edit it; a mismatch is a build
   error by design.
+- `runtime/representation_gen.h` is **generated** from `loxia_core/representation.py` by
+  `runtime/gen_representation.py` (`make representation`, part of `make regen`). It holds
+  `lox_rep_code` for `is`/`as fn`; never duplicate or hand-edit the table (ADR-0147).
 - Tags, layouts and optional representations are ABI: the backend, the runtime and the
   differential corpus must agree. A tag without a lowering (or the reverse) is an I4 bug.
 - `runtime/lox_runtime.h` is the single source (ADR-0171). `LOX_TAG_*`, `LOX_OP_*`,

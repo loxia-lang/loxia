@@ -2109,7 +2109,7 @@ def test_storage_type_ignores_narrowing() -> None:
     variables = [
         node for node in checker.types if isinstance(node, Variable) and node.name.lexeme == "x"
     ]
-    narrowed = [node for node in variables if checker.types[node] is INT]
+    narrowed = [node for node in variables if checker.types[node] == INT]
     assert narrowed
     for node in narrowed:
         assert is_nilable(checker.storage_types[node])
@@ -2138,7 +2138,7 @@ def test_storage_type_of_narrowed_field_is_declared() -> None:
     fields = [
         node for node in checker.types if isinstance(node, Get) and node.name.lexeme == "nome"
     ]
-    narrowed = [node for node in fields if checker.types[node] is STRING]
+    narrowed = [node for node in fields if checker.types[node] == STRING]
     assert narrowed
     for node in narrowed:
         assert is_nilable(checker.storage_types[node])

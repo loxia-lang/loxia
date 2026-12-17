@@ -120,16 +120,13 @@ class StmtMixin(CheckerContract):
     def visit_for_in_stmt(self, stmt: ForIn) -> None:
         iterable = self._infer(stmt.iterable)
         if not (
-            iterable is RANGE
-            or iterable is STRING
-            or iterable is BYTES
-            or isinstance(iterable, (ListTy, MapTy, TupleTy))
+            iterable in (RANGE, STRING, BYTES) or isinstance(iterable, (ListTy, MapTy, TupleTy))
         ):
             # `iter`/`next` de tipo de usuário (ou `Any`/desconhecido) podem escrever.
             self._mark_heap_effect()
         element = self.element_type(iterable, stmt.name)
 
-        if isinstance(iterable, (ClassTy, InterfaceTy)) or iterable is ANY:
+        if isinstance(iterable, (ClassTy, InterfaceTy)) or iterable == ANY:
             # Iterador de usuário pode mutar o que quiser: invalidação conservadora.
             self._invalidate_members(reason="iteration", token=stmt.name)
             self._invalidate_captured(token=stmt.name)
@@ -153,13 +150,13 @@ class StmtMixin(CheckerContract):
 
     def element_type(self, iterable: Ty, token: Token) -> Ty:
         """Tipo do elemento de um iterável; checker e LSP (inlay hints) compartilham."""
-        if iterable is ANY:
+        if iterable == ANY:
             return ANY
-        if iterable is RANGE:
+        if iterable == RANGE:
             return INT
-        if iterable is STRING:
+        if iterable == STRING:
             return STRING
-        if iterable is BYTES:
+        if iterable == BYTES:
             return INT
         if isinstance(iterable, ListTy):
             return iterable.element
@@ -241,7 +238,7 @@ class StmtMixin(CheckerContract):
             )
             return ERROR
         element = non_nil(result)
-        if element is ANY or element is NEVER:
+        if element in (ANY, NEVER):
             self._error(
                 token,
                 "next() must return T? with a concrete T.",
@@ -378,9 +375,9 @@ class StmtMixin(CheckerContract):
             return
 
         raised = self._infer(stmt.value)
-        if raised is ERROR:
+        if raised == ERROR:
             return
-        if raised is ANY or not self._assignable(ClassTy("Exception"), raised):
+        if raised == ANY or not self._assignable(ClassTy("Exception"), raised):
             self._error(
                 stmt.keyword,
                 f"Can only raise Exception instances, found {display(raised)}.",
@@ -418,7 +415,7 @@ class StmtMixin(CheckerContract):
         return
 
     def visit_return_stmt(self, stmt: Return) -> None:
-        if self._current_return is NEVER:
+        if self._current_return == NEVER:
             # `-> Never` é raise-only: nenhum `return` (com ou sem valor) diverge.
             # Continua inferindo o valor para os mapas do THIR, mas sem um segundo
             # erro de tipo para o mesmo `return` (#513).
@@ -482,7 +479,7 @@ class StmtMixin(CheckerContract):
 
     def _storage_annotation(self, ty: Ty, token: Token, what: str) -> Ty:
         """`Nil` não tem representação de slot no backend; recusa no check."""
-        if ty is NIL:
+        if ty == NIL:
             self._error(
                 token,
                 f"{what} of type Nil are not supported; use `Any`.",
@@ -539,7 +536,7 @@ class StmtMixin(CheckerContract):
             self._generic_value_error(stmt.name, inferred.name)
             self._define(stmt.name, ANY)
             return
-        if stmt.mutable and inferred is NIL:
+        if stmt.mutable and inferred == NIL:
             self._error(
                 stmt.name,
                 f"Can't infer type of '{stmt.name.lexeme}' from nil; add an annotation.",
@@ -673,7 +670,7 @@ class StmtMixin(CheckerContract):
             self._bind_pattern(element, item, provenance)
 
     def _destructure_items(self, ty: Ty, token: Token) -> tuple[Ty, ...] | None:
-        if ty is ANY:
+        if ty == ANY:
             self._error(
                 token,
                 "Can't destructure Any; add a tuple annotation.",

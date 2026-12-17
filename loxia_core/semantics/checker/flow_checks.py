@@ -184,7 +184,7 @@ class FlowMixin(CheckerContract):
         if key is None:
             return None
         current = self._peek_type(expr)
-        if current is None or current is ERROR:
+        if current is None or current == ERROR:
             return None
         return key, current
 
@@ -246,10 +246,10 @@ class FlowMixin(CheckerContract):
 
         if isinstance(expr, Index):
             base = self._peek_type(expr.object)
-            if base is None or base is ANY or base is ERROR:
+            if base is None or base in (ANY, ERROR):
                 return None
             if isinstance(base, UnionTy):
-                members = [member for member in base.members if member is not NIL]
+                members = [member for member in base.members if member != NIL]
                 if len(members) != 1:
                     return None
                 base = members[0]
@@ -262,10 +262,10 @@ class FlowMixin(CheckerContract):
         return None
 
     def _peek_member(self, base: Ty | None, name: str) -> Ty | None:
-        if base is None or base is ANY or base is ERROR:
+        if base is None or base in (ANY, ERROR):
             return None
         if isinstance(base, UnionTy):
-            members = [member for member in base.members if member is not NIL]
+            members = [member for member in base.members if member != NIL]
             if len(members) != 1:
                 return None
             base = members[0]
@@ -302,7 +302,7 @@ class FlowMixin(CheckerContract):
         self._narrowings = dict(state)
         try:
             refinements = self._refinements(condition, truth)
-            if any(ty is NEVER for ty in refinements.values()):
+            if any(ty == NEVER for ty in refinements.values()):
                 return None
             self._apply_refinements(refinements)
             return dict(self._narrowings)
@@ -320,13 +320,13 @@ class FlowMixin(CheckerContract):
 
     def _narrow_to(self, current: Ty, test: Ty) -> Ty | None:
         narrowed = self._intersect_types(current, test)
-        if narrowed is NEVER or narrowed == current:
+        if narrowed in (NEVER, current):
             return None
 
         return narrowed
 
     def _narrow_away(self, current: Ty, test: Ty) -> Ty | None:
-        if current is ANY or current is ERROR:
+        if current in (ANY, ERROR):
             return None
         if self._is_test_subtype(current, test):
             return None
@@ -351,7 +351,7 @@ class FlowMixin(CheckerContract):
                 continue
 
             merged = self._intersect_types(result[name], ty)
-            if merged is NEVER:
+            if merged == NEVER:
                 result.pop(name)
             else:
                 result[name] = merged

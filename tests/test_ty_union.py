@@ -234,14 +234,14 @@ def test_union_is_commutative_and_associative() -> None:
 
 
 def test_any_absorbs_the_union() -> None:
-    assert union(ANY, INT) is ANY
-    assert union(INT, ANY) is ANY
-    assert union(UnionTy((INT, ANY))) is ANY
-    assert union(NIL, UnionTy((ANY, STRING))) is ANY
+    assert union(ANY, INT) == ANY
+    assert union(INT, ANY) == ANY
+    assert union(UnionTy((INT, ANY))) == ANY
+    assert union(NIL, UnionTy((ANY, STRING))) == ANY
 
 
 def test_never_is_skipped() -> None:
-    assert union(NEVER) is NEVER
+    assert union(NEVER) == NEVER
     assert union(NEVER, INT) == INT
     assert union(INT, NEVER, STRING) == union(INT, STRING)
     assert union(UnionTy((NEVER, INT))) == INT

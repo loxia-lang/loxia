@@ -166,7 +166,7 @@ class CallMixin(CheckerContract):
         if isinstance(callee, UnionTy):
             members = list(callee.members)
             if expr.optional:
-                members = [member for member in members if member is not NIL]
+                members = [member for member in members if member != NIL]
             if len(members) != 1:
                 return None
 
@@ -182,9 +182,9 @@ class CallMixin(CheckerContract):
         return None
 
     def _call_type(self, callee: Ty, expr: Call, arguments: list[Ty]) -> Ty:
-        if callee is ERROR:
+        if callee == ERROR:
             return ERROR
-        if callee is ANY:
+        if callee == ANY:
             self._error(
                 expr.paren,
                 "Can't call a value of type `Any`; cast it with `as` first.",
@@ -193,8 +193,8 @@ class CallMixin(CheckerContract):
             )
             return ERROR
 
-        nilable = callee is NIL or (
-            isinstance(callee, UnionTy) and any(member is NIL for member in callee.members)
+        nilable = callee == NIL or (
+            isinstance(callee, UnionTy) and any(member == NIL for member in callee.members)
         )
         if nilable and not expr.optional:
             self._error(
@@ -203,12 +203,12 @@ class CallMixin(CheckerContract):
                 code=Code.NOT_CALLABLE,
             )
             return ERROR
-        if callee is NIL:
+        if callee == NIL:
             return NIL
 
         members = list(callee.members) if isinstance(callee, UnionTy) else [callee]
         if expr.optional:
-            members = [member for member in members if member is not NIL]
+            members = [member for member in members if member != NIL]
         if not members:
             return NIL
         if any(member != members[0] for member in members):
@@ -294,9 +294,9 @@ class CallMixin(CheckerContract):
                 return ERROR
 
             argument = arguments[0]
-            if argument is ERROR:
+            if argument == ERROR:
                 return ERROR
-            if argument is not ANY and not self._is_string(argument):
+            if argument != ANY and not self._is_string(argument):
                 self._error(
                     expr.paren,
                     f"chars() expects a string, found {display(argument)}.",
@@ -316,7 +316,7 @@ class CallMixin(CheckerContract):
                 )
                 return ERROR
 
-            if arguments[0] is ERROR:
+            if arguments[0] == ERROR:
                 return ERROR
 
             return STRING
@@ -362,7 +362,7 @@ class CallMixin(CheckerContract):
             )
             return ERROR
 
-        if any(argument is ERROR for argument in arguments):
+        if any(argument == ERROR for argument in arguments):
             return ERROR
         if name == "math.abs":
             return self._math_numeric_result("math.abs", arguments, expr.paren, expr.arguments)
@@ -391,9 +391,9 @@ class CallMixin(CheckerContract):
                     SITE_ARGUMENT,
                     self._expr_token(expressions[index]) or token,
                 )
-            if argument is ANY:
+            if argument == ANY:
                 continue
-            if argument is INT or argument is FLOAT:
+            if argument in (INT, FLOAT):
                 continue
             notes = (
                 self._provenance_notes(expressions[index], token)
@@ -408,14 +408,14 @@ class CallMixin(CheckerContract):
             )
             return ERROR
 
-        if any(argument is FLOAT for argument in arguments):
+        if any(argument == FLOAT for argument in arguments):
             return FLOAT
-        if all(argument is INT for argument in arguments):
+        if all(argument == INT for argument in arguments):
             return INT
         return union(INT, FLOAT)
 
     def _is_len_able(self, ty: Ty) -> bool:
-        if ty is ANY or ty is STRING or ty is BYTES or ty is ERROR or isinstance(ty, ListTy):
+        if ty in (ANY, STRING, BYTES, ERROR) or isinstance(ty, ListTy):
             return True
         if isinstance(ty, MapTy):
             return True
@@ -627,7 +627,7 @@ class CallMixin(CheckerContract):
                     template,
                     probe_site=SITE_ARGUMENT,
                 )
-                if actual is ERROR:
+                if actual == ERROR:
                     return ERROR
         finally:
             self._generic_bindings, self._generic_origins = previous
@@ -670,7 +670,7 @@ class CallMixin(CheckerContract):
             # entra aqui e continua sendo recusado (não é contexto).
             context = expected
             if isinstance(expected, UnionTy):
-                members = [member for member in expected.members if member is not NIL]
+                members = [member for member in expected.members if member != NIL]
                 if len(members) == 1:
                     context = members[0]
             self._unify(signature.ret, context, bindings, token)
@@ -738,7 +738,7 @@ class CallMixin(CheckerContract):
                     template,
                     probe_site=SITE_ARGUMENT,
                 )
-                if actual is ERROR:
+                if actual == ERROR:
                     return ERROR
         finally:
             self._generic_bindings, self._generic_origins = previous
@@ -849,7 +849,7 @@ class CallMixin(CheckerContract):
                     self._check_generic_argument(
                         item, element, bindings, token, index, element_template
                     )
-                    is ERROR
+                    == ERROR
                 ):
                     return ERROR
             result: Ty = ListTy(self._substitute(element, bindings))
@@ -873,11 +873,11 @@ class CallMixin(CheckerContract):
                     self._check_generic_argument(
                         key, resolved.key, bindings, token, index, key_template
                     )
-                    is ERROR
+                    == ERROR
                     or self._check_generic_argument(
                         value, resolved.value, bindings, token, index, value_template
                     )
-                    is ERROR
+                    == ERROR
                 ):
                     return ERROR
             result = MapTy(
@@ -915,7 +915,7 @@ class CallMixin(CheckerContract):
 
         if isinstance(expr, Call):
             actual = self._infer_call(expr, resolved, token)
-            if actual is ERROR:
+            if actual == ERROR:
                 return ERROR
             if not self._unify(resolved, actual, bindings, token):
                 self._argument_error(
@@ -1016,7 +1016,7 @@ class CallMixin(CheckerContract):
     def _get_property_type(
         self, obj: Ty, name: Token, optional: bool, *, source: Expr | None = None
     ) -> Ty:
-        if obj is ANY:
+        if obj == ANY:
             self._error(
                 name,
                 "Can't access a member of `Any`; narrow it with `is` or cast it with `as` first.",
@@ -1095,8 +1095,8 @@ class CallMixin(CheckerContract):
                 return ERROR
             return member
 
-        nilable = obj is NIL or (
-            isinstance(obj, UnionTy) and any(member is NIL for member in obj.members)
+        nilable = obj == NIL or (
+            isinstance(obj, UnionTy) and any(member == NIL for member in obj.members)
         )
         if nilable and not optional:
             self._error(
@@ -1106,12 +1106,12 @@ class CallMixin(CheckerContract):
                 notes=self._narrowing_notes(source) if source is not None else (),
             )
             return ERROR
-        if obj is NIL:
+        if obj == NIL:
             return NIL
 
         members = list(obj.members) if isinstance(obj, UnionTy) else [obj]
         if optional:
-            members = [member for member in members if member is not NIL]
+            members = [member for member in members if member != NIL]
         if not members:
             return NIL
 
@@ -1122,7 +1122,7 @@ class CallMixin(CheckerContract):
         elif all(isinstance(member, MapTy) for member in members):
             maps = [member for member in members if isinstance(member, MapTy)]
             result = self._map_property(maps, name)
-        elif all(member is BYTES for member in members):
+        elif all(member == BYTES for member in members):
             result = self._bytes_property(name)
         elif all(isinstance(member, ClassTy) for member in members):
             classes = [member for member in members if isinstance(member, ClassTy)]

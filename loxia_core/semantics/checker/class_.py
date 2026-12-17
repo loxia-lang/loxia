@@ -117,7 +117,7 @@ class ClassMixin(CheckerContract):
                     is_init = method.name.lexeme == "init"
                     signature = self._signature(method, is_init=is_init, allow_type_params=False).fn
                     self.function_types[method] = signature
-                    if signature.ret is ERROR or any(param is ERROR for param in signature.params):
+                    if signature.ret == ERROR or any(param == ERROR for param in signature.params):
                         # A assinatura depende de um tipo declarado depois (enum/alias):
                         # não pré-declara; o uso antes da classe é recusado (conservador).
                         continue
@@ -396,7 +396,7 @@ class ClassMixin(CheckerContract):
                     )
                 elif field_decl.initializer is not None:
                     field_ty = self._infer(field_decl.initializer)
-                    if field_decl.mutable and field_ty is NIL:
+                    if field_decl.mutable and field_ty == NIL:
                         self._error(
                             field_decl.name,
                             f"Field '{field_decl.name.lexeme}' initialized with nil "
@@ -560,13 +560,13 @@ class ClassMixin(CheckerContract):
             return None
         if is_nilable(ty):
             return "nil"
-        if ty is INT:
+        if ty == INT:
             return "0"
-        if ty is FLOAT:
+        if ty == FLOAT:
             return "0.0"
-        if ty is BOOL:
+        if ty == BOOL:
             return "false"
-        if ty is STRING:
+        if ty == STRING:
             return '""'
         if isinstance(ty, ListTy):
             return "[]"
@@ -591,7 +591,7 @@ class ClassMixin(CheckerContract):
             return None
         if isinstance(expr, Unary) and expr.operator.type is TokenType.MINUS:
             inner = self._literal_type(expr.right)
-            if inner is INT or inner is FLOAT:
+            if inner in (INT, FLOAT):
                 return inner
         return None
 
@@ -634,7 +634,7 @@ class ClassMixin(CheckerContract):
             return None if unsupported else NIL
         if any(ty != types[0] for ty in types):
             return None
-        if types[0] is not NIL and not self._body_always_returns(stmt.body):
+        if types[0] != NIL and not self._body_always_returns(stmt.body):
             return None
         return types[0]
 
@@ -683,7 +683,7 @@ class ClassMixin(CheckerContract):
         fixes: list[Fix] = []
         normal_missing = normal is not None and name not in normal
         return_missing = any(name not in state for state in returns)
-        if normal_missing and not return_missing and field_ty is not None and field_ty is not ERROR:
+        if normal_missing and not return_missing and field_ty is not None and field_ty != ERROR:
             if initializer is None:
                 if not self._super_has_init(info):
                     fix = self._generate_init_fix(stmt, name, field_ty)
@@ -837,7 +837,7 @@ class ClassMixin(CheckerContract):
         if index is None or index >= len(signature.params):
             return False
         param_ty = signature.params[index]
-        if param_ty is None or param_ty is ERROR:
+        if param_ty is None or param_ty == ERROR:
             return False
         return self._assignable(field_ty, param_ty)
 

@@ -21,7 +21,9 @@ doubt, read `loxia_core/execution/interpreter.py` first and mirror it.
 | [`kernel.c`](kernel.c) | Host primitives: strings, stdio, files, env, time | `lox_substr`, `lox_join`, `lox_io_*`, `lox_fs_*`, `lox_os_*`, `lox_time_*` | Generated code, `std/fs.lx`, `std/io.lx` |
 | [`proc.c`](proc.c) | Processes, pipes and `poll(2)` | `lox_proc_*` | `std/proc.lx` |
 | [`kernel_gen.h`](kernel_gen.h) | **Generated** ABI for host primitives | `lox_*` declarations | Included by `kernel.c` |
+| [`representation_gen.h`](representation_gen.h) | **Generated** machine-representation table for `is`/`as fn` | `lox_rep_code` | Included by `objects.c` |
 | [`gen_kernel.py`](gen_kernel.py) | Regenerates `kernel_gen.h` | `--write` / `--check` | `make primitives` |
+| [`gen_representation.py`](gen_representation.py) | Regenerates the C/THIR representation tables | `--write` / `--check` | `make representation` |
 
 Generated-code side of the contract lives in `loxia_core/backend/`:
 `lower_model.py` mirrors the layouts, `lower_strings.py` emits string calls,

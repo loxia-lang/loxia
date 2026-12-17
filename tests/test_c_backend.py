@@ -1649,16 +1649,16 @@ def test_emit_c_classe_de_usuario_nao_colide_com_ids_sinteticos(
 
 def _host_argument(ty: Ty) -> str:
     """Literal Loxia mínimo de um parâmetro da tabela de primitivas (só emissão)."""
-    if ty is STRING:
+    if ty == STRING:
         return '"x"'
-    if ty is INT:
+    if ty == INT:
         return "1"
-    if ty is BOOL:
+    if ty == BOOL:
         return "true"
-    if ty is BYTES:
+    if ty == BYTES:
         return "Bytes.empty()"
     if isinstance(ty, ListTy):
-        return "[1]" if ty.element is INT else '["x"]'
+        return "[1]" if ty.element == INT else '["x"]'
     raise AssertionError(f"no host argument for {ty!r}")
 
 

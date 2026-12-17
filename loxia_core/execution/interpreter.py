@@ -51,7 +51,7 @@ from loxia_core.execution.primitives import (
     PrimitiveCallable,
     is_sandbox_denied,
 )
-from loxia_core.execution.type_test import matches_type, same_rep
+from loxia_core.execution.type_test import matches_type
 from loxia_core.execution.values import stringify
 from loxia_core.frontend.destructuring import (
     DestructurePattern,
@@ -131,6 +131,7 @@ from loxia_core.frontend.ty import (
     UnionTy,
     display,
 )
+from loxia_core.representation import same_rep
 
 _RELATIONAL = frozenset(
     {
@@ -822,7 +823,7 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
             # (o checker já validou o alvo).
             return value
 
-        if target is INT:
+        if target == INT:
             if numeric.is_int(value):
                 return value
             if numeric.is_float(value):
@@ -834,12 +835,12 @@ class Interpreter(ExprVisitor[object], StmtVisitor[None]):
                         "Can't cast this Float to Int.",
                         code=Code.RUNTIME_CAST,
                     ) from None
-        elif target is FLOAT:
+        elif target == FLOAT:
             if numeric.is_float(value):
                 return value
             if numeric.is_int(value):
                 return numeric.int_to_float(value)
-        elif target is ANY:
+        elif target == ANY:
             return value
         elif isinstance(target, UnionTy):
             raise LoxRuntimeError(

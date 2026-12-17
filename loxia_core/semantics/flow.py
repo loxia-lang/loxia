@@ -188,7 +188,7 @@ def join_states(left: RefinementState, right: RefinementState) -> RefinementStat
             result[key] = CastViewTy(left_ty, stale) if view else left_ty
             continue
         merged = union(left_ty, right_ty)
-        if merged is not NEVER:
+        if merged != NEVER:
             result[key] = CastViewTy(merged, stale) if view else merged
     if __debug__:
         assert_refinement_join(left, right, result)

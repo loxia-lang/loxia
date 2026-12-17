@@ -6,6 +6,7 @@
 # and rendering guard containers by internal serial, never by an identity exposed to the
 # program. The helpers here are pure: anything that needs EvalState lives in state.lx.
 from payload import asList, boolField, field, textField
+from representation_gen import tyRep
 
 # --- values -------------------------------------------------------------------
 
@@ -783,78 +784,6 @@ fn sameRepTy(left: Any, right: Any) -> Bool {
     return fnAbiCompatible(left, right)
   }
   return tyRep(left) == tyRep(right)
-}
-
-# `_rep_code` de `type_test.py`: a representação de máquina usada por `fn` em `is`.
-fn tyRep(ty: Any) -> Int {
-  val kind = textField(field(ty, "k"))
-  if kind == "prim" {
-    val name = textField(field(ty, "name"))
-    if name == "Any" {
-      return 0
-    }
-    if name == "Int" {
-      return 1
-    }
-    if name == "Float" {
-      return 2
-    }
-    if name == "Bool" {
-      return 3
-    }
-    if name == "Nil" {
-      return 4
-    }
-    if name == "String" or name == "Bytes" or name == "Range" {
-      return 5
-    }
-    return 0
-  }
-  if kind == "list" or
-    kind == "map" or
-    kind == "tuple" or
-    kind == "class" or
-    kind == "interface" or
-    kind == "enum" or
-    kind == "fn" {
-    return 5
-  }
-  if kind == "union" {
-    val members = asList(field(ty, "members"))
-    if len(members) == 2 {
-      var sawNil = false
-      var other: Any = nil
-      for member in members {
-        if textField(field(member, "k")) == "prim" and textField(field(member, "name")) == "Nil" {
-          sawNil = true
-        } else {
-          other = member
-        }
-      }
-      if sawNil and other != nil {
-        val otherKind = textField(field(other, "k"))
-        if otherKind == "prim" {
-          val otherName = textField(field(other, "name"))
-          if otherName == "Int" or otherName == "Float" or otherName == "Bool" {
-            return 100 + tyRep(other)
-          }
-          if otherName == "String" or otherName == "Bytes" or otherName == "Range" {
-            return 5
-          }
-        } elif otherKind == "list" or
-          otherKind == "map" or
-          otherKind == "tuple" or
-          otherKind == "class" or
-          otherKind == "interface" or
-          otherKind == "enum" or
-          otherKind == "fn" {
-          return 5
-        }
-      }
-    }
-    return 0
-  }
-  return 0
 }
 
 # `str`/interpolation contract: strings are raw, everything else is the canonical form.

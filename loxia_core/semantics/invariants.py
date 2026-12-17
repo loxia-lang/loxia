@@ -209,7 +209,7 @@ def assert_unify_binding(variable: TyVar, actual: Ty) -> None:
     """O binding gravado é um `Ty` e não é recursivo (o ocorre já recusou)."""
     assert isinstance(variable, TyVar), f"unify key must be a TyVar, got {variable!r}"
     assert isinstance(actual, Ty), f"unify binding must be a Ty, got {actual!r}"
-    assert actual is not variable, f"unify bound {display(variable)} to itself"
+    assert actual != variable, f"unify bound {display(variable)} to itself"
     assert variable not in type_vars(actual), (
         f"unify bound {display(variable)} to a type containing it: {display(actual)}"
     )
@@ -223,7 +223,7 @@ def assert_no_error_type(ty: Ty, *, where: str = "type") -> None:
 
 
 def _contains_error(ty: Ty) -> bool:
-    if ty is ERROR:
+    if ty == ERROR:
         return True
     if isinstance(ty, ListTy):
         return _contains_error(ty.element)

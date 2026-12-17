@@ -17,6 +17,7 @@
  * ADRs: 0025/0029 (`is`/`as`), 0080 (interfaces), 0048 (class ABI).
  */
 #include "lox_runtime.h"
+#include "representation_gen.h"
 
 LoxTypeCache *lox_type_cache = NULL;
 
@@ -359,61 +360,8 @@ static int lox_type_equal(const LoxTypeDesc *a, const LoxTypeDesc *b) {
     }
 }
 
-/* Machine representation code: the backend's ABI must match for a dynamic call.
- * Again this switches on `LoxTypeDesc.kind`, not on a `LoxValue` tag. */
-static int64_t lox_rep_code(const LoxTypeDesc *type) {
-    if (type == NULL) {
-        return 0;
-    }
-    switch (type->kind) {
-    case -1: /* Any: two words */
-        return 0;
-    case 1:
-    case 2:
-    case 3:
-        return (int64_t)type->kind;
-    case 0: /* nil */
-        return 4;
-    case -2: { /* union: optional scalar/pointer keeps the payload representation */
-        if (type->count == 2) {
-            const LoxTypeDesc *nil = NULL;
-            const LoxTypeDesc *other = NULL;
-            for (int64_t index = 0; index < 2; index++) {
-                if (type->items[index].kind == 0) {
-                    nil = &type->items[index];
-                } else {
-                    other = &type->items[index];
-                }
-            }
-            if (nil != NULL && other != NULL) {
-                if (other->kind == 1 || other->kind == 2 || other->kind == 3) {
-                    return 100 + (int64_t)other->kind;
-                }
-                if (other->kind == 4 || other->kind == 6 || other->kind == 8 ||
-                    other->kind == 9 || other->kind == 10 || other->kind == 11 ||
-                    other->kind == 12 || other->kind == 13 || other->kind == -4 ||
-                    other->kind == -5) {
-                    return 5;
-                }
-            }
-        }
-        return 0; /* a multi-type union is stored as Any */
-    }
-    case -5: /* function: pointer */
-    case 4:
-    case 6:
-    case 8:
-    case 9:
-    case 10:
-    case 11:
-    case 12:
-    case 13:
-    case -4:
-        return 5;
-    default:
-        return 0;
-    }
-}
+/* `lox_rep_code` is generated from `loxia_core/representation.py` into
+ * `representation_gen.h` (included above); never duplicate the table here. */
 
 static int lox_rep_equal(const LoxTypeDesc *a, const LoxTypeDesc *b) {
     return lox_rep_code(a) == lox_rep_code(b);

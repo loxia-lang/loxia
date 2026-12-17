@@ -19,7 +19,6 @@ from pathlib import Path
 import pytest
 
 from loxia.engine import Loxia
-from loxia_core.execution.type_test import _rep_code, same_rep
 from loxia_core.frontend import expr as ast_expr
 from loxia_core.frontend.stmt import Class
 from loxia_core.frontend.ty import (
@@ -42,6 +41,7 @@ from loxia_core.frontend.ty import (
     Ty,
     union,
 )
+from loxia_core.representation import _rep_code, same_rep
 from loxia_core.semantics.invariants import iter_expressions, iter_statements, missing_type_nodes
 from loxia_core.thir import TExpr
 from tests.thir_support import module_for_source
@@ -342,7 +342,7 @@ def test_narrowing_does_not_rewrite_the_storage_type() -> None:
         expression
         for expression in _iter_texprs(module.statements)
         if isinstance(expression, TExpr)
-        and expression.ty is INT
+        and expression.ty == INT
         and expression.storage_ty is not None
         and expression.storage_ty == union(INT, NIL)
     ]

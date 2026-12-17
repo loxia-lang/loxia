@@ -37,7 +37,7 @@ from loxia_core.execution.lox_list import LoxList
 from loxia_core.execution.lox_map import LoxMap
 from loxia_core.execution.lox_range import LoxRange
 from loxia_core.execution.lox_tuple import LoxTuple
-from loxia_core.execution.type_test import matches_type, same_rep
+from loxia_core.execution.type_test import matches_type
 from loxia_core.frontend.expr import Expr
 from loxia_core.frontend.tokens import Token
 from loxia_core.frontend.ty import (
@@ -68,6 +68,7 @@ from loxia_core.frontend.ty import (
     display,
     erase_literals,
 )
+from loxia_core.representation import same_rep
 
 ENV_VAR = "LOX_TYPE_INSTRUMENT"
 
