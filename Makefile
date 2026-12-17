@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes features primitives representation grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes checker-rules features primitives representation grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -73,7 +73,7 @@ help:
 	@echo "make coverage-update           sobe os pisos até a cobertura medida"
 	@echo "make coverage-ratchet-backend  piso do backend Python (exige libgc)"
 	@echo "make regen                     regrava todo artefato gerado (comando único)"
-	@echo "make docs-sync                 regenera níveis, catálogo, stdlib e índice"
+	@echo "make docs-sync                 regenera níveis, catálogo, stdlib, regras e índice"
 	@echo "make docs-index                regenera loxia/_spec/index.json e site/public/llms.txt"
 	@echo "make docs-build                build do site Starlight em site/dist"
 	@echo "make docs-links                valida links internos do HTML gerado"
@@ -83,6 +83,7 @@ help:
 	@echo "make stdlib-docs               regenera docs/stdlib/"
 	@echo "make features                  regenera a matriz/snapshot de cobertura de features"
 	@echo "make codes                     regenera o catálogo em docs/spec/erros.md"
+	@echo "make checker-rules             regenera docs/tech/checker-rules.md"
 	@echo "make levels                    regenera docs/spec/garantias.md (níveis do corpus)"
 	@echo "make primitives                regenera runtime/kernel_gen.h da tabela"
 	@echo "make representation            regenera as tabelas C/THIR de representação"
@@ -294,6 +295,7 @@ levels:
 docs-sync:
 	@$(MAKE) --no-print-directory levels
 	@$(MAKE) --no-print-directory codes
+	@$(MAKE) --no-print-directory checker-rules
 	@$(MAKE) --no-print-directory stdlib-docs
 	@$(MAKE) --no-print-directory features
 	@$(MAKE) --no-print-directory docs-index
@@ -340,6 +342,9 @@ stdlib-docs:
 
 codes:
 	uv run python docs/_hooks/codes.py --write
+
+checker-rules:
+	uv run python tools/checker_rules.py --write
 
 primitives:
 	uv run python runtime/gen_kernel.py --write
