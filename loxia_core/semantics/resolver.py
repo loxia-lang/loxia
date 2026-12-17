@@ -69,6 +69,10 @@ from loxia_core.frontend.stmt import (
 )
 from loxia_core.frontend.stmt import Visitor as StmtVisitor
 from loxia_core.frontend.tokens import Token
+from loxia_core.semantics.scope_environment import (
+    GLOBAL_SCOPE,
+    ScopeEnvironment,
+)
 
 
 class FunctionType(Enum):
@@ -110,7 +114,9 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         self._reporter = reporter
         self._warn_unused = warn_unused
         self._scopes: list[dict[str, _VariableInfo]] = []
+        self._scope_ids: list[int] = []
         self._scope_duplicates: list[list[tuple[Token, Token | None, _VariableInfo]]] = []
+        self.scope_environment = ScopeEnvironment()
         self._current_field_keywords: dict[str, Token] | None = None
         self._class_field_keywords: dict[str, dict[str, Token]] = {}
         self._current_function: FunctionType = FunctionType.NONE
@@ -138,12 +144,15 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
     def _resolve_expr(self, expr: Expr) -> None:
         expr.accept(self)
 
-    def _begin_scope(self) -> None:
+    def _begin_scope(self, anchor: object | None = None) -> None:
+        parent = self._scope_ids[-1] if self._scope_ids else GLOBAL_SCOPE
+        self._scope_ids.append(self.scope_environment.new_scope(parent, anchor))
         self._scopes.append({})
         self._scope_duplicates.append([])
 
     def _end_scope(self) -> None:
         scope = self._scopes.pop()
+        self._scope_ids.pop()
         duplicates = self._scope_duplicates.pop()
         for token, previous, info in duplicates:
             self._emit_duplicate(token, previous, info)
@@ -257,6 +266,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
             keyword=keyword,
         )
         scope[name.lexeme] = info
+        self.scope_environment.record_declaration(name, self._scope_ids[-1], name.lexeme)
         if previous is not None:
             self._scope_duplicates[-1].append((name, previous, info))
 
@@ -272,6 +282,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         for i in range(len(self._scopes) - 1, -1, -1):
             info = self._scopes[i].get(name.lexeme)
             if info is not None:
+                self.scope_environment.bind(expr, self._scope_ids[i], name.lexeme)
                 self._interpreter.resolve(expr, len(self._scopes) - 1 - i)
                 if read:
                     info.used = True
@@ -287,7 +298,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         self._current_function = function_type
         self._loop_depth = 0
 
-        self._begin_scope()
+        self._begin_scope(function)
         self._function_starts.append(len(self._scopes) - 1)
         try:
             for param in function.params:
@@ -305,7 +316,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
     # --- statements ---
 
     def visit_block_stmt(self, stmt: Block) -> None:
-        self._begin_scope()
+        self._begin_scope(stmt)
         self.resolve(stmt.statements)
         self._end_scope()
 
@@ -330,6 +341,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         if stmt.superclass is not None:
             self._begin_scope()
             self._scopes[-1]["super"] = _VariableInfo(defined=True, mutable=False, warn=False)
+            self.scope_environment.record_scope_name(self._scope_ids[-1], "super")
 
         inherited: dict[str, bool] = {}
         inherited_keywords: dict[str, Token] = {}
@@ -370,6 +382,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
 
         self._begin_scope()
         self._scopes[-1]["this"] = _VariableInfo(defined=True, mutable=False, warn=False)
+        self.scope_environment.record_scope_name(self._scope_ids[-1], "this")
 
         for method in stmt.methods:
             declaration = FunctionType.METHOD
@@ -395,7 +408,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
         # O iterável é avaliado antes do binding do laço (como em Python).
         self._resolve_expr(stmt.iterable)
 
-        self._begin_scope()
+        self._begin_scope(stmt)
         self._declare(stmt.name, mutable=False)
         self._define(stmt.name)
         self._loop_depth += 1
@@ -421,6 +434,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
 
         self._begin_scope()
         self._scopes[-1]["this"] = _VariableInfo(defined=True, mutable=False, warn=False)
+        self.scope_environment.record_scope_name(self._scope_ids[-1], "this")
         for method in stmt.methods:
             if method.abstract:
                 continue
@@ -470,13 +484,13 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
             self._resolve_expr(stmt.value)
 
     def visit_try_stmt(self, stmt: Try) -> None:
-        self._begin_scope()
+        self._begin_scope((stmt, "body"))
         for statement in stmt.body:
             self._resolve_stmt(statement)
         self._end_scope()
 
         for clause in stmt.handlers:
-            self._begin_scope()
+            self._begin_scope((stmt, clause))
             self._declare(clause.binding, mutable=False)
             self._define(clause.binding)
             for statement in clause.body:
@@ -484,7 +498,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
             self._end_scope()
 
         if stmt.finally_body is not None:
-            self._begin_scope()
+            self._begin_scope((stmt, "finally"))
             for statement in stmt.finally_body:
                 self._resolve_stmt(statement)
             self._end_scope()
@@ -509,7 +523,7 @@ class Resolver(ExprVisitor[None], StmtVisitor[None]):
             if not isinstance(arm.pattern, VariantPattern):
                 self._resolve_expr(arm.body)
                 continue
-            self._begin_scope()
+            self._begin_scope(arm)
             for name in arm.pattern.bindings:
                 self._declare(name, mutable=False)
                 self._define(name)

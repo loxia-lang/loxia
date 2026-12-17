@@ -277,16 +277,16 @@ class ExprMixin(CheckerContract):
     # --- expressões ---
 
     def visit_assign_expr(self, expr: Assign) -> Ty:
-        expected = self._lookup_declared(expr.name)
+        expected = self._lookup_declared(expr)
         assigned = self._check(expr.value, expected, expr.name, probe_site=SITE_BINDING)
-        found = self._find_decl(expr.name.lexeme)
+        site = self._key_of_expr(expr)
         if self._heap_frames and not self._heap_frames[-1].writes:
             frame = self._heap_frames[-1]
-            if found is None or found[0] < frame.scope_floor:
+            if site is None or self._scope_depth(site) < frame.scope_floor:
                 # Escrita em capturada/global é observável pelo chamador.
                 frame.writes = True
-        if found is not None:
-            index = found[0]
+        if site is not None:
+            index = site[0]
             self._invalidate(expr.name.lexeme, index, token=expr.name)
             if assigned != ERROR:
                 key = (index, expr.name.lexeme, ())
@@ -682,8 +682,10 @@ class ExprMixin(CheckerContract):
 
     def _merge_match_states(self, states: list[RefinementState]) -> RefinementState:
         """Join dos braços, descartando refinos de escopos que já fecharam (bindings)."""
-        depth = len(self._scopes)
-        live = [{key: ty for key, ty in state.items() if key[0] < depth} for state in states]
+        live = [
+            {key: ty for key, ty in state.items() if self._is_scope_active(key[0])}
+            for state in states
+        ]
         return join_exits(*live) if live else dict(self._narrowings)
 
     def _match_literal(self, expr: Match, scrutinee: Ty, expected: Ty | None = None) -> Ty:
@@ -1299,9 +1301,9 @@ class ExprMixin(CheckerContract):
                 code=Code.UNDEFINED_NAME,
             )
             return ERROR
-        found = self._find_decl(expr.name.lexeme)
-        if found is not None:
-            key = (found[0], expr.name.lexeme, ())
+        site = self._key_of_expr(expr)
+        if site is not None:
+            key = (site[0], expr.name.lexeme, ())
             value = self._narrowings.get(key)
             if isinstance(value, CastViewTy) and value.stale:
                 self._error(
@@ -1311,7 +1313,7 @@ class ExprMixin(CheckerContract):
                     code=Code.ANY_ACCESS,
                 )
                 return ERROR
-            current = self._lookup(expr.name)
+            current = self._lookup(expr)
             if isinstance(value, CastViewTy):
                 # Um cast novo (não-stale) já validou a promessa; só aliases sem
                 # CastViewTy próprio (ex.: opcional/união) consultam o grafo de views.
@@ -1326,4 +1328,4 @@ class ExprMixin(CheckerContract):
                 )
                 return ERROR
             return current
-        return self._lookup(expr.name)
+        return self._lookup(expr)

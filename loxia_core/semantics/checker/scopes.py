@@ -14,6 +14,7 @@ from loxia_core.diagnostics.diagnostic import (
 from loxia_core.execution.bytes_api import BYTES_STATICS
 from loxia_core.execution.prelude import BUILTIN_NAMES
 from loxia_core.execution.primitives import PRIMITIVES
+from loxia_core.frontend.expr import Assign, Expr, Variable
 from loxia_core.frontend.spans import span_of_token
 from loxia_core.frontend.token_type import TokenType
 from loxia_core.frontend.tokens import Token
@@ -49,6 +50,10 @@ from loxia_core.semantics.decl_table import (
     FieldBinding,
     FunctionSignature,
 )
+from loxia_core.semantics.scope_environment import (
+    GLOBAL_SCOPE,
+    ScopeKey,
+)
 
 
 class ScopesMixin(CheckerContract):
@@ -57,12 +62,12 @@ class ScopesMixin(CheckerContract):
     # --- infraestrutura ---
 
     def _define_builtins(self) -> None:
-        self._scopes[0]["chars"] = NativeFnTy("chars")
-        self._scopes[0]["len"] = NativeFnTy("len")
-        self._scopes[0]["print"] = NativeFnTy("print")
-        self._scopes[0]["range"] = FnTy((INT, INT, INT), RANGE, 3)
-        self._scopes[0]["repr"] = NativeFnTy("repr")
-        self._scopes[0]["str"] = NativeFnTy("str")
+        self._set_global("chars", NativeFnTy("chars"))
+        self._set_global("len", NativeFnTy("len"))
+        self._set_global("print", NativeFnTy("print"))
+        self._set_global("range", FnTy((INT, INT, INT), RANGE, 3))
+        self._set_global("repr", NativeFnTy("repr"))
+        self._set_global("str", NativeFnTy("str"))
         result_t = self._fresh_type_var("T")
         result_e = self._fresh_type_var("E")
         self._enums["Result"] = EnumInfo(
@@ -74,7 +79,7 @@ class ScopesMixin(CheckerContract):
                 "Err": EnumVariantInfo("Err", (result_e,)),
             },
         )
-        self._scopes[0]["Result"] = EnumObjectTy("Result")
+        self._set_global("Result", EnumObjectTy("Result"))
 
         message_token = Token(TokenType.IDENTIFIER, "message", None, 0)
         site_token = Token(TokenType.IDENTIFIER, "site", None, 0)
@@ -94,8 +99,8 @@ class ScopesMixin(CheckerContract):
             init=FnTy((STRING,), ClassTy("RuntimeError"), 1),
             declared=True,
         )
-        self._scopes[0]["Exception"] = ClassObjectTy("Exception")
-        self._scopes[0]["RuntimeError"] = ClassObjectTy("RuntimeError")
+        self._set_global("Exception", ClassObjectTy("Exception"))
+        self._set_global("RuntimeError", ClassObjectTy("RuntimeError"))
 
         self._enums["BytesError"] = EnumInfo(
             "BytesError",
@@ -107,7 +112,7 @@ class ScopesMixin(CheckerContract):
                 "InvalidUtf8": EnumVariantInfo("InvalidUtf8", (STRING,)),
             },
         )
-        self._scopes[0]["BytesError"] = EnumObjectTy("BytesError")
+        self._set_global("BytesError", EnumObjectTy("BytesError"))
 
         self._native_modules = {
             "Bytes": dict(BYTES_STATICS),
@@ -139,9 +144,9 @@ class ScopesMixin(CheckerContract):
                 module, member = primitive.lox.split(".", 1)
                 self._native_modules.setdefault(module, {})[member] = signature
             else:
-                self._scopes[0][primitive.lox] = signature
+                self._set_global(primitive.lox, signature)
         for name in self._native_modules:
-            self._scopes[0][name] = NativeModuleTy(name)
+            self._set_global(name, NativeModuleTy(name))
 
     def _function_value_type(self, name: str, signature: FunctionSignature) -> Ty:
         if signature.type_params:
@@ -226,12 +231,63 @@ class ScopesMixin(CheckerContract):
 
         return None
 
-    def _begin_scope(self) -> None:
-        self._scopes.append({})
-        self._decl_tokens.append({})
+    # --- single scope environment (CHK-ARQ.6, #529) ---
+
+    def _set_global(self, name: str, ty: Ty) -> None:
+        self._scope_environment.define_global(name, ty)
+
+    def _set_global_default(self, name: str, ty: Ty) -> None:
+        self._scope_environment.set_global_default(name, ty)
+
+    def _in_local_scope(self) -> bool:
+        return self._scope_environment.in_local_scope()
+
+    def _current_scope_depth(self) -> int:
+        return self._scope_environment.current_scope_depth()
+
+    def _key_of_expr(self, expr: Expr) -> ScopeKey | None:
+        """Declaration site the resolver bound `expr` to, or the flat global entry."""
+        if not isinstance(expr, (Variable, Assign)):
+            raise TypeError(f"not a name expression: {expr!r}")
+        binding = self._scope_environment.binding(expr)
+        name = expr.name.lexeme
+        if binding is not None:
+            if self._scope_environment.declared_type(binding) is not None:
+                return binding
+            # An initializer can refer to the declaration being initialized before the
+            # checker records its type. The old scope walk saw the nearest *typed*
+            # enclosing declaration; follow the resolver's lexical chain for the same
+            # result, never a checker-owned name stack.
+            return self._scope_environment.lookup_visible(binding[0], name)
+        if self._scope_environment.has_global(name):
+            return (GLOBAL_SCOPE, name)
+        return None
+
+    def _key_of_token(self, token: Token) -> ScopeKey | None:
+        key = self._scope_environment.declaration_key(token)
+        if key is not None:
+            return key
+        if self._scope_environment.has_global(token.lexeme):
+            return (GLOBAL_SCOPE, token.lexeme)
+        return None
+
+    def _declared_type(self, key: ScopeKey) -> Ty | None:
+        return self._scope_environment.declared_type(key)
+
+    def _declaration_token(self, key: ScopeKey) -> Token | None:
+        return self._scope_environment.declaration_token(key)
+
+    def _scope_depth(self, key: ScopeKey) -> int:
+        return self._scope_environment.key_depth(key)
+
+    def _is_scope_active(self, scope_id: int) -> bool:
+        return self._scope_environment.is_scope_active(scope_id)
+
+    def _begin_scope(self, anchor: object) -> None:
+        self._scope_environment.enter_scope(anchor)
 
     def _end_scope(self) -> None:
-        index = len(self._scopes) - 1
+        index = self._scope_environment.leave_scope()
         for key in [key for key in self._narrowings if key[0] == index]:
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index]:
@@ -242,20 +298,23 @@ class ScopesMixin(CheckerContract):
             del self._tuple_provenance[key]
         self._alias_carrier_keys = {key for key in self._alias_carrier_keys if key[0] != index}
         self._view_aliases = {key for key in self._view_aliases if key[0] != index}
-        self._scopes.pop()
-        self._decl_tokens.pop()
 
     def _define(self, name: Token, ty: Ty) -> None:
-        if len(self._scopes) == 1 and name.lexeme in BUILTIN_NAMES:
-            self._error(
-                name,
-                f"Can't redefine builtin '{name.lexeme}'.",
-                code=Code.RESERVED_NAME,
-            )
-
-        self._scopes[-1][name.lexeme] = ty
-        self._decl_tokens[-1][name.lexeme] = name
-        index = len(self._scopes) - 1
+        site = self._scope_environment.declaration_key(name)
+        if site is None:
+            if name.lexeme in BUILTIN_NAMES:
+                self._error(
+                    name,
+                    f"Can't redefine builtin '{name.lexeme}'.",
+                    code=Code.RESERVED_NAME,
+                )
+            self._scope_environment.define_global(name.lexeme, ty, token=name)
+            index = GLOBAL_SCOPE
+        else:
+            if site[1] != name.lexeme:
+                raise ValueError(f"declaration {name.lexeme!r} mismatches resolved site {site!r}")
+            self._scope_environment.set_local_type(site, ty)
+            index = site[0]
         for key in [key for key in self._narrowings if key[0] == index and key[1] == name.lexeme]:
             del self._narrowings[key]
         for key in [key for key in self._dropped if key[0] == index and key[1] == name.lexeme]:
@@ -275,23 +334,16 @@ class ScopesMixin(CheckerContract):
             key for key in self._view_aliases if not (key[0] == index and key[1] == name.lexeme)
         }
 
-    def _find_decl(self, name: str) -> tuple[int, Ty] | None:
-        for index in range(len(self._scopes) - 1, -1, -1):
-            ty = self._scopes[index].get(name)
-            if ty is not None:
-                return index, ty
-
-        return None
-
     def _suggest(self, name: str) -> str | None:
         """Nome visível mais próximo, determinístico (candidatos ordenados).
 
         Nomes mangled de módulo (`std$strings$trim`) ficam de fora: sugerir o símbolo
         interno seria pior do que não sugerir.
         """
-        candidates: set[str] = set()
-        for scope in self._scopes:
-            candidates.update(key for key in scope if "$" not in key)
+        candidates: set[str] = {
+            key for key in self._scope_environment.active_local_names() if "$" not in key
+        }
+        candidates.update(key for key in self._scope_environment.global_scope() if "$" not in key)
         candidates.update(key for key in self._predeclared_by_name if "$" not in key)
         matches = difflib.get_close_matches(name, sorted(candidates), n=1, cutoff=0.7)
         return matches[0] if matches else None
@@ -330,7 +382,7 @@ class ScopesMixin(CheckerContract):
         if body is None:
             return False
         declaration = self._module_globals.get(name.lexeme)
-        if declaration is None or name.lexeme in self._scopes[0]:
+        if declaration is None or self._scope_environment.has_global(name.lexeme):
             return False
         kind, body_name = body
         if declaration.file == name.file and declaration.offset < name.offset:
@@ -375,43 +427,46 @@ class ScopesMixin(CheckerContract):
         )
         return True
 
-    def _lookup(self, name: Token) -> Ty:
-        found = self._find_decl(name.lexeme)
-        if found is None:
+    def _undefined_name(self, name: Token) -> Ty:
+        if self._later_global_in_deferred_body(name):
+            return ERROR
+        self._error(
+            name,
+            f"Undefined variable '{name.lexeme}'.",
+            code=Code.UNDEFINED_NAME,
+            lowerable=True,
+            help=self._undefined_help(name.lexeme),
+            fixes=self._undefined_fixes(name),
+        )
+        return ERROR
+
+    def _lookup(self, expr: Expr) -> Ty:
+        if not isinstance(expr, (Variable, Assign)):
+            raise TypeError(f"not a name expression: {expr!r}")
+        name = expr.name
+        key = self._key_of_expr(expr)
+        if key is None:
             predeclared = self._predeclared_by_name.get(name.lexeme)
             if predeclared is not None and self._function_depth > 0:
                 return self._function_value_type(name.lexeme, predeclared)
+            return self._undefined_name(name)
 
-            if self._later_global_in_deferred_body(name):
-                return ERROR
-            self._error(
-                name,
-                f"Undefined variable '{name.lexeme}'.",
-                code=Code.UNDEFINED_NAME,
-                lowerable=True,
-                help=self._undefined_help(name.lexeme),
-                fixes=self._undefined_fixes(name),
-            )
-            return ERROR
-
-        index, declared = found
+        declared = self._scope_environment.declared_type(key)
+        if declared is None:
+            return self._undefined_name(name)
+        index = key[0]
         narrowed = self._narrowings.get((index, name.lexeme, ()))
         # O domínio literal é interno: a leitura de expressão sempre enxerga o base.
         return erase_literals(narrowed) if narrowed is not None else declared
 
-    def _lookup_declared(self, name: Token) -> Ty:
-        found = self._find_decl(name.lexeme)
-        if found is None:
-            if self._later_global_in_deferred_body(name):
-                return ERROR
-            self._error(
-                name,
-                f"Undefined variable '{name.lexeme}'.",
-                code=Code.UNDEFINED_NAME,
-                lowerable=True,
-                help=self._undefined_help(name.lexeme),
-                fixes=self._undefined_fixes(name),
-            )
-            return ERROR
-
-        return found[1]
+    def _lookup_declared(self, expr: Expr) -> Ty:
+        if not isinstance(expr, (Variable, Assign)):
+            raise TypeError(f"not a name expression: {expr!r}")
+        name = expr.name
+        key = self._key_of_expr(expr)
+        if key is None:
+            return self._undefined_name(name)
+        declared = self._scope_environment.declared_type(key)
+        if declared is None:
+            return self._undefined_name(name)
+        return declared

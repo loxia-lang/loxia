@@ -26,8 +26,9 @@ def _module(source: str) -> TModule:
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None, "parse falhou"
     assert not reporter.had_error, "erro de sintaxe no caso de teste"
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
-    checker = Checker(mode=CheckMode.RUN)
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
+    checker = Checker(mode=CheckMode.RUN, scope_environment=resolver.scope_environment)
     result = checker.check(statements)
     policy = CheckDiagnosticPolicy(mode=CheckMode.RUN)
     assert not any(policy.is_fatal(item) for item in result.diagnostics), (

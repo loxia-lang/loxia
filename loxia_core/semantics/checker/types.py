@@ -85,8 +85,9 @@ class TypesMixin(CheckerContract):
     def _storage_type(self, expr: Expr, flow: Ty) -> Ty:
         """Tipo declarado/representação, sem narrowing (ADR-0045)."""
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            return found[1] if found is not None else flow
+            site = self._key_of_expr(expr)
+            declared = self._declared_type(site) if site is not None else None
+            return declared if declared is not None else flow
         if isinstance(expr, Get) and not expr.optional:
             obj = self._storage_object_type(expr.object)
             if isinstance(obj, ClassTy):
@@ -112,9 +113,10 @@ class TypesMixin(CheckerContract):
         if known is not None:
             return non_nil(known)
         if isinstance(expr, Variable):
-            found = self._find_decl(expr.name.lexeme)
-            if found is not None:
-                return non_nil(found[1])
+            site = self._key_of_expr(expr)
+            declared = self._declared_type(site) if site is not None else None
+            if declared is not None:
+                return non_nil(declared)
         if isinstance(expr, This) and self._current_class is not None:
             return ClassTy(self._current_class.name, self._current_class.type_params)
         return None

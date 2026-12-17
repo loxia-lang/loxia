@@ -89,7 +89,7 @@ class StmtMixin(CheckerContract):
     # --- statements ---
 
     def visit_block_stmt(self, stmt: Block) -> None:
-        self._begin_scope()
+        self._begin_scope(stmt)
         try:
             self._check_sequence(stmt.statements)
         finally:
@@ -135,10 +135,12 @@ class StmtMixin(CheckerContract):
         body_state: RefinementState = dict(base)
         context = LoopContext()
         self._loops.append(context)
-        self._begin_scope()
+        self._begin_scope(stmt)
         self._define(stmt.name, element)
         if self._is_mutable_container(element) and self._is_view_expr(stmt.iterable):
-            self._mark_view_binding((len(self._scopes) - 1, stmt.name.lexeme, ()), element)
+            key = self._key_of_token(stmt.name)
+            assert key is not None
+            self._mark_view_binding((key[0], stmt.name.lexeme, ()), element)
         try:
             self._check_stmt(stmt.body)
             body_state = dict(self._narrowings)
@@ -292,11 +294,11 @@ class StmtMixin(CheckerContract):
         return join_states(left, right)
 
     def _check_list_from(
-        self, statements: list[Stmt], state: dict[RefinementKey, Ty]
+        self, statements: list[Stmt], state: dict[RefinementKey, Ty], anchor: object
     ) -> dict[RefinementKey, Ty]:
         """Checa uma lista em escopo novo, partindo de `state`, e devolve a saída."""
         self._narrowings = dict(state)
-        self._begin_scope()
+        self._begin_scope(anchor)
         try:
             self._check_sequence(statements)
         finally:
@@ -308,7 +310,7 @@ class StmtMixin(CheckerContract):
         # `break`/`continue` do corpo e dos handlers só concluem o salto depois do
         # `finally`; os estados gravados precisam receber as invalidações dele.
         break_marks = [(context, len(context.breaks)) for context in self._loops]
-        body_state = self._check_list_from(stmt.body, base)
+        body_state = self._check_list_from(stmt.body, base, (stmt, "body"))
         body_returns = self._body_always_returns(stmt.body)
 
         handler_states: list[dict[RefinementKey, Ty]] = []
@@ -323,7 +325,7 @@ class StmtMixin(CheckerContract):
                 )
 
             self._narrowings = dict(base)
-            self._begin_scope()
+            self._begin_scope((stmt, clause))
             self._define(clause.binding, exception_ty)
             self._except_depth += 1
             try:
@@ -357,7 +359,9 @@ class StmtMixin(CheckerContract):
             journal: list[Invalidation] = []
             self._journals.append(journal)
             try:
-                self._narrowings = self._check_list_from(stmt.finally_body, merged)
+                self._narrowings = self._check_list_from(
+                    stmt.finally_body, merged, (stmt, "finally")
+                )
             finally:
                 self._journals.pop()
             for context, start, end in pending:
@@ -508,7 +512,9 @@ class StmtMixin(CheckerContract):
                 self._check(stmt.initializer, annotated, stmt.name, probe_site=SITE_BINDING)
             self._define(stmt.name, annotated)
             if stmt.initializer is not None:
-                key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+                site = self._key_of_token(stmt.name)
+                assert site is not None
+                key = (site[0], stmt.name.lexeme, ())
                 is_view = self._is_view_binding_type(annotated) and self._is_view_expr(
                     stmt.initializer
                 )
@@ -546,7 +552,9 @@ class StmtMixin(CheckerContract):
             return
 
         self._define(stmt.name, inferred)
-        key = (len(self._scopes) - 1, stmt.name.lexeme, ())
+        site = self._key_of_token(stmt.name)
+        assert site is not None
+        key = (site[0], stmt.name.lexeme, ())
         is_view = self._is_view_binding_type(inferred) and self._is_view_expr(stmt.initializer)
         if is_view:
             self._mark_view_binding(key, inferred)
@@ -567,7 +575,7 @@ class StmtMixin(CheckerContract):
         domain = self._literal_value_domain(initializer)
         if domain is None or domain.base != declared:
             return
-        found = self._find_decl(name.lexeme)
+        found = self._key_of_token(name)
         if found is None:
             return
         self._narrowings[(found[0], name.lexeme, ())] = domain
@@ -649,7 +657,9 @@ class StmtMixin(CheckerContract):
             self._define(pattern.name, ty)
             source = provenance.get(pattern.name.lexeme)
             if source is not None:
-                key = (len(self._scopes) - 1, pattern.name.lexeme, ())
+                site = self._key_of_token(pattern.name)
+                assert site is not None
+                key = (site[0], pattern.name.lexeme, ())
                 self._bind_provenance(key, ty, source)
             return
 

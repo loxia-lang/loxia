@@ -14,6 +14,7 @@ from loxia_core.frontend.destructuring import (
     DestructurePattern,
 )
 from loxia_core.frontend.expr import (
+    Assign,
     Call,
     Expr,
     Index,
@@ -78,6 +79,10 @@ from loxia_core.semantics.flow import (
     RefinementKey,
     RefinementState,
 )
+from loxia_core.semantics.scope_environment import (
+    ScopeEnvironment,
+    ScopeKey,
+)
 from loxia_core.semantics.type_instrumentation import (
     TypeInstrumentation,
 )
@@ -107,7 +112,6 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _current_function_params: tuple[Token, ...]
     _current_interface: InterfaceInfo | None
     _current_return: Ty | None
-    _decl_tokens: list[dict[str, Token]]
     _decls: DeclTable
     _deferred_body: tuple[str, str | None] | None
     _diagnostic_keys: dict[tuple[Code, Span | None], int]
@@ -144,7 +148,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     _predeclaring: bool
     _return_collector: list[Ty] | None
     _return_provenance: dict[Function, _ReturnProvenance]
-    _scopes: list[dict[str, Ty]]
+    _scope_environment: ScopeEnvironment
     _signatures: dict[Function, FunctionSignature]
     _source_file: str
     _source_index: SourceIndex | None
@@ -315,7 +319,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _detect_entry(self, statements: list[Stmt]) -> None: ...
 
     @abstractmethod
-    def _begin_scope(self) -> None: ...
+    def _begin_scope(self, anchor: object) -> None: ...
 
     @abstractmethod
     def _end_scope(self) -> None: ...
@@ -324,7 +328,31 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _define(self, name: Token, ty: Ty) -> None: ...
 
     @abstractmethod
-    def _find_decl(self, name: str) -> tuple[int, Ty] | None: ...
+    def _set_global_default(self, name: str, ty: Ty) -> None: ...
+
+    @abstractmethod
+    def _in_local_scope(self) -> bool: ...
+
+    @abstractmethod
+    def _current_scope_depth(self) -> int: ...
+
+    @abstractmethod
+    def _key_of_expr(self, expr: Expr) -> ScopeKey | None: ...
+
+    @abstractmethod
+    def _key_of_token(self, token: Token) -> ScopeKey | None: ...
+
+    @abstractmethod
+    def _declared_type(self, key: ScopeKey) -> Ty | None: ...
+
+    @abstractmethod
+    def _declaration_token(self, key: ScopeKey) -> Token | None: ...
+
+    @abstractmethod
+    def _scope_depth(self, key: ScopeKey) -> int: ...
+
+    @abstractmethod
+    def _is_scope_active(self, scope_id: int) -> bool: ...
 
     @abstractmethod
     def _suggest(self, name: str) -> str | None: ...
@@ -339,10 +367,10 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
     def _later_global_in_deferred_body(self, name: Token) -> bool: ...
 
     @abstractmethod
-    def _lookup(self, name: Token) -> Ty: ...
+    def _lookup(self, expr: Expr) -> Ty: ...
 
     @abstractmethod
-    def _lookup_declared(self, name: Token) -> Ty: ...
+    def _lookup_declared(self, expr: Assign) -> Ty: ...
 
     @abstractmethod
     def _record_invalidation(self, entry: Invalidation) -> None: ...
@@ -891,7 +919,7 @@ class CheckerContract(ExprVisitor[Ty], StmtVisitor[None], ABC):
 
     @abstractmethod
     def _check_list_from(
-        self, statements: list[Stmt], state: dict[RefinementKey, Ty]
+        self, statements: list[Stmt], state: dict[RefinementKey, Ty], anchor: object
     ) -> dict[RefinementKey, Ty]: ...
 
     @abstractmethod

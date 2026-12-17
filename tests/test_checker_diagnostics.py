@@ -45,11 +45,13 @@ def check_result(
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
     assert not reporter.had_error
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
     assert not reporter.had_error
     sources = SourceMap()
     sources.add("diag.lx", source)
     checker = Checker(
+        scope_environment=resolver.scope_environment,
         source_index=SourceIndex(
             statements,
             source,

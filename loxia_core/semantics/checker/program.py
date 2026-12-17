@@ -131,7 +131,7 @@ class ProgramMixin(CheckerContract):
         return dict(self._alias_resolved)
 
     def visit_type_alias_stmt(self, stmt: TypeAlias) -> None:
-        if self._function_depth > 0 or len(self._scopes) > 1:
+        if self._function_depth > 0 or self._in_local_scope():
             self._error(
                 stmt.keyword,
                 "Type aliases must be declared at the top level.",

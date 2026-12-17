@@ -57,7 +57,7 @@ class EnumMixin(CheckerContract):
                 statement.name.lexeme,
                 EnumInfo(statement.name.lexeme, params, names),
             )
-            self._scopes[0].setdefault(statement.name.lexeme, EnumObjectTy(statement.name.lexeme))
+            self._set_global_default(statement.name.lexeme, EnumObjectTy(statement.name.lexeme))
 
     def _expected_enum(self, expected: Ty, name: str | None = None) -> EnumTy | None:
         """Enum esperado, direto ou como membro de uma união com o nome do construtor."""
@@ -111,7 +111,7 @@ class EnumMixin(CheckerContract):
             info = EnumInfo(name, params, param_names)
             self._enums[name] = info
 
-        if len(self._scopes) > 1 or self._function_depth > 0:
+        if self._in_local_scope() or self._function_depth > 0:
             self._error(
                 stmt.name,
                 "Enums must be declared at top level.",
@@ -226,7 +226,7 @@ class EnumMixin(CheckerContract):
                 self._error(pattern.variant, "Unreachable match arm.", code=Code.UNREACHABLE_MATCH)
             covered.add(variant.name)
 
-            self._begin_scope()
+            self._begin_scope(arm)
             seen: set[str] = set()
             for token, item_ty in zip(pattern.bindings, variant.payload, strict=False):
                 if token.lexeme in seen:

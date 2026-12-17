@@ -32,9 +32,15 @@ def _result(
     statements = Parser(Scanner(source, reporter).scan_tokens(), reporter=reporter).parse()
     assert statements is not None
     assert not reporter.had_error
-    Resolver(Interpreter(reporter), reporter).resolve(statements)
+    resolver = Resolver(Interpreter(reporter), reporter)
+    resolver.resolve(statements)
     assert not reporter.had_error
-    checker = Checker(mode=mode, diagnostic_policy=policy, source_file="case.lx")
+    checker = Checker(
+        mode=mode,
+        diagnostic_policy=policy,
+        source_file="case.lx",
+        scope_environment=resolver.scope_environment,
+    )
     return checker.check(statements)
 
 

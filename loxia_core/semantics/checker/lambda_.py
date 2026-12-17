@@ -24,11 +24,9 @@ from loxia_core.frontend.ty import (
     NEVER,
     NIL,
     CastViewTy,
-    ClassObjectTy,
     ClassTy,
     FnTy,
     GenericFnTy,
-    InterfaceTy,
     ListTy,
     Ty,
     TyVar,
@@ -279,13 +277,7 @@ class LambdaMixin(CheckerContract):
 
         self._function_depth += 1
         try:
-            self._begin_scope()
-            if not preserve_class and class_info is not None:
-                self._scopes[-1]["this"] = ClassTy(class_info.name, class_info.type_params)
-                if class_info.superclass is not None:
-                    self._scopes[-1]["super"] = ClassObjectTy(class_info.superclass)
-            elif not preserve_class and interface_info is not None:
-                self._scopes[-1]["this"] = InterfaceTy(interface_info.name)
+            self._begin_scope(stmt)
 
             for param, param_ty in zip(stmt.params, signature.params, strict=True):
                 self._define(
@@ -293,7 +285,7 @@ class LambdaMixin(CheckerContract):
                     ListTy(param_ty) if param.variadic else param_ty,
                 )
 
-            frame = self._push_heap_frame(stmt, scope_floor=len(self._scopes) - 1)
+            frame = self._push_heap_frame(stmt, scope_floor=self._current_scope_depth())
             try:
                 self._check_sequence(stmt.body)
             finally:

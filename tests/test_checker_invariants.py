@@ -70,6 +70,7 @@ def check(source: str) -> Checked:
     checker = Checker(
         captured_mutables=resolver.captured_mutables,
         captured_globals=resolver.captured_global_names,
+        scope_environment=resolver.scope_environment,
         source_index=lox.last_source_index,
         source_file="invariants.lx",
         entry_file="invariants.lx",
