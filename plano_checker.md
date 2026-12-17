@@ -38,8 +38,12 @@ C/THIR, e **CHK-ARQ.7** (#530) baniu `is` sobre `Ty` fora do módulo de tipos e 
 a desserialização dos primitivos. Em 2026-12-17 fecharam-se as duas ondas finais de
 hardening: **CHK-HRD.4/5/9–13** (#531/#532/#534/#535/#536/#537/#538; PRs
 #602/#607/#608/#603/#599/#605/#600), **CHK-ARQ.6** (#529, PR #609) e **CHK-DOC.3**
-(#541, PR #606) entregues. Restam **CHK-DOC.1 → CHK-DOC.2** (dependem de ADR/decisão),
-**CHK-P2** (decisão) e os follow-ups pós-freeze (#567/#572).
+(#541, PR #606) entregues. Em seguida, **CHK-DOC.1** (#539, PR #613) entregou o ADR-0182
+(juízos, invariante de dominância, envelope de soundness e matriz erro × momento) e
+**CHK-DOC.2** (#540, PR #613) o índice de regras gerado (`docs/tech/checker-rules.md` +
+`tools/checker_rules.py`, integrado a `docs-sync`/`regen`); a mãe CHK-DOC (#508) foi
+fechada. O plano de fatias está concluído; o restante fica pós-freeze: **CHK-P2** (#543,
+decisão) e os follow-ups #567/#572.
 
 ## 1. Objetivo e não-objetivo
 
@@ -113,14 +117,14 @@ mudar), `make c-harness` (só se ABI/emissor mudar — não deve acontecer), `ma
 
 ## 4. Ondas
 
-> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência; CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues em 2026-12-17, seguidos do fechamento de CHK-HRD.4/5/9–13 (#531/#532/#534/#535/#536/#537/#538), CHK-ARQ.6 (#529) e CHK-DOC.3 (#541). Restam CHK-DOC.1 → CHK-DOC.2 (decisão/ADR), CHK-P2 (decisão) e os pós-freeze #567/#572.
+> Ondas 0–2 entregues em 2026-12-12 (P0 e HRD.1/2/6); HRD.3/HRD.8 entregues em 2026-12-14; #579 (ADR-0179) e P1.1 (#519, ADR-0180) entregues e P1.4 (#523, ADR-0181) decidida/recusada em 2026-12-15; #574 (PR #589), CHK-ARQ.2–ARQ.4 (#525/#526/#527, PRs #590–#592), CHK-DOC.4 (#542) e CHK-HRD.7 (#533) entregues na sequência; CHK-ARQ.5 (#528) e CHK-ARQ.7 (#530) entregues em 2026-12-17, seguidos do fechamento de CHK-HRD.4/5/9–13 (#531/#532/#534/#535/#536/#537/#538), CHK-ARQ.6 (#529) e CHK-DOC.3 (#541); CHK-DOC.1 (#539) e CHK-DOC.2 (#540) fecharam a onda DOC (PR #613) e a mãe #508. Restam apenas CHK-P2 (#543, decisão) e os pós-freeze #567/#572.
 
 | Onda | Tema | Issues |
 | --- | --- | --- |
 | **3** | Instrumentar | concluída: HRD.3, HRD.7 e HRD.8 entregues |
-| **4** | Arquitetura | concluída em ARQ/HRD (ARQ.1–ARQ.7, HRD.4/5/9–13 e DOC.3/4 entregues); resta DOC.1 → DOC.2 |
+| **4** | Arquitetura | concluída: ARQ.1–ARQ.7, HRD.4/5/9–13 e DOC.1–DOC.4 entregues |
 | **5** | Precisão (P1) — decidida | P1.1/P1.2/P1.5 entregues; P1.4 medida/recusada; P1.3 decidida (#572 pós-freeze) |
-| **6** | Longo prazo | ARQ.6 entregue; restam P1.3 (#572 pós-freeze) e CHK-P2 (decisão) |
+| **6** | Longo prazo | ARQ.6 entregue; restam pós-freeze P1.3 (#572) e CHK-P2 (#543, decisão) |
 
 Uma onda só começa quando as issues das ondas anteriores que a bloqueiam estiverem
 fechadas. Dentro da onda, as issues são paralelizáveis salvo aresta explícita.
@@ -250,36 +254,23 @@ um programa. É também o que prepara a reescrita em Loxia (F6).
 publicou em `docs/tech/arquitetura.md` a seção `## Checker` com o fluxo
 resolver → kernel → `CheckResult` → borda/THIR, o dono de cada juízo e a regra dos três
 lugares; `tests/test_checker_modules.py` passou a cobrar que todo módulo do pacote esteja
-no mapa. DOC.1 e DOC.2 seguem abertas.
+no mapa.
 
 **Entregue em 2026-12-17 (CHK-DOC.3):**
 [#541](https://github.com/loxia-lang/loxia/issues/541), PR #606 — spec de promoção corrigida
 para valer só em operandos aritméticos (sem subtipagem numérica) e citação do ADR-0059 no
 comentário de `type_ops.py`.
 
-### CHK-DOC.1 — ADR "juízo de tipos e envelope de soundness"
+**Entregue em 2026-12-17 (CHK-DOC.1):**
+[#539](https://github.com/loxia-lang/loxia/issues/539), PR #613 — ADR-0182 define os
+juízos do checker, o invariante de dominância, o envelope de soundness por modo/motor e a
+matriz erro × momento; `docs/decisoes.md` registrado e spec referenciando o ADR.
 
-- **Mãe:** CHK-DOC · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** — · **Bloqueia:** CHK-DOC.2
-- **Contexto de decisão.** Não existe enunciado único de `Γ ⊢ e ⇒ T`, `Γ ⊢ e ⇐ T`,
-  `Γ, ρ ⊢ s`, do ambiente de refino e do invariante de dominância, nem a matriz "erro ×
-  momento" (o que o check pega, o que é adiado por I1, o que é `E4001`, o que é buraco
-  conhecido). A análise de 2026-12-11 produziu esse material; ele precisa virar ADR.
-- **Escopo (alto nível).** Juízos; relação `Aceito ⊆ Rebaixa` e `Roda ⊆ Aceito`; tabela
-  erro × momento; lista de buracos com issue.
-- **Aceite.** ADR aceito, `docs/decisoes.md` atualizado, spec referencia o ADR.
-
-### CHK-DOC.2 — Índice de regras gerado
-
-- **Mãe:** CHK-DOC · **Tamanho:** M · **Freeze:** permitido ·
-  **Bloqueado por:** CHK-DOC.1 · **Bloqueia:** —
-- **Contexto de decisão.** "Onde está a regra de X?" não tem resposta de um salto. Um índice
-  constru→regra→código→teste→doc, gerado (como `codes`/`grammar`), e um teste de cobertura que
-  exige que todo nó de AST e todo `Ty` tenham entrada, é o que impede o agregado de voltar
-  depois da ARQ.4.
-- **Escopo (alto nível).** Tabela de regras com IDs estáveis, gerador em `make regen`, teste
-  de cobertura.
-- **Aceite.** Índice gerado e versionado; nó/tipo novo sem entrada falha o CI.
+**Entregue em 2026-12-17 (CHK-DOC.2):**
+[#540](https://github.com/loxia-lang/loxia/issues/540), PR #613 — índice de regras gerado
+em `docs/tech/checker-rules.md` a partir de `tools/checker_rules.py`, integrado a
+`docs-sync`/`regen` com testes de cobertura, referência e frescor.
+CHK-DOC concluída; a mãe [#508](https://github.com/loxia-lang/loxia/issues/508) foi fechada.
 
 ---
 
@@ -307,13 +298,8 @@ programa real + ADR.
 ## 11. Grafo de bloqueios (resumo)
 
 P0, P1 (P1.1/P1.2/P1.3/P1.4/P1.5 decididas/fechadas), ARQ.1–ARQ.7, HRD.1–HRD.13 e
-DOC.3/4 entregues; as arestas que os citavam estão satisfeitas. Restam DOC.1 → DOC.2 e
-CHK-P2.
-
-| Issue | Bloqueada por | Bloqueia |
-| --- | --- | --- |
-| DOC.1 | — | DOC.2 |
-| DOC.2 | DOC.1 | — |
+DOC.1–DOC.4 entregues; todas as arestas do plano estão satisfeitas. O restante fica
+pós-freeze: CHK-P2 (#543, decisão) e os follow-ups #567/#572.
 
 ---
 
@@ -348,7 +334,7 @@ issue ou como critério:
 - [x] CHK-HRD.1–HRD.13 concluída (snapshot, ratchet, instrumentação, fuzz, benchmark local de `--check`, verificador THIR, cobertura de códigos, dedupe, fixes, property tests, exaustividade e determinismo).
 - [x] CHK-P1.1–P1.5 decididas (P1.1/P1.2/P1.5 entregues; P1.3 com #572 pós-freeze; P1.4 medida e recusada com ADR-0181).
 - [x] CHK-ARQ.1–ARQ.7 fechadas e snapshot idêntico ao da onda 0 (prova de refactor).
-- [ ] CHK-DOC.1 e CHK-DOC.2 publicados (DOC.3 e DOC.4 entregues; `semantica.md` sem drift).
+- [x] CHK-DOC.1–CHK-DOC.4 publicados (ADR-0182, índice gerado, `semantica.md` sem drift).
 - [ ] I1, I3 e I4 verdes; nenhum `E4xxx` novo; `make c-check` verde.
 - [x] `plano_checker.md` atualizado com o que foi recusado (nada desaparece sem decisão).
 
@@ -367,13 +353,11 @@ Entregues em 2026-12-17 (removidas da tabela): CHK-ARQ.5 (#528) e CHK-ARQ.7 (#53
 Entregues em 2026-12-17 (removidas da tabela): CHK-HRD.4 (#531), CHK-HRD.5 (#532),
 CHK-HRD.9 (#534), CHK-HRD.10 (#535), CHK-HRD.11 (#536), CHK-HRD.12 (#537),
 CHK-HRD.13 (#538), CHK-DOC.3 (#541) e CHK-ARQ.6 (#529).
-
-Mãe aberta: CHK-DOC [#508](https://github.com/loxia-lang/loxia/issues/508).
+Entregues em 2026-12-17 (removidas da tabela): CHK-DOC.1 (#539), CHK-DOC.2 (#540) e a
+mãe CHK-DOC (#508).
 
 | ID | Issue |
 | --- | --- |
-| CHK-DOC.1 | [#539](https://github.com/loxia-lang/loxia/issues/539) |
-| CHK-DOC.2 | [#540](https://github.com/loxia-lang/loxia/issues/540) |
 | CHK-P2 | [#543](https://github.com/loxia-lang/loxia/issues/543) |
 
 Follow-ups abertos fora do plano:
