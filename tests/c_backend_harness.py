@@ -22,6 +22,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from loxia_core.execution.limits import DEFAULT_HEAP_BYTES
 from loxia_core.native_build import compiler_binary, static_library
 from tests.corpus_manifest import COMPILE_ERRORS, LEVELS, NEGATIVE
 from tests.inprocess import Result, run_cli
@@ -240,7 +241,7 @@ class Toolchain:
             raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
         self.cc: str = cc
         self.directory = directory
-        self._runtime: dict[tuple[str, bool, bool], tuple[Path, ...]] = {}
+        self._runtime: dict[tuple[str, bool, bool, int], tuple[Path, ...]] = {}
 
     def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -253,7 +254,12 @@ class Toolchain:
         )
 
     def runtime_objects(
-        self, optimize: str, sanitize: bool, *, regex: bool = False
+        self,
+        optimize: str,
+        sanitize: bool,
+        *,
+        regex: bool = False,
+        heap_bytes: int = DEFAULT_HEAP_BYTES,
     ) -> tuple[Path, ...]:
         """Unidades base e, só com `regex`, `regex.c`; a chave e o diretório separam os builds.
 
@@ -262,16 +268,18 @@ class Toolchain:
         """
         from loxia_core.backend import driver
 
-        key = (optimize, sanitize, regex)
+        key = (optimize, sanitize, regex, heap_bytes)
         cached = self._runtime.get(key)
         if cached is not None:
             return cached
         suffix = "-ubsan" if sanitize else ""
         if regex:
             suffix = suffix + "-regex"
+        if heap_bytes != DEFAULT_HEAP_BYTES:
+            suffix = suffix + f"-heap{heap_bytes}"
         target = self.directory / f"runtime-{optimize}{suffix}"
         target.mkdir(parents=True, exist_ok=True)
-        flags = driver.runtime_flags()
+        flags = driver.runtime_flags(heap_bytes=heap_bytes)
         objects: list[Path] = []
         for source in driver.runtime_sources(regex=regex):
             object_ = target / f"{source.stem}.o"
@@ -293,7 +301,13 @@ class Toolchain:
         return self._run([self.cc, *STRICT_FLAGS, str(source)])
 
     def build(
-        self, text: str, optimize: str, *, sanitize: bool = False, regex: bool | None = None
+        self,
+        text: str,
+        optimize: str,
+        *,
+        sanitize: bool = False,
+        regex: bool | None = None,
+        heap_bytes: int = DEFAULT_HEAP_BYTES,
     ) -> Path:
         """Compila e linka o `.c`; `regex=None` decide pela chamada emitida.
 
@@ -317,7 +331,12 @@ class Toolchain:
         link = [
             self.cc,
             str(object_),
-            *(str(item) for item in self.runtime_objects(optimize, sanitize, regex=regex)),
+            *(
+                str(item)
+                for item in self.runtime_objects(
+                    optimize, sanitize, regex=regex, heap_bytes=heap_bytes
+                )
+            ),
         ]
         if regex:
             archive, native_libs = static_library()
