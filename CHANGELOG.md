@@ -83,7 +83,7 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   views. Dependência para frente (função pura declarada depois do chamador) e recursão
   pura são conservadoras e podem gerar `E3025` falso — custo declarado no ADR-0180 para
   manter uma única autoridade checada. ADR-0180/ADR-0179 emendados e spec atualizada.
-- **Sem diagnóstico derivado depois de erro de operando** ([#618](https://github.com/loxia-lang/loxia/issues/618)): um operando que já falhou (por exemplo uma view de cast stale com `E3025`) devolve o tipo interno `<error>` e o nó pai (binário, unário, campo ou escrita de campo) não emite mais um diagnóstico em cascata; erros independentes em outros operandos, argumentos ou statements continuam sendo reportados. Regressão para o repro da issue (só `E3025`) e para erros independentes.
+- **Sem diagnóstico derivado depois de erro de operando** ([#618](https://github.com/loxia-lang/loxia/issues/618)): um operando que já falhou (por exemplo uma view de cast stale com `E3025`) devolve o tipo interno `<error>` e a expressão pai (binário, unário, alcance, condicional, lógico, `match`, atribuição, campo/escrita de campo, `as` e `for-in`) não emite mais um diagnóstico em cascata; erros independentes em outros operandos, argumentos (inclusive genéricos), braços de `match` ou statements continuam sendo reportados. Regressão para o repro da issue (só `E3025`) e para erros independentes.
 - **Chamadas a módulos nativos preservam refinamentos** ([#617](https://github.com/loxia-lang/loxia/issues/617)):
   `_call_writes_heap` passa a tratar membros de `NativeModuleTy` (`math.sqrt`,
   `Int.parse`, `fs.*`, ...) como não escritores de heap Loxia, alinhando-os ao resumo
