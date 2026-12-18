@@ -766,6 +766,22 @@
       "constructs_total": 31,
       "corpus_hash": "6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa",
       "notes": "FIX618 medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e cases_identical inclui os 144 casos de front-end que falham antes do compilador. Os casos que continuam fora do subset estão declarados na tabela de bloqueados, não contados como recusa acidental."
+    },
+    {
+      "date": "2026-12-18",
+      "slice": "S7",
+      "measured": true,
+      "commit": "1a6ac413",
+      "cases_total": 475,
+      "cases_identical": 468,
+      "cases_emitted": 324,
+      "front_end": 144,
+      "refusals": 7,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa",
+      "notes": "S7 medido: fechamento da S7 (S7e, #493/#484) no HEAD atual. Esta fatia é de verificação, não de redesenho: o harness do compilador C ganha os contratos de heap/GC do backend nativo (cap de 128 MiB, default de 512 MiB/140 MiB, reciclagem, roots estáticos/objetos e try/exceção) com o hook de teste `runtime_flags(heap_bytes=...)` — o plumbing de produto de `--max-heap` fica na #488; os nove casos de pilha e o rooting em `-O2` são pinados no harness C (a varredura conservadora do Boehm basta; `lox_keep` não foi adicionado), e o determinismo I3 passa a cobrir a emissão C e o display de módulo nativo/method value. A lacuna canônica dos testes de recusa passa a ser o `for-in` sobre iterável de usuário (#462), estável após a S7c. A contagem confirma a reclassificação do #485 (os `errors/` lowerable continuam front-end, não recusa) e as 7 recusas declaradas restantes têm dono na tabela de bloqueados (#462, #388/#403/#413, classe genérica local, captura de função genérica local e `Never`/#513). Sem mudança no C emitido, no runtime ou no ABI: os digests do manifesto são os mesmos da medição anterior; Medição: 468/475 idênticos = 324 emitidos + 144 de front-end, 7 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 144 casos de front-end que falham antes do compilador."
     }
   ]
 }
