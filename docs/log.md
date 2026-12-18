@@ -3796,7 +3796,7 @@ Intervalo: `8b4b0142..HEAD` + este PR.
 
 ## 2026-12-18 — F4 S7e: contratos de runtime/GC no C, evidência S7 e fechamento (#493)
 
-Intervalo: `4686eaf4..d7adf8ef` (código em `1a6ac413`, medição em `d7adf8ef`) + este PR.
+Intervalo: `4686eaf4..8857a2b9` (código em `1a6ac413`, medição em `d7adf8ef`) + este PR.
 A S7e fecha a S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)) como fatia de
 verificação, sem sintaxe, THIR v2, ABI ou mudança no C emitido/runtime: o harness C ganha
 os cinco contratos de heap/GC (com `runtime_flags(heap_bytes=...)` como hook de teste; o
@@ -3827,6 +3827,13 @@ gcc 11/clang 14.
 - `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md`, `loxia_core/AGENTS.md`,
   `tests/AGENTS.md` — **updated**: resumo da S7e, subconjunto S7, contratos do harness C,
   donos dos bloqueados e estado da S7 no roadmap.
+- `docs/plano-de-motores.md` — **updated**: linha da S7 entregue (S7a–S7e) com a
+  varredura conservadora (sem `lox_keep`) e a medição S7; `docs/roadmap.md` separa o
+  `--max-heap` (#488) da tabela de bloqueados do `f4-emissor`.
+  `tests/test_c_backend_harness.py`/`tests/test_determinism.py` — **updated** no converge:
+  os contratos de reciclagem/roots/try materializam 140 MiB de `join` sob cap de 128 MiB
+  (coleta obrigatória) e a emissão de `std_sets.lx` entra na matriz de seeds; o teste do
+  binário é descrito como repetibilidade/independência de `PYTHONHASHSEED`.
 - `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
   `docs/stdlib/index.md`, `docs/tech/control-ir.md`, `docs/tech/python-coverage.md`,
   `docs/tech/test-coverage.md`, `docs/tech/thir.md` — **no-change**: a S7e não muda
@@ -3835,4 +3842,4 @@ gcc 11/clang 14.
   tocaram essas fontes não mudaram o contrato observável documentado (ADR-0167/0179/0180
   e as emendas correspondentes já registram as regras).
 
-<!-- triaged: d7adf8ef -->
+<!-- triaged: 8857a2b9 -->

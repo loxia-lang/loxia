@@ -123,9 +123,9 @@ issue.
    contratos de heap/GC, pilha, rooting em `-O2` e determinismo no caminho C, com a
    medição única **468/475 idênticos = 324 emitidos + 144 front-end, 7 recusas, 31/31,
    0 divergências**, sem mudança de comportamento, ABI ou C emitido. Os bloqueados
-   remanescentes ficam declarados com dono na tabela do `f4-emissor` (#488 para a política
-   de memória, #462 para o iterável de usuário, #388/#403/#413 para o slot `Any`, classe
-   genérica local, captura de função genérica local e `Never`/#513). Cada PR termina com
+   remanescentes ficam declarados com dono na tabela do `f4-emissor` (#462 para o iterável
+   de usuário, #388/#403/#413 para o slot `Any`, classe genérica local, captura de função
+   genérica local e `Never`/#513); o plumbing de `--max-heap` fica na #488. Cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. O compilador vira o
    default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
