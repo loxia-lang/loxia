@@ -73,7 +73,7 @@ algébricos, SMT). Elas estão registradas em `CHK-P2` e continuam em
 
 ```bash
 make check-fast
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness and not c_bootstrap" -n auto
 make test-backend            # ou make test quando o THIR/corpus for tocado
 make coverage-ratchet
 uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q

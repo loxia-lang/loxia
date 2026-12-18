@@ -50,8 +50,10 @@ def verify(
         findings.append("stage0 and stage1 reused the same binary path")
     if result.heap_bytes != expected_heap:
         findings.append("bootstrap did not use its declared heap cap")
-    if not result.strict_compilers:
-        findings.append("no strict compiler validated C0")
+    if set(result.strict_compilers) != {"gcc", "clang"}:
+        findings.append(
+            f"C0 strict validation did not use gcc and clang: {result.strict_compilers}"
+        )
     if tuple(name for name, _ in result.checks) != EXPECTED_CHECKS:
         findings.append(f"unexpected validation checks: {result.checks!r}")
     for name, digest in result.checks:

@@ -33,9 +33,9 @@ repos:
         # The backend builds a binary per case and is covered by CI on every push and
         # pull request; locally, `make test-backend` runs it with xdist (~40 s) and
         # `make check` runs the full suite. The hook mirrors `make test-fast`'s marker
-        # set (no backend/install/thir_eval/c_harness): the F4 harness and the THIR eval
-        # parity have their own targets.
-        entry: env UV_CACHE_DIR=.uv-cache uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto -q
+        # set (no backend/install/thir_eval/c_harness/c_bootstrap): the F4 harness, the
+        # THIR eval parity and the bootstrap have their own targets.
+        entry: env UV_CACHE_DIR=.uv-cache uv run pytest -m "not backend and not install and not thir_eval and not c_harness and not c_bootstrap" -n auto -q
         language: system
         pass_filenames: false
         always_run: true

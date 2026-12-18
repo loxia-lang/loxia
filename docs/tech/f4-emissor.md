@@ -108,14 +108,16 @@ of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
    `--emit=thir` file is ~55.9 MB.
 2. **stage0.** Built by the Python backend through [`loxia/c_backend.py`](../../loxia/c_backend.py)
    with a bootstrap-only `max_heap`. The cache kind is `c-bootstrap`; its key includes
-   the stage, payload/source digests, heap, flags, toolchain/`cc` and runtime units.
-   The product default remains `DEFAULT_HEAP_BYTES = 512 MiB`.
-3. **C0 and validation.** stage0 reads the payload and emits C0. C0 passes
-   `-fsyntax-only -Wall -Wextra -Wconversion -Werror` on gcc and clang, and is built and
-   run at `-O0`, `-O2` and `-O2 -fsanitize=undefined`; each run must emit C whose digest
-   equals C0. (Local clang 23 only: the new `unused-but-set-global` warning for unused
-   module-function slots is not promoted to error by the bootstrap validator; the CI matrix
-   uses clang 14 and the emitted C is valid C11.)
+   the stage, payload/source digests, heap, flags, toolchain/`cc`, runtime units and the
+   harness identity (the stage1 build uses `Toolchain` flags/code). The product default
+   remains `DEFAULT_HEAP_BYTES = 512 MiB`.
+3. **C0 and validation.** stage0 reads the payload and emits C0. C0 must pass
+   `-fsyntax-only -Wall -Wextra -Wconversion -Werror` on **both** gcc and clang (a missing
+   compiler fails the gate), and is built and run at `-O0`, `-O2` and
+   `-O2 -fsanitize=undefined`; each run must emit C whose digest equals C0. (Local clang 23
+   only: the new `unused-but-set-global` warning for unused module-function slots is not
+   promoted to error by the bootstrap validator; the CI matrix uses clang 14 and the
+   emitted C is valid C11.)
 4. **stage1.** C0 compiled/linked with the same runtime and heap cap, cached by content
    with the same identity plus the C0 digest. stage1 runs twice on the same payload and
    both emissions must equal the C0 digest. stage2 and corpus equivalence belong to S8b.
@@ -123,8 +125,9 @@ of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
 `make c-bootstrap` runs the pytest wrapper (marker `c_bootstrap`, serial because the
 session fixture runs the bootstrap once). The marker is outside `make check`/`make test`
 and the CI unit matrix; `c-surface` and `c-ledger` are unchanged. `--measure` adds peak
-RSS and elapsed time as evidence; the default gate output contains only counts and
-digests.
+RSS and elapsed time as evidence. The tool's default summary contains only counts and
+digests; the pytest wrapper used by `make c-bootstrap` prints its own duration, which is
+not part of that deterministic summary.
 
 **Measurement (2026-12-18, local, compact payload).** 512 MiB OOMs during the JSON parse
 (stage0 exit 70, `R1000`, ~644 MiB RSS at failure); 577 MiB still fails and **578 MiB** is

@@ -33,10 +33,14 @@ from loxia import c_backend, native_cache
 from loxia.c_backend import _BuildSession
 from loxia_core.backend import driver
 from loxia_core.execution.limits import DEFAULT_HEAP_BYTES, MAX_HEAP_BYTES, MIN_HEAP_BYTES
-from loxia_core.native_build import compiler_binary
 from loxia_core.semantics.check_mode import CheckMode
 from loxia_core.thir.serialize import canonical as dump_payload
-from tests.c_backend_harness import Toolchain, emitted_uses_regex
+from tests.c_backend_harness import (
+    BASE_FLAGS,
+    SANITIZE,
+    Toolchain,
+    emitted_uses_regex,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRY = ROOT / "loxia_core" / "c_backend" / "main.lx"
@@ -46,9 +50,13 @@ CACHE_KIND = "c-bootstrap"
 # Medido em 2026-12-18 com o payload compacto: 512 MiB e 577 MiB falham; 578 MiB completa.
 # 1 GiB deixa margem para o Boehm conservador sem tocar no default do produto (512 MiB).
 BOOTSTRAP_HEAP_BYTES = 1024 * 1024 * 1024
-BOOTSTRAP_STAGE0_FLAGS = ("stage=stage0", "path=python-stage0")
 BOOTSTRAP_STAGE1_NAME = "stage1"
-CACHE_VERSION = 1
+CACHE_VERSION = 2
+BOOTSTRAP_STAGE0_FLAGS = (
+    "stage=stage0",
+    "path=python-stage0",
+    f"cache-version={CACHE_VERSION}",
+)
 
 
 class BootstrapError(RuntimeError):
@@ -129,6 +137,34 @@ def runtime_digest() -> str:
     return digest.hexdigest()
 
 
+def _regex_digest() -> str:
+    """Identidade do crate Rust/header de regex, usada só quando o C0 chama o motor."""
+    digest = hashlib.sha256()
+    base = ROOT / "native" / "regex"
+    if not base.is_dir():
+        return "missing"
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        parts = path.relative_to(base).parts
+        if "target" in parts:
+            continue
+        digest.update(path.relative_to(base).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _harness_identity() -> dict[str, object]:
+    """O stage1 linka pelo `Toolchain`, então o arquivo/flags do harness entram na chave."""
+    return {
+        "source": _digest_file(ROOT / "tests" / "c_backend_harness.py"),
+        "base_flags": list(BASE_FLAGS),
+        "sanitize": list(SANITIZE),
+    }
+
+
 def canonical_payload() -> CanonicalPayload:
     """Gera o THIR v2 canônico do compilador pelo front/checker Python."""
     lox = _BuildSession(check_on_run=False)
@@ -182,7 +218,7 @@ def run_measured(
     command: Sequence[str],
     *,
     measure: bool = False,
-    timeout: int = 900,
+    timeout: float = 900,
     cwd: Path = ROOT,
 ) -> RunEvidence:
     """Executa e devolve os canais; com `measure`, amostra o RSS do processo."""
@@ -194,17 +230,28 @@ def run_measured(
         cwd=cwd,
     )
     start = time.perf_counter()
+    deadline = start + timeout
     peak_rss_kb: int | None = None
+    stdout = ""
+    stderr = ""
     try:
         if not measure:
             stdout, stderr = process.communicate(timeout=timeout)
         else:
             while True:
+                if process.poll() is not None:
+                    stdout, stderr = process.communicate()
+                    break
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    process.kill()
+                    process.communicate()
+                    raise BootstrapError(f"command timed out after {timeout}s: {command[0]}")
                 rss = _read_rss_kb(process.pid)
                 if rss is not None:
                     peak_rss_kb = rss if peak_rss_kb is None else max(peak_rss_kb, rss)
                 try:
-                    stdout, stderr = process.communicate(timeout=0.02)
+                    stdout, stderr = process.communicate(timeout=min(0.02, remaining))
                 except subprocess.TimeoutExpired:
                     continue
                 break
@@ -230,16 +277,12 @@ def _run_compiler(binary: Path, payload: Path, output: Path, *, measure: bool) -
 
 
 def _strict_compilers() -> tuple[tuple[str, str], ...]:
-    """Compiladores da validação estrita do C0: gcc+clang; `cc` como fallback."""
+    """Compiladores da validação estrita do C0: gcc e clang, ambos obrigatórios."""
     found: list[tuple[str, str]] = []
     for name in ("gcc", "clang"):
         path = shutil.which(name)
         if path is not None:
             found.append((name, path))
-    if not found:
-        cc = compiler_binary()
-        if cc is not None:
-            found.append((Path(cc).name, cc))
     return tuple(found)
 
 
@@ -290,6 +333,8 @@ def stage1_cache_key(
         "regex": regex,
         "flags": list(driver.runtime_flags(heap_bytes=heap_bytes)),
         "toolchain": native_cache.toolchain_stamp(),
+        "harness": _harness_identity(),
+        "regex_digest": _regex_digest() if regex else None,
     }
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:32]
@@ -317,11 +362,15 @@ def _build_stage1(
 
 
 def _validate_c0(c0_text: str, workdir: Path) -> tuple[str, ...]:
-    compilers = _strict_compilers()
-    if not compilers:
-        raise BootstrapError("no C compiler found for the strict validation (gcc/clang)")
+    compilers = dict(_strict_compilers())
+    missing = [name for name in ("gcc", "clang") if name not in compilers]
+    if missing:
+        raise BootstrapError(
+            "C0 strict validation requires gcc and clang; missing: " + ", ".join(missing)
+        )
     accepted: list[str] = []
-    for name, cc in compilers:
+    for name in ("gcc", "clang"):
+        cc = compilers[name]
         toolchain = Toolchain(workdir / f"strict-{name}", cc=cc)
         result = toolchain.strict(c0_text, extra_flags=_strict_extra_flags(name, cc))
         if result.returncode != 0:

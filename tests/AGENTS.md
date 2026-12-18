@@ -189,15 +189,17 @@ goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update
 with the bootstrap-only heap cap, runs stage0 to emit **C0**, validates C0 with gcc/clang
 strict flags, UBSan and `-O0`/`-O2`, links **stage1** with the same runtime/heap, and runs
 stage1 twice to require the same C digest. The stage0/stage1 caches are content-addressed
-(`c-bootstrap`, including stage, payload/source digests, heap, flags, toolchain/`cc` and
-runtime units); the product default stays 512 MiB, while the bootstrap uses 1 GiB because
-the 2026-12-18 measurement showed 512 MiB OOM in the JSON parse and 578 MiB as the smallest
-successful cap. `tests/c_bootstrap_harness.py` holds the reusable result checks and
+(`c-bootstrap`, including stage, payload/source digests, heap, flags, toolchain/`cc`,
+runtime units and harness identity); the product default stays 512 MiB, while the bootstrap
+uses 1 GiB because the 2026-12-18 measurement showed 512 MiB OOM in the JSON parse and
+578 MiB as the smallest successful cap. C0 strict validation requires both gcc and clang.
+`tests/c_bootstrap_harness.py` holds the reusable result checks and
 `tests/test_c_bootstrap.py` is the pytest wrapper (marker `c_bootstrap`, **serial** because
 the session fixture runs the bootstrap once). `make c-bootstrap` is the local target; the
 marker is excluded from `make check`/`make test` and from the CI unit matrix. RSS/time are
-evidence (`--measure`) only and never part of the gate output. S8b owns stage2 and the
-corpus equivalence; S8c owns the closing docs/evidence.
+evidence (`--measure`) only and never part of the tool's deterministic summary. S8b owns
+stage2 and the corpus equivalence; the third part of #626 (S8c) owns the closing
+docs/evidence.
 
 The **S7e contracts** run against the C path in the same harness: the native backend's
 five heap/GC tests (with the test-only `runtime_flags(heap_bytes=...)` hook and the

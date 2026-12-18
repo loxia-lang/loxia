@@ -161,7 +161,8 @@ c-harness:
 
 # S8a: bootstrap comportamental do compilador F4 (stage0 pelo backend Python, C0 e
 # stage1). Serial porque o fixture de sessão executa o bootstrap uma vez; fora de
-# `make check`/`make test` e sem RSS/tempo na saída do gate.
+# `make check`/`make test`. O resumo do tool é determinístico; `--measure` adiciona
+# RSS/tempo e o pytest do alvo imprime sua própria duração.
 c-bootstrap:
 	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -o addopts="" -m c_bootstrap -q
 

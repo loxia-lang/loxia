@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
+import time
 
 import pytest
 
@@ -22,11 +24,19 @@ from tools.c_bootstrap import (
     BOOTSTRAP_HEAP_BYTES,
     DISPLAY_ENTRY,
     ROOT,
+    BootstrapError,
+    BootstrapResult,
     CanonicalPayload,
+    _print_summary,
+    main,
+    run_measured,
     stage1_cache_key,
 )
 
 pytestmark = pytest.mark.c_bootstrap
+
+S8A_PAYLOAD_DIGEST = "2f484ba0c3112e2c60dad36203f4da691895290030c3ba5e2616d6f5e228eb68"
+S8A_PAYLOAD_STATS = (3896, 518, 33)
 
 
 @pytest.fixture(scope="session")
@@ -47,24 +57,19 @@ def bootstrap_result(tmp_path_factory: pytest.TempPathFactory, toolchain: None) 
 
 
 def test_stage0_c0_stage1_sao_reproduziveis(bootstrap_result: object) -> None:
-    from tools.c_bootstrap import BootstrapResult
-
     assert isinstance(bootstrap_result, BootstrapResult)
     assert verify(bootstrap_result) == ()
 
 
 def test_payload_canonico_tem_path_relativo_e_digest(bootstrap_result: object) -> None:
-    from tools.c_bootstrap import BootstrapResult
-
     assert isinstance(bootstrap_result, BootstrapResult)
     payload = bootstrap_result.payload
     document = json.loads(payload.text)
     assert document["source_path"] == DISPLAY_ENTRY
     assert ROOT.as_posix() not in payload.text
     assert payload.digest == hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
-    assert payload.decls > 0
-    assert payload.statements > 0
-    assert payload.files > 0
+    assert payload.digest == S8A_PAYLOAD_DIGEST
+    assert (payload.decls, payload.statements, payload.files) == S8A_PAYLOAD_STATS
 
 
 def test_bootstrap_nao_muda_o_default_de_512_mib() -> None:
@@ -73,15 +78,50 @@ def test_bootstrap_nao_muda_o_default_de_512_mib() -> None:
 
 
 def test_cli_recusa_heap_fora_do_orcamento() -> None:
-    from tools.c_bootstrap import main
-
     with pytest.raises(SystemExit) as error:
         main(["--heap-mib", "1"])
 
     assert error.value.code == 2
 
 
-def test_chave_do_stage1_e_por_conteudo() -> None:
+def test_run_measured_respeita_timeout() -> None:
+    for measure in (False, True):
+        started = time.monotonic()
+        with pytest.raises(BootstrapError, match="timed out"):
+            run_measured(
+                [sys.executable, "-c", "import time; time.sleep(5)"],
+                measure=measure,
+                timeout=0.2,
+            )
+        assert time.monotonic() - started < 4
+
+
+def test_resumo_do_tool_e_deterministico(
+    bootstrap_result: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert isinstance(bootstrap_result, BootstrapResult)
+    _print_summary(bootstrap_result, measure=False)
+    output = capsys.readouterr().out
+    assert "payload sha256=" in output
+    assert "C0 sha256=" in output
+    assert "stage1 emission sha256=" in output
+    assert "peak_rss" not in output
+    assert "elapsed" not in output
+    assert "evidence" not in output
+
+
+def test_compiler_do_produto_mantem_default() -> None:
+    from loxia import c_backend
+
+    compiler = c_backend.Compiler()
+    assert compiler._max_heap is None
+    assert compiler._cache_kind == c_backend.CACHE_KIND
+    assert compiler._cache_flags == ()
+
+
+def test_chave_do_stage1_e_por_conteudo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tools.c_bootstrap.runtime_digest", lambda: "runtime-a")
+    monkeypatch.setattr("loxia.native_cache.toolchain_stamp", lambda: "toolchain-a")
     payload = CanonicalPayload(
         text="",
         digest="a" * 64,
@@ -98,6 +138,25 @@ def test_chave_do_stage1_e_por_conteudo() -> None:
     )
 
     assert len(base) == 32
+    assert base != stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=CanonicalPayload(
+            text="",
+            digest="a" * 64,
+            decls=1,
+            statements=1,
+            files=1,
+            sources_digest="f" * 64,
+        ),
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=False,
+    )
+    assert base != stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=True,
+    )
     assert base != stage1_cache_key(
         c0_digest="d" * 64,
         payload=payload,
@@ -123,12 +182,26 @@ def test_chave_do_stage1_e_por_conteudo() -> None:
         heap_bytes=BOOTSTRAP_HEAP_BYTES,
         regex=False,
     )
+    monkeypatch.setattr("tools.c_bootstrap.runtime_digest", lambda: "runtime-b")
+    runtime_changed = stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=False,
+    )
+    assert runtime_changed != base
+    monkeypatch.setattr("loxia.native_cache.toolchain_stamp", lambda: "toolchain-b")
+    assert runtime_changed != stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=False,
+    )
 
 
 def test_stage0_e_stage1_tem_caminhos_distintos(bootstrap_result: object) -> None:
-    from tools.c_bootstrap import BootstrapResult
-
     assert isinstance(bootstrap_result, BootstrapResult)
     assert bootstrap_result.stage0 != bootstrap_result.stage1
+    assert bootstrap_result.stage0.parent != bootstrap_result.stage1.parent
     assert bootstrap_result.stage0.is_file()
     assert bootstrap_result.stage1.is_file()

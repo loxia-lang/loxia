@@ -1043,9 +1043,10 @@ exatamente o que esta decisão preserva.
      e a identidade é o digest do payload/fontes.
   2. **Cache e estágios.** `c_backend.Compiler` aceita `max_heap`, `cache_kind` e flags
      extras de identidade sem mudar o default do produto; o bootstrap usa o kind
-     `c-bootstrap` com estágio, payload/fontes, heap, flags, toolchain/`cc` e unidades de
-     runtime na chave. O stage1 é cacheado por conteúdo (inclui o digest do C0) e nunca
-     compartilha entrada com o stage0. `tools/c_bootstrap.py` executa o fluxo e
+     `c-bootstrap` com estágio, payload/fontes, heap, flags, toolchain/`cc`, unidades de
+     runtime e identidade do harness na chave. O stage1 é cacheado por conteúdo (inclui o
+     digest do C0) e nunca compartilha entrada com o stage0. `tools/c_bootstrap.py`
+     executa o fluxo e
      `tests/test_c_bootstrap.py`/`tests/c_bootstrap_harness.py` o policiam pelo marcador
      `c_bootstrap` (serial, fora de `make check`/CI).
   3. **Heap só do bootstrap.** A medição de 2026-12-18 mostrou que 512 MiB falha no parse
