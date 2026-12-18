@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from loxia_core.execution.limits import DEFAULT_HEAP_BYTES
 from loxia_core.native_build import compiler_binary
 from tests.c_backend_harness import (
     CASES,
@@ -461,6 +462,264 @@ def test_bytes_method_value_to_text_e_identico(toolchain: Toolchain) -> None:
     assert outcome.emitted
 
 
+# ~140 MiB de strings vivas: acima do override de 128 MiB, abaixo do default de 512 MiB.
+# `join([s], "")` materializa cada rope num buffer plano (o mesmo programa de
+# `tests/test_backend.py`, agora pelo caminho C).
+HEAP_PRESSURE_SOURCE = (
+    "var xs: List[String] = []\n"
+    "var i = 0\n"
+    "while (i < 140) {\n"
+    '  var s = "0123456789abcdef"\n'
+    "  var j = 0\n"
+    "  while (j < 16) { s = s + s; j = j + 1 }\n"
+    '  xs.push(join([s], ""))\n'
+    "  i = i + 1\n"
+    "}\n"
+    "print(len(xs))\n"
+)
+
+GC_BURN_FN = (
+    "fn burn() -> Int {\n"
+    "  var i = 0\n"
+    "  var last = 0\n"
+    "  while (i < 140) {\n"
+    '    var s = "0123456789abcdef"\n'
+    "    var j = 0\n"
+    "    while (j < 16) { s = s + s; j = j + 1 }\n"
+    '    last = len(join([s], ""))\n'
+    "    i = i + 1\n"
+    "  }\n"
+    "  return last\n"
+    "}\n"
+)
+
+GC_RECYCLE_SOURCE = GC_BURN_FN + "print(burn())\n"
+
+GC_ROOTS_SOURCE = (
+    GC_BURN_FN + 'val prefix = "global:" + "x"\n'
+    "class Node {\n"
+    "  val name: String\n"
+    "  init(name: String) { this.name = name }\n"
+    "}\n"
+    "fn check() -> String {\n"
+    '  val n = Node("ok")\n'
+    '  val xs = ["a", "b"]\n'
+    '  val m = {"k": 1}\n'
+    '  val t = (1, "x")\n'
+    "  val cyc: List[Any] = []\n"
+    "  cyc.push(cyc)\n"
+    "  val f = fn() => n.name\n"
+    "  burn()\n"
+    '  return f() + xs[0] + str(m["k"]) + t[1] + str(len(cyc))\n'
+    "}\n"
+    "print(prefix + check())\n"
+)
+
+GC_TRY_SOURCE = (
+    GC_BURN_FN + "class MyError(Exception) {\n"
+    "  init(msg: String) { this.message = msg }\n"
+    "}\n"
+    "try {\n"
+    "  burn()\n"
+    '  raise MyError("boom")\n'
+    "} except MyError as e {\n"
+    "  burn()\n"
+    "  print(e.message)\n"
+    "}\n"
+    "burn()\n"
+    'print("done")\n'
+)
+
+# Valor vivo atravessando chamadas de host: `io.readUtf8(0)` aloca uma string a
+# cada iteração e força o GC dentro do host call; o registro na saída é usado depois.
+GC_HOST_EDGE_SOURCE = (
+    "class Node {\n"
+    "  val name: String\n"
+    "  init(name: String) { this.name = name }\n"
+    "}\n"
+    "fn check() -> String {\n"
+    '  val n = Node("ok")\n'
+    '  val xs = ["a", "b"]\n'
+    '  val m = {"k": 1}\n'
+    '  val t = (1, "x")\n'
+    "  val cyc: List[Any] = []\n"
+    "  cyc.push(cyc)\n"
+    "  val f = fn() => n.name\n"
+    '  var seen = ""\n'
+    "  var i = 0\n"
+    "  while (i < 2000000) {\n"
+    '    seen = io.readUtf8(0) ?? ""\n'
+    "    i = i + 1\n"
+    "  }\n"
+    "  time.sleep(0)\n"
+    '  return f() + xs[0] + str(m["k"]) + t[1] + str(len(cyc)) + str(len(seen))\n'
+    "}\n"
+    "print(check())\n"
+)
+
+
+def _run_bytes(binary: Path, toolchain: Toolchain) -> tuple[str, str, int]:
+    result = toolchain.run_bytes(binary, b"")
+    return (result.stdout.decode("utf-8"), result.stderr.decode("utf-8"), result.returncode)
+
+
+def _source_binary(
+    tmp_path: Path,
+    toolchain: Toolchain,
+    source: str,
+    *,
+    heap_bytes: int = DEFAULT_HEAP_BYTES,
+    optimize: str = "-O2",
+) -> tuple[Path, Path]:
+    case = tmp_path / "prog.lx"
+    case.write_text(source, encoding="utf-8")
+    built = emit(case)
+    assert built.returncode == 0, built.stderr
+    binary = toolchain.build(built.stdout, optimize, heap_bytes=heap_bytes)
+    return case, binary
+
+
+@pytest.mark.c_harness
+def test_heap_hard_cap_falha_deterministico_no_caminho_c(
+    tmp_path: Path, toolchain: Toolchain
+) -> None:
+    """ADR-0087/0171: com heap de 128 MiB o binário C morre com o contrato.
+
+    O coletor conservador não promete o ponto exato do estouro, mas promete canal,
+    mensagem e exit code. O programa não imprime nada antes do estouro e roda duas vezes.
+    """
+    _case, binary = _source_binary(
+        tmp_path,
+        toolchain,
+        HEAP_PRESSURE_SOURCE,
+        heap_bytes=128 * 1024 * 1024,
+    )
+
+    first = _run_bytes(binary, toolchain)
+    second = _run_bytes(binary, toolchain)
+
+    assert first[2] == 70
+    assert first[0] == ""
+    assert "Out of memory." in first[1]
+    assert "GC Warning" not in first[1]
+    assert "Traceback" not in first[1]
+    assert first == second
+
+
+@pytest.mark.c_harness
+def test_heap_default_de_512_mib_permite_140_mib_no_caminho_c(
+    tmp_path: Path, toolchain: Toolchain
+) -> None:
+    """ADR-0087: o default de 512 MiB não é o teto de 128 MiB também no caminho C."""
+    case, binary = _source_binary(tmp_path, toolchain, HEAP_PRESSURE_SOURCE)
+
+    got = _run_bytes(binary, toolchain)
+    want = oracle(case)
+
+    assert got == (want.stdout, want.stderr, want.returncode)
+    assert got == ("140\n", "", 0)
+
+
+@pytest.mark.c_harness
+@pytest.mark.parametrize(
+    ("name", "source", "expected"),
+    [
+        ("gc_recicla", GC_RECYCLE_SOURCE, ("1048576\n", "", 0)),
+        ("gc_roots", GC_ROOTS_SOURCE, ("global:xoka1x1\n", "", 0)),
+        ("gc_try", GC_TRY_SOURCE, ("boom\ndone\n", "", 0)),
+    ],
+    ids=["gc-recycle", "gc-roots", "gc-try"],
+)
+def test_gc_contratos_no_caminho_c(
+    tmp_path: Path,
+    toolchain: Toolchain,
+    name: str,
+    source: str,
+    expected: tuple[str, str, int],
+) -> None:
+    """Os três contratos de GC do backend nativo, exercitados pelo binário C em -O2.
+
+    `burn()` materializa `140 x 1 MiB` de strings com `join` (o rope de `s + s`
+    sozinho compartilha as metades) e o build usa heap de 128 MiB: sem coleta o
+    programa morre com `Out of memory.`, e sem varrer os roots o valor vivo some.
+    """
+    case, binary = _source_binary(tmp_path, toolchain, source, heap_bytes=128 * 1024 * 1024)
+
+    got = _run_bytes(binary, toolchain)
+    want = oracle(case)
+
+    assert got == (want.stdout, want.stderr, want.returncode), name
+    assert got == expected, name
+
+
+@pytest.mark.c_harness
+def test_rooting_em_o2_atravessa_host_call(tmp_path: Path, toolchain: Toolchain) -> None:
+    """S7e: valor vivo atravessando `io.readUtf8`/`time.sleep` em `-O2`.
+
+    `io.readUtf8(0)` aloca uma string a cada iteração e força coletas dentro do host
+    call; o objeto/closures/containers usados depois precisam sobreviver.
+    """
+    case, binary = _source_binary(tmp_path, toolchain, GC_HOST_EDGE_SOURCE)
+
+    got = _run_bytes(binary, toolchain)
+    want = oracle(case)
+
+    assert got == (want.stdout, want.stderr, want.returncode)
+    assert got == ("oka1x10\n", "", 0)
+
+
+STACK_CONTRACT_CASES = (
+    "tests/cases/stack_depth_ok.lx",
+    "tests/cases/stack_overflow.lx",
+    "tests/cases/stack_overflow_caught.lx",
+    "tests/cases/stack_overflow_finally.lx",
+    "tests/cases/stack_methods.lx",
+    "tests/cases/stack_ctor.lx",
+    "tests/cases/stack_exception.lx",
+    "tests/cases/stack_exception_user.lx",
+    "tests/cases/stack_trace.lx",
+)
+
+
+@pytest.mark.c_harness
+def test_contratos_de_pilha_no_caminho_c(toolchain: Toolchain) -> None:
+    """ADR-0077/0089: os nove casos de pilha passam pelo binário C como no tree.
+
+    10.000 ativações ok; a 10.001 é `R1015` no mesmo site/trace, capturável, e o
+    contador restaura no `longjmp` (o `finally`/`except` continua e a chamada
+    seguinte funciona).
+    """
+    expected = {
+        "stack_depth_ok.lx": (0, "9999\n", ""),
+        "stack_overflow_caught.lx": (0, "caught\n3\n", ""),
+        "stack_overflow_finally.lx": (0, "finally\ncaught\n2\n", ""),
+        "stack_methods.lx": (0, "5000\n", ""),
+        "stack_ctor.lx": (0, "ok\n", ""),
+        "stack_exception.lx": (0, "9999\n", ""),
+    }
+    for case in STACK_CONTRACT_CASES:
+        path = ROOT / case
+        outcome = classify(path, toolchain)
+        assert outcome.status == "identical", f"{case}: {outcome.detail}"
+        assert outcome.emitted, case
+        want = oracle(path)
+        name = Path(case).name
+        if name in expected:
+            assert (want.returncode, want.stdout, want.stderr) == expected[name], case
+        elif name == "stack_overflow.lx":
+            assert want.returncode == 70
+            assert "error[R1015]: Stack overflow." in want.stderr
+            assert "at f (tests/cases/stack_overflow.lx:6:21)" in want.stderr
+            assert "... 9990 frames omitted" in want.stderr
+        elif name == "stack_exception_user.lx":
+            assert want.returncode == 70
+            assert "error[R1015]: Stack overflow." in want.stderr
+        elif name == "stack_trace.lx":
+            assert want.returncode == 70
+            assert "R1002]: Division by zero not allowed" in want.stderr
+            assert "at inner (tests/cases/stack_trace.lx:7:16)" in want.stderr
+
+
 _DIGESTS: dict[str, str] | None = None
 _MANIFEST_CASES: set[str] | None = None
 
@@ -547,11 +806,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "FIX618"
+    assert latest["slice"] == "S7"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "FIX618" in latest["notes"]
+    assert "S7" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -572,15 +831,22 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: membro de módulo nativo como valor (S7c). Uma
+    # Lacuna estável fora do subset: `for-in` de iterável de usuário (#462). Uma
     # recusa não escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
-    program.write_text("val f = Bytes.fromText\n", encoding="utf-8")
+    program.write_text(
+        "class It {\n"
+        "  fn iter() -> It { return this }\n"
+        "  fn next() -> Int? { return nil }\n"
+        "}\n"
+        "for x in It() { print(x) }\n",
+        encoding="utf-8",
+    )
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:1:9: error[E4001]" in result.stderr
+    assert "prog.lx:5:1: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

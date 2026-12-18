@@ -445,6 +445,30 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
             f"{measurement.front_end} casos de front-end que falham antes do compilador."
         )
+    if slice_name == "S7":
+        return (
+            "S7 medido: fechamento da S7 (S7e, #493/#484) no HEAD atual. Esta fatia é de "
+            "verificação, não de redesenho: o harness do compilador C ganha os contratos "
+            "de heap/GC do backend nativo (cap de 128 MiB, default de 512 MiB/140 MiB, "
+            "reciclagem, roots estáticos/objetos e try/exceção) com o hook de teste "
+            "`runtime_flags(heap_bytes=...)` — o plumbing de produto de `--max-heap` fica "
+            "na #488; os nove casos de pilha e o rooting em `-O2` são pinados no harness "
+            "C (a varredura conservadora do Boehm basta; `lox_keep` não foi adicionado), e "
+            "o determinismo I3 passa a cobrir a emissão C e o display de módulo nativo/"
+            "method value. A lacuna canônica dos testes de recusa passa a ser o `for-in` "
+            "sobre iterável de usuário (#462), estável após a S7c. A contagem confirma a "
+            "reclassificação do #485 (os `errors/` lowerable continuam front-end, não "
+            "recusa) e as 7 recusas declaradas restantes têm dono na tabela de bloqueados "
+            "(#462, #388/#403/#413, classe genérica local, captura de função genérica "
+            "local e `Never`/#513). Sem mudança no C emitido, no runtime ou no ABI: os "
+            "digests do manifesto são os mesmos da medição anterior; "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, "
+            f"{measurement.divergences} divergências. O manifesto de digest cobre "
+            f"todos os emitidos e cases_identical inclui os {measurement.front_end} "
+            "casos de front-end que falham antes do compilador."
+        )
     return (
         f"{slice_name} medido: cases_emitted é o que o compilador emitiu e rodou idêntico ao "
         "oráculo; o manifesto de digest cobre todos os emitidos (inclusive PENDING aceitos) e "

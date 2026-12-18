@@ -98,7 +98,7 @@ check (`make check` builds it).
 `loxia/c_backend.py` with the Python backend (stage0) and cached by the compiler's own
 closure. `main.lx` is the entry: it reads the THIR v2 payload through `payload.lx` (the
 total accessors leaf), validates the envelope/schema, expands type aliases, and writes the
-C only after the module emitted. There is no source parser and no fallback; the S6 subset
+C only after the module emitted. There is no source parser and no fallback; the S7 subset
 (scalars, strings, `Bytes`, interpolation, ternary, optionals/`Any`, containers, index,
 value methods, `for-in`, `is`/`as`, tuple destructuring, functions/closures/cells,
 `return`, literal/wildcard `match`, monomorphized functions and generic classes,
@@ -106,7 +106,9 @@ variadics/spread, classes with inheritance/`super`/bound methods and local class
 enums/`Result` and variant `match`, interfaces with `implements`/itab/defaults and
 interface dispatch, typed slots that start `nil`/global redeclaration, unions of nominal
 instances, entry `main -> Result`, the synthetic `Exception`/`RuntimeError` and
-`try`/`raise`/`finally` with inline cleanup and `volatile` locals) is
+`try`/`raise`/`finally` with inline cleanup and `volatile` locals, host/std calls
+`io`/`fs`/`term`/`time`/`os`/`process`/`args`/`digest`, callable fields, native modules
+as values, `Bytes`/`List`/`Map` method values and `regex_engine.*`) is
 declared in
 [`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md) and everything outside is
 `E4001` with the node site.
@@ -129,7 +131,12 @@ is split, not enlarged. `abi_gen.lx` is **generated** by `tools/c_abi.py` from
 The harness is `tests/c_backend_harness.py` (`make c-harness`, marker `c_harness`); the
 ledger is [`../tests/c_backend/coverage.json`](../tests/c_backend/coverage.json)
 (`make c-coverage`, written by `make c-measure`). A slice that lands updates the page and
-the ledger.
+the ledger. The S7e harness pins the native runtime contracts on the C path: heap/GC
+(hard cap, default 512 MiB, recycling, static/object/try roots), stack depth/trace, the
+`-O2` rooting edge (the conservative Boehm scan suffices; no `lox_keep` API was added) and
+determinism without addresses/hash order. Product `--max-heap` plumbing stays in #488;
+declared refusals are the user-iterable `for-in` (#462), the `Any` typed-slot read
+(#388/#403/#413), local generic class, local generic function capture and `Never` (#513).
 
 ## Before you finish
 

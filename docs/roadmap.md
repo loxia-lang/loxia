@@ -117,11 +117,17 @@ issue.
    [#483](https://github.com/loxia-lang/loxia/pull/483) merged; **S6 fechada**,
    [#463](https://github.com/loxia-lang/loxia/issues/463)) →
    [S7](https://github.com/loxia-lang/loxia/issues/484) host/std, campos chamáveis,
-   módulos nativos como valor e contratos de runtime/GC (aberta em 2026-12-10; partes
-   S7a–S7e em janela rolante). Cada PR termina com
-   `lox-converge` completo e entra em `dev` por squash, sem automerge. Os casos que
-   dependem de S5/S6/S7/#388 estão declarados como bloqueados nas issues das fatias. O
-   compilador vira o default no G3 e o lowering Python congela lá
+   módulos nativos como valor e contratos de runtime/GC (aberta em 2026-12-10): S7a–S7d
+   e os follow-ups #498/#499/#500 entregues; a **S7e**
+   ([#493](https://github.com/loxia-lang/loxia/issues/493)) fecha a verificação — os
+   contratos de heap/GC, pilha, rooting em `-O2` e determinismo no caminho C, com a
+   medição única **468/475 idênticos = 324 emitidos + 144 front-end, 7 recusas, 31/31,
+   0 divergências**, sem mudança de comportamento, ABI ou C emitido. Os bloqueados
+   remanescentes ficam declarados com dono na tabela do `f4-emissor` (#462 para o iterável
+   de usuário, #388/#403/#413 para o slot `Any`, classe genérica local, captura de função
+   genérica local e `Never`/#513); o plumbing de `--max-heap` fica na #488. Cada PR termina com
+   `lox-converge` completo e entra em `dev` por squash, sem automerge. O compilador vira o
+   default no G3 e o lowering Python congela lá
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):

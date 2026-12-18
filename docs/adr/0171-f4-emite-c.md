@@ -993,6 +993,48 @@ exatamente o que esta decisão preserva.
      os 319 emitidos, incluindo o caso novo; os digests dos casos com `std/io.lx` mudaram
      com o `site: true` do #500.
 
+- **2026-12-18 — S7e: verificação dos contratos de runtime/GC no C e fechamento da S7
+  (#493).** A S7e fecha a
+  [#484](https://github.com/loxia-lang/loxia/issues/484) como fatia de evidência, sem
+  sintaxe, THIR v2, ABI ou mudança no C emitido; consolida o que S7b/S7c/S7d e os
+  follow-ups #498/#499/#500 decidiram. Decisões:
+  1. **Contratos de heap/GC no caminho C.** O harness ganha os cinco equivalentes dos
+     testes do backend nativo (`128 MiB` hard cap com canal/mensagem/exit determinísticos,
+     default `512 MiB` permitindo ~`140 MiB` vivos, reciclagem de strings, roots
+     estáticos/objetos/fechos por ciclo e `try`/exceção), via o hook de teste
+     `runtime_flags(heap_bytes=...)`; o plumbing de produto de `--max-heap` permanece na
+     [#488](https://github.com/loxia-lang/loxia/issues/488) e a chave do cache de runtime
+     do harness inclui `heap_bytes`. Nenhum número de política muda.
+  2. **Pilha.** Os nove casos de contrato (`stack_depth_ok`, `stack_overflow`,
+     `stack_overflow_caught`, `stack_overflow_finally`, `stack_methods`, `stack_ctor`,
+     `stack_exception`, `stack_exception_user`, `stack_trace`) são pinados no harness C:
+     10.000 ativações ok, a 10.001 é `R1015` no mesmo site/trace do tree, capturável, e o
+     contador restaura no `longjmp`.
+  3. **Rooting em `-O2`.** Um valor vivo (objeto, closure, containers e ciclo) atravessa
+     chamadas de host que alocam e forçam GC (`io.readUtf8(0)` em laço e `time.sleep(0)`)
+     e sobrevive; a varredura conservadora do Boehm basta, então `lox_keep`/
+     `GC_reachable_here` **não** foi adicionado e a ausência da API interna fica
+     declarada. Determinismo: `tests/test_determinism.py` passa a cobrir a emissão C, o
+     display de módulo nativo/method value sem endereço e a independência de
+     `PYTHONHASHSEED` do binário.
+  4. **Representação e link consolidados.** O módulo nativo como valor continua o nome
+     estável `const char *` com a tag `LOX_TAG_NATIVE_MODULE = 14`, display fixo
+     `<native module NAME>`, igualdade por nome e truthiness explícita; o method value de
+     `Bytes`/`List`/`Map` é o bound thunk com `env = {NULL, receptor}` numa célula varrida
+     pelo GC, assinatura do `TGet.ty` (I4), display `<native fn>`, `signature = NULL` e
+     panic no token do binding. As unidades base de runtime entram sempre; só `regex.c` é
+     condicional e, com ela, entram a staticlib Rust e as libs nativas antes de `-lgc
+     -lm` (ADR-0126/ADR-0131).
+  5. **Contagem e bloqueados.** A lacuna canônica dos testes de recusa passa a ser o
+     `for-in` de iterável de usuário (`#462`); a reclassificação do `#485` continua
+     valendo. As 7 recusas declaradas restantes têm dono na tabela de bloqueados
+     (`user_iterator`/`std_iter` #462; `local_any_slot_assigned_typed_use`/
+     `definite_assignment_block_interface` #388/#403/#413; `local_generic_class` e
+     `generic_local_function_capture_outer` sem fatia atribuída; `never_raise` pelo
+     `Never` ainda não representado no backend, #513/G3). Medição única: **468/475
+     idênticos = 324 emitidos + 144 de front-end, 7 recusas, 31/31, 0 divergências**; o
+     manifesto de digest cobre os 324 emitidos e não mudou em relação a FIX618.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

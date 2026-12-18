@@ -257,3 +257,152 @@ def test_emit_ll_nao_depende_do_cwd(tmp_path: Path) -> None:
     assert from_root.returncode == 0, from_root.stderr
     assert from_sub.returncode == 0, from_sub.stderr
     assert first.read_bytes() == second.read_bytes()
+
+
+C_EMISSION_CASES = [
+    "examples/fizzbuzz.lx",
+    "tests/cases/class_fields.lx",
+    "tests/cases/map_iteration.lx",
+    "tests/cases/std_sets.lx",
+    "tests/cases/native_module_value.lx",
+    "tests/cases/bytes/bytes_method_value.lx",
+    "tests/cases/container_method_values.lx",
+]
+
+C_DISPLAY_CASES = [
+    "tests/cases/native_module_value.lx",
+    "tests/cases/bytes/bytes_method_value.lx",
+    "tests/cases/container_method_values.lx",
+]
+
+C_RUNTIME_DETERMINISM_CASES = [
+    "tests/cases/map_iteration.lx",
+    "tests/cases/std_sets.lx",
+]
+
+
+def _require_c_toolchain() -> None:
+    from tests.thir_support import missing_toolchain
+
+    missing = missing_toolchain()
+    if missing is not None:
+        pytest.skip(missing)
+
+
+def _emit_c(path: Path | str, seed: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[bytes]:
+    env = dict(os.environ, PYTHONHASHSEED=seed)
+    return subprocess.run(
+        [sys.executable, str(ENTRYPOINT), "build", "--emit=c", str(path)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize("path", C_EMISSION_CASES)
+def test_emissao_c_e_deterministica_entre_hash_seeds(path: str) -> None:
+    """I3 no caminho C: a emissão é igual byte a byte com `PYTHONHASHSEED` diferentes."""
+    _require_c_toolchain()
+
+    first = _emit_c(path, SEEDS[0])
+    second = _emit_c(path, SEEDS[1])
+
+    assert first.returncode == second.returncode == 0, first.stderr
+    assert first.stdout == second.stdout
+    assert first.stderr == second.stderr
+    assert str(ROOT) not in (first.stdout + first.stderr).decode("utf-8")
+
+
+@pytest.mark.backend
+def test_emissao_c_nao_depende_do_cwd(tmp_path: Path) -> None:
+    """I3: o C emitido não muda com o CWD nem vaza o caminho absoluto."""
+    _require_c_toolchain()
+    script = tmp_path / "um.lx"
+    script.write_text("print(1)\n", encoding="utf-8")
+
+    from_root = _emit_c(script, SEEDS[0], cwd=ROOT)
+    from_elsewhere = _emit_c(script, SEEDS[0], cwd=tmp_path)
+
+    assert from_root.returncode == from_elsewhere.returncode == 0, from_root.stderr
+    assert from_root.stdout == from_elsewhere.stdout
+    text = from_root.stdout.decode("utf-8")
+    assert str(ROOT) not in text
+    assert str(tmp_path) not in text
+
+
+@pytest.mark.backend
+@pytest.mark.parametrize("path", C_DISPLAY_CASES)
+def test_display_c_sem_endereco_e_deterministico(path: str, tmp_path: Path) -> None:
+    """I3: módulo nativo/method value imprimem o display fixo, não um endereço."""
+    _require_c_toolchain()
+    from tests.c_backend_harness import Toolchain
+
+    built = _emit_c(path, SEEDS[0])
+    assert built.returncode == 0, built.stderr
+    binary = Toolchain(tmp_path).build(built.stdout.decode("utf-8"), "-O2")
+
+    def run(seed: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [str(binary)],
+            input=b"",
+            env=dict(os.environ, PYTHONHASHSEED=seed),
+            capture_output=True,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    first = run(SEEDS[0])
+    second = run(SEEDS[1])
+    assert (first.stdout, first.stderr, first.returncode) == (
+        second.stdout,
+        second.stderr,
+        second.returncode,
+    )
+    text = (first.stdout + first.stderr).decode("utf-8", errors="replace")
+    assert str(ROOT) not in text
+    assert re.search(r"0x[0-9a-fA-F]{10,}", text) is None, text
+    if "native_module_value" in path:
+        assert "<native module digest>" in text
+    else:
+        assert "<native fn>" in text
+
+
+@pytest.mark.backend
+def test_binario_c_e_repetivel_e_ignora_pythonhashseed(tmp_path: Path) -> None:
+    """I3: o binário C não lê `PYTHONHASHSEED` e repete os mesmos bytes.
+
+    A emissão entre seeds está nos testes de emissão (incluindo `std_sets.lx`);
+    aqui a mesma emissão vira um binário e roda duas vezes com seeds diferentes,
+    provando que a ordem/PID/endereço do runtime não depende do ambiente do Python.
+    """
+    _require_c_toolchain()
+    from tests.c_backend_harness import Toolchain
+
+    toolchain = Toolchain(tmp_path)
+    for path in C_RUNTIME_DETERMINISM_CASES:
+        built = _emit_c(path, SEEDS[0])
+        assert built.returncode == 0, (path, built.stderr)
+        binary = toolchain.build(built.stdout.decode("utf-8"), "-O2")
+        results = []
+        for seed in SEEDS:
+            results.append(
+                subprocess.run(
+                    [str(binary)],
+                    input=b"",
+                    env=dict(os.environ, PYTHONHASHSEED=seed),
+                    capture_output=True,
+                    timeout=TIMEOUT_SECONDS,
+                    check=False,
+                )
+            )
+        first, second = results
+        assert (first.stdout, first.stderr, first.returncode) == (
+            second.stdout,
+            second.stderr,
+            second.returncode,
+        ), path
+        text = (first.stdout + first.stderr).decode("utf-8", errors="replace")
+        assert str(ROOT) not in text
