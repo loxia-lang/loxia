@@ -1,0 +1,7 @@
+# #615: união/opcional para parâmetro de tipo também não tem verificação em runtime.
+fn unwrap[T](a: T?) -> T {
+  return a as T
+}
+
+print(unwrap("ok"))
+# expect error: Can't cast T | Nil to T.

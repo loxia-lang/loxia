@@ -626,6 +626,18 @@ front-end 136 → 140 while `cases_emitted` stays 324. The local measurement use
 wrapper for the missing system `libubsan` runtime; the emitted C digests are compiler
 independent.
 
+### FIX615 — cast para parâmetro de tipo recusado e `std/sets` sem `as T` (2026-12-17)
+
+Measured with `make c-measure SLICE=FIX615` after #615: **467/474 identical** =
+**324 emitted** + **143 front-end**, 7 refusals, 31/31 constructs, 0 divergences. The
+corpus adds the three strict-check error cases (`generic_cast_any_param.lx`,
+`generic_cast_any_param_alias.lx`, `generic_cast_union_param.lx`), all front-end, so
+front-end moves 140 → 143 and total 471 → 474; `cases_emitted` stays 324. The
+`std/sets.lx` migration (private `_items` membership map + parallel `_ordered` `List[T]`
+instead of `key as T`) changes the emitted C digest of `tests/cases/std_sets.lx`; the
+manifest was remeasured in the same pass. As above, the local measurement used the clang
+wrapper for the missing `libubsan`.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do

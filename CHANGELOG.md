@@ -64,6 +64,15 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Cast para parâmetro de tipo sem witness é recusado** ([#615](https://github.com/loxia-lang/loxia/issues/615)):
+  `Any as T`, união/opcional → `T` e concreto → `T` com `T` parâmetro de tipo passam a ser
+  `E3013` no checker (o tree-walk tratava como identidade e o backend checava o tipo
+  monomorfizado, divergindo I1 e permitindo type confusion/SIGSEGV por alias); `T as T`
+  continua identidade e executa. `std/sets.lx` perde `key as T`: `Set[T]` mantém os campos
+  privados `_items: Map[Any, Bool]` para pertencimento e `_ordered: List[T]` para a ordem
+  de inserção, preservando a API de métodos e o erro de chave do `Map` para
+  `Set[Float].add`. ADR-0167/ADR-0079 emendados (exceção de
+  soundness) e spec atualizada; regressões para os dois repros e para união→`T`.
 - **Um único resumo checado de efeitos para refinamentos e views** ([#616](https://github.com/loxia-lang/loxia/issues/616)):
   o resumo sintático paralelo (`_write_effects`/`_compute_write_effects`) foi removido; o
   passe do corpo publica `_EffectSummary(heap, containers)`, e as views de cast consultam

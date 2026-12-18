@@ -1,0 +1,10 @@
+# #615: `Any as T` com `T` parâmetro de tipo não tem witness de runtime; o checker
+# recusa com E3013 em vez de deixar o tree-walk e o nativo divergirem.
+fn cast[T](a: Any) -> T {
+  return a as T
+}
+
+val boxed: Any = "abc"
+val n: Int = cast(boxed)
+print(n + 1)
+# expect error: Can't cast Any to T.

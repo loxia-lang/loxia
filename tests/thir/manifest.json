@@ -272,7 +272,7 @@
     "tests/cases/std_regex/errors.lx": "268ae0543095bf6b9519f73c1966a89c683f1d388e46659265ec5f62c2b65840",
     "tests/cases/std_regex/limits.lx": "ced32807ff86843ebe1f4e01c1626634576e71543ccaebf2f2b7c87a5d0d6830",
     "tests/cases/std_results.lx": "57718e6bd6342d861245b48b6b2e7b53b162759d33470e372d919219f692c0bc",
-    "tests/cases/std_sets.lx": "6d9cf72c8ee660316878d21bff393f760f76c3e2a7d420c6d516d1bd6563e936",
+    "tests/cases/std_sets.lx": "172d71ba1ae2c22b499a3966f065cdd11d847842c50ea0a684d4907b17199442",
     "tests/cases/std_strings.lx": "cd7cde7857dec1119a9974f796e995a6fedcb8de502eb2f05c6e24264eed0459",
     "tests/cases/std_test.lx": "d63e9206aeb7ba415facc5f7b8688fa11aead925970d25396fb3027fb3445d04",
     "tests/cases/std_test_any.lx": "34f36e7d2e5586a4e8df499dac3560b27de5ce9f339dce85a324a43405ae88b0",

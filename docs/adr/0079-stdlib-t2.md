@@ -106,6 +106,15 @@ A API pública é genérica (`Set[T]`, `add(T)`, `has(T)`, `union(Set[T])`…), 
 apagado no runtime e `Set[Float].add(1.5)` falha com o erro de chave do `Map`; quando
 constraints entrarem (pós-MVP), o campo passa a `Map[T, Bool]` sem mudar a API.
 
+**Emenda 2026-12-17 (#615):** o cast `key as T` saiu de `toList`; como `Map[T, Bool]` segue
+inexpressável (`E3009`), `Set[T]` mantém `Map[Any, Bool]` para pertencimento e acrescenta
+uma `List[T]` paralela para a ordem de inserção. Os campos de apoio passam a ser privados
+(`_items`/`_ordered`, fora da API gerada e sem contrato de mutação direta), já que um
+mutador externo do mapa desalinharia a ordem; a API pública de métodos (`add`/`has`/
+`remove`/`len`/`toList`/`union`/`intersect`/`difference`/`fromList`) e os resultados
+observáveis continuam os mesmos. `add`/`remove` atualizam as duas estruturas, `toList`
+devolve uma cópia e o erro de chave para `Set[Float].add` continua o do `Map`.
+
 ### 6. Superfície da T2 (sem sintaxe nova)
 
 | Módulo | Determinismo | API |

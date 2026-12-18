@@ -114,6 +114,15 @@ class ExprMixin(CheckerContract):
             return target if target != ERROR else ERROR
         if target == ANY:
             return ANY
+        if isinstance(target, TyVar) and source != target:
+            # Sem witness de runtime para o parâmetro de tipo (#615/ADR-0167):
+            # `Any as T`, união→T e concreto→T não têm como ser verificados.
+            self._error(
+                expr.operator,
+                f"Can't cast {display(source)} to {display(target)}.",
+                code=Code.INVALID_CAST,
+            )
+            return ERROR
         if source in (ANY, target):
             if source == ANY and self._is_mutable_container(target):
                 self._cast_view_nodes.add(expr)
@@ -181,8 +190,8 @@ class ExprMixin(CheckerContract):
         if ty in (ERROR, ANY):
             return
         if isinstance(ty, TyVar):
-            # `x as T` é o cast dinâmico explícito de `Any` para um parâmetro
-            # de tipo; a monomorfização resolve T para um tipo concreto.
+            # `T as T` continua identidade; o cast dinâmico para um parâmetro de
+            # tipo é recusado em `visit_as_expr` (#615/ADR-0167).
             return
         if isinstance(ty, FnTy):
             for param in ty.params:
