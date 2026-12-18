@@ -38,8 +38,10 @@ annotations are silent, `lowerable` is deferred); the REPL uses `ADVISORY` (warn
 Types are erased before execution.
 
 Debug type instrumentation (`LOX_TYPE_INSTRUMENT=1`, CHK-HRD.3) is transient and off by
-default: the checker records the expected type at a few `_check`/`assignable` points and the
-tree-walk observes dynamic values without changing diagnostics, output or exit codes. It is
+default: the checker records the expected type at `_check`/`assignable` points, at the value
+produced by a cast `as` (`cast`) and at the read of a variable/field holding a cast view of
+`Any` (`view`), and the tree-walk observes dynamic values without changing diagnostics,
+output or exit codes. It is
 attached only to the tree-walk's gradual `run` check (`--engine=tree`); strict `--check` and
 the REPL do not attach or observe the instrumentation (strict `--check` does not execute the
 program; the REPL executes snippets but runs its advisory check without probes).
@@ -838,3 +840,13 @@ and exit code with the interpreter — the oracle is always the tree-walk.
 - `tests/official/` — official Crafting Interpreters suite (chapters 10–13), adapted by
   `tests/test_official_suite.py`; 112 pass, 8 are documented `xfail`s.
 - `bench/` — performance harness with a baseline; see AGENTS §6.
+- `fuzz/` — deterministic checker cases (`fuzz/checker_cases.py`), seeded edge cases
+  (`fuzz/cast_cases.py`, #619) and the coverage-guided Atheris targets. The checker fuzz
+  covers generic `as T` casts (negative targets after #615), `Any → List/Map` cast views
+  aliased through local/field/container/tuple/optional/return/user-iterator paths,
+  `for-in` over user iterators with a write effect, method/field names colliding with
+  native-module members, and pure native-module calls (`math.sqrt`, `Int.parse`) inside
+  refinement guards. `tests/test_checker_fuzz_regressions.py` seeds the #615–#618 repros
+  and fails loudly if one reappears. Out of scope: syntax mutation (the token mutator
+  covers it), backend lowering/execution, value generation and the type-instrumentation
+  probes, which have their own harnesses.

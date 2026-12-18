@@ -11,10 +11,47 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+from fuzz.cast_cases import (
+    CAST_ALIAS_KINDS,
+    CAST_CONTAINER_KINDS,
+    GENERIC_CAST_POSITIONS,
+    GENERIC_CAST_SOURCES,
+    NATIVE_MEMBER_NAMES,
+    NATIVE_MEMBER_STYLES,
+    NATIVE_REFINEMENT_KINDS,
+    SPECIAL_GENERATORS,
+    generate_cast_alias_program,
+    generate_generic_cast_program,
+    generate_native_member_program,
+    generate_native_pure_refinement_program,
+    generate_special_program,
+    generate_user_iterator_write_program,
+)
 from loxia.engine import Loxia
 from loxia_core.diagnostics.error_reporter import ErrorReporter
 from loxia_core.frontend.scanner import Scanner
 from loxia_core.frontend.token_type import TokenType
+
+__all__ = [
+    "CAST_ALIAS_KINDS",
+    "CAST_CONTAINER_KINDS",
+    "GENERIC_CAST_POSITIONS",
+    "GENERIC_CAST_SOURCES",
+    "NATIVE_MEMBER_NAMES",
+    "NATIVE_MEMBER_STYLES",
+    "NATIVE_REFINEMENT_KINDS",
+    "SEED_PROGRAMS",
+    "SPECIAL_GENERATORS",
+    "check_program",
+    "generate_cast_alias_program",
+    "generate_generic_cast_program",
+    "generate_native_member_program",
+    "generate_native_pure_refinement_program",
+    "generate_special_program",
+    "generate_user_iterator_write_program",
+    "generate_well_typed_program",
+    "mutate_tokens",
+]
 
 _TYPES = ("Int", "Bool", "String")
 _STRING_LITERALS = ('"a"', '"b"', '"lox"', '""')

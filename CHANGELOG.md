@@ -22,6 +22,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `LOX_TYPE_INSTRUMENT=1` e exige zero falhas de instrumentação, e a mutação nunca pode
   levantar exceção. Integrado em `make fuzz-checker` e no job `atheris-checker` do
   workflow de fuzz.
+- **Fuzz de casts, efeitos e iteradores no checker** ([#619](https://github.com/loxia-lang/loxia/issues/619)):
+  `fuzz/cast_cases.py` gera com seed determinística casts genéricos `Any`/união/concreto → `T`,
+  casts `Any → List/Map` com aliases por variável/campo/container/tupla/opcional/retorno/
+  iterador, `for-in` sobre iterador de usuário com escrita, campos/métodos com nomes de
+  membros de módulo nativo e chamadas puras de módulo nativo dentro de guardas de refino;
+  `fuzz/fuzz_checker.py` e `tests/test_fuzz_checker.py` integram as famílias e
+  `tests/test_checker_fuzz_regressions.py` fixa os repros de #615–#618. A instrumentação
+  ganha os pontos `cast` (valor produzido por `as`) e `view` (leitura de view de cast de
+  `Any`), cobrindo view stale mesmo quando o checker não invalida. Sem sintaxe, ABI ou
+  mudança de backend/THIR; sem allow-list nova.
 - **Resumos conservadores de efeito de escrita** ([#519](https://github.com/loxia-lang/loxia/issues/519),
   CHK-P1.1, [ADR-0180](docs/adr/0180-resumos-de-efeito-de-escrita.md)): o checker acumula
   `escreve_heap` no passe do corpo de cada função/método/lambda e o publica em
