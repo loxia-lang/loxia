@@ -126,8 +126,24 @@ issue.
    remanescentes ficam declarados com dono na tabela do `f4-emissor` (#462 para o iterável
    de usuário, #388/#403/#413 para o slot `Any`, classe genérica local, captura de função
    genérica local e `Never`/#513); o plumbing de `--max-heap` fica na #488. Cada PR termina com
-   `lox-converge` completo e entra em `dev` por squash, sem automerge. O compilador vira o
-   default no G3 e o lowering Python congela lá
+   `lox-converge` completo e entra em `dev` por squash, sem automerge. A **S8** fechou em
+   2026-12-18 ([#626](https://github.com/loxia-lang/loxia/issues/626)): a S8a
+   ([#627](https://github.com/loxia-lang/loxia/issues/627), PR
+   [#628](https://github.com/loxia-lang/loxia/pull/628)) entregou o stage0 → C0 → stage1, a
+   S8b ([#629](https://github.com/loxia-lang/loxia/issues/629), PR
+   [#630](https://github.com/loxia-lang/loxia/pull/630)) o stage2 e a equivalência
+   comportamental, e a S8c ([#631](https://github.com/loxia-lang/loxia/issues/631)) a
+   evidência de fechamento e o status final — a suíte classifica 475 casos (324 emitidos +
+   144 front-end + 7 recusas declaradas) e compara stage0 ≡ stage1 ≡ stage2 nos 331 casos
+   emitidos/recusa (340 payloads com os 9 de front-end lowerable) e em 10 payloads de
+   protocolo `E4001`/`E4002`, com 648 binários contra o tree (I1), 31/31 construtos, 0
+   divergências; o default de
+   512 MiB fica intacto (o teto de 1 GiB é só do bootstrap) e a #488 segue com a política
+   de heap/`--max-heap`. O **G3** ainda não fechou (`run`/`build` continuam no backend
+   Python; o compilador Loxia está em `build --emit=c`/bootstrap), e a **S9**
+   ([#632](https://github.com/loxia-lang/loxia/issues/632)) assume G1–G4/G5, a troca de
+   default no G3, o ledger/status final, os docs de freeze e o G5; a #338 segue aberta até
+   lá. O lowering Python congela no G3
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):

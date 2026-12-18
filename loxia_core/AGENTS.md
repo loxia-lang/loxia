@@ -138,6 +138,18 @@ determinism without addresses/hash order. Product `--max-heap` plumbing stays in
 declared refusals are the user-iterable `for-in` (#462), the `Any` typed-slot read
 (#388/#403/#413), local generic class, local generic function capture and `Never` (#513).
 
+The S8 bootstrap tool (`tools/c_bootstrap.py`, `make c-bootstrap`, marker `c_bootstrap`,
+local and outside `make check`/CI) builds the canonical compact THIR v2 of the compiler,
+compiles **stage0** through the Python backend with the bootstrap-only 1 GiB cap, validates
+**C0** with strict gcc/clang, UBSan and `-O0`/`-O2`, links **stage1** and **stage2** under
+separate content keys (C1 ≡ C0), compares stage0/stage1/stage2 on the 331 emitted/refusal
+cases (340 payloads including the 9 lowerable front-end cases) and the 10-case protocol block
+(the 144 front-end cases are classified without invoking a stage), and runs the
+stage1/stage2 binaries against the tree-walk (I1). The
+deterministic summary is counts/digests; `--measure` adds RSS/time as volatile evidence. The
+product default stays 512 MiB; the heap policy and `--max-heap` plumbing remain in #488.
+S8 closes #626; S9 (G1–G4/G5, including the G3 default switch) remains under #338.
+
 ## Before you finish
 
 `make check-fast` green, plus the layer test. If you touched semantics, the spec and an ADR

@@ -26,6 +26,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   de recusa/erro (C/stdout/stderr/exit), além de comparar os 648 binários gerados pelos
   estágios ao tree-walk nos três canais (I1). O resumo do gate é determinístico
   (contagens/digests); RSS/tempo só com `--measure`.
+- **Fechamento documental da S8 (S8c)** ([#631](https://github.com/loxia-lang/loxia/issues/631)):
+  consolida a evidência re-verificada do bootstrap stage0 → C0 → stage1 → stage2 no estado
+  merged de S8a/S8b (a suíte classifica 475 casos = 324 emitidos + 144 front-end + 7
+  recusas declaradas; os estágios são comparados nos 331 emitidos/recusa, 340 payloads, e
+  em 10 payloads de protocolo; 648 binários, 31/31 construtos, 0 divergências), registra comandos,
+  digests, RSS e tempo como evidência e mantém o default de 512 MiB (teto de 1 GiB só do
+  bootstrap; a política de heap/`--max-heap` fica na
+  [#488](https://github.com/loxia-lang/loxia/issues/488)). Nenhum comportamento observável
+  muda; o G3/G4/G5 e a S9 ([#632](https://github.com/loxia-lang/loxia/issues/632)) seguem
+  abertos, com a [#338](https://github.com/loxia-lang/loxia/issues/338) até o G5.
 - **Fuzz do checker** ([#533](https://github.com/loxia-lang/loxia/issues/533),
   CHK-HRD.7): `fuzz/fuzz_checker.py` é um alvo Atheris coverage-guided que usa
   `FuzzedDataProvider` para gerar programas bem tipados (aceitos pelo `--check` estrito)

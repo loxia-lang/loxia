@@ -28,7 +28,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S8b, #629)
+## What exists today (S8, #626)
 
 > **Composição (2026-12-10).** O emissor foi dividido por domínio. `emit.lx` guarda o
 > núcleo mutuamente recursivo (as 70 funções que trocam chamadas entre expressão,
@@ -60,7 +60,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement (S7e heap/GC/stack/rooting/determinism contracts on the C path) | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tests/test_c_backend_harness.py`](../../tests/test_c_backend_harness.py), [`tests/test_determinism.py`](../../tests/test_determinism.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S7e** |
-| Bootstrap stage0 → C0 → stage1 → stage2 + corpus equivalence (payload canônico, cache `c-bootstrap`, heap só do bootstrap, strict gcc/clang, UBSan, `-O0`/`-O2`, três canais dos estágios, bloco de recusa/erro, binários stage1/stage2 contra o tree) | [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py), [`tests/c_bootstrap_harness.py`](../../tests/c_bootstrap_harness.py), [`tests/test_c_bootstrap.py`](../../tests/test_c_bootstrap.py) | **S8b** |
+| Bootstrap stage0 → C0 → stage1 → stage2 + corpus equivalence (payload canônico, cache `c-bootstrap`, heap só do bootstrap, strict gcc/clang, UBSan, `-O0`/`-O2`, três canais dos estágios, bloco de recusa/erro, binários stage1/stage2 contra o tree) | [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py), [`tests/c_bootstrap_harness.py`](../../tests/c_bootstrap_harness.py), [`tests/test_c_bootstrap.py`](../../tests/test_c_bootstrap.py) | **S8** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v2
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -94,10 +94,11 @@ emitted; a refusal leaves no file. The CLI:
 - The compiler sources (`loxia_core/c_backend/*.lx`) pass the strict check and are covered
   by [`tests/test_c_backend_structure.py`](../../tests/test_c_backend_structure.py).
 
-## Bootstrap (S8b, #629)
+## Bootstrap (S8, #626)
 
 [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py) implements the behavioral bootstrap
-of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
+of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10. S8a/S8b delivered the path and S8c
+(#631) re-verified and closed the S8 evidence:
 
 1. **Canonical payload.** The Python front end/checker produces the THIR v2 of
    `loxia_core/c_backend/main.lx` in strict `build --emit=c` mode, using the compact
@@ -178,6 +179,55 @@ evidence only (Boehm OOM points and wall clock are not deterministic); the gate 
 only counts, digests, the manifest and the declared refusal set. No emitter, runtime,
 THIR, ABI or Python-backend file changed, so the S7 ledger and digest manifest remain
 the measured evidence and no `make c-measure` entry is added for S8b.
+
+**S8c re-verification (2026-12-18, local, compact payload).** On the merged S8a/S8b state
+(`dev` at `572e6926`; its tree is identical to the S8b branch tip) the closing pass re-ran
+`uv run python tools/c_bootstrap.py --measure` and `make c-bootstrap`. The deterministic
+summary is unchanged: payload `sha256=2f484ba0…` (3,896 declarations, 518 statements, 33
+files), stage0 heap `1073741824` with product default `536870912`, C0
+`sha256=36eec694…` (6,130,202 bytes), strict `gcc clang`, stage1/stage2/C1 emission
+`sha256=36eec694…` after the `stage1 stage1-repeat stage2 stage2-repeat O0 ubsan` checks,
+and equivalence `cases=475 payloads=331 front_end=144 emitted=324 refusals=7 binaries=648
+error_block=10 divergences=0 corpus_hash=6e68b298… digest=08ca5737…`. Volatile evidence
+(`--measure`, not a gate): stage0 ~10.19 s / `peak_rss_kb=710828`; stage1 ~2.90 s /
+`542648`, repeat ~2.77 s / `542844`; stage2 ~2.77 s / `534400`, repeat ~2.87 s / `531780`;
+`-O0` ~4.70 s / `624252`; UBSan ~3.40 s / `528848`; equivalence ~129.49 s with
+`peak_rss_kb=115092`. The `make c-bootstrap` gate passed on the same tree (18 passed,
+236.38 s / ~3:56 local; the pytest duration is volatile evidence). S8c changed only closing
+docs and the marker description (`Makefile`/`pyproject.toml`/`AGENTS.md`), not the emitter,
+runtime, THIR, ABI, Python backend or bootstrap tool, so no `c-measure`/`c-harness` pass is
+added: the S7 ledger/manifest remain the latest measured evidence (468/475 = 324 emitted +
+144 front-end, 7 declared refusals, 31/31 constructs, 0 divergences).
+
+## Final S8 status and S9 hand-off
+
+S8 closes [#626](https://github.com/loxia-lang/loxia/issues/626) through
+[#631](https://github.com/loxia-lang/loxia/issues/631); [#338](https://github.com/loxia-lang/loxia/issues/338)
+stays open for S9. The S8 evidence covers the umbrella acceptance: stage0/1/2 are
+reproducible from the same canonical THIR, stage1 ≡ stage2 (with stage0 as sanity) on the
+three compiler channels over the 331 emitted/refusal cases (340 payloads including the 9
+lowerable front-end cases) and the 10-case protocol block (the 144 front-end cases are
+classified without invoking a stage), C emission is deterministic (I3), the stage1/stage2
+binaries match the tree-walk on stdout/stderr/exit
+(648 binaries, I1), 31/31 constructs are preserved with no accidental `E4001`/`E4002`, and
+the 7 refusals are the declared table with owners: `std_iter`/`user_iterator` (#462),
+`local_any_slot_assigned_typed_use`/`definite_assignment_block_interface` (#388/#403/#413),
+`local_generic_class`, `generic_local_function_capture_outer`, and `never_raise` (#513/G3).
+The heap/RSS measurement is recorded above; the product default remains 512 MiB, the
+bootstrap cap stays 1 GiB only for stage0/stage1/stage2, and
+[#488](https://github.com/loxia-lang/loxia/issues/488) owns profiles/`off`/`--max-heap`
+plumbing and any policy change.
+
+The final gates status is deliberate: **G3 is not closed** — `run`/`build` still use the
+frozen Python native backend as the default, while the Loxia compiler is exercised through
+`build --emit=c` and the bootstrap; **G4** (final F4 freeze/docs) and **G5** (moving/removing
+the Python lowering and `--emit=ll` after the release window) remain open; **G1/G2** stay
+recorded through the S7 ledger/status until S9 formalizes them. S9
+([#632](https://github.com/loxia-lang/loxia/issues/632)) owns G1–G4/G5, the G3 default
+switch, the final ledger/status, freeze docs and the G5 removal;
+[#338](https://github.com/loxia-lang/loxia/issues/338) closes only with S9/G5. `docs/spec/`
+is no-change for S8c: no observable language behavior, corpus membership, diagnostic or
+generated contract changed.
 
 ## ABI: the header is the source
 
@@ -787,6 +837,24 @@ equivalence pass, stage2 ~2.63 s / `peak_rss_kb=535512`. No emitter, runtime, TH
 backend changed; the S7 ledger/manifest remain current and no `c-measure` entry is needed.
 The closing docs/evidence and final status stay in S8c.
 
+### S8c — closing evidence, docs and final status (#631)
+
+The 2026-12-18 closing pass re-verified the merged S8a/S8b state with
+`uv run python tools/c_bootstrap.py --measure` and `make c-bootstrap` and recorded the
+commands, deterministic counts/digests and volatile RSS/time in the Bootstrap section above.
+The S8 evidence stays green: payload `2f484ba0…` (3,896 declarations, 518 statements, 33
+files), C0/C1/stage1/stage2 emission `36eec694…` (6,130,202 bytes), **475 cases = 324
+emitted + 144 front-end + 7 declared refusals**, 648 binaries against the tree (I1), 10
+protocol payloads, 31/31 constructs, 0 divergences, `corpus_hash=6e68b298…` and equivalence
+digest `08ca5737…`; stage0 ~10.19 s / `peak_rss_kb=710828`, stage2 ~2.77 s / `534400`,
+equivalence ~129.49 s / `peak_rss_kb=115092`. No emitter, runtime, THIR, ABI, Python backend
+or bootstrap-tool file changed in S8c; the S7 ledger/manifest remain the latest measured
+evidence (468/475 = 324 emitted + 144 front-end, 7 refusals, 31/31) and no
+`c-measure`/`c-harness` pass is added. The product default stays 512 MiB (bootstrap cap 1 GiB
+only; #488 keeps the heap policy), `docs/spec/` is no-change, and the final G3/G4/G5 status
+and S9 hand-off ([#632](https://github.com/loxia-lang/loxia/issues/632)) are in the section
+above; #626 closes and #338 remains open.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do
@@ -951,7 +1019,7 @@ make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-measure SLICE=S5d  # UMA passada por fatia; anexa ledger + manifesto
 make c-ledger     # SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)
-make c-bootstrap  # S8b stage0 -> C0 -> stage1 -> stage2 + equivalência (local, serial; marcador c_bootstrap)
+make c-bootstrap  # S8 stage0 -> C0 -> stage1 -> stage2 + equivalência (local, serial; marcador c_bootstrap)
 uv run python tools/c_bootstrap.py --measure  # inclui RSS/tempo como evidência volátil
 make c-coverage   # imprime o ledger
 ```

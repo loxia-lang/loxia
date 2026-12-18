@@ -75,7 +75,7 @@ markers = [
     "thir_eval: harness de paridade do THIR eval (lento; alvo próprio make thir-eval)",
     "c_harness: harness do compilador F4 (lento; alvo próprio make c-harness)",
     "c_ledger: medição/manifesto do compilador F4 (uma vez; alvo make c-ledger)",
-    "c_bootstrap: bootstrap do compilador F4 (S8a; lento; alvo próprio make c-bootstrap)",
+    "c_bootstrap: bootstrap do compilador F4 (S8; lento; alvo próprio make c-bootstrap)",
 ]
 
 [tool.coverage.run]

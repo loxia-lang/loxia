@@ -160,7 +160,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S8b)
+## F4 compiler harness (S2-S8c)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -184,7 +184,7 @@ domain, the only import cycle is the declared `CYCLE` (functions, never types), 
 helpers form a DAG outside it, and `emit.lx`/each `emit_*` have a line budget. A new module
 goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update.
 
-**S8b bootstrap:** `tools/c_bootstrap.py` builds the canonical THIR v2 of the compiler
+**S8 bootstrap:** `tools/c_bootstrap.py` builds the canonical THIR v2 of the compiler
 (compact payload, relative `source_path`), compiles **stage0** through the Python backend
 with the bootstrap-only heap cap, runs stage0 to emit **C0**, validates C0 with gcc/clang
 strict flags, UBSan and `-O0`/`-O2`, links **stage1** with the same runtime/heap (content
@@ -209,7 +209,8 @@ counts/digests only; `--measure` adds RSS/time as evidence.
 the session fixture runs bootstrap + equivalence once). `make c-bootstrap` is the local
 target; the marker is excluded from `make check`/`make test` and from the CI unit matrix.
 RSS/time are evidence (`--measure`) only and never part of the tool's deterministic summary.
-The third part of #626 (S8c) owns the closing docs/evidence.
+S8c (#631) records the closing docs/evidence for #626 and hands the final G3/G5 status to
+S9; the state and hand-off live in [`../docs/tech/f4-emissor.md`](../docs/tech/f4-emissor.md).
 
 The **S7e contracts** run against the C path in the same harness: the native backend's
 five heap/GC tests (with the test-only `runtime_flags(heap_bytes=...)` hook and the
