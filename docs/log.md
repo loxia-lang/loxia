@@ -3877,4 +3877,44 @@ não há `c-measure` da S8a. S8b ainda deve produzir o stage2 e a equivalência 
   `.dsh/skills/lox-converge/SKILL.md`, `plano_checker.md` — **updated**: o filtro de marker
   do hook pre-push e dos comandos auxiliares também exclui `c_bootstrap`.
 
-<!-- triaged: 7cdcd2f2 -->
+## 2026-12-18 — F4 S8b: stage2 e equivalência comportamental (#629)
+
+Intervalo: `a634649a..` + este PR. A S8b completa o bootstrap comportamental do compilador
+F4 com o **stage2** e a equivalência stage0 ≡ stage1 ≡ stage2: `tools/c_bootstrap.py`
+compila o C emitido pelo stage1 (C1, mesmo digest do C0) com o runtime e o teto de 1 GiB,
+cacheia por conteúdo sob `stage=stage2` (C1, payload/fontes, heap, flags, toolchain/`cc`,
+runtime, harness e regex) sem compartilhar entrada com o stage1, e exige duas emissões do
+digest do C0. A passada de equivalência gera o THIR estrito de cada caso do corpus pelo
+caminho de `build --emit=c` e classifica os 144 casos de front-end como `front_end` (135
+barrados pelo front estrito sem payload; 9 erros lowerable que chegam ao emissor e recusam
+com `E4001`, sem contar como recusa declarada). Compara os três estágios nos canais
+C/stdout/stderr/exit nos 331 casos emitidos/recusa (324 emitidos com os digests do
+manifesto + 7 recusas declaradas com dono, sem `E4001`/`E4002` acidental; 340 payloads com
+os 9 de front-end), mais 10 payloads do bloco de protocolo `E4001`/`E4002` (as variantes
+`--diagnostics short` passam a flag ao compilador) e 648 binários (stage1 e stage2 por
+emitido) contra o tree nos três canais (I1). O resumo do gate é determinístico (contagens/digests);
+RSS/tempo só em `--measure`. Medição local: 475 casos, 324 emitidos, 144 front-end, 7
+recusas, 10 payloads, 648 binários, 0 divergências, 31/31, `corpus_hash=6e68b298…`,
+digest de equivalência `08ca5737…`; stage2 ~2,63 s (`peak_rss_kb=535512`), equivalência
+~125,8 s (`peak_rss_kb=115016`) e `make c-bootstrap` ~3:49 local (18 testes). Emissor, runtime, THIR,
+ABI e backend Python não mudaram; o ledger/manifesto da S7 continuam vigentes e não há
+`c-measure` da S8b. O fechamento documental e o status final ficam na S8c.
+
+- `tools/c_bootstrap.py`, `tests/c_bootstrap_harness.py`, `tests/test_c_bootstrap.py`,
+  `Makefile` — **updated**: stage2/chave de cache própria, equivalência
+  do corpus e do bloco de recusa/erro, binários stage1/stage2 vs tree (I1), resumo
+  determinístico, `--measure`, timeout do marcador `c_bootstrap` (900 s) e comentários do
+  alvo/descrição do marcador.
+- `docs/tech/f4-emissor.md` — **updated**: seção de bootstrap com stage2/equivalência,
+  evidência local (contagens, digests, RSS/tempo) e seção S8b no histórico.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S8b (stage2, cache, equivalência,
+  evidência; sem decisão nova de linguagem).
+- `docs/decisoes.md`, `CHANGELOG.md`, `AGENTS.md`, `tests/AGENTS.md` — **updated**: resumo
+  da S8b, entrada de changelog, contexto de comandos/gates e do harness F4.
+- `docs/tech/mcp.md` — **no-change**: nenhum arquivo do MCP ou do protocolo mudou.
+- `docs/spec/garantias.md` — **no-change**: nenhum comportamento observável da linguagem,
+  corpus, `LEVELS`/`PENDING`, I1–I4 ou contrato gerado mudou; a S8b é tooling de bootstrap.
+- `docs/tech/python-coverage.md` — **updated**: registra que o alvo `make c-bootstrap`
+  (S8b, stage2/equivalência) é local e segue fora da medição de cobertura.
+
+<!-- triaged: a634649a -->

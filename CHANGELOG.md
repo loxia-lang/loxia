@@ -19,6 +19,13 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   THIR v2 canônico do compilador, com cache por conteúdo (`c-bootstrap`), validação estrita
   em gcc/clang, UBSan, `-O0`/`-O2` e smoke determinístico. O override de heap de 1 GiB é
   só do bootstrap (512 MiB continua o default do produto; a medição vai para #488).
+- **Stage2 e equivalência comportamental do bootstrap F4 (S8b)**
+  ([#629](https://github.com/loxia-lang/loxia/issues/629)): `make c-bootstrap` agora
+  produz também o stage2 a partir do C emitido pelo stage1, com chave de cache `stage=stage2`
+  e sem reusar o stage1, e prova `stage0 ≡ stage1 ≡ stage2` no corpus congelado e no bloco
+  de recusa/erro (C/stdout/stderr/exit), além de comparar os 648 binários gerados pelos
+  estágios ao tree-walk nos três canais (I1). O resumo do gate é determinístico
+  (contagens/digests); RSS/tempo só com `--measure`.
 - **Fuzz do checker** ([#533](https://github.com/loxia-lang/loxia/issues/533),
   CHK-HRD.7): `fuzz/fuzz_checker.py` é um alvo Atheris coverage-guided que usa
   `FuzzedDataProvider` para gerar programas bem tipados (aceitos pelo `--check` estrito)
