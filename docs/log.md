@@ -3842,4 +3842,39 @@ gcc 11/clang 14.
   tocaram essas fontes não mudaram o contrato observável documentado (ADR-0167/0179/0180
   e as emendas correspondentes já registram as regras).
 
-<!-- triaged: 8857a2b9 -->
+## 2026-12-18 — F4 S8a: bootstrap stage0 → C0 → stage1 e medição de heap (#627)
+
+Intervalo: `07cbcc74..` + este PR. A S8a fecha o caminho de self-compile do compilador F4
+sem parser no compilador, THIR v2 ou ABI nova: `tools/c_bootstrap.py` gera o THIR v2
+compacto do compilador (3.896 decls, 518 statements, 33 arquivos; `source_path` relativo),
+constrói o stage0 pelo backend Python com cache `c-bootstrap` (chave por estágio, payload,
+fontes, heap, flags, toolchain/`cc` e runtime), valida o C0 com gcc/clang, UBSan e
+`-O0`/`-O2`, linka o stage1 com o mesmo runtime/teto e exige duas emissões iguais ao digest
+do C0. O teto de 1 GiB é só do bootstrap; a medição mostrou 512 MiB falhando no parse do
+JSON compacto, 577 MiB ainda falhando e 578 MiB completando; o default de 512 MiB fica
+intacto e a política de produto continua na #488. O self-compile não expôs
+`E4001`/`E4002` acidental nem C inválido; emissor/runtime/backend Python não mudaram, então
+não há `c-measure` da S8a. S8b ainda deve produzir o stage2 e a equivalência sobre o corpus.
+
+- `tools/c_bootstrap.py`, `tests/c_bootstrap_harness.py`, `tests/test_c_bootstrap.py`,
+  `loxia/c_backend.py`, `tests/c_backend_harness.py`, `Makefile`, `pyproject.toml`,
+  `.github/workflows/ci.yml` — **updated**: bootstrap, cache/identidade, override de heap,
+  `make c-bootstrap`, marcador `c_bootstrap` fora de `make check`/CI e reuso de
+  `Toolchain`/link.
+- `docs/tech/f4-emissor.md`, `docs/adr/0171-f4-emite-c.md`, `docs/decisoes.md`,
+  `CHANGELOG.md`, `AGENTS.md`, `tests/AGENTS.md` — **updated**: estado S8a, medição de
+  heap/fases, emenda do ADR-0171, comandos/gates e contexto para a S8b.
+- `docs/spec/garantias.md` — **no-change**: a alteração de fonte mais recente antes da
+  triagem (2801a21b, #618) só adicionou um caso de erro do checker (`COMPILE_ERRORS`), sem
+  mudar `LEVELS`, corpus aceito, I1–I4 ou o contrato gerado; o bloco de níveis continua
+  correto. A S8a não altera o comportamento observável da linguagem.
+- `docs/tech/mcp.md` — **no-change**: a mudança de `pyproject.toml` foi só o `addopts`/marker
+  do pytest para excluir `c_bootstrap`; o servidor MCP e o protocolo não mudaram.
+- `docs/tech/python-coverage.md` — **updated**: a lista de markers fora da medição passa a
+  incluir `c_bootstrap`, como em `make test-fast`; a mudança posterior de `Makefile` em
+  7cdcd2f2 foi só comentário, então a página segue correta (**no-change** depois disso).
+- `.pre-commit-config.yaml`, `.dsh/skills/lox-testing/SKILL.md`,
+  `.dsh/skills/lox-converge/SKILL.md`, `plano_checker.md` — **updated**: o filtro de marker
+  do hook pre-push e dos comandos auxiliares também exclui `c_bootstrap`.
+
+<!-- triaged: 7cdcd2f2 -->

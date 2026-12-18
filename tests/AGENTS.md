@@ -160,7 +160,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S7)
+## F4 compiler harness (S2-S8a)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -183,6 +183,23 @@ so the ledger does not re-emit the corpus. The digest manifest is
 domain, the only import cycle is the declared `CYCLE` (functions, never types), the pure
 helpers form a DAG outside it, and `emit.lx`/each `emit_*` have a line budget. A new module
 goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update.
+
+**S8a bootstrap:** `tools/c_bootstrap.py` builds the canonical THIR v2 of the compiler
+(compact payload, relative `source_path`), compiles **stage0** through the Python backend
+with the bootstrap-only heap cap, runs stage0 to emit **C0**, validates C0 with gcc/clang
+strict flags, UBSan and `-O0`/`-O2`, links **stage1** with the same runtime/heap, and runs
+stage1 twice to require the same C digest. The stage0/stage1 caches are content-addressed
+(`c-bootstrap`, including stage, payload/source digests, heap, flags, toolchain/`cc`,
+runtime units and harness identity); the product default stays 512 MiB, while the bootstrap
+uses 1 GiB because the 2026-12-18 measurement showed 512 MiB OOM in the JSON parse and
+578 MiB as the smallest successful cap. C0 strict validation requires both gcc and clang.
+`tests/c_bootstrap_harness.py` holds the reusable result checks and
+`tests/test_c_bootstrap.py` is the pytest wrapper (marker `c_bootstrap`, **serial** because
+the session fixture runs the bootstrap once). `make c-bootstrap` is the local target; the
+marker is excluded from `make check`/`make test` and from the CI unit matrix. RSS/time are
+evidence (`--measure`) only and never part of the tool's deterministic summary. S8b owns
+stage2 and the corpus equivalence; the third part of #626 (S8c) owns the closing
+docs/evidence.
 
 The **S7e contracts** run against the C path in the same harness: the native backend's
 five heap/GC tests (with the test-only `runtime_flags(heap_bytes=...)` hook and the

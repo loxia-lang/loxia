@@ -1035,6 +1035,33 @@ exatamente o que esta decisão preserva.
      idênticos = 324 emitidos + 144 de front-end, 7 recusas, 31/31, 0 divergências**; o
      manifesto de digest cobre os 324 emitidos e não mudou em relação a FIX618.
 
+- **2026-12-18 — S8a: bootstrap stage0 → C0 → stage1 (#627).** A primeira parte da S8
+  fecha o caminho de self-compile sem parser no compilador, THIR v2 ou ABI nova:
+  1. **Payload compacto.** O bootstrap usa o mesmo `serialize.canonical` do
+     `build --emit=c` (não o `--emit=thir` pretty): THIR v2 estrito com `source_path`
+     relativo, 3.896 decls, 518 statements e 33 arquivos (~15,9 MB). O payload é temporário
+     e a identidade é o digest do payload/fontes.
+  2. **Cache e estágios.** `c_backend.Compiler` aceita `max_heap`, `cache_kind` e flags
+     extras de identidade sem mudar o default do produto; o bootstrap usa o kind
+     `c-bootstrap` com estágio, payload/fontes, heap, flags, toolchain/`cc`, unidades de
+     runtime e identidade do harness na chave. O stage1 é cacheado por conteúdo (inclui o
+     digest do C0) e nunca compartilha entrada com o stage0. `tools/c_bootstrap.py`
+     executa o fluxo e
+     `tests/test_c_bootstrap.py`/`tests/c_bootstrap_harness.py` o policiam pelo marcador
+     `c_bootstrap` (serial, fora de `make check`/CI).
+  3. **Heap só do bootstrap.** A medição de 2026-12-18 mostrou que 512 MiB falha no parse
+     do JSON compacto; 577 MiB ainda falha e 578 MiB completa localmente. O bootstrap usa
+     1 GiB como override embutido no stage0 e no runtime linkado do stage1/stage2; o
+     default continua 512 MiB e a política de produto fica na #488. O ponto exato do OOM
+     do Boehm não é determinístico; os números são evidência.
+  4. **Verificação.** C0 passa `-fsyntax-only -Wall -Wextra -Wconversion -Werror` em gcc e
+     clang, UBSan e o diferencial `-O0`/`-O2`; stage1 executa o payload duas vezes e emite
+     o mesmo C (digest do C0). O self-compile não expôs `E4001`/`E4002` acidental nem C
+     inválido, e o emissor/runtime/backend Python não mudaram; por isso não há
+     `make c-measure` da S8a. O clang 23 local tem um `unused-but-set-global` novo para
+     slots de função de módulo não usados; o CI usa clang 14 e o C0 continua C11 válido.
+     S8b ainda deve produzir o stage2 e provar a equivalência sobre o corpus.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

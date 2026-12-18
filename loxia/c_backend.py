@@ -60,12 +60,24 @@ class _BuildSession(Loxia):
 class Compiler:
     """Sessão de build/execução do compilador, separada da sessão do programa."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_heap: int | None = None,
+        cache_kind: str = CACHE_KIND,
+        cache_flags: Sequence[str] = (),
+    ) -> None:
         self.lox = _BuildSession(check_on_run=False)
         # Caminho de exibição relativo: um panic do próprio compilador não vaza caminho
         # absoluto no stderr (I3). O loader resolve `std.*` pelo bundle.
         self.lox.use_file(f"c_backend/{ENTRY_NAME}", module_root=entry().parent)
         self._scratch: tempfile.TemporaryDirectory[str] | None = None
+        # O produto constrói com o default (`max_heap=None`) e cache `c-backend`.
+        # O baseline/chave do bootstrap passa o teto e a identidade extra (estágio,
+        # payload, runtime): o default observável não muda.
+        self._max_heap = max_heap
+        self._cache_kind = cache_kind
+        self._cache_flags = tuple(cache_flags)
 
     def _prepare(self) -> tuple[list[Stmt], dict[str, str]] | None:
         statements = self.lox.prepare(entry().read_text(encoding="utf-8"))
@@ -81,14 +93,18 @@ class Compiler:
             return None
         statements, texts = prepared
 
+        flags = ["emit=exe", "c-backend"]
+        if self._max_heap is not None:
+            flags.append(f"max-heap={self._max_heap}")
+        flags.extend(self._cache_flags)
         request = native_cache.BuildRequest(
             entry=entry(),
-            flags=("emit=exe", "c-backend"),
+            flags=tuple(flags),
             stamp=native_cache.toolchain_stamp(),
         )
         key = native_cache.build_key(request, texts)
         name = native_cache.entry_name(entry())
-        directory = native_cache.directory(CACHE_KIND)
+        directory = native_cache.directory(self._cache_kind)
         if directory is not None:
             cached = native_cache.locate(directory, key, name)
             if cached is not None:
@@ -135,6 +151,7 @@ class Compiler:
             stem="c_backend",
             command="build",
             warn_unused=False,
+            max_heap=self._max_heap,
         )
         return None if ok else "C compiler build failed"
 

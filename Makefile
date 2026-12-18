@@ -23,7 +23,7 @@ FUZZ_OUT ?=
 VERSION ?= 1.0
 TAG ?= v1.0.0
 
-.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes checker-rules features primitives representation grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure soak-daily soak-install
+.PHONY: help run test test-serial test-fast test-backend test-backend-all smoke-backend case lint type fmt fmt-check check check-serial check-fast oracle oracle-update check-snapshot check-snapshot-update coverage coverage-ratchet coverage-update coverage-backend coverage-ratchet-backend coverage-update-backend regen docs-sync docs-index docs-build docs-dev docs-links docs-version docs-i18n-check stdlib-docs levels codes checker-rules features primitives representation grammar grammar-assets docs-fresh hooks bench bench-check bench-check-baseline bench-lsp bench-native baseline fuzz fuzz-watch fuzz-checker monomorph frontend-bench ast-schema thir-schema thir-snapshot ll-snapshot thir-parity thir-eval thir-eval-pytest thir-eval-smoke thir-eval-status thir-eval-soak thir-eval-fuzz thir-eval-fuzz-shards c-coverage c-check c-harness c-ledger c-measure c-bootstrap soak-daily soak-install
 
 help:
 	@echo "make run FILE=examples/x.lx   executa um script (sem FILE abre o REPL)"
@@ -54,6 +54,7 @@ help:
 	@echo "make c-harness                 diferencial do F4 por compilador (flags estritas, UBSan, O0/O2)"
 	@echo "make c-measure SLICE=S5d       UMA passada do corpus por fatia; anexa ledger+manifesto"
 	@echo "make c-ledger                  SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)"
+	@echo "make c-bootstrap               bootstrap stage0 -> C0 -> stage1 do compilador F4 (S8a; lento, local)"
 	@echo "make fuzz                      fuzz do THIR eval com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make fuzz-checker              Atheris do checker por FUZZ_SECONDS (default 60)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
@@ -114,7 +115,7 @@ test-serial:
 	uv run pytest
 
 test-fast:
-	uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n $(TEST_JOBS)
+	uv run pytest -m "not backend and not install and not thir_eval and not c_harness and not c_bootstrap" -n $(TEST_JOBS)
 
 test-backend:
 	uv run pytest -m "backend and not slow" -n $(TEST_JOBS)
@@ -157,6 +158,13 @@ c-abi:
 
 c-harness:
 	uv run pytest -o addopts="" -m "c_harness and not c_ledger" -n $(TEST_JOBS) -q
+
+# S8a: bootstrap comportamental do compilador F4 (stage0 pelo backend Python, C0 e
+# stage1). Serial porque o fixture de sessão executa o bootstrap uma vez; fora de
+# `make check`/`make test`. O resumo do tool é determinístico; `--measure` adiciona
+# RSS/tempo e o pytest do alvo imprime sua própria duração.
+c-bootstrap:
+	LOX_REQUIRE_LLVM=$(REQUIRE_LLVM) uv run pytest -o addopts="" -m c_bootstrap -q
 
 # CI-only (push dev/main): recompila e executa o corpus inteiro para validar o
 # ledger/manifesto. Rodar isso localmente em todo PR duplica o `c-measure` e custa
@@ -254,7 +262,7 @@ check-fast: lint fmt-check type test-fast smoke-backend docs-fresh
 
 coverage:
 	rm -f .coverage .coverage.*
-	uv run coverage run -m pytest -m "not backend and not install and not thir_eval and not c_harness" -n $(COVERAGE_JOBS) \
+	uv run coverage run -m pytest -m "not backend and not install and not thir_eval and not c_harness and not c_bootstrap" -n $(COVERAGE_JOBS) \
 		--deselect tests/test_cli.py::test_timeout_exits_124_with_c0001 \
 		--deselect tests/test_cli.py::test_timeout_json_lines_emits_c0001
 	uv run coverage combine

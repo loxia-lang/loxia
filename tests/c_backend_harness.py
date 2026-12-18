@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -235,12 +236,14 @@ def emit(case: Path) -> Result:
 class Toolchain:
     """Compila o C gerado com o runtime real; unidades do runtime cacheadas por flags."""
 
-    def __init__(self, directory: Path) -> None:
-        cc = compiler_binary()
+    def __init__(self, directory: Path, *, cc: str | None = None) -> None:
+        if cc is None:
+            cc = compiler_binary()
         if cc is None:
             raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
         self.cc: str = cc
         self.directory = directory
+        self.directory.mkdir(parents=True, exist_ok=True)
         self._runtime: dict[tuple[str, bool, bool, int], tuple[Path, ...]] = {}
 
     def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -295,10 +298,12 @@ class Toolchain:
         self._runtime[key] = tuple(objects)
         return self._runtime[key]
 
-    def strict(self, text: str) -> subprocess.CompletedProcess[str]:
+    def strict(
+        self, text: str, *, extra_flags: Sequence[str] = ()
+    ) -> subprocess.CompletedProcess[str]:
         source = self.directory / "strict.c"
         source.write_text(text, encoding="utf-8")
-        return self._run([self.cc, *STRICT_FLAGS, str(source)])
+        return self._run([self.cc, *STRICT_FLAGS, *extra_flags, str(source)])
 
     def build(
         self,
@@ -308,6 +313,7 @@ class Toolchain:
         sanitize: bool = False,
         regex: bool | None = None,
         heap_bytes: int = DEFAULT_HEAP_BYTES,
+        output: Path | None = None,
     ) -> Path:
         """Compila e linka o `.c`; `regex=None` decide pela chamada emitida.
 
@@ -319,7 +325,8 @@ class Toolchain:
             regex = emitted_uses_regex(text)
         source = self.directory / f"program{optimize}{'-ubsan' if sanitize else ''}.c"
         object_ = source.with_suffix(".o")
-        binary = source.with_suffix("")
+        binary = output if output is not None else source.with_suffix("")
+        binary.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(text, encoding="utf-8")
         command = [self.cc, *BASE_FLAGS, optimize]
         if sanitize:

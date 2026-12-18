@@ -1,15 +1,20 @@
 ---
 sources:
   - .github/workflows/ci.yml
+  - Makefile
+  - pyproject.toml
   - loxia_core/c_backend/**
   - loxia/c_backend.py
   - loxia/cli_commands.py
   - tests/c_backend/**
   - tests/c_backend_harness.py
+  - tests/c_bootstrap_harness.py
   - tests/test_c_backend.py
   - tests/test_c_backend_harness.py
   - tests/test_c_backend_structure.py
+  - tests/test_c_bootstrap.py
   - tests/test_c_abi.py
+  - tools/c_bootstrap.py
   - tools/c_abi.py
   - tools/c_coverage.py
   - tools/c_measure.py
@@ -23,7 +28,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S7, #484)
+## What exists today (S8a, #627)
 
 > **Composição (2026-12-10).** O emissor foi dividido por domínio. `emit.lx` guarda o
 > núcleo mutuamente recursivo (as 70 funções que trocam chamadas entre expressão,
@@ -55,6 +60,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement (S7e heap/GC/stack/rooting/determinism contracts on the C path) | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tests/test_c_backend_harness.py`](../../tests/test_c_backend_harness.py), [`tests/test_determinism.py`](../../tests/test_determinism.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S7e** |
+| Bootstrap stage0 → C0 → stage1 (payload canônico, cache `c-bootstrap`, heap só do bootstrap, strict gcc/clang, UBSan, `-O0`/`-O2`, smoke determinístico) | [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py), [`tests/c_bootstrap_harness.py`](../../tests/c_bootstrap_harness.py), [`tests/test_c_bootstrap.py`](../../tests/test_c_bootstrap.py) | **S8a** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v2
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -87,6 +93,53 @@ emitted; a refusal leaves no file. The CLI:
   before the compiler is invoked.
 - The compiler sources (`loxia_core/c_backend/*.lx`) pass the strict check and are covered
   by [`tests/test_c_backend_structure.py`](../../tests/test_c_backend_structure.py).
+
+## Bootstrap (S8a, #627)
+
+[`tools/c_bootstrap.py`](../../tools/c_bootstrap.py) implements the behavioral bootstrap
+of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
+
+1. **Canonical payload.** The Python front end/checker produces the THIR v2 of
+   `loxia_core/c_backend/main.lx` in strict `build --emit=c` mode, using the compact
+   `serialize.canonical` form (not the pretty `--emit=thir` artifact). The payload is
+   temporary, keeps a relative `source_path`, and is identified by SHA-256. The
+   2026-12-18 measurement is **3,896 declarations, 518 top-level statements and 33
+   source files**; the compact payload is 15,880,675 bytes (~15.1 MiB), while the pretty
+   `--emit=thir` file is ~55.9 MB.
+2. **stage0.** Built by the Python backend through [`loxia/c_backend.py`](../../loxia/c_backend.py)
+   with a bootstrap-only `max_heap`. The cache kind is `c-bootstrap`; its key includes
+   the stage, payload/source digests, heap, flags, toolchain/`cc`, runtime units and the
+   harness identity (the stage1 build uses `Toolchain` flags/code). The product default
+   remains `DEFAULT_HEAP_BYTES = 512 MiB`.
+3. **C0 and validation.** stage0 reads the payload and emits C0. C0 must pass
+   `-fsyntax-only -Wall -Wextra -Wconversion -Werror` on **both** gcc and clang (a missing
+   compiler fails the gate), and is built and run at `-O0`, `-O2` and
+   `-O2 -fsanitize=undefined`; each run must emit C whose digest equals C0. (Local clang 23
+   only: the new `unused-but-set-global` warning for unused module-function slots is not
+   promoted to error by the bootstrap validator; the CI matrix uses clang 14 and the
+   emitted C is valid C11.)
+4. **stage1.** C0 compiled/linked with the same runtime and heap cap, cached by content
+   with the same identity plus the C0 digest. stage1 runs twice on the same payload and
+   both emissions must equal the C0 digest. stage2 and corpus equivalence belong to S8b.
+
+`make c-bootstrap` runs the pytest wrapper (marker `c_bootstrap`, serial because the
+session fixture runs the bootstrap once). The marker is outside `make check`/`make test`
+and the CI unit matrix; `c-surface` and `c-ledger` are unchanged. `--measure` adds peak
+RSS and elapsed time as evidence. The tool's default summary contains only counts and
+digests; the pytest wrapper used by `make c-bootstrap` prints its own duration, which is
+not part of that deterministic summary.
+
+The harness pins the S8a payload digest/stats, the stage0/stage1 cache-key axes and the
+`Compiler` product default; the measured timeout path is covered by a unit test too.
+
+**Measurement (2026-12-18, local, compact payload).** 512 MiB OOMs during the JSON parse
+(stage0 exit 70, `R1000`, ~644 MiB RSS at failure); 577 MiB still fails and **578 MiB** is
+the smallest cap that completed. At 1 GiB, stage0 took ~9.54 s and ~716 MiB RSS (parse
+~8.34 s / ~616 MiB, emission ~1.11 s / ~711 MiB, write ~0.003 s); stage1 took ~2.6 s /
+~535 MiB, `-O0` ~4.6 s / ~624 MiB and UBSan ~3.1 s / ~529 MiB. The exact Boehm OOM point
+is not deterministic, so these are evidence, not a gate. The 1 GiB bootstrap cap is
+embedded in stage0 and in the runtime of stage1/stage2; product heap policy stays in
+[#488](https://github.com/loxia-lang/loxia/issues/488).
 
 ## ABI: the header is the source
 
@@ -669,6 +722,20 @@ owners in the blocked table above (and the #485 reclassification remains: lowera
 clang wrapper for the missing system `libubsan` (and clang 23's new
 `unused-but-set-global` warning); emitted C digests are compiler independent.
 
+### S8a — bootstrap stage0 → C0 → stage1 (#627)
+
+The 2026-12-18 bootstrap run uses the canonical compact payload
+(`sha256=2f484ba0c3112e2c60dad36203f4da691895290030c3ba5e2616d6f5e228eb68`, 3,896
+declarations, 518 statements, 33 files). stage0 (Python backend, bootstrap-only 1 GiB cap)
+emitted C0 with `sha256=36eec6946c438ea970a057b2e22f950805b9831059f76321ae13f50432325d43`
+(6,130,202 bytes); C0 passed strict gcc/clang, UBSan and `-O0`/`-O2` with the same digest,
+and stage1 (C0 linked with runtime and 1 GiB) emitted the same C twice. The self-compile
+did not expose an accidental `E4001`/`E4002` or invalid C; no emitter, runtime, ABI or
+Python-backend file changed, so there is no `c-measure` entry for S8a (the S7 ledger and
+digest manifest remain the latest measured evidence). The measurement of the heap budget
+is in the Bootstrap section above and goes to #488; S8b still owns stage2 and the corpus
+equivalence.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do
@@ -833,6 +900,8 @@ make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-measure SLICE=S5d  # UMA passada por fatia; anexa ledger + manifesto
 make c-ledger     # SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)
+make c-bootstrap  # S8a stage0 -> C0 -> stage1 (local, serial; marcador c_bootstrap)
+uv run python tools/c_bootstrap.py --measure  # inclui RSS/tempo como evidência volátil
 make c-coverage   # imprime o ledger
 ```
 
