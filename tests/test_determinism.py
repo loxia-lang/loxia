@@ -263,6 +263,7 @@ C_EMISSION_CASES = [
     "examples/fizzbuzz.lx",
     "tests/cases/class_fields.lx",
     "tests/cases/map_iteration.lx",
+    "tests/cases/std_sets.lx",
     "tests/cases/native_module_value.lx",
     "tests/cases/bytes/bytes_method_value.lx",
     "tests/cases/container_method_values.lx",
@@ -370,8 +371,13 @@ def test_display_c_sem_endereco_e_deterministico(path: str, tmp_path: Path) -> N
 
 
 @pytest.mark.backend
-def test_binario_c_runtime_e_deterministico_entre_hash_seeds(tmp_path: Path) -> None:
-    """I3: a execução do binário C não depende do hash do Python."""
+def test_binario_c_e_repetivel_e_ignora_pythonhashseed(tmp_path: Path) -> None:
+    """I3: o binário C não lê `PYTHONHASHSEED` e repete os mesmos bytes.
+
+    A emissão entre seeds está nos testes de emissão (incluindo `std_sets.lx`);
+    aqui a mesma emissão vira um binário e roda duas vezes com seeds diferentes,
+    provando que a ordem/PID/endereço do runtime não depende do ambiente do Python.
+    """
     _require_c_toolchain()
     from tests.c_backend_harness import Toolchain
 

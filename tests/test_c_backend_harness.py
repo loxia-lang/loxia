@@ -478,19 +478,25 @@ HEAP_PRESSURE_SOURCE = (
     "print(len(xs))\n"
 )
 
-GC_RECYCLE_SOURCE = (
-    "var i = 0\n"
-    "while (i < 80) {\n"
-    '  var s = "0123456789abcdef"\n'
-    "  var j = 0\n"
-    "  while (j < 16) { s = s + s; j = j + 1 }\n"
-    "  i = i + 1\n"
+GC_BURN_FN = (
+    "fn burn() -> Int {\n"
+    "  var i = 0\n"
+    "  var last = 0\n"
+    "  while (i < 140) {\n"
+    '    var s = "0123456789abcdef"\n'
+    "    var j = 0\n"
+    "    while (j < 16) { s = s + s; j = j + 1 }\n"
+    '    last = len(join([s], ""))\n'
+    "    i = i + 1\n"
+    "  }\n"
+    "  return last\n"
     "}\n"
-    "print(i)\n"
 )
 
+GC_RECYCLE_SOURCE = GC_BURN_FN + "print(burn())\n"
+
 GC_ROOTS_SOURCE = (
-    'val prefix = "global:" + "x"\n'
+    GC_BURN_FN + 'val prefix = "global:" + "x"\n'
     "class Node {\n"
     "  val name: String\n"
     "  init(name: String) { this.name = name }\n"
@@ -503,36 +509,21 @@ GC_ROOTS_SOURCE = (
     "  val cyc: List[Any] = []\n"
     "  cyc.push(cyc)\n"
     "  val f = fn() => n.name\n"
-    "  var i = 0\n"
-    "  while (i < 80) {\n"
-    '    var s = "0123456789abcdef"\n'
-    "    var j = 0\n"
-    "    while (j < 16) { s = s + s; j = j + 1 }\n"
-    "    i = i + 1\n"
-    "  }\n"
+    "  burn()\n"
     '  return f() + xs[0] + str(m["k"]) + t[1] + str(len(cyc))\n'
     "}\n"
     "print(prefix + check())\n"
 )
 
 GC_TRY_SOURCE = (
-    "class MyError(Exception) {\n"
+    GC_BURN_FN + "class MyError(Exception) {\n"
     "  init(msg: String) { this.message = msg }\n"
-    "}\n"
-    "fn burn() -> Int {\n"
-    "  var i = 0\n"
-    "  while (i < 80) {\n"
-    '    var s = "0123456789abcdef"\n'
-    "    var j = 0\n"
-    "    while (j < 16) { s = s + s; j = j + 1 }\n"
-    "    i = i + 1\n"
-    "  }\n"
-    "  return 0\n"
     "}\n"
     "try {\n"
     "  burn()\n"
     '  raise MyError("boom")\n'
     "} except MyError as e {\n"
+    "  burn()\n"
     "  print(e.message)\n"
     "}\n"
     "burn()\n"
@@ -633,7 +624,7 @@ def test_heap_default_de_512_mib_permite_140_mib_no_caminho_c(
 @pytest.mark.parametrize(
     ("name", "source", "expected"),
     [
-        ("gc_recicla", GC_RECYCLE_SOURCE, ("80\n", "", 0)),
+        ("gc_recicla", GC_RECYCLE_SOURCE, ("1048576\n", "", 0)),
         ("gc_roots", GC_ROOTS_SOURCE, ("global:xoka1x1\n", "", 0)),
         ("gc_try", GC_TRY_SOURCE, ("boom\ndone\n", "", 0)),
     ],
@@ -646,8 +637,13 @@ def test_gc_contratos_no_caminho_c(
     source: str,
     expected: tuple[str, str, int],
 ) -> None:
-    """Os três contratos de GC do backend nativo, exercitados pelo binário C em -O2."""
-    case, binary = _source_binary(tmp_path, toolchain, source)
+    """Os três contratos de GC do backend nativo, exercitados pelo binário C em -O2.
+
+    `burn()` materializa `140 x 1 MiB` de strings com `join` (o rope de `s + s`
+    sozinho compartilha as metades) e o build usa heap de 128 MiB: sem coleta o
+    programa morre com `Out of memory.`, e sem varrer os roots o valor vivo some.
+    """
+    case, binary = _source_binary(tmp_path, toolchain, source, heap_bytes=128 * 1024 * 1024)
 
     got = _run_bytes(binary, toolchain)
     want = oracle(case)
