@@ -1,0 +1,7 @@
+# #618: depois de E3025 na view stale, o `+` não pode derivar um E3007 em cascata.
+val original: List[Any] = []
+val boxed: Any = original
+val s = boxed as List[String]
+original.push(1)
+print(s[0] + "!")
+# expect error: is stale after a mutation; cast again with `as`

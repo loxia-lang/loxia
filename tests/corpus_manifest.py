@@ -395,6 +395,7 @@ COMPILE_ERRORS: frozenset[str] = frozenset(
         "tests/cases/errors/generic_cast_any_param.lx",
         "tests/cases/errors/generic_cast_any_param_alias.lx",
         "tests/cases/errors/generic_cast_union_param.lx",
+        "tests/cases/errors/stale_view_no_cascade.lx",
         "tests/cases/errors/definite_assignment_alias.lx",
         "tests/cases/errors/definite_assignment_block.lx",
         "tests/cases/errors/definite_assignment_interface_default.lx",

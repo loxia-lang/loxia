@@ -107,6 +107,166 @@ def test_checker_dedupe_merges_notes_from_duplicate_diagnostics() -> None:
     assert checker._error_count == 1
 
 
+@pytest.mark.parametrize(
+    "source",
+    (
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print(s[0] + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "print(-s[0])\n",
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "val t = s[0].x\n",
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "val r = s[0]..5\n",
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print((s[0] if true else "x") + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print(((s[0] == 1) or "x") + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print((match 1 { 1 => s[0], _ => "x" }) + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "var x: Int = 0\n"
+        'print((x = s[0]) + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "for x in s { print(x) }\n",
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print((s[0] as String) + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print((not s[0]) + "!")\n',
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "s[0].f = 1\n",
+    ),
+)
+def test_stale_view_error_does_not_cascade_into_derived_diagnostics(source: str) -> None:
+    """#618: o nó com a view stale devolve ERROR e o pai não deriva outro diagnóstico."""
+    checker, result = check_result(source)
+
+    assert [item.code for item in result.diagnostics] == [Code.ANY_ACCESS]
+    assert checker._error_count == 1
+
+
+def test_independent_errors_are_still_reported_after_error_recovery() -> None:
+    """#618: erros independentes no mesmo statement/em statements diferentes continuam."""
+    _, statements = check_result('val a: Int = "x"\nval b: String = 1\n')
+    assert [item.code for item in statements.diagnostics] == [
+        Code.TYPE_MISMATCH,
+        Code.TYPE_MISMATCH,
+    ]
+
+    _, single_statement = check_result(
+        "val a: List[Any] = []\n"
+        "val ba: Any = a\n"
+        "val sa = ba as List[String]\n"
+        "val b: List[Any] = []\n"
+        "val bb: Any = b\n"
+        "val sb = bb as List[String]\n"
+        "a.push(1)\n"
+        "b.push(1)\n"
+        "fn f(x: String, y: String) -> Nil {}\n"
+        'f(sa[0] + "!", sb[0] + "!")\n'
+    )
+    assert [item.code for item in single_statement.diagnostics] == [
+        Code.ANY_ACCESS,
+        Code.ANY_ACCESS,
+    ]
+
+    for source in (
+        "fn pick[T](a: T, b: T) -> T { return a }\n"
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "pick(s[0] == 1, missing_name)\n",
+        "class Pair[T] {\n"
+        "  var a: T\n"
+        "  var b: T\n"
+        "  init(a: T, b: T) { this.a = a; this.b = b }\n"
+        "}\n"
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "Pair(s[0] == 1, missing_other)\n",
+        "fn consume[T](xs: List[T]) -> Nil {}\n"
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        "consume([s[0] == 1, missing_list])\n",
+    ):
+        _, generic = check_result(source)
+        assert [item.code for item in generic.diagnostics] == [
+            Code.ANY_ACCESS,
+            Code.UNDEFINED_NAME,
+        ], source
+
+    _, match_arms = check_result(
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        'val r = match (s as String) {\n  1 => "a" + 1\n  _ => 0\n}\n'
+    )
+    assert [item.code for item in match_arms.diagnostics] == [
+        Code.ANY_ACCESS,
+        Code.INVALID_OPERANDS,
+    ]
+
+    _, field_write = check_result(
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "original.push(1)\n"
+        's[0].f = 1 + "x"\n'
+    )
+    assert [item.code for item in field_write.diagnostics] == [
+        Code.ANY_ACCESS,
+        Code.INVALID_OPERANDS,
+    ]
+
+    _, range_any = check_result('val a: Any = 1\nval r = a.."b"\n')
+    assert [item.code for item in range_any.diagnostics] == [Code.INVALID_OPERANDS]
+
+    _, range_bad = check_result('val r = "a".."b"\n')
+    assert [item.code for item in range_bad.diagnostics] == [Code.INVALID_OPERANDS]
+
+
 def test_check_json_dedupes_and_preserves_merged_notes(tmp_path: Path) -> None:
     """O caminho `--json` recebe o diagnóstico único com todas as notas."""
     case = tmp_path / "dup.lx"

@@ -152,6 +152,8 @@ class StmtMixin(CheckerContract):
 
     def element_type(self, iterable: Ty, token: Token) -> Ty:
         """Tipo do elemento de um iterável; checker e LSP (inlay hints) compartilham."""
+        if iterable == ERROR:
+            return ERROR
         if iterable == ANY:
             return ANY
         if iterable == RANGE:

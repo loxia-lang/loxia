@@ -638,6 +638,15 @@ instead of `key as T`) changes the emitted C digest of `tests/cases/std_sets.lx`
 manifest was remeasured in the same pass. As above, the local measurement used the clang
 wrapper for the missing `libubsan`.
 
+### FIX618 — sem diagnóstico derivado depois de erro de operando (2026-12-17)
+
+Measured with `make c-measure SLICE=FIX618` after #618: **468/475 identical** =
+**324 emitted** + **144 front-end**, 7 refusals, 31/31 constructs, 0 divergences. The
+corpus adds the strict-check error case `tests/cases/errors/stale_view_no_cascade.lx`
+(front-end), moving total 474 → 475 and front-end 143 → 144; `cases_emitted` stays 324
+and the check-only change leaves emitted C digests unchanged. The local measurement used
+the same clang wrapper for the missing `libubsan`.
+
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
 final. O squash reescreve o SHA, então o `commit` histórico pode não ser um ancestral do

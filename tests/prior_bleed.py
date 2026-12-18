@@ -15,8 +15,9 @@ Contrato do diretório (ver [`README.md`](README.md)):
 - **Compara código, nunca texto.** A expectativa é a tupla de códigos de erro, na ordem.
   Editar uma mensagem ou acrescentar `help`/`fixes` não pode quebrar este corpus; mudar a
   *aceitação* do programa, sim — e aí o fixture é atualizado de propósito.
-- **Cascata é parte do fixture.** Um erro de prior pode custar dois diagnósticos
-  (`self` → `E3003` e depois `E3001`); a tupla registra isso.
+- **Sem cascata depois de erro de operando.** Um erro de prior reporta os diagnósticos
+  primários; o `<error>` resultante não deriva outro erro no nó pai (`self` → só `E3003`,
+  #618).
 """
 
 from __future__ import annotations

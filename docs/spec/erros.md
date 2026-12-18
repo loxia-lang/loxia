@@ -82,7 +82,11 @@ introduced by an ABI mismatch.
   stderr.
 - Compilation (lexing, parser, resolver and checker): the program **does not execute**. The
   parser recovers (`synchronize`) and the resolver walks the whole AST, so one run can list
-  several errors; they come out sorted by `(file, offset, code)` and without duplicates.
+  several errors; they come out sorted by `(file, offset, code)` and without duplicates. An
+  expression whose operand already produced a diagnostic returns the internal `<error>`
+  type and suppresses derived diagnostics in its parent (for example, a stale-view `E3025`
+  does not cascade into an `E3007` on the enclosing operator), while independent errors in
+  other operands, arguments or statements are still reported.
 - Runtime: stops at the **first** uncaught error. Without `try`, the error is **fatal**
   (exit 70) and whatever was already printed remains ([ADR-0026](../adr/0026-freeze-1.0.md)).
   Inside `try`, the error becomes a catchable `RuntimeError` and `except ... as e` exposes
