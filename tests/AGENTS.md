@@ -160,7 +160,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S8a)
+## F4 compiler harness (S2-S8b)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -184,22 +184,32 @@ domain, the only import cycle is the declared `CYCLE` (functions, never types), 
 helpers form a DAG outside it, and `emit.lx`/each `emit_*` have a line budget. A new module
 goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update.
 
-**S8a bootstrap:** `tools/c_bootstrap.py` builds the canonical THIR v2 of the compiler
+**S8b bootstrap:** `tools/c_bootstrap.py` builds the canonical THIR v2 of the compiler
 (compact payload, relative `source_path`), compiles **stage0** through the Python backend
 with the bootstrap-only heap cap, runs stage0 to emit **C0**, validates C0 with gcc/clang
-strict flags, UBSan and `-O0`/`-O2`, links **stage1** with the same runtime/heap, and runs
-stage1 twice to require the same C digest. The stage0/stage1 caches are content-addressed
-(`c-bootstrap`, including stage, payload/source digests, heap, flags, toolchain/`cc`,
-runtime units and harness identity); the product default stays 512 MiB, while the bootstrap
-uses 1 GiB because the 2026-12-18 measurement showed 512 MiB OOM in the JSON parse and
-578 MiB as the smallest successful cap. C0 strict validation requires both gcc and clang.
+strict flags, UBSan and `-O0`/`-O2`, links **stage1** with the same runtime/heap (content
+cache `stage=stage1`, C0 digest), and links **stage2** from the C1 emitted by stage1 under
+its own `stage=stage2` key (C1 digest, payload/sources, heap, flags, toolchain/`cc`,
+runtime units, harness identity and regex identity). stage1 and stage2 each emit the C0
+digest twice and never share a cache entry; the product default stays 512 MiB while the
+bootstrap uses 1 GiB (2026-12-18 measurement: 512 MiB OOM in the JSON parse, 578 MiB the
+smallest successful cap). C0 strict validation requires both gcc and clang.
+`run_equivalence` checks the frozen corpus and the refusal/error block on the three
+compiler channels: 144 front-end cases are `front_end` (135 rejected by the strict front end
+with no payload; 9 lowerable `COMPILE_ERRORS` reach the emitter and refuse `E4001`, never
+counted as declared refusals), 331 emitted/refusal cases (340 payloads with those 9) = 324
+emitted C digests (equal to `tests/c_backend/manifest.json`) + the 7 declared refusals
+(`DECLARED_REFUSALS`, with owners in the blocked table), and a fixed 10-case `E4001`/
+`E4002` protocol block (the `--diagnostics short` variants pass the flag to the compiler).
+For every emitted case it compiles and runs the stage1 and stage2 C binaries against the
+tree-walk on stdout/stderr/exit (648 binaries, I1). The deterministic summary has
+counts/digests only; `--measure` adds RSS/time as evidence.
 `tests/c_bootstrap_harness.py` holds the reusable result checks and
 `tests/test_c_bootstrap.py` is the pytest wrapper (marker `c_bootstrap`, **serial** because
-the session fixture runs the bootstrap once). `make c-bootstrap` is the local target; the
-marker is excluded from `make check`/`make test` and from the CI unit matrix. RSS/time are
-evidence (`--measure`) only and never part of the tool's deterministic summary. S8b owns
-stage2 and the corpus equivalence; the third part of #626 (S8c) owns the closing
-docs/evidence.
+the session fixture runs bootstrap + equivalence once). `make c-bootstrap` is the local
+target; the marker is excluded from `make check`/`make test` and from the CI unit matrix.
+RSS/time are evidence (`--measure`) only and never part of the tool's deterministic summary.
+The third part of #626 (S8c) owns the closing docs/evidence.
 
 The **S7e contracts** run against the C path in the same harness: the native backend's
 five heap/GC tests (with the test-only `runtime_flags(heap_bytes=...)` hook and the

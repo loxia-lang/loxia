@@ -1062,6 +1062,34 @@ exatamente o que esta decisão preserva.
      slots de função de módulo não usados; o CI usa clang 14 e o C0 continua C11 válido.
      S8b ainda deve produzir o stage2 e provar a equivalência sobre o corpus.
 
+- **2026-12-18 — S8b: stage2 e equivalência comportamental (#629).** A segunda parte da S8
+  fecha o bootstrap de três estágios sem decisão nova de linguagem, parser, THIR v2 ou ABI:
+  1. **stage2.** O stage1 compila o payload canônico do compilador e emite C1 (mesmo digest
+     do C0); o stage2 é C1 compilado/linkado com o runtime e o teto de 1 GiB, cacheado por
+     conteúdo com `stage=stage2` (digest do C1, payload/fontes, heap, flags, toolchain/`cc`,
+     runtime, harness e regex). stage1 e stage2 usam chaves/diretórios distintos e cada um
+     emite o digest do C0 duas vezes; o kind do produto e o default de 512 MiB não mudam.
+  2. **Equivalência.** O harness gera o THIR v2 estrito de cada caso do corpus pelo mesmo
+     caminho de `build --emit=c` (path relativo, módulo raiz do caso) e classifica os 144
+     casos de front-end como `front_end`: 135 são barrados pelo front estrito sem payload e
+     9 são `COMPILE_ERRORS` lowerable que chegam ao emissor e recusam com `E4001` (nunca
+     contam como recusa declarada). Para os 331 casos emitidos/recusa (340 payloads com os
+     9 de front-end), compara stage0/stage1/stage2 nos três canais (C emitido/ausência,
+     stdout, stderr, exit): 324 emitidos com o digest do manifesto + as 7 recusas
+     declaradas (com dono), sem `E4001`/`E4002` acidental. Um bloco fixo de 10 payloads de
+     recusa/erro (`E4001`/`E4002`, `--diagnostics short` passado ao compilador e arquivo
+     ausente) também é comparado nos três estágios. Os binários gerados pelo C do stage1 e
+     do stage2 (648) são compilados com o heap default do produto, `-O2`, e comparados ao
+     tree-walk nos três canais (I1).
+  3. **Evidência.** A medição local de 2026-12-18: 475 casos = 324 emitidos + 144 de
+     front-end + 7 recusas declaradas, 10 payloads de protocolo, 648 binários, 0
+     divergências, 31/31 construtos; `corpus_hash=6e68b298…`, digest de equivalência
+     `08ca5737…`; stage2 ~2,63 s / `peak_rss_kb=535512`, passada de equivalência ~125,8 s
+     e `peak_rss_kb=115016` nas invocações por caso. O resumo do gate imprime só contagens/digests;
+     RSS/tempo ficam em `--measure`. Nenhum arquivo de emissor, runtime, THIR, ABI ou
+     backend Python mudou; o ledger/manifesto da S7 continuam sendo a medição vigente e não
+     há `c-measure` da S8b. O fechamento documental e o status final ficam para a S8c.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

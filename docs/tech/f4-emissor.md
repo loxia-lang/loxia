@@ -28,7 +28,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S8a, #627)
+## What exists today (S8b, #629)
 
 > **Composição (2026-12-10).** O emissor foi dividido por domínio. `emit.lx` guarda o
 > núcleo mutuamente recursivo (as 70 funções que trocam chamadas entre expressão,
@@ -60,7 +60,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
 | Verification harness + ledger measurement (S7e heap/GC/stack/rooting/determinism contracts on the C path) | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tests/test_c_backend_harness.py`](../../tests/test_c_backend_harness.py), [`tests/test_determinism.py`](../../tests/test_determinism.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S7e** |
-| Bootstrap stage0 → C0 → stage1 (payload canônico, cache `c-bootstrap`, heap só do bootstrap, strict gcc/clang, UBSan, `-O0`/`-O2`, smoke determinístico) | [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py), [`tests/c_bootstrap_harness.py`](../../tests/c_bootstrap_harness.py), [`tests/test_c_bootstrap.py`](../../tests/test_c_bootstrap.py) | **S8a** |
+| Bootstrap stage0 → C0 → stage1 → stage2 + corpus equivalence (payload canônico, cache `c-bootstrap`, heap só do bootstrap, strict gcc/clang, UBSan, `-O0`/`-O2`, três canais dos estágios, bloco de recusa/erro, binários stage1/stage2 contra o tree) | [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py), [`tests/c_bootstrap_harness.py`](../../tests/c_bootstrap_harness.py), [`tests/test_c_bootstrap.py`](../../tests/test_c_bootstrap.py) | **S8b** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v2
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -94,7 +94,7 @@ emitted; a refusal leaves no file. The CLI:
 - The compiler sources (`loxia_core/c_backend/*.lx`) pass the strict check and are covered
   by [`tests/test_c_backend_structure.py`](../../tests/test_c_backend_structure.py).
 
-## Bootstrap (S8a, #627)
+## Bootstrap (S8b, #629)
 
 [`tools/c_bootstrap.py`](../../tools/c_bootstrap.py) implements the behavioral bootstrap
 of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
@@ -120,17 +120,39 @@ of [ADR-0171](../../docs/adr/0171-f4-emite-c.md) §10:
    emitted C is valid C11.)
 4. **stage1.** C0 compiled/linked with the same runtime and heap cap, cached by content
    with the same identity plus the C0 digest. stage1 runs twice on the same payload and
-   both emissions must equal the C0 digest. stage2 and corpus equivalence belong to S8b.
+   both emissions must equal the C0 digest.
+5. **stage2.** The C emitted by stage1 (C1, whose digest equals C0) is compiled/linked with
+   the same runtime and heap cap and cached by content under its own `stage=stage2` key
+   (C1 digest, payload/source digests, heap, flags, toolchain/`cc`, runtime units, harness
+   identity and regex identity). stage1 and stage2 never share a cache entry; stage2 runs
+   twice and both emissions must equal the C0/C1 digest.
+6. **Corpus and refusal/error equivalence.** Each frozen corpus case gets the same strict
+   canonical THIR v2 payload as `build --emit=c`, with a relative `source_path` and the
+   case's module root. The 144 front-end cases are classified as `front_end`: 135 are
+   rejected by the strict front end and never reach a stage, while 9 lowerable
+   `COMPILE_ERRORS` reach the emitter and are refused with `E4001`; none counts as a
+   declared refusal. For the 331 emitted/refusal cases (plus those 9, 340 payloads in all),
+   stage0, stage1 and stage2 must produce the same emitted C (or absence), stdout, stderr
+   and exit: the 324 emitted C digests match the digest manifest, the 7 refusals are
+   exactly the declared set (with owners in the blocked table), and no accidental
+   `E4001`/`E4002` appears. A fixed 10-case protocol block (truncated/list/non-module/
+   schema/missing-schema payloads, an undeclared slot, an untyped node, a missing payload
+   file and the `--diagnostics short` variants actually passed to the compiler) must
+   produce the same `E4001`/`E4002` channels on all three stages. For every emitted case,
+   binaries compiled from the stage1 and stage2 C are run against the tree-walk on stdout,
+   stderr and exit (648 binaries, I1), using the product's default heap and `-O2`.
 
 `make c-bootstrap` runs the pytest wrapper (marker `c_bootstrap`, serial because the
-session fixture runs the bootstrap once). The marker is outside `make check`/`make test`
-and the CI unit matrix; `c-surface` and `c-ledger` are unchanged. `--measure` adds peak
-RSS and elapsed time as evidence. The tool's default summary contains only counts and
-digests; the pytest wrapper used by `make c-bootstrap` prints its own duration, which is
-not part of that deterministic summary.
+session fixture runs the bootstrap and equivalence once). The marker is outside
+`make check`/`make test` and the CI unit matrix; `c-surface` and `c-ledger` are unchanged.
+`--measure` adds peak RSS and elapsed time as evidence. The tool's default summary contains
+only counts and digests; the pytest wrapper used by `make c-bootstrap` prints its own
+duration, which is not part of that deterministic summary.
 
-The harness pins the S8a payload digest/stats, the stage0/stage1 cache-key axes and the
-`Compiler` product default; the measured timeout path is covered by a unit test too.
+The harness pins the payload digest/stats, the stage0/stage1/stage2 cache-key axes and
+stage isolation, the equivalence counts/digest, the manifest and declared-refusal sets,
+the protocol block and the `Compiler` product default; the measured timeout path and the
+deterministic summary are covered by unit tests too.
 
 **Measurement (2026-12-18, local, compact payload).** 512 MiB OOMs during the JSON parse
 (stage0 exit 70, `R1000`, ~644 MiB RSS at failure); 577 MiB still fails and **578 MiB** is
@@ -140,6 +162,22 @@ the smallest cap that completed. At 1 GiB, stage0 took ~9.54 s and ~716 MiB RSS 
 is not deterministic, so these are evidence, not a gate. The 1 GiB bootstrap cap is
 embedded in stage0 and in the runtime of stage1/stage2; product heap policy stays in
 [#488](https://github.com/loxia-lang/loxia/issues/488).
+
+**S8b measurement (2026-12-18, local, compact payload).** stage1 and stage2 both emitted
+the C0 digest (`sha256=36eec694…`, 6,130,202 bytes) twice; stage2 took ~2.63 s with
+`peak_rss_kb=535512` (stage1 was ~2.63 s / `peak_rss_kb=534588`; the repeat runs were
+within noise). The corpus equivalence checked 475 cases (331 payloads: 324 emitted + 7
+refusals; 144 front-end), 10 protocol payloads and 648 binaries (stage1 + stage2 per
+emitted case) in ~125.8 s wall-clock, with `peak_rss_kb=115016` across the per-case
+compiler invocations. The `make c-bootstrap` pytest gate (bootstrap + equivalence +
+18 tests, including the cross-cwd/payload determinism check) took ~3:49 locally. The
+deterministic equivalence digest is
+`08ca5737e1694f7726a72b22a44e7620b0c79bd02213c5826b6f31f20bbbf826` and the corpus hash is
+`6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa`. RSS/time are
+evidence only (Boehm OOM points and wall clock are not deterministic); the gate reads
+only counts, digests, the manifest and the declared refusal set. No emitter, runtime,
+THIR, ABI or Python-backend file changed, so the S7 ledger and digest manifest remain
+the measured evidence and no `make c-measure` entry is added for S8b.
 
 ## ABI: the header is the source
 
@@ -733,8 +771,21 @@ and stage1 (C0 linked with runtime and 1 GiB) emitted the same C twice. The self
 did not expose an accidental `E4001`/`E4002` or invalid C; no emitter, runtime, ABI or
 Python-backend file changed, so there is no `c-measure` entry for S8a (the S7 ledger and
 digest manifest remain the latest measured evidence). The measurement of the heap budget
-is in the Bootstrap section above and goes to #488; S8b still owns stage2 and the corpus
-equivalence.
+is in the Bootstrap section above and goes to #488.
+
+### S8b — stage2 and behavioral equivalence (#629)
+
+The 2026-12-18 run extends the behavioral bootstrap to **stage2**: stage1 emits C1 (the same
+C0 digest), stage2 is linked from C1 with the same runtime and bootstrap heap and cached
+under its own `stage=stage2` content key, and stage2 emits the same C0 digest twice. The
+equivalence pass covers the frozen corpus and the refusal/error block on the three compiler
+channels and checks the stage1/stage2 binaries against the tree-walk on the three channels
+(I1). Measurement: **475 cases = 324 emitted + 144 front-end + 7 declared refusals**,
+**648 binaries** checked, **10 protocol payloads**, 0 divergences, 31/31 constructs,
+equivalence digest `08ca5737…`, corpus hash `6e68b298…`; wall clock ~125.8 s for the
+equivalence pass, stage2 ~2.63 s / `peak_rss_kb=535512`. No emitter, runtime, THIR, ABI or Python
+backend changed; the S7 ledger/manifest remain current and no `c-measure` entry is needed.
+The closing docs/evidence and final status stay in S8c.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD
@@ -900,7 +951,7 @@ make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)
 make c-measure SLICE=S5d  # UMA passada por fatia; anexa ledger + manifesto
 make c-ledger     # SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)
-make c-bootstrap  # S8a stage0 -> C0 -> stage1 (local, serial; marcador c_bootstrap)
+make c-bootstrap  # S8b stage0 -> C0 -> stage1 -> stage2 + equivalência (local, serial; marcador c_bootstrap)
 uv run python tools/c_bootstrap.py --measure  # inclui RSS/tempo como evidência volátil
 make c-coverage   # imprime o ledger
 ```

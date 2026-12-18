@@ -24,8 +24,9 @@ make coverage
 
 `make coverage` runs the non-backend suite under `coverage run` (the `install`,
 `thir_eval`, `c_harness` and `c_bootstrap` markers stay out, as in `make test-fast`),
-combines the per-process data files and prints a branch report. It is **measurement
-only**: the gate is a separate target, `make coverage-ratchet`.
+combines the per-process data files and prints a branch report. The S8b `c_bootstrap`
+target (`make c-bootstrap`, stage2/equivalence) is local and stays outside this measurement.
+It is **measurement only**: the gate is a separate target, `make coverage-ratchet`.
 
 The two `--timeout` CLI tests are deselected from the coverage run: they assert a
 wall-clock watchdog against an infinite loop, and the instrumentation overhead makes the
