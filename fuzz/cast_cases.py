@@ -8,13 +8,14 @@ same source (I3).
 
 Coverage:
 
-- generic ``as T`` casts (``Any -> T`` and ``T? -> T``) in return, argument and value
-  positions (negative target: rejected by the checker after #615);
+- generic ``as T`` casts (``Any -> T``, ``T? -> T`` and concrete ``Int -> T``) in return,
+  argument and value positions (negative target: rejected by the checker after #615);
 - casts ``Any -> List/Map`` tracked through local, field, container, tuple, optional,
   function-return and user-iterator aliases;
 - ``for-in`` over a user iterator with a write effect;
 - method/field calls whose names collide with native-module members
-  (``write``, ``read``, ``open``, ``close``, ``flush``, ``remove``);
+  (``write``, ``read``, ``open``, ``close``, ``flush``, ``remove``, ``get``, ``has``,
+  ``keys``, ``values``);
 - pure native-module calls inside field, cast-field, global and index refinement guards.
 
 Out of scope: token/syntax mutation (``checker_cases.mutate_tokens``), backend lowering
@@ -27,10 +28,21 @@ import random
 from collections.abc import Callable
 
 GENERIC_CAST_POSITIONS = ("return", "argument", "value")
-GENERIC_CAST_SOURCES = ("any", "union")
+GENERIC_CAST_SOURCES = ("any", "union", "concrete")
 CAST_ALIAS_KINDS = ("local", "field", "container", "tuple", "optional", "return", "iterator")
 CAST_CONTAINER_KINDS = ("list", "map")
-NATIVE_MEMBER_NAMES = ("write", "read", "open", "close", "flush", "remove")
+NATIVE_MEMBER_NAMES = (
+    "write",
+    "read",
+    "open",
+    "close",
+    "flush",
+    "remove",
+    "get",
+    "has",
+    "keys",
+    "values",
+)
 NATIVE_MEMBER_STYLES = ("field", "method")
 NATIVE_REFINEMENT_KINDS = ("field", "cast_field", "global", "index")
 
@@ -106,6 +118,30 @@ _UNION_CAST_TEMPLATES = {
     ),
 }
 
+_CONCRETE_CAST_TEMPLATES = {
+    "return": (
+        "fn cast[T](a: Int) -> T {\n  return a as T\n}\nval out: String = cast(1)\nprint(out)\n"
+    ),
+    "argument": (
+        "fn take[T](value: T) -> T {\n"
+        "  return value\n"
+        "}\n"
+        "fn cast[T](a: Int) -> T {\n"
+        "  return take(a as T)\n"
+        "}\n"
+        "val out: String = cast(1)\n"
+        "print(out)\n"
+    ),
+    "value": (
+        "fn cast[T](a: Int) -> T {\n"
+        "  val value: T = a as T\n"
+        "  return value\n"
+        "}\n"
+        "val out: String = cast(1)\n"
+        "print(out)\n"
+    ),
+}
+
 _ITERATOR_CLASSES = (
     "class Iter {\n"
     "  val items: List[String]\n"
@@ -148,6 +184,8 @@ def generate_generic_cast_program(rng: random.Random) -> str:
             LITERAL=literal,
             EXPECTED=expected,
         )
+    if source == "concrete":
+        return _CONCRETE_CAST_TEMPLATES[position]
     literal, expected = rng.choice(_UNION_LITERALS)
     return _fill(
         _UNION_CAST_TEMPLATES[position],
@@ -220,10 +258,10 @@ _MAP_ALIASES = {
         'print(box.value["k"])\n'
     ),
     "container": (
-        'val boxed: Any = ["a"]\n'
+        'val boxed: Any = {"k": "a"}\n'
         'val outer: Map[String, Any] = {"k": boxed}\n'
-        'val view = outer["k"] as List[String]\n'
-        "print(view[0])\n"
+        'val view = outer["k"] as Map[String, String]\n'
+        'print(view["k"])\n'
     ),
     "tuple_index": (
         'val boxed: Any = {"k": "a"}\n'

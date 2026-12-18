@@ -38,8 +38,10 @@ annotations are silent, `lowerable` is deferred); the REPL uses `ADVISORY` (warn
 Types are erased before execution.
 
 Debug type instrumentation (`LOX_TYPE_INSTRUMENT=1`, CHK-HRD.3) is transient and off by
-default: the checker records the expected type at a few `_check`/`assignable` points and the
-tree-walk observes dynamic values without changing diagnostics, output or exit codes. It is
+default: the checker records the expected type at `_check`/`assignable` points, at the value
+produced by a cast `as` (`cast`) and at the read of a variable/field holding a cast view of
+`Any` (`view`), and the tree-walk observes dynamic values without changing diagnostics,
+output or exit codes. It is
 attached only to the tree-walk's gradual `run` check (`--engine=tree`); strict `--check` and
 the REPL do not attach or observe the instrumentation (strict `--check` does not execute the
 program; the REPL executes snippets but runs its advisory check without probes).

@@ -664,6 +664,38 @@ def test_cast_and_view_sites_are_probed_without_false_alarms() -> None:
     assert instrumentation.probe_count >= 2
     assert instrumentation.failures == (), instrumentation.report()
 
+    field_source = (
+        "class Box {\n"
+        "  var items: List[String]\n"
+        "  init() { this.items = [] }\n"
+        "}\n"
+        'val boxed: Any = ["a"]\n'
+        "val box = Box()\n"
+        "box.items = boxed as List[String]\n"
+        "print(box.items[0])\n"
+    )
+    with instrumentation_env(True):
+        field_outcome = _run("cast_field_view.lx", field_source, ROOT)
+    field_instrumentation = field_outcome.lox.type_instrumentation
+    assert field_instrumentation is not None
+    assert field_instrumentation.probe_count >= 4
+    assert field_instrumentation.failures == (), field_instrumentation.report()
+
+    stale_source = (
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val view = boxed as List[String]\n"
+        "original.push(1)\n"
+        'print(view[0] + "!")\n'
+    )
+    with instrumentation_env(True):
+        stale_outcome = _run("stale_view.lx", stale_source, ROOT)
+    assert any(code == "ANY_ACCESS" for code, _message in stale_outcome.diagnostics())
+    stale_instrumentation = stale_outcome.lox.type_instrumentation
+    assert stale_instrumentation is not None
+    assert stale_instrumentation.probe_count >= 1
+    assert stale_instrumentation.failures == ()
+
 
 def test_cast_and_view_site_shapes_report_wrong_dynamic_type() -> None:
     expr = Literal(1)

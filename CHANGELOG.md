@@ -23,7 +23,7 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   levantar exceção. Integrado em `make fuzz-checker` e no job `atheris-checker` do
   workflow de fuzz.
 - **Fuzz de casts, efeitos e iteradores no checker** ([#619](https://github.com/loxia-lang/loxia/issues/619)):
-  `fuzz/cast_cases.py` gera com seed determinística casts genéricos `Any`/união → `T`,
+  `fuzz/cast_cases.py` gera com seed determinística casts genéricos `Any`/união/concreto → `T`,
   casts `Any → List/Map` com aliases por variável/campo/container/tupla/opcional/retorno/
   iterador, `for-in` sobre iterador de usuário com escrita, campos/métodos com nomes de
   membros de módulo nativo e chamadas puras de módulo nativo dentro de guardas de refino;

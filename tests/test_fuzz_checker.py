@@ -144,7 +144,11 @@ def test_geradores_especiais_cobrem_as_familias_do_619() -> None:
     ):
         assert position in GENERIC_CAST_POSITIONS
         assert any(marker in source for source in generic), position
-    for source_kind, marker in (("any", "a: Any"), ("union", "a: T?")):
+    for source_kind, marker in (
+        ("any", "a: Any"),
+        ("union", "a: T?"),
+        ("concrete", "a: Int"),
+    ):
         assert source_kind in GENERIC_CAST_SOURCES
         assert any(marker in source for source in generic), source_kind
 
@@ -167,6 +171,11 @@ def test_geradores_especiais_cobrem_as_familias_do_619() -> None:
     ):
         assert container_kind in CAST_CONTAINER_KINDS
         assert any(marker in source for source in aliases), container_kind
+    assert any(
+        'val outer: Map[String, Any] = {"k": boxed}\n'
+        'val view = outer["k"] as Map[String, String]' in source
+        for source in aliases
+    )
 
     iterator_writes = [
         generate_user_iterator_write_program(random.Random(seed)) for seed in range(32)

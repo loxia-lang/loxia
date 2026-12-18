@@ -5,7 +5,7 @@ The repros from #615/#616/#617/#618 are seeded here with fixed sources and with 
 deterministic generators from `fuzz/cast_cases.py`. The assertions describe the
 **post-fix** behavior required by those issues:
 
-- #615: generic `Any/T? -> T` casts are rejected with `E3013`;
+- #615: generic `Any/T?/concrete -> T` casts are rejected with `E3013`;
 - #616: stale cast views after user iteration or a native-member-named call are rejected
   with `E3025`;
 - #617: pure native-module calls inside refinement guards are accepted;
@@ -53,6 +53,10 @@ ISSUE_615_REPROS = (
         "union-return",
         'fn unwrap[T](a: T?) -> T { return a as T }\nprint(unwrap("ok"))\n',
     ),
+    (
+        "concrete-return",
+        "fn cast[T](a: Int) -> T { return a as T }\nval out: String = cast(1)\nprint(out)\n",
+    ),
 )
 
 ISSUE_616_REPROS = (
@@ -78,6 +82,20 @@ ISSUE_616_REPROS = (
         "  init(f: fn() -> Nil) { this.write = f }\n"
         "}\n"
         "fn invoke(c: C) -> Nil { c.write(); return nil }\n"
+        "val original: List[Any] = []\n"
+        "val boxed: Any = original\n"
+        "val s = boxed as List[String]\n"
+        "val f = fn() { original.push(1) }\n"
+        "invoke(C(f))\n"
+        'print(s[0] + "!")\n',
+    ),
+    (
+        "native-member-get-field",
+        "class C {\n"
+        "  var get: fn() -> Nil\n"
+        "  init(f: fn() -> Nil) { this.get = f }\n"
+        "}\n"
+        "fn invoke(c: C) -> Nil { c.get(); return nil }\n"
         "val original: List[Any] = []\n"
         "val boxed: Any = original\n"
         "val s = boxed as List[String]\n"
