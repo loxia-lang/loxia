@@ -32,17 +32,17 @@ def test_audit_conta_help_e_fix_sem_somar_duas_vezes(tmp_path: Path) -> None:
 
 
 def test_primeiro_erro_e_um_por_arquivo(tmp_path: Path) -> None:
-    """O fixture `self` do corpus gera E3003 e depois E3001; o primeiro é o que conta."""
+    """Dois erros independentes no mesmo arquivo: `first_errors` conta só o primeiro."""
     source = tmp_path / "self.lx"
     source.write_text(
-        "class P {\n  var x: Int = 0\n  fn set(v: Int) -> Nil {\n    self.x = v\n  }\n}\n",
+        'val a: Int = "x"\nval b: String = 1\n',
         encoding="utf-8",
     )
     run = audit([source], "tmp")
     assert len(of_severity(run.diags, "error")) >= 2
     firsts = first_errors(run)
     assert len(firsts) == 1
-    assert firsts[0].code == "E3003"
+    assert firsts[0].code == "E3001"
 
 
 def test_prior_bleed_esta_no_catalogo() -> None:

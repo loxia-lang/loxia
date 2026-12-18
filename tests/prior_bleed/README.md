@@ -35,9 +35,9 @@ confusões, e serve a três coisas:
   é atualizado de propósito, com o motivo no commit.
 - **Um arquivo, um prior.** Se o mesmo programa erra por dois motivos independentes, ele
   não isola nada: vira dois arquivos.
-- **Cascata é parte do fixture.** Um erro de prior pode custar dois diagnósticos
-  (`self` → `E3003` e depois `E3001`); a tupla de códigos registra isso. Se a cascata for
-  corrigida, o fixture muda — e isso é uma decisão, não um acidente.
+- **Sem cascata depois de erro de operando.** O erro de prior reporta o diagnóstico
+  primário e o tipo `<error>` não deriva outro no nó pai (`self` → só `E3003`, #618); a
+  tupla registra os códigos primários e muda de propósito quando a recuperação muda.
 
 ## Como adicionar um caso
 
