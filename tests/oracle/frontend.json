@@ -35,7 +35,7 @@
     "std/property.lx": "851f71b41c904a67950fd69def179122150f08798662a7f63e5b609da716f968",
     "std/rand.lx": "84f19b465ab383b0a3eb1f6a636cbe38c65ed1a2ada51490a1788f3ccc54d286",
     "std/results.lx": "6e803befdd941528d1838fb65028ce3fb988dda80bcc8847e83462d491a5130c",
-    "std/sets.lx": "cc6615652ff95dedb6e7dbdc188653348ef3db8ddad480e306b4f5b340534513",
+    "std/sets.lx": "6c9d70197ec6e5d9ef785dc6389570fa5cdc84abefd8b002c84f19d8bc35a901",
     "std/strings.lx": "de023f299e5111a32b58fee580c1f95a4a1db48164e0523e2a39f46f25ebeb25",
     "std/term.lx": "bf9b57769d6ab1c4545d1d8ee95ff649e7aae346bf401df767e08529307c870c",
     "std/test.lx": "abd073b7785b3c82621363206bd24581a3cd3041c5bf430c3ad58e355a73823c",
@@ -175,6 +175,9 @@
     "tests/cases/errors/for_in_immutable.lx": "f750e12644da7415fb8f1c0ad1565321736b0f61b646f84abe506ec802c1aa0b",
     "tests/cases/errors/for_in_not_iterable.lx": "f1ed03e6c2cf57f574abd53dbfa77e3e9862ff7beed024c346519329cb3c9061",
     "tests/cases/errors/generic_argument_provenance.lx": "b94fac4fa830db6490f0471fbe1d1d956e2f531757073cbc796ac59dd39dfe56",
+    "tests/cases/errors/generic_cast_any_param.lx": "f78acd541f4a7efbdba9ca434d2bf4cd41c800fd247576eb496fe83e5f4c8a3d",
+    "tests/cases/errors/generic_cast_any_param_alias.lx": "87348edf642475fb688034475bf7ebd0ba6cde8af888146f83f1c22738b6dec4",
+    "tests/cases/errors/generic_cast_union_param.lx": "372d9c1ed9c8b7e792e0fc6226ce07f13b779f47045f48af08c61c26085a23e6",
     "tests/cases/errors/initializer_arity.lx": "c4b61668f2ea5876689da6471b21d813c75a53ba66eb71ff5a46896d20a6660d",
     "tests/cases/errors/initializer_return_value.lx": "0e4841666668a545866fc80142f140be0bdd8a8a675f9c9c8c6fc61faf4bfb45",
     "tests/cases/errors/intdiv_type.lx": "ed136d6833ec7646440ba922ecd6cc61ebb86c58f97520e0331bf4fc8329d3cd",
@@ -1797,6 +1800,72 @@
             "column": 12,
             "line": 6,
             "offset": 147
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_cast_any_param.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast Any to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 4,
+            "offset": 195
+          },
+          "file": "tests/cases/errors/generic_cast_any_param.lx",
+          "start": {
+            "column": 12,
+            "line": 4,
+            "offset": 193
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_cast_any_param_alias.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast Any to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 4,
+            "offset": 196
+          },
+          "file": "tests/cases/errors/generic_cast_any_param_alias.lx",
+          "start": {
+            "column": 12,
+            "line": 4,
+            "offset": 194
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_cast_union_param.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast T | Nil to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 3,
+            "offset": 131
+          },
+          "file": "tests/cases/errors/generic_cast_union_param.lx",
+          "start": {
+            "column": 12,
+            "line": 3,
+            "offset": 129
           }
         }
       }
@@ -4892,6 +4961,72 @@
         }
       }
     ],
+    "tests/cases/errors/generic_cast_any_param.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast Any to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 4,
+            "offset": 195
+          },
+          "file": "tests/cases/errors/generic_cast_any_param.lx",
+          "start": {
+            "column": 12,
+            "line": 4,
+            "offset": 193
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_cast_any_param_alias.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast Any to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 4,
+            "offset": 196
+          },
+          "file": "tests/cases/errors/generic_cast_any_param_alias.lx",
+          "start": {
+            "column": 12,
+            "line": 4,
+            "offset": 194
+          }
+        }
+      }
+    ],
+    "tests/cases/errors/generic_cast_union_param.lx": [
+      {
+        "code": "E3013",
+        "message": "Can't cast T | Nil to T.",
+        "notes": [],
+        "phase": "checker",
+        "severity": "error",
+        "span": {
+          "end": {
+            "column": 14,
+            "line": 3,
+            "offset": 131
+          },
+          "file": "tests/cases/errors/generic_cast_union_param.lx",
+          "start": {
+            "column": 12,
+            "line": 3,
+            "offset": 129
+          }
+        }
+      }
+    ],
     "tests/cases/errors/if_empty_condition.lx": [
       {
         "code": "E1001",
@@ -7323,7 +7458,7 @@
     "std/property.lx": "36a89b76797b6b979820064a2e58e5d2ec52c30df16d7240c1073396c2e0825d",
     "std/rand.lx": "e97965d682a2307908b5887177b34dafdb2d41cdeb269612ddeea2610024d4c3",
     "std/results.lx": "710da5e29a937ffba0cc8c6422e83d5d18e122cf8f876bd91215804ef96cd3b8",
-    "std/sets.lx": "b81c08fc472fa4c9530d713a80f9fe4b4073763b4aad30123917688fa2553e4d",
+    "std/sets.lx": "ecb1a1c85816d0d5856210f4f5ead244b10d04c7d561ae555ad244adc450c17f",
     "std/strings.lx": "a629a17cae7d69447c5d925faed07ae906836dcf0080ed73687344757e34c7c1",
     "std/term.lx": "e6968dc002a493ff6ee5e69e2eb9c158da8e6d41a9dea5ab5e4bf11c21808ac5",
     "std/test.lx": "6aedd8c8b5f7b84eb190f6ad01a4d3f1c879b2c05acf3b7b35ed35501582a4cc",
@@ -7463,6 +7598,9 @@
     "tests/cases/errors/for_in_immutable.lx": "64e9b4ea17406b5835c85c9c65f9f3d7de28e0742c1f767f5658f2ea7c2a0b73",
     "tests/cases/errors/for_in_not_iterable.lx": "133153a2b81be2ca4e85c1133cacf45caa21797624fd2c183a9c95a6dfdc3cf8",
     "tests/cases/errors/generic_argument_provenance.lx": "11098b86ac6c51aeca1ba0b34571feecfb73aced7b282f55590172dbe54f67d5",
+    "tests/cases/errors/generic_cast_any_param.lx": "2a215b28f3e41fe7805dfe001623ed4c08fb1309fa766077cd66a7375321ed7d",
+    "tests/cases/errors/generic_cast_any_param_alias.lx": "db4f41bdb1b61a43f711757814fcf5f8ff2ecab9c93d170090e89f774283a09e",
+    "tests/cases/errors/generic_cast_union_param.lx": "6c1a10177383ed23603fbfedec356fad545209952940523d4169742dd584db10",
     "tests/cases/errors/initializer_arity.lx": "43affcc202d4c652bcc030292e4e19703072ae9247b4c316e9cfded26ed6e4c6",
     "tests/cases/errors/initializer_return_value.lx": "c74156823ea5b0bffa3719c8d5c59ac73804846dd7406ce4bc6633a60efdee22",
     "tests/cases/errors/intdiv_type.lx": "aaeb3dd24f79c86a63f357553d40773b649d62b0bcb357e9ac5675f3a7544bff",

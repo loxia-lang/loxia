@@ -1,0 +1,12 @@
+# #615: com mutação por alias o cast não verificado de `Any` para parâmetro de tipo
+# deixava o binário nativo estourar; o checker agora recusa o cast.
+fn cast[T](a: Any) -> T {
+  return a as T
+}
+
+val original: List[Any] = []
+val boxed: Any = original
+val s: List[String] = cast(boxed)
+original.push(1)
+print(s[0] + "!")
+# expect error: Can't cast Any to T.

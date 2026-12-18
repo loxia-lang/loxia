@@ -37,6 +37,14 @@ so a provably pure user call keeps field/index and captured/global refinements; 
 conservative (no accepted program is refused) and other acceptance changes remain
 post-freeze (F6).
 
+A second owner-approved exception is the **soundness fix of 2026-12-17**
+([#615](https://github.com/loxia-lang/loxia/issues/615),
+[ADR-0167 amendment](../adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md)): casts
+from `Any`, unions/optionals or concrete types to a type parameter are refused with `E3013`
+(only `T as T` is the identity), closing a clean-`--check` path that diverged from the
+oracle and could crash the native binary. It narrows acceptance; it does not add features,
+and `std/sets.lx` drops `as T` with private backing fields.
+
 The **frozen corpus** — `tests/cases/`, `tests/official/`, the snapshots (`thir`, `ll`,
 `ast`, `oracle`) and the differential suite — is the executable specification of that
 surface; the tree-walk is its reference implementation, not a place to grow.

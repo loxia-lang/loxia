@@ -15,11 +15,7 @@ sources:
 
 ### `class Set[T]`
 
-Mutable set backed by `Map[Any, Bool]`.
-
-#### `val items: Map[Any, Bool]`
-
-Backing map; keys are elements and every value is `true`.
+Mutable set backed by `Map[Any, Bool]` and an insertion-order `List[T]`.
 
 #### `fn init()`
 

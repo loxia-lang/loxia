@@ -105,3 +105,47 @@ outras mudanças de aceitação continuam reescopo pós-freeze (F6), e uma fatia
 real medida — como P1.4 ([#523](https://github.com/loxia-lang/loxia/issues/523), ADR-0181)
 — permanece recusada. O [`../spec/garantias.md`](../spec/garantias.md) registra a exceção na
 seção Freeze.
+
+## Emenda 2026-12-17 — fechamento de soundness do cast para parâmetro de tipo (#615)
+
+O dono aprovou no próprio issue [#615](https://github.com/loxia-lang/loxia/issues/615) a
+opção 1 para fechar o furo de soundness de `Any as T`: **o checker recusa `x as T` quando
+`T` é parâmetro de tipo e `x` não tem exatamente o tipo `T`** (`Any as T`, união → `T`,
+`T? as T` e concreto → `T`), com `E3013`. `T as T` continua identidade, sem verificação
+dinâmica nova.
+
+### Contexto
+
+`fn cast[T](a: Any) -> T { return a as T }` passava no `--check` porque o checker tratava
+`Any → T` como válido. O tree-walk apagava `T` e devolvia o valor por identidade; o backend
+monomorfizava `T` para um tipo concreto e emitia um cast checado. Resultado: I1 violado no
+repro A (`R1006` no tree contra `R1011` no nativo, mesma linha de erro diferente) e, com
+alteração por alias no repro B, o binário nativo estourava (`SIGSEGV`). Sem witness de
+runtime para `T` ([ADR-0170](0170-witness-de-containers-adiado.md)), o checker não tem como
+verificar o cast; a opção "identidade em todos os motores" consertaria a divergência I1 mas
+manteria o type confusion no código nativo, e por isso foi descartada.
+
+### Decisão
+
+1. `_validate_as_target` continua aceitando `TyVar` como alvo sintático, mas
+   `visit_as_expr` só preserva `as T` quando a origem é o mesmo `T`; qualquer outra origem
+   (`Any`, união/opcional, concreto) recebe `E3013` em vez de virar identidade ou confiar
+   na monomorfização.
+2. `std/sets.lx` deixa de usar `key as T`. `Map[T, Bool]` não é expressável hoje (`E3009`,
+   [ADR-0079](0079-stdlib-t2.md)), então o conjunto mantém `Map[Any, Bool]` para
+   pertencimento e passa a rastrear a ordem de inserção em `List[T]`; `add`/`remove`
+   atualizam as duas estruturas e `toList` devolve uma cópia. O erro de chave do `Map`
+   para `Set[Float].add` continua o mesmo (sem relaxar a regra de chave).
+3. Os repros A e B viram casos de erro no `--check`; os três motores (tree, THIR e nativo)
+   concordam no exit 65 sem executar. O corpus congelado ganha os casos de regressão e o
+   snapshot de diagnósticos é atualizado explicitamente.
+
+### Freeze e aceitação
+
+A mudança é a exceção de **soundness** do próprio ADR-0167: hoje o `--check` limpo morre em
+runtime (ou estoura o binário). Ela estreita a aceitação, não abre feature nova; o corpus
+existente fica byte a byte igual nos três canais. Sem sintaxe, sem backend/runtime/THIR/ABI,
+sem diagnóstico novo (`E3013` reutilizado) e sem mudança no interpreter/resolver congelados.
+O [`../spec/semantica.md`](../spec/semantica.md) documenta que `as T` só é identidade para o
+mesmo `T`, e o [`../spec/garantias.md`](../spec/garantias.md) registra a emenda na seção
+Freeze.

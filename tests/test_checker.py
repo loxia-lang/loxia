@@ -4036,6 +4036,76 @@ def test_cast_from_a_union_to_one_of_its_members_is_explicit() -> None:
     ]
 
 
+def test_cast_to_type_parameter_is_rejected_without_a_runtime_witness() -> None:
+    cases = (
+        (
+            "fn cast[T](a: Any) -> T { return a as T }\n"
+            'val boxed: Any = "abc"\nval n: Int = cast(boxed)\nprint(n + 1)\n',
+            "Can't cast Any to T.",
+        ),
+        (
+            "fn cast[T](a: Any) -> T { return a as T }\n"
+            "val original: List[Any] = []\nval boxed: Any = original\n"
+            'val s: List[String] = cast(boxed)\noriginal.push(1)\nprint(s[0] + "!")\n',
+            "Can't cast Any to T.",
+        ),
+        (
+            "fn unwrap[T](a: T?) -> T { return a as T }\n",
+            "Can't cast T | Nil to T.",
+        ),
+        (
+            "fn concrete[T](a: Int) -> T { return a as T }\n",
+            "Can't cast Int to T.",
+        ),
+    )
+    for source, message in cases:
+        lox = check(source)
+        diagnostics = lox.reporter.batch().diagnostics
+
+        assert lox.reporter.had_error is True, source
+        assert any(
+            item.code is Code.INVALID_CAST and message in item.message for item in diagnostics
+        ), (source, [item.message for item in diagnostics])
+
+
+def test_cast_same_type_parameter_is_still_identity(tmp_path: Path) -> None:
+    source = 'fn same[T](a: T) -> T { return a as T }\nprint(same("ok"))\n'
+    lox = check(source)
+
+    assert lox.reporter.had_error is False, [
+        item.message for item in lox.reporter.batch().diagnostics
+    ]
+    path = tmp_path / "generic_identity.lx"
+    path.write_text(source, encoding="utf-8")
+    ran = run_cli("--engine=tree", str(path))
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == "ok\n"
+
+
+def test_sets_to_list_returns_a_copy_and_keeps_the_map_key_error(tmp_path: Path) -> None:
+    source = (
+        "from std.sets import Set, fromList\n"
+        'val s = fromList(["a", "b"])\n'
+        "val out = s.toList()\n"
+        'out.push("c")\n'
+        "print(s.toList())\n"
+        "try {\n"
+        "  val bad: Set[Float] = Set()\n"
+        "  bad.add(1.5)\n"
+        "} except RuntimeError as e {\n"
+        "  print(e.message)\n"
+        "}\n"
+    )
+    path = tmp_path / "sets_copy.lx"
+    path.write_text(source, encoding="utf-8")
+
+    checked = run_cli("--check", str(path))
+    assert checked.returncode == 0, checked.stderr
+    ran = run_cli("--engine=tree", str(path))
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == '["a", "b"]\nMap keys must be strings, integers or booleans.\n'
+
+
 CAST_READ_ONLY_USES = [
     'val boxed: Any = ["a"]\nval xs = boxed as List[String]\nprint(xs[0])\n',
     'val boxed: Any = {"k": "a"}\nval m = boxed as Map[String, Any]\nprint(m["k"])\n',

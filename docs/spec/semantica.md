@@ -710,8 +710,10 @@ val d = anyValue as Dog   # runtime check
   comparison, equality, `is`/`as`, `print`/`str`/interpolation, `not`/unary, `??` and
   `and`/`or`; `len` and `for-in` on an un-narrowed `Any` are declared backend gaps (`E4001`).
   See [ADR-0144](../adr/0144-any-dinamico-exige-estreitamento.md).
-- `T as T` is the identity; `as Any` returns the value. A union target (`Int?`, `Int | String`)
-  does not exist yet; use narrowing/`is`.
+- `T as T` is the identity; `as Any` returns the value. When `T` is a type parameter, only
+  `T as T` is accepted: `Any as T`, union/optional → `T` and concrete → `T` are `E3013`
+  (`Can't cast ... to T.`), because there is no runtime witness for `T` (ADR-0167 amendment
+  #615). A union target (`Int?`, `Int | String`) does not exist yet; use narrowing/`is`.
 - Um cast `Any as List[T]`/`Any as Map[K, V]` é uma **view provisória** do cast
   ([ADR-0179](../adr/0179-view-de-cast-de-any.md)): ler o container é permitido, mas mutá-lo
   por essa view (`push`/`pop`/`remove`, `xs[i] = v`, `m[k] = v`) é `E3025`. Qualquer escrita
@@ -1367,10 +1369,12 @@ with fixed input.
   `flag`/`option`/`positional` read the result and `usage(program, spec)` generates the text.
   Invalid usage (unknown option, missing value, flag with a value) is a `RuntimeError`.
 - `std.sets`: `Set[T]` with `add`, `has`, `remove` (returns `Bool`, no error if absent),
-  `len`, `toList` (insertion order), `union`, `intersect`, `difference` and
-  `fromList(List[T])`. The internal field is `Map[Any, Bool]`: `T` must be `String`, `Int`
-  or `Bool` at runtime; `Set[Float].add` fails with the `Map` key error (generic
-  constraints are post-MVP).
+  `len`, `toList` (insertion order, returns a fresh list), `union`, `intersect`,
+  `difference` and `fromList(List[T])`. The private backing fields are
+  `_items: Map[Any, Bool]` for membership and `_ordered: List[T]` for insertion order (no
+  `as T`); direct mutation of the backing fields is not part of the API. `T` must be
+  `String`, `Int` or `Bool` at runtime; `Set[Float].add` fails with the `Map` key error
+  (generic constraints are post-MVP).
 - `std.csv`: `parse(text) -> List[List[String]]?` (RFC 4180; accepts CRLF/LF, quotes with
   `""`, newlines inside a field; `nil` if malformed) and `stringify(rows) -> String` (CRLF,
   final newline, quoting when needed; an empty list generates empty text and an empty row is
