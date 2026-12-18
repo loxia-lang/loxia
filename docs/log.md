@@ -3918,3 +3918,42 @@ ABI e backend Python não mudaram; o ledger/manifesto da S7 continuam vigentes e
   (S8b, stage2/equivalência) é local e segue fora da medição de cobertura.
 
 <!-- triaged: a634649a -->
+
+## 2026-12-18 — F4 S8c: evidência de fechamento, docs e status final (#631)
+
+Intervalo: `572e6926..` + este PR. A S8c fecha a S8 ([#626](https://github.com/loxia-lang/loxia/issues/626))
+como fatia de evidência, sem mudança de emissor, runtime, THIR, ABI ou backend Python.
+Re-verificação local no estado merged de S8a/S8b (`dev` em `572e6926`, árvore idêntica ao
+tip da branch da S8b): `uv run python tools/c_bootstrap.py --measure` reproduziu o payload
+`2f484ba0…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2 `36eec694…`
+(6.130.202 bytes), `stage1 stage1-repeat stage2 stage2-repeat O0 ubsan` e a equivalência
+**475 casos = 324 emitidos + 144 front-end + 7 recusas declaradas**, 648 binários, 10 payloads
+de protocolo, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`, digest
+`08ca5737…`); medição volátil: stage0 ~10,19 s/`peak_rss_kb=710828`, stage2 ~2,77 s/`534400`,
+equivalência ~129,49 s/`peak_rss_kb=115092`; `make c-bootstrap` passou 18 testes em
+236,38 s locais. O default de 512 MiB fica intacto (teto de 1 GiB só do bootstrap; a #488
+é dona da política/plumbing de heap); o ledger/manifesto da S7 continuam a medição vigente
+(468/475 = 324 emitidos + 144 front-end, 7 recusas, 31/31), sem `c-measure`/`c-harness` da
+S8c. O G3/G4/G5 seguem abertos; a S9 ([#632](https://github.com/loxia-lang/loxia/issues/632))
+assume os portões finais e a #338 fecha só no G5.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S8 final, re-verificação da S8c,
+  medição, status final G3/G5, hand-off para S9 e histórico de S8c.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S8c (fechamento/evidência/status, sem
+  decisão nova de linguagem).
+- `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md`, `docs/plano-de-motores.md` —
+  **updated**: resumo da S8c, fila Now/estado da S9, tabela S8/S9 entregue/aberta com a
+  evidência e o default de 512 MiB.
+- `AGENTS.md`, `loxia_core/AGENTS.md`, `tests/AGENTS.md`, `Makefile`, `pyproject.toml` —
+  **updated**: descrição do marcador `c_bootstrap` (S8), comandos/gates e contexto final do
+  bootstrap e do hand-off S9; a descrição do marcador foi corrigida de S8a para S8.
+- `docs/tech/python-coverage.md` — **updated**: alvo `c_bootstrap` da S8 referenciado como
+  local e fora da medição.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
+  `docs/stdlib/index.md`, `docs/tech/control-ir.md`, `docs/tech/test-coverage.md`,
+  `docs/tech/thir.md` — **no-change**: S8c é evidência/documentação; sem comportamento
+  observável, corpus, diagnósticos, garantias I1–I4, stdlib ou schema THIR.
+- `docs/tech/mcp.md` — **no-change**: a mudança de `pyproject.toml` foi só a descrição do
+  marcador `c_bootstrap`; o servidor/protocolo MCP não mudou.
+
+<!-- triaged: 572e6926 -->

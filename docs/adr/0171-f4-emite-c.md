@@ -1086,9 +1086,34 @@ exatamente o que esta decisão preserva.
      divergências, 31/31 construtos; `corpus_hash=6e68b298…`, digest de equivalência
      `08ca5737…`; stage2 ~2,63 s / `peak_rss_kb=535512`, passada de equivalência ~125,8 s
      e `peak_rss_kb=115016` nas invocações por caso. O resumo do gate imprime só contagens/digests;
-     RSS/tempo ficam em `--measure`. Nenhum arquivo de emissor, runtime, THIR, ABI ou
-     backend Python mudou; o ledger/manifesto da S7 continuam sendo a medição vigente e não
-     há `c-measure` da S8b. O fechamento documental e o status final ficam para a S8c.
+   RSS/tempo ficam em `--measure`. Nenhum arquivo de emissor, runtime, THIR, ABI ou
+   backend Python mudou; o ledger/manifesto da S7 continuam sendo a medição vigente e não
+   há `c-measure` da S8b. O fechamento documental e o status final ficam para a S8c.
+
+- **2026-12-18 — S8c: fechamento da S8 e status final (#631).** A terceira parte da S8
+  consolida a evidência no estado merged de S8a/S8b e não toma decisão nova de linguagem:
+  `uv run python tools/c_bootstrap.py --measure` e `make c-bootstrap` reproduzem o payload
+  `2f484ba0…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2
+  `36eec694…` (6.130.202 bytes), os três estágios com `stage1 stage1-repeat stage2
+  stage2-repeat O0 ubsan` emitindo o mesmo C, e a equivalência **475 casos = 324 emitidos +
+  144 front-end + 7 recusas declaradas**, 648 binários contra o tree (I1), 10 payloads de
+  protocolo `E4001`/`E4002`, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`,
+  digest `08ca5737…`). A medição volátil local ficou em stage0 ~10,19 s /
+  `peak_rss_kb=710828`, stage1 ~2,90 s / `542648`, stage2 ~2,77 s / `534400`, `-O0` ~4,70 s
+  / `624252`, UBSan ~3,40 s / `528848` e equivalência ~129,49 s /
+  `peak_rss_kb=115092`; o resumo determinístico imprime só contagens/digests. Nenhum
+  arquivo de emissor, runtime, THIR, ABI, backend Python ou ferramenta de bootstrap mudou;
+  o gate `make c-bootstrap` passou 18 testes em 236,38 s locais (duração volátil).
+  O ledger/manifesto da S7 permanecem a medição vigente (468/475 = 324 emitidos + 144
+  front-end, 7 recusas declaradas com dono, 31/31 construtos) e não há
+  `c-measure`/`c-harness` da S8c. O default do produto continua 512 MiB, o teto de 1 GiB é
+  só do bootstrap e a [#488](https://github.com/loxia-lang/loxia/issues/488) segue dona da
+  política/perfis/`off`/plumbing de `--max-heap`. A S8 fecha a
+  [#626](https://github.com/loxia-lang/loxia/issues/626); a S9
+  ([#632](https://github.com/loxia-lang/loxia/issues/632)) assume G1–G4/G5, o default no
+  G3, o ledger/status final, os docs de freeze e a remoção do G5, mantendo a
+  [#338](https://github.com/loxia-lang/loxia/issues/338) aberta até o G5. Não há mudança
+  observável de linguagem: `docs/spec/` fica **no-change**.
 
 ## Referências
 

@@ -54,7 +54,7 @@ help:
 	@echo "make c-harness                 diferencial do F4 por compilador (flags estritas, UBSan, O0/O2)"
 	@echo "make c-measure SLICE=S5d       UMA passada do corpus por fatia; anexa ledger+manifesto"
 	@echo "make c-ledger                  SÓ CI (push dev/main): remede o corpus inteiro (~11-14 min; ALLOW_C_LEDGER=1 local)"
-	@echo "make c-bootstrap               bootstrap stage0 -> C0 -> stage1 -> stage2 e equivalência do F4 (S8b; lento, local)"
+	@echo "make c-bootstrap               bootstrap stage0 -> C0 -> stage1 -> stage2 e equivalência do F4 (S8; lento, local)"
 	@echo "make fuzz                      fuzz do THIR eval com defaults + dashboard TUI (FUZZ_ARGS)"
 	@echo "make fuzz-checker              Atheris do checker por FUZZ_SECONDS (default 60)"
 	@echo "make thir-eval-soak            corpus completo + entrada no ledger (S8)"
@@ -159,7 +159,7 @@ c-abi:
 c-harness:
 	uv run pytest -o addopts="" -m "c_harness and not c_ledger" -n $(TEST_JOBS) -q
 
-# S8b: bootstrap comportamental do compilador F4 (stage0 pelo backend Python, C0,
+# S8: bootstrap comportamental do compilador F4 (stage0 pelo backend Python, C0,
 # stage1 e stage2) + equivalência do corpus e dos binários contra o tree. Serial porque
 # o fixture de sessão executa o bootstrap uma vez; fora de `make check`/`make test`.
 # O resumo do tool é determinístico; `--measure` adiciona RSS/tempo e o pytest do alvo
