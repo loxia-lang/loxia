@@ -137,9 +137,6 @@ def _diagnostics(source: str) -> tuple[Code, ...]:
     return tuple(diagnostic.code for diagnostic in _check(source).reporter.batch().diagnostics)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#615: generic casts to T must be rejected (remove after fix)"
-)
 def test_issue_615_generic_casts_are_rejected_with_the_primary_diagnostic() -> None:
     sources = [source for _name, source in ISSUE_615_REPROS]
     sources.extend(generate_generic_cast_program(random.Random(seed)) for seed in range(24))
