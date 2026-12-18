@@ -14,6 +14,11 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Adicionado
 
+- **Bootstrap do compilador F4 (S8a)** ([#627](https://github.com/loxia-lang/loxia/issues/627)):
+  `tools/c_bootstrap.py` e `make c-bootstrap` produzem stage0 → C0 → stage1 a partir do
+  THIR v2 canônico do compilador, com cache por conteúdo (`c-bootstrap`), validação estrita
+  em gcc/clang, UBSan, `-O0`/`-O2` e smoke determinístico. O override de heap de 1 GiB é
+  só do bootstrap (512 MiB continua o default do produto; a medição vai para #488).
 - **Fuzz do checker** ([#533](https://github.com/loxia-lang/loxia/issues/533),
   CHK-HRD.7): `fuzz/fuzz_checker.py` é um alvo Atheris coverage-guided que usa
   `FuzzedDataProvider` para gerar programas bem tipados (aceitos pelo `--check` estrito)

@@ -238,6 +238,7 @@ make c-check                    # F4 ledger+manifest honesty, no compiler (~1 s;
 make c-harness                  # F4 differential per compiler (~8-11 min on CI; every emitter change)
 make c-measure SLICE=S5d        # ONE corpus pass per slice; appends ledger+manifest
 make c-ledger                   # CI-only independent remeasure (~11-14 min; ALLOW_C_LEDGER=1)
+make c-bootstrap                # S8a stage0 -> C0 -> stage1 (local, ~1 min; marker c_bootstrap)
 make bench                      # benchmarks vs baseline
 make bench-check                # benchmark of --check vs bench/check_baseline.json
 make bench-check-baseline       # rewrite the --check baseline (only when intentional)
@@ -254,6 +255,7 @@ manifest are evidence, not a per-PR ritual:
 | Any PR touching `loxia_core/c_backend/**` or the harness | `make c-check` | ~1 s, no compiler |
 | Emitter/`c_type`/runtime ABI changed | `make c-harness` (both gcc and clang) | ~8–11 min per compiler |
 | F4 **slice** changes emitted coverage or constructs | `make c-measure SLICE=<slice>` **once**, at the final code commit | ~12–15 min |
+| Bootstrap tooling (S8a) changed | `make c-bootstrap` | local, ~1 min; outside `make check`/CI |
 | CI only (never local) | `make c-ledger` | ~11–14 min |
 
 - `make c-check` (test `tests/test_c_coverage.py`) validates the ledger schema,
@@ -397,7 +399,7 @@ replace CI, and CI does not replace the matrix:
 
 ```bash
 make check-fast
-CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness" -n auto
+CC=/bin/false uv run pytest -m "not backend and not install and not thir_eval and not c_harness and not c_bootstrap" -n auto
 make test-backend            # or make test when the corpus is touched
 make coverage-ratchet
 uv run pytest tests/test_docs_index.py tests/test_docs_consistency.py -q
@@ -536,7 +538,7 @@ Automation:
 - `Makefile`: `run`, `test`, `case`, `lint`, `type`, `fmt`, `check`, `regen`, `docs-sync`,
   `docs-index`, `codes`, `primitives`, `grammar`, `docs-fresh`, `hooks`, `bench`,
   `bench-check`, `bench-check-baseline`, `baseline`, `c-check`, `c-harness`, `c-measure`,
-  `c-ledger` (the last one is CI-only, on push to `dev`/`main`).
+  `c-ledger` (CI-only, on push to `dev`/`main`), `c-bootstrap` (S8a local).
   `regen` is the single entry point for every generated artifact; a new writer is added to
   it, never documented as another command to remember (`tests/test_makefile_regen.py`).
 - `.github/workflows/ci.yml`: ruff + mypy + pytest on push/PR.
