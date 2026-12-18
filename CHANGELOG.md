@@ -544,6 +544,21 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   casa `is Exception` por id. Nenhum caso do corpus muda (as duas situações estão fora
   dele); o emissor C mantém o `nextClassId` e o teste de 900 classes.
 
+### Verificação
+
+- **F4/S7e — contratos de runtime/GC no caminho C** ([#493](https://github.com/loxia-lang/loxia/issues/493)):
+  o harness F4 passa a pinar o equivalente no caminho C dos contratos de heap/GC do
+  backend nativo (cap de 128 MiB, default de 512 MiB/~140 MiB, reciclagem, roots
+  estáticos/objetos e `try`/exceção), os nove casos de pilha, o rooting em `-O2` com
+  valor vivo atravessando `io.readUtf8`/`time.sleep` (a varredura conservadora do Boehm
+  basta; `lox_keep` não foi adicionado) e o determinismo da emissão C e do display de
+  módulo nativo/method value. O plumbing de produto de `--max-heap` continua na
+  [#488](https://github.com/loxia-lang/loxia/issues/488); a lacuna canônica dos testes
+  de recusa passa a ser o `for-in` de iterável de usuário (#462). A medição única S7
+  registra **468/475 idênticos = 324 emitidos + 144 front-end, 7 recusas, 31/31, 0
+  divergências**; sem sintaxe, semântica, THIR v2 ou ABI nova (emenda no
+  [ADR-0171](docs/adr/0171-f4-emite-c.md)).
+
 ## [1.4.0] - 2026-12-03
 
 Loxia 1.4.0 é a release do congelamento. A linguagem e o interpretador param na cobertura

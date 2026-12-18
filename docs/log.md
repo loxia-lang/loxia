@@ -3793,3 +3793,46 @@ Intervalo: `8b4b0142..HEAD` + este PR.
   digests e pino do slice no teste do ledger.
 
 <!-- triaged: 8b4b0142 -->
+
+## 2026-12-18 — F4 S7e: contratos de runtime/GC no C, evidência S7 e fechamento (#493)
+
+Intervalo: `4686eaf4..d7adf8ef` (código em `1a6ac413`, medição em `d7adf8ef`) + este PR.
+A S7e fecha a S7 ([#484](https://github.com/loxia-lang/loxia/issues/484)) como fatia de
+verificação, sem sintaxe, THIR v2, ABI ou mudança no C emitido/runtime: o harness C ganha
+os cinco contratos de heap/GC (com `runtime_flags(heap_bytes=...)` como hook de teste; o
+plumbing de produto de `--max-heap` fica na #488), os nove casos de pilha, o rooting em
+`-O2` (a varredura conservadora do Boehm basta; `lox_keep` não foi adicionado) e os testes
+de determinismo do caminho C (`tests/test_determinism.py`, marcados `backend`). A lacuna
+canônica dos testes de recusa vira o `for-in` de iterável de usuário (#462). A medição
+única `SLICE=S7` registra **468/475 idênticos = 324 emitidos + 144 front-end, 7 recusas,
+31/31, 0 divergências**; o manifesto de digest não mudou em relação a FIX618 porque o C
+emitido não mudou. A medição local usou o wrapper de clang para o `libubsan` do sistema
+ausente (e silenciou o `unused-but-set-global` novo do clang 23); o CI roda a matriz
+gcc 11/clang 14.
+
+- `tests/c_backend_harness.py`, `tests/test_c_backend_harness.py`,
+  `tests/test_c_backend.py`, `tests/test_determinism.py`, `tools/c_measure.py` —
+  **updated**: `heap_bytes` na chave/diretório do cache de runtime do harness, contratos
+  de heap/GC/pilha/rooting no C, emissão/display/determinismo C, fixture canônica de
+  recusa (#462) e nota da fatia S7.
+- `tests/c_backend/coverage.json` — **updated**: entrada única `S7` (commit `1a6ac413`,
+  `corpus_hash` `6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa`).
+  `tests/c_backend/manifest.json` — **no-change**: 0 digests alterados.
+- `docs/tech/f4-emissor.md` — **updated**: estado S7, tabela de representação de
+  módulo/method value e harness, tabela de bloqueados com os 7 donos (#462,
+  #388/#403/#413, classe genérica local, captura de função genérica local, `Never`/#513),
+  consolidação de S7b/S7c/S7d/follow-ups e medição S7.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S7e (contratos de runtime/GC,
+  `lox_keep` dispensado, representação/link consolidados, 7 recusas e medição única).
+- `docs/decisoes.md`, `CHANGELOG.md`, `docs/roadmap.md`, `loxia_core/AGENTS.md`,
+  `tests/AGENTS.md` — **updated**: resumo da S7e, subconjunto S7, contratos do harness C,
+  donos dos bloqueados e estado da S7 no roadmap.
+- `docs/spec/erros.md`, `docs/spec/garantias.md`, `docs/spec/semantica.md`,
+  `docs/stdlib/index.md`, `docs/tech/control-ir.md`, `docs/tech/python-coverage.md`,
+  `docs/tech/test-coverage.md`, `docs/tech/thir.md` — **no-change**: a S7e não muda
+  diagnósticos, garantias I1–I4, sintaxe/semântica, stdlib, IR de controle, cobertura
+  Python, features do corpus ou schema THIR; as alterações recentes de checker que
+  tocaram essas fontes não mudaram o contrato observável documentado (ADR-0167/0179/0180
+  e as emendas correspondentes já registram as regras).
+
+<!-- triaged: d7adf8ef -->

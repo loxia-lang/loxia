@@ -23,7 +23,7 @@ compiler ([ADR-0171](../adr/0171-f4-emite-c.md)). It is a Loxia program, package
 THIR evaluator and built on first use by the Python backend (stage0); the Python
 lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-backend-no-g3.md)).
 
-## What exists today (S6, #463)
+## What exists today (S7, #484)
 
 > **Composição (2026-12-10).** O emissor foi dividido por domínio. `emit.lx` guarda o
 > núcleo mutuamente recursivo (as 70 funções que trocam chamadas entre expressão,
@@ -46,6 +46,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Type/representation mapping (`T?`, unions, `Any`, `Bytes`, containers, `fn`, class/instance/class-object, local-class `C<id>`, class-object `O<id>`, enum `E<id>`, interface `J<id>`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_types.lx`](../../loxia_core/c_backend/emit_types.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx) | **S5b**/S5c/**S5d** |
 | Emitter of the declared subset (scalars, `Bytes`, containers, index, methods, `for-in`, `is`/`as`, destructuring, functions/closures/`match`, generics/variadics/spread, classes/instances/inheritance/`super`/local classes, enums/`Result`/variant `match`, interfaces/`implements`/itab/defaults, monomorphized generic classes, typed slots that start `nil`, global redeclaration, unions of nominal instances, the entry `main -> Result`, the built-in `Exception`/`RuntimeError` and `try`/`raise`/`finally`) | [`emit.lx`](../../loxia_core/c_backend/emit.lx), [`emit_module.lx`](../../loxia_core/c_backend/emit_module.lx), [`emit_builtins.lx`](../../loxia_core/c_backend/emit_builtins.lx) | **S6** |
 | Host/std calls (`io`, `fs`, `term`, `time`, `os`, `process`, `args`, `digest`) and `regex_engine.*`: direct `lox_*` symbol with the THIR signature, `R1005` at the paren after evaluating the arguments, `(line, column)` for `site: true` primitives and the sandbox denial as the tree's `R1000` | [`emit_host.lx`](../../loxia_core/c_backend/emit_host.lx) | **S7b**/**S7d** |
+| Native module values and method values (stable name pointer, tag 14 and fixed display `<native module NAME>`; bound thunk with a GC-scanned `{NULL, receptor}` cell, `<native fn>` display, `signature=NULL` and panic at the binding token for `Bytes`/`List`/`Map`) | [`c_type.lx`](../../loxia_core/c_backend/c_type.lx), [`emit_coerce.lx`](../../loxia_core/c_backend/emit_coerce.lx), [`emit_ops.lx`](../../loxia_core/c_backend/emit_ops.lx), [`emit_builtins.lx`](../../loxia_core/c_backend/emit_builtins.lx) | **S7c**/**#498** |
 | Class model (instance struct per class with base prefix, descriptor/vtable/register, vtable copy/override, effective `init`, ctor, fields/bitmap, `this`, `super`, bound method, local class, effective-interface itab in the descriptor, generic instance with its own struct/descriptor/ctor behind an idempotent getter) | [`emit_classes.lx`](../../loxia_core/c_backend/emit_classes.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx) | **S5b**/**S5d**/**S5e** |
 | Synthetic exceptions (`Exception` id 900/`RuntimeError` id 901, `message`/`site`, descriptors registered base→derived, class global slots, 1-`String` ctor without `lox_stack_enter`, `BUILTIN` `TVar` → slot and `C<900>`/`C<901>` in `is`/`as`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx) | **S6b** |
 | Exception control flow (`TTry`/`TRaise`: heap `LoxTryFrame`, `_setjmp` on the buffer, pop before dispatch/finally, handler descriptor match, typed binding with `RuntimeError` materialization for panics, `finally` inline on every exit, `raise;` through the handler stack, catchable `R1000–R1016`, `volatile` locals/parameters across the `longjmp`) | [`emit_exceptions.lx`](../../loxia_core/c_backend/emit_exceptions.lx), [`c_model.lx`](../../loxia_core/c_backend/c_model.lx), [`c_writer.lx`](../../loxia_core/c_backend/c_writer.lx) | **S6c** |
@@ -53,7 +54,7 @@ lowering/driver freezes at the G3 gate ([ADR-0173](../adr/0173-congelamento-do-b
 | Interface model (ids 1.. in source order, `J<id>`, no-op `TInterfaceDecl`, per-interface default closures, per-class itab `{interface_id, itab}` in the descriptor, erased instance-pointer representation) | [`emit_interfaces.lx`](../../loxia_core/c_backend/emit_interfaces.lx), [`c_type.lx`](../../loxia_core/c_backend/c_type.lx) | **S5d** |
 | Build + content cache of the compiler binary | [`loxia/c_backend.py`](../../loxia/c_backend.py) | S1 |
 | `build --emit=c` (payload, `-o`/stdout, refusal) | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | **S2** |
-| Verification harness + ledger measurement | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S6** |
+| Verification harness + ledger measurement (S7e heap/GC/stack/rooting/determinism contracts on the C path) | [`tests/c_backend_harness.py`](../../tests/c_backend_harness.py), [`tests/test_c_backend_harness.py`](../../tests/test_c_backend_harness.py), [`tests/test_determinism.py`](../../tests/test_determinism.py), [`tools/c_measure.py`](../../tools/c_measure.py) | **S7e** |
 
 **Contract:** the compiler has no source parser and no fallback. It reads the THIR v2
 payload (`--emit=thir` canonical), validates the envelope and refuses the nodes outside the
@@ -530,36 +531,37 @@ returning `Ok` after the top-level statements.
 
 ## Cases blocked by later slices
 
-S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case; the
-remaining refusals still need S7 constructs, are the declared #388 typed-use gap or the
-#462 user iterable. They stay `E4001` with the node site and are **declared blocked** in
-#446/#462, not left as accidental refusals:
+S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case, and S7a–S7d
+closed host/std, native module values/method values, callable fields and regex. The
+**seven** refusals left on the C path after S7e stay `E4001` with the node site and are
+declared blocked with an owner, never accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
-| `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too) |
-| `user_iterator.lx` | `for-in` over a user iterable (`for x in Contador(3)`, 34:1); the generic classes `BoxIter[T]`/`Box[T]` now emit, but the first refusal is the `for-in`; no slice assigned yet ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
-| `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; the interpreter runs it) |
-| `definite_assignment_block_interface.lx` | typed read of a slot `Any` inside an interface default body: the checker proves the assignment (#563) and the Python lowering emits, but the C emitter keeps the declared local-`Any` gap (#403/#413); the other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`) |
-| `val f = Bytes.fromText` (the tests' refusal fixture) | native-module member as a value, out of the S7c scope; the direct namespace call emits |
-| `list_typed_storage.lx`, `class_field_typed_list.lx`, the other `std_*` | a construct outside the declared subset; S7a (`join`/`substr`/`fromCodePoint`) unblocked `std_cli`/`std_timex*`, and S7b (host/std) unblocked `kernel_*`, `std_hash*`, `std_framing`, `std_test*`, `property_failure_trace`, `digest_local_shadow` and the `std_property`/`std_contracts*` wrappers |
+| `user_iterator.lx`, `std_iter.lx` | `for-in` over a user iterable (`iter()`/`next()`; `user_iterator.lx` refuses at 34:1); the generic classes `BoxIter[T]`/`Box[T]` emit, but the first refusal is the `for-in` ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
+| `local_any_slot_assigned_typed_use.lx`, `definite_assignment_block_interface.lx` | typed read of a slot `Any` (#388/#403/#413); the other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`) |
+| `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too; no slice assigned) |
+| `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; no slice assigned) |
+| `never_raise.lx` | `Never` return annotation: the checker requires raise-only bodies (#513), but the native C emitter still does not represent the type (the frozen Python lowering refuses it too; promotion waits the G3/backend) |
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
 the declaration); the Python lowering refuses it too, so it stays a declared gap.
 
-S7c closes `bytes_method_value.lx`, `native_module_value.lx` and `std_collections.lx` in
-the C emitter (the harness counts them as emitted and identical to the tree), and adds the
-focused `callable_field.lx` to `LEVELS`. #498 closes `container_method_values.lx`: the
-List/Map method value emits a bound native thunk with the element coercion from the
-`TGet.ty`, and the case stays `PENDING` only for the frozen Python `run`. S7b closes the host/std cases: `kernel_io.lx`, `native_edges.lx`, `std_hash*`,
-`std_framing.lx`, `digest_local_shadow.lx`, `property_failure_trace.lx`, `std_test*`,
-the `std_property`/`std_contracts*` wrappers and `std_test_any.lx` are identical in the
-three channels, and the focused `host_io.lx` enters `k0` in `LEVELS`. (`std_cli`/
-`std_timex*` had already emitted at S7c.) S7d closes the three `std_regex/*` cases of
-`t4`: `basic.lx`, `errors.lx` and `limits.lx` are identical in the three channels and the
-harness builds them with `regex.c` plus the Rust archive, never for a program that does not
-use the namespace.
+The canonical refusal fixture in the tests is now the `for-in` over a user iterable
+(`user_iterator.lx`/#462), not the native-module member-as-value; `val f = Bytes.fromText`
+remains a declared `E4001` gap, but it is no longer the canonical fixture. S7b closed
+`kernel_io.lx`, `native_edges.lx`, `std_hash*`, `std_framing.lx`, `digest_local_shadow.lx`,
+`property_failure_trace.lx`, `std_test*`, the `std_property`/`std_contracts*` wrappers and
+`std_test_any.lx`, and added the focused `host_io.lx` to `k0` (`std_cli`/`std_timex*` had
+already emitted at S7c). S7c closed `bytes_method_value.lx`, `native_module_value.lx`,
+`std_collections.lx` and `callable_field.lx`; #498 closed `container_method_values.lx` with
+the List/Map bound method value and the element coercion from `TGet.ty`; their three
+`PENDING` entries (`bytes_method_value`, `native_module_value`, `container_method_values`)
+are emitted and identical on the C path, waiting only for the frozen Python `run`
+(G3). S7d closed the three `std_regex/*` cases of `t4` (`basic.lx`, `errors.lx`,
+`limits.lx`) with `regex.c` plus the Rust archive, never for a program that does not use
+the namespace.
 `bytes_method_value.lx`, `native_module_value.lx` and `container_method_values.lx` stay
 in the corpus `PENDING` only because `run` still compiles with the frozen Python backend,
 which refuses a native module value and a value-method closure (and refuses a List/Map
@@ -646,6 +648,26 @@ corpus adds the strict-check error case `tests/cases/errors/stale_view_no_cascad
 (front-end), moving total 474 → 475 and front-end 143 → 144; `cases_emitted` stays 324
 and the check-only change leaves emitted C digests unchanged. The local measurement used
 the same clang wrapper for the missing `libubsan`.
+
+### S7 — contratos de runtime/GC no C e fechamento da S7 (S7e, #493)
+
+Measured with `make c-measure SLICE=S7` on 2026-12-18 at the final code commit:
+**468/475 identical** = **324 emitted** + **144 front-end**, **7 refusals**, **31/31
+constructs**, **0 divergences**. The slice is verification-only: the emitted C, the
+runtime and the ABI did not change, so the digest manifest is the same as FIX618 (0
+digests changed). The C harness adds the native backend's heap/GC contracts (128 MiB hard
+cap with deterministic channel/message/exit, default 512 MiB allowing ~140 MiB, GC
+recycling, static/object roots, and `try` frame/exception roots) through the test-only
+`runtime_flags(heap_bytes=...)` hook (`--max-heap` product plumbing stays in #488); the
+nine stack contract cases are pinned; the `-O2` rooting edge keeps values alive across
+`io.readUtf8`/`time.sleep` under GC pressure, showing that the conservative Boehm scan is
+enough (`lox_keep` was not added); and `tests/test_determinism.py` now covers C emission,
+native module/method-value display without addresses and hash-seed independence. The
+canonical refusal fixture is the user-iterable `for-in` (#462). The seven refusals have
+owners in the blocked table above (and the #485 reclassification remains: lowerable
+`errors/` cases are front-end, never declared refusals). The local measurement used the
+clang wrapper for the missing system `libubsan` (and clang 23's new
+`unused-but-set-global` warning); emitted C digests are compiler independent.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

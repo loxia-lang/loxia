@@ -160,7 +160,7 @@ por sha e progresso por shard e na minimização; `tools/fuzz_shards.sh`
 (`make thir-eval-fuzz-shards FUZZ_SHARDS=N`) faz o mesmo por shell. Payload robustness lives
 in `tests/test_thir_eval_payload.py`.
 
-## F4 compiler harness (S2-S6)
+## F4 compiler harness (S2-S7)
 
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
@@ -183,6 +183,17 @@ so the ledger does not re-emit the corpus. The digest manifest is
 domain, the only import cycle is the declared `CYCLE` (functions, never types), the pure
 helpers form a DAG outside it, and `emit.lx`/each `emit_*` have a line budget. A new module
 goes into `MODULES`; a new cycle needs a composition reason and a `CYCLE` update.
+
+The **S7e contracts** run against the C path in the same harness: the native backend's
+five heap/GC tests (with the test-only `runtime_flags(heap_bytes=...)` hook and the
+`heap_bytes`-keyed runtime cache; product `--max-heap` plumbing stays in #488), the nine
+`stack_*` cases (`R1015` site/trace, catch and counter restore after `longjmp`), an `-O2`
+rooting edge where live objects/closures survive `io.readUtf8(0)`/`time.sleep(0)` under GC
+pressure (the conservative Boehm scan suffices; no `lox_keep` was added), and the
+C-path determinism tests in `tests/test_determinism.py` (C emission across
+`PYTHONHASHSEED`, cwd independence, fixed `<native module NAME>`/`<native fn>` displays
+without addresses). The canonical refusal fixture is the user-iterable `for-in`
+(`user_iterator.lx`/#462), not a native-module member as a value.
 
 **Local F4 loop (do not duplicate the corpus pass):** run `make c-check` (ledger schema +
 monotonicity + manifest, ~1 s, no compiler) on every PR, and `make c-harness` (gcc and
