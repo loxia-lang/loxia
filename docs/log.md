@@ -3873,4 +3873,4 @@ não há `c-measure` da S8a. S8b ainda deve produzir o stage2 e a equivalência 
 - `docs/tech/python-coverage.md` — **updated**: a lista de markers fora da medição passa a
   incluir `c_bootstrap`, como em `make test-fast`.
 
-<!-- triaged: 07cbcc74 -->
+<!-- triaged: bd0e8496 -->
