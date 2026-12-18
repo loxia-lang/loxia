@@ -11,10 +11,8 @@ deterministic generators from `fuzz/cast_cases.py`. The assertions describe the
 - #617: pure native-module calls inside refinement guards are accepted;
 - #618: the stale-view repro emits only the primary `E3025` diagnostic.
 
-This branch is based before the sibling fixes land, so those tests carry strict `xfail`
-markers: they fail today (XFAIL) and become XPASS after the fixes are merged. Remove the
-marker of each issue in the same PR that brings its fix in; leaving it in place keeps the
-suite red on purpose. The independent-errors test is not `xfail` and already holds today.
+These regressions hold once the sibling fixes have landed; the independent-errors test
+covers the recovery contract as well.
 """
 
 from __future__ import annotations
@@ -22,8 +20,6 @@ from __future__ import annotations
 import contextlib
 import io
 import random
-
-import pytest
 
 from fuzz.cast_cases import (
     generate_generic_cast_program,
@@ -187,9 +183,6 @@ def test_issue_617_native_module_calls_preserve_refinements() -> None:
         assert runner.exit_code() == 0, (source, stdout.getvalue(), stderr.getvalue())
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#618: stale-view E3025 must not cascade into E3007 (remove after fix)"
-)
 def test_issue_618_stale_view_emits_only_the_primary_diagnostic() -> None:
     diagnostics = _check(ISSUE_618_REPRO).reporter.batch().diagnostics
 
