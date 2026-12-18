@@ -3871,6 +3871,10 @@ não há `c-measure` da S8a. S8b ainda deve produzir o stage2 e a equivalência 
 - `docs/tech/mcp.md` — **no-change**: a mudança de `pyproject.toml` foi só o `addopts`/marker
   do pytest para excluir `c_bootstrap`; o servidor MCP e o protocolo não mudaram.
 - `docs/tech/python-coverage.md` — **updated**: a lista de markers fora da medição passa a
-  incluir `c_bootstrap`, como em `make test-fast`.
+  incluir `c_bootstrap`, como em `make test-fast`; a mudança posterior de `Makefile` em
+  7cdcd2f2 foi só comentário, então a página segue correta (**no-change** depois disso).
+- `.pre-commit-config.yaml`, `.dsh/skills/lox-testing/SKILL.md`,
+  `.dsh/skills/lox-converge/SKILL.md`, `plano_checker.md` — **updated**: o filtro de marker
+  do hook pre-push e dos comandos auxiliares também exclui `c_bootstrap`.
 
-<!-- triaged: bd0e8496 -->
+<!-- triaged: 7cdcd2f2 -->

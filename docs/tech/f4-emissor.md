@@ -129,6 +129,9 @@ RSS and elapsed time as evidence. The tool's default summary contains only count
 digests; the pytest wrapper used by `make c-bootstrap` prints its own duration, which is
 not part of that deterministic summary.
 
+The harness pins the S8a payload digest/stats, the stage0/stage1 cache-key axes and the
+`Compiler` product default; the measured timeout path is covered by a unit test too.
+
 **Measurement (2026-12-18, local, compact payload).** 512 MiB OOMs during the JSON parse
 (stage0 exit 70, `R1000`, ~644 MiB RSS at failure); 577 MiB still fails and **578 MiB** is
 the smallest cap that completed. At 1 GiB, stage0 took ~9.54 s and ~716 MiB RSS (parse

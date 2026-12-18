@@ -340,6 +340,19 @@ def stage1_cache_key(
     return hashlib.sha256(encoded).hexdigest()[:32]
 
 
+def stage0_cache_flags(
+    *, payload: CanonicalPayload, heap_bytes: int, runtime: str
+) -> tuple[str, ...]:
+    """Flags de identidade do stage0 (o `Compiler` também inclui o heap na chave)."""
+    return (
+        *BOOTSTRAP_STAGE0_FLAGS,
+        f"thir={payload.digest}",
+        f"sources={payload.sources_digest}",
+        f"runtime={runtime}",
+        f"heap={heap_bytes}",
+    )
+
+
 def _build_stage1(
     toolchain: Toolchain,
     c0_text: str,
@@ -419,12 +432,10 @@ def bootstrap(
     compiler = c_backend.Compiler(
         max_heap=heap_bytes,
         cache_kind=CACHE_KIND,
-        cache_flags=(
-            *BOOTSTRAP_STAGE0_FLAGS,
-            f"thir={payload.digest}",
-            f"sources={payload.sources_digest}",
-            f"runtime={runtime}",
-            f"heap={heap_bytes}",
+        cache_flags=stage0_cache_flags(
+            payload=payload,
+            heap_bytes=heap_bytes,
+            runtime=runtime,
         ),
     )
     stage0 = compiler.ensure()

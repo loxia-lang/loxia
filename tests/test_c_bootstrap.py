@@ -22,6 +22,8 @@ from tests.c_bootstrap_harness import verify
 from tests.thir_support import missing_toolchain
 from tools.c_bootstrap import (
     BOOTSTRAP_HEAP_BYTES,
+    CACHE_KIND,
+    CACHE_VERSION,
     DISPLAY_ENTRY,
     ROOT,
     BootstrapError,
@@ -30,6 +32,7 @@ from tools.c_bootstrap import (
     _print_summary,
     main,
     run_measured,
+    stage0_cache_flags,
     stage1_cache_key,
 )
 
@@ -122,6 +125,8 @@ def test_compiler_do_produto_mantem_default() -> None:
 def test_chave_do_stage1_e_por_conteudo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tools.c_bootstrap.runtime_digest", lambda: "runtime-a")
     monkeypatch.setattr("loxia.native_cache.toolchain_stamp", lambda: "toolchain-a")
+    monkeypatch.setattr("tools.c_bootstrap._harness_identity", lambda: {"source": "harness-a"})
+    monkeypatch.setattr("loxia_core.backend.driver.runtime_flags", lambda heap_bytes: ("flag-a",))
     payload = CanonicalPayload(
         text="",
         digest="a" * 64,
@@ -196,6 +201,58 @@ def test_chave_do_stage1_e_por_conteudo(monkeypatch: pytest.MonkeyPatch) -> None
         payload=payload,
         heap_bytes=BOOTSTRAP_HEAP_BYTES,
         regex=False,
+    )
+    monkeypatch.setattr("tools.c_bootstrap._harness_identity", lambda: {"source": "harness-b"})
+    harness_changed = stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=False,
+    )
+    assert harness_changed != runtime_changed
+    monkeypatch.setattr("tools.c_bootstrap.CACHE_VERSION", CACHE_VERSION + 1)
+    assert harness_changed != stage1_cache_key(
+        c0_digest="c" * 64,
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        regex=False,
+    )
+
+
+def test_chave_do_stage0_e_por_conteudo() -> None:
+    from loxia import c_backend
+
+    payload = CanonicalPayload(
+        text="",
+        digest="a" * 64,
+        decls=1,
+        statements=1,
+        files=1,
+        sources_digest="b" * 64,
+    )
+    flags = stage0_cache_flags(
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        runtime="runtime-a",
+    )
+
+    assert CACHE_KIND == "c-bootstrap"
+    assert CACHE_KIND != c_backend.CACHE_KIND
+    assert "stage=stage0" in flags
+    assert f"cache-version={CACHE_VERSION}" in flags
+    assert f"thir={payload.digest}" in flags
+    assert f"sources={payload.sources_digest}" in flags
+    assert "runtime=runtime-a" in flags
+    assert f"heap={BOOTSTRAP_HEAP_BYTES}" in flags
+    assert flags != stage0_cache_flags(
+        payload=payload,
+        heap_bytes=DEFAULT_HEAP_BYTES,
+        runtime="runtime-a",
+    )
+    assert flags != stage0_cache_flags(
+        payload=payload,
+        heap_bytes=BOOTSTRAP_HEAP_BYTES,
+        runtime="runtime-b",
     )
 
 
