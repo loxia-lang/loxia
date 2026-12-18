@@ -656,11 +656,7 @@ def test_native_and_math_arguments_are_probed() -> None:
 
 
 def test_cast_and_view_sites_are_probed_without_false_alarms() -> None:
-    source = (
-        'val boxed: Any = ["a"]\n'
-        "val view = boxed as List[String]\n"
-        "print(view[0])\n"
-    )
+    source = 'val boxed: Any = ["a"]\nval view = boxed as List[String]\nprint(view[0])\n'
     with instrumentation_env(True):
         outcome = _run("cast_view.lx", source, ROOT)
     instrumentation = outcome.lox.type_instrumentation
