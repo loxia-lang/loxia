@@ -3928,8 +3928,8 @@ tip da branch da S8b): `uv run python tools/c_bootstrap.py --measure` reproduziu
 `2f484ba0…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2 `36eec694…`
 (6.130.202 bytes), `stage1 stage1-repeat stage2 stage2-repeat O0 ubsan` e a suíte de
 equivalência classificando **475 casos = 324 emitidos + 144 front-end + 7 recusas
-declaradas** (estágios comparados nos 331 emitidos/recusa e em 10 payloads de protocolo),
-648 binários, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`, digest
+declaradas** (estágios comparados nos 331 emitidos/recusa, 340 payloads, e em 10 payloads
+de protocolo), 648 binários, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`, digest
 `08ca5737…`); medição volátil: stage0 ~10,19 s/`peak_rss_kb=710828`, stage2 ~2,77 s/`534400`,
 equivalência ~129,49 s/`peak_rss_kb=115092`; `make c-bootstrap` passou 18 testes em
 236,38 s locais. O default de 512 MiB fica intacto (teto de 1 GiB só do bootstrap; a #488

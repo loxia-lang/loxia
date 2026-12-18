@@ -205,8 +205,10 @@ S8 closes [#626](https://github.com/loxia-lang/loxia/issues/626) through
 [#631](https://github.com/loxia-lang/loxia/issues/631); [#338](https://github.com/loxia-lang/loxia/issues/338)
 stays open for S9. The S8 evidence covers the umbrella acceptance: stage0/1/2 are
 reproducible from the same canonical THIR, stage1 ≡ stage2 (with stage0 as sanity) on the
-three compiler channels over the frozen corpus and the refusal/error block, C emission is
-deterministic (I3), the stage1/stage2 binaries match the tree-walk on stdout/stderr/exit
+three compiler channels over the 331 emitted/refusal cases (340 payloads including the 9
+lowerable front-end cases) and the 10-case protocol block (the 144 front-end cases are
+classified without invoking a stage), C emission is deterministic (I3), the stage1/stage2
+binaries match the tree-walk on stdout/stderr/exit
 (648 binaries, I1), 31/31 constructs are preserved with no accidental `E4001`/`E4002`, and
 the 7 refusals are the declared table with owners: `std_iter`/`user_iterator` (#462),
 `local_any_slot_assigned_typed_use`/`definite_assignment_block_interface` (#388/#403/#413),

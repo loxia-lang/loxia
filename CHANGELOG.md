@@ -29,8 +29,8 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 - **Fechamento documental da S8 (S8c)** ([#631](https://github.com/loxia-lang/loxia/issues/631)):
   consolida a evidência re-verificada do bootstrap stage0 → C0 → stage1 → stage2 no estado
   merged de S8a/S8b (a suíte classifica 475 casos = 324 emitidos + 144 front-end + 7
-  recusas declaradas; os estágios são comparados nos 331 emitidos/recusa e em 10 payloads
-  de protocolo; 648 binários, 31/31 construtos, 0 divergências), registra comandos,
+  recusas declaradas; os estágios são comparados nos 331 emitidos/recusa, 340 payloads, e
+  em 10 payloads de protocolo; 648 binários, 31/31 construtos, 0 divergências), registra comandos,
   digests, RSS e tempo como evidência e mantém o default de 512 MiB (teto de 1 GiB só do
   bootstrap; a política de heap/`--max-heap` fica na
   [#488](https://github.com/loxia-lang/loxia/issues/488)). Nenhum comportamento observável
