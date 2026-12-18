@@ -133,9 +133,11 @@ issue.
    S8b ([#629](https://github.com/loxia-lang/loxia/issues/629), PR
    [#630](https://github.com/loxia-lang/loxia/pull/630)) o stage2 e a equivalência
    comportamental, e a S8c ([#631](https://github.com/loxia-lang/loxia/issues/631)) a
-   evidência de fechamento e o status final — stage0 ≡ stage1 ≡ stage2 em 475 casos (324
-   emitidos + 144 front-end + 7 recusas declaradas), 648 binários contra o tree (I1), 10
-   payloads de protocolo `E4001`/`E4002`, 31/31 construtos, 0 divergências; o default de
+   evidência de fechamento e o status final — a suíte classifica 475 casos (324 emitidos +
+   144 front-end + 7 recusas declaradas) e compara stage0 ≡ stage1 ≡ stage2 nos 331 casos
+   emitidos/recusa (340 payloads com os 9 de front-end lowerable) e em 10 payloads de
+   protocolo `E4001`/`E4002`, com 648 binários contra o tree (I1), 31/31 construtos, 0
+   divergências; o default de
    512 MiB fica intacto (o teto de 1 GiB é só do bootstrap) e a #488 segue com a política
    de heap/`--max-heap`. O **G3** ainda não fechou (`run`/`build` continuam no backend
    Python; o compilador Loxia está em `build --emit=c`/bootstrap), e a **S9**

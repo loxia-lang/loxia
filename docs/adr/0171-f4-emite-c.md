@@ -1095,9 +1095,10 @@ exatamente o que esta decisão preserva.
   `uv run python tools/c_bootstrap.py --measure` e `make c-bootstrap` reproduzem o payload
   `2f484ba0…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2
   `36eec694…` (6.130.202 bytes), os três estágios com `stage1 stage1-repeat stage2
-  stage2-repeat O0 ubsan` emitindo o mesmo C, e a equivalência **475 casos = 324 emitidos +
-  144 front-end + 7 recusas declaradas**, 648 binários contra o tree (I1), 10 payloads de
-  protocolo `E4001`/`E4002`, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`,
+  stage2-repeat O0 ubsan` emitindo o mesmo C, e a suíte de equivalência classificando **475
+  casos = 324 emitidos + 144 front-end + 7 recusas declaradas** (os estágios são comparados
+  nos 331 emitidos/recusa, 340 payloads, e nos 10 payloads de protocolo `E4001`/`E4002`),
+  648 binários contra o tree (I1), 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`,
   digest `08ca5737…`). A medição volátil local ficou em stage0 ~10,19 s /
   `peak_rss_kb=710828`, stage1 ~2,90 s / `542648`, stage2 ~2,77 s / `534400`, `-O0` ~4,70 s
   / `624252`, UBSan ~3,40 s / `528848` e equivalência ~129,49 s /

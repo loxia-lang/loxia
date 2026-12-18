@@ -145,7 +145,7 @@ anterior. A condução foi fechada antes da S1 para o handoff não depender de m
 | S5g | união de instâncias (ponteiro dinâmico, `interfaces.lx`) | 29 construtos; 341/439 idênticos = 237 emitidos + 104 front-end; 0 divergências | entregue (PR [#465](https://github.com/loxia-lang/loxia/pull/465), [#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | S6 | erros, `try`/`finally`, R1000–R1016, entry `Result` | 31 construtos; 379/439 idênticos = 275 emitidos + 104 front-end; 0 divergências | entregue (PRs [#470](https://github.com/loxia-lang/loxia/pull/470), [#478](https://github.com/loxia-lang/loxia/pull/478), [#481](https://github.com/loxia-lang/loxia/pull/481); issue [#469](https://github.com/loxia-lang/loxia/issues/469) em revisão) |
 | S7 | runtime, GC (varredura conservadora, sem `lox_keep`), host calls, valores nativos, regex | contratos de heap/GC/pilha/rooting/determinismo no C verdes; 468/475 idênticos = 324 emitidos + 144 front-end; 7 recusas declaradas | entregue (S7a–S7e; [#484](https://github.com/loxia-lang/loxia/issues/484), [#493](https://github.com/loxia-lang/loxia/issues/493)) |
-| S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | entregue (S8a–S8c; [#626](https://github.com/loxia-lang/loxia/issues/626), PRs [#628](https://github.com/loxia-lang/loxia/pull/628), [#630](https://github.com/loxia-lang/loxia/pull/630), [#631](https://github.com/loxia-lang/loxia/issues/631)) |
+| S8 | bootstrap stage0/1/2 | stage1 ≡ stage2 nos três canais | entregue (S8a–S8c; [#626](https://github.com/loxia-lang/loxia/issues/626), PRs [#628](https://github.com/loxia-lang/loxia/pull/628)/[#630](https://github.com/loxia-lang/loxia/pull/630), issue [#631](https://github.com/loxia-lang/loxia/issues/631)) |
 | S9 | G1–G4/G5 | G1–G2 formalizados, default no G3, docs/freeze no G4, remoção no G5 | aberta ([#632](https://github.com/loxia-lang/loxia/issues/632)); [#338](https://github.com/loxia-lang/loxia/issues/338) fecha só no G5 |
 
 A S3 antecipou para **21** os quatro construtos que a escada previa no S4; a contagem de
@@ -165,9 +165,10 @@ A **S8** fechou em 2026-12-18 ([#626](https://github.com/loxia-lang/loxia/issues
 S8a (stage0 → C0 → stage1, PR [#628](https://github.com/loxia-lang/loxia/pull/628)), a S8b
 (stage2 e equivalência, PR [#630](https://github.com/loxia-lang/loxia/pull/630)) e a S8c
 (evidência de fechamento, [#631](https://github.com/loxia-lang/loxia/issues/631)) entregam
-o bootstrap comportamental — **475 casos = 324 emitidos + 144 front-end + 7 recusas
-declaradas**, 648 binários contra o tree (I1), 10 payloads de protocolo `E4001`/`E4002`,
-31/31 construtos, 0 divergências, com default de 512 MiB intacto e teto de 1 GiB só do
+o bootstrap comportamental — a suíte classifica **475 casos = 324 emitidos + 144 front-end +
+7 recusas declaradas** e compara stage0 ≡ stage1 ≡ stage2 nos 331 emitidos/recusa (340
+payloads) e em 10 payloads de protocolo `E4001`/`E4002`, com 648 binários contra o tree
+(I1), 31/31 construtos, 0 divergências, com default de 512 MiB intacto e teto de 1 GiB só do
 bootstrap (a [#488](https://github.com/loxia-lang/loxia/issues/488) consome a medição de
 heap). O **G3** continua aberto (`run`/`build` ainda no backend Python) e a **S9**
 ([#632](https://github.com/loxia-lang/loxia/issues/632)) assume G1–G4/G5, a troca de default
