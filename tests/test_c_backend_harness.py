@@ -142,10 +142,7 @@ def test_global_any_slot_atribuido_desembala(tmp_path: Path, toolchain: Toolchai
     """#634: leitura tipada de um global `Any` com atribuição definitiva desembala."""
     case = tmp_path / "global_any_slot.lx"
     case.write_text(
-        "fn take(x: Int) -> Int { return x }\n"
-        "var g: Int\n"
-        "g = 5\n"
-        "print(take(g))\n",
+        "fn take(x: Int) -> Int { return x }\nvar g: Int\ng = 5\nprint(take(g))\n",
         encoding="utf-8",
     )
     built = emit(case)
