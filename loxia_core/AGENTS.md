@@ -135,8 +135,9 @@ the ledger. The S7e harness pins the native runtime contracts on the C path: hea
 (hard cap, default 512 MiB, recycling, static/object/try roots), stack depth/trace, the
 `-O2` rooting edge (the conservative Boehm scan suffices; no `lox_keep` API was added) and
 determinism without addresses/hash order. Product `--max-heap` plumbing stays in #488;
-declared refusals are the user-iterable `for-in` (#462), the `Any` typed-slot read
-(#388/#403/#413), local generic class, local generic function capture and `Never` (#513).
+declared refusals are the user-iterable `for-in` (#462), local generic class, local generic
+function capture and `Never` (#513). The definite-assignment `Any` slot reads emit since
+S9-634 (#634).
 
 The S8 bootstrap tool (`tools/c_bootstrap.py`, `make c-bootstrap`, marker `c_bootstrap`,
 local and outside `make check`/CI) builds the canonical compact THIR v2 of the compiler,

@@ -122,8 +122,8 @@ issue.
    ([#493](https://github.com/loxia-lang/loxia/issues/493)) fecha a verificação — os
    contratos de heap/GC, pilha, rooting em `-O2` e determinismo no caminho C, com a
    medição única **468/475 idênticos = 324 emitidos + 144 front-end, 7 recusas, 31/31,
-   0 divergências**, sem mudança de comportamento, ABI ou C emitido. Os bloqueados
-   remanescentes ficam declarados com dono na tabela do `f4-emissor` (#462 para o iterável
+   0 divergências**, sem mudança de comportamento, ABI ou C emitido. Na S7e, os bloqueados
+   remanescentes ficaram declarados com dono na tabela do `f4-emissor` (#462 para o iterável
    de usuário, #388/#403/#413 para o slot `Any`, classe genérica local, captura de função
    genérica local e `Never`/#513); o plumbing de `--max-heap` fica na #488. Cada PR termina com
    `lox-converge` completo e entra em `dev` por squash, sem automerge. A **S8** fechou em
@@ -143,7 +143,14 @@ issue.
    Python; o compilador Loxia está em `build --emit=c`/bootstrap), e a **S9**
    ([#632](https://github.com/loxia-lang/loxia/issues/632)) assume G1–G4/G5, a troca de
    default no G3, o ledger/status final, os docs de freeze e o G5; a #338 segue aberta até
-   lá. O lowering Python congela no G3
+   lá. A primeira fatia da S9, a **S9-634** ([#634](https://github.com/loxia-lang/loxia/issues/634)),
+   alinhou o emissor C ao lowering de referência no slot `Any` com atribuição definitiva:
+   medição única **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas, 31/31, 0
+   divergências** (`corpus_hash=6e68b298…`), bootstrap com payload `324c859f…`, C0
+   `ac3890e3…` (6.130.745 bytes), 652 binários e digest de equivalência `31d89d4d…`; as
+   recusas restantes são `user_iterator`/`std_iter` (#462, `LEVELS`),
+   `never_raise` (#635), `local_generic_class` (#636) e
+   `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no G3
    ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):

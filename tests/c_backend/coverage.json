@@ -782,6 +782,22 @@
       "constructs_total": 31,
       "corpus_hash": "6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa",
       "notes": "S7 medido: fechamento da S7 (S7e, #493/#484) no HEAD atual. Esta fatia é de verificação, não de redesenho: o harness do compilador C ganha os contratos de heap/GC do backend nativo (cap de 128 MiB, default de 512 MiB/140 MiB, reciclagem, roots estáticos/objetos e try/exceção) com o hook de teste `runtime_flags(heap_bytes=...)` — o plumbing de produto de `--max-heap` fica na #488; os nove casos de pilha e o rooting em `-O2` são pinados no harness C (a varredura conservadora do Boehm basta; `lox_keep` não foi adicionado), e o determinismo I3 passa a cobrir a emissão C e o display de módulo nativo/method value. A lacuna canônica dos testes de recusa passa a ser o `for-in` sobre iterável de usuário (#462), estável após a S7c. A contagem confirma a reclassificação do #485 (os `errors/` lowerable continuam front-end, não recusa) e as 7 recusas declaradas restantes têm dono na tabela de bloqueados (#462, #388/#403/#413, classe genérica local, captura de função genérica local e `Never`/#513). Sem mudança no C emitido, no runtime ou no ABI: os digests do manifesto são os mesmos da medição anterior; Medição: 468/475 idênticos = 324 emitidos + 144 de front-end, 7 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 144 casos de front-end que falham antes do compilador."
+    },
+    {
+      "date": "2026-12-18",
+      "slice": "S9-634",
+      "measured": true,
+      "commit": "20d92eaf",
+      "cases_total": 475,
+      "cases_identical": 470,
+      "cases_emitted": 326,
+      "front_end": 144,
+      "refusals": 5,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa",
+      "notes": "S9-634 medido: slots locais `Any` com atribuição definitiva (#634). O emissor C deixa de marcar `uninitializedAny` no `var x: T` sem inicializador, como o lowering de referência depois de #512: o checker prova a atribuição definitiva (`E3029`) em todos os escopos e a leitura tipada desembala o slot `Any` sem `E4001`. A marca defensiva só escala em cópia/atribuição de um valor que já a carregue, nunca limpa (um clear léxico seria unsound, #412), e `T?`/`Any` sem inicializador continuam lendo `nil` dinamicamente. `local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx` saem de `DECLARED_REFUSALS` e emitem idênticos ao tree nos três canais (C do stage1/stage2, `-O0`/`-O2`/UBSan). Medição: 470/475 idênticos = 326 emitidos + 144 de front-end, 5 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 144 casos de front-end que falham antes do compilador. Sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend."
     }
   ]
 }

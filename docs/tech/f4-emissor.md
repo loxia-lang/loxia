@@ -213,6 +213,9 @@ binaries match the tree-walk on stdout/stderr/exit
 the 7 refusals are the declared table with owners: `std_iter`/`user_iterator` (#462),
 `local_any_slot_assigned_typed_use`/`definite_assignment_block_interface` (#388/#403/#413),
 `local_generic_class`, `generic_local_function_capture_outer`, and `never_raise` (#513/G3).
+The later S9-634 slice moved `local_any_slot_assigned_typed_use`/
+`definite_assignment_block_interface` to emitted; the five current refusals are in the
+blocked table above (`#462`, `#635`, `#636`, `#637`).
 The heap/RSS measurement is recorded above; the product default remains 512 MiB, the
 bootstrap cap stays 1 GiB only for stage0/stage1/stage2, and
 [#488](https://github.com/loxia-lang/loxia/issues/488) owns profiles/`off`/`--max-heap`
@@ -270,13 +273,17 @@ to compile.
 - **Variables:** `TVar`, `TVarStmt`, `TAssign` for globals (top-level) and locals (nested);
   `TDestructureStmt` for tuple patterns (`TNamePattern`/`TTuplePattern`, nested). `T?`/
   `Any` slots without initializer start at `nil`. A typed slot without initializer
-  (`var x: Int`) also starts `nil`, so it is represented as `Any` with the
-  `uninitializedAny` flag (the `uninitialized_any` of the Python lowering): `print`,
-  `==`, truthiness, interpolation, literal `match` and assignment are dynamic, and a
-  typed read of that slot is the declared `E4001` (#388/#403/#413). The declaration
+  (`var x: Int`) also starts `nil`, so it is represented as `Any`: `print`, `==`,
+  truthiness, interpolation, literal `match` and assignment are dynamic, while a typed
+  read unboxes the slot after the checker proves definite assignment (#512/ADR-0174/
+  ADR-0175, `E3029`), like the reference lowering (#634). The defensive
+  `uninitializedAny` mark is not set by the declaration anymore; it only escalates on
+  copy/assignment of a value that already carries it and never clears (a lexical clear
+  would be unsound, #412). `T?`/`Any` slots without initializer keep reading `nil`
+  dynamically. The declaration
   site stores the type zero, so a local `var x: T` re-executed in a loop/block starts
-  `nil` again; `var b = a` copies the transient `Any` (and its flag) of an
-  uninitialized source. Top-level `var` slots are pre-declared before the interface
+  `nil` again; `var b = a` copies the transient `Any` (and the defensive mark, if
+  present) of an uninitialized source. Top-level `var` slots are pre-declared before the interface
   defaults, so a default body that reads a global finds the slot instead of the old
   internal `E4002` (#459); the value is still stored in source order. A global
   redeclaration reuses the same `CGlobal` because the tree has a single binding: code
@@ -342,8 +349,8 @@ to compile.
   the same `class` statement are different classes and an `as` from another execution is
   `R1011`. A local class shadowing another class with fields/methods, local inheritance and
   generic local classes are `E4001` (the Python lowering rules). Interfaces and generic
-  classes have their own bullets below; exceptions S6; the typed read of a slot that
-  started `nil` is the declared #388 gap (#403/#413).
+  classes have their own bullets below; exceptions S6; a typed read of a definitely
+  assigned slot that started `nil` unboxes (#634), and explicit `T?`/`Any` remain dynamic.
 - **Generic classes:** the checker publishes every concrete instantiation in
   `TModule.instances` and the generic construction site in `TCall.class_instance`; the
   emitter monomorphizes from those and never re-infers a type (I4). A top-level
@@ -672,18 +679,22 @@ returning `Ok` after the top-level statements.
 
 ## Cases blocked by later slices
 
-S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case, and S7a–S7d
-closed host/std, native module values/method values, callable fields and regex. The
-**seven** refusals left on the C path after S7e stay `E4001` with the node site and are
+S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case, S7a–S7d
+closed host/std, native module values/method values, callable fields and regex, and S9-634
+closed the definitely-assigned `Any` slot reads. The **five** refusals left on the C path
+after S9-634 stay `E4001` with the node site and are
 declared blocked with an owner, never accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
 | `user_iterator.lx`, `std_iter.lx` | `for-in` over a user iterable (`iter()`/`next()`; `user_iterator.lx` refuses at 34:1); the generic classes `BoxIter[T]`/`Box[T]` emit, but the first refusal is the `for-in` ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
-| `local_any_slot_assigned_typed_use.lx`, `definite_assignment_block_interface.lx` | typed read of a slot `Any` (#388/#403/#413); the other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`) |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too; no slice assigned) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; no slice assigned) |
 | `never_raise.lx` | `Never` return annotation: the checker requires raise-only bodies (#513), but the native C emitter still does not represent the type (the frozen Python lowering refuses it too; promotion waits the G3/backend) |
+
+The other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`, `E3029`), and
+`local_any_slot_assigned_typed_use.lx`/`definite_assignment_block_interface.lx` emit
+after #634.
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
@@ -854,6 +865,31 @@ evidence (468/475 = 324 emitted + 144 front-end, 7 refusals, 31/31) and no
 only; #488 keeps the heap policy), `docs/spec/` is no-change, and the final G3/G4/G5 status
 and S9 hand-off ([#632](https://github.com/loxia-lang/loxia/issues/632)) are in the section
 above; #626 closes and #338 remains open.
+
+### S9-634 — local `Any` slot with definite assignment (#634)
+
+Measured with `make c-measure SLICE=S9-634` on 2026-12-18 at the code commit:
+**470/475 identical** = **326 emitted** + **144 front-end**, **5 refusals**, **31/31
+constructs**, **0 divergences** (`corpus_hash=6e68b298…`). The emitter follows the
+reference lowering after #512: `var x: T` without initializer remains an `Any` slot whose
+zero is `nil`, but no longer starts with `uninitializedAny`; the checker proves definite
+assignment (`E3029`, ADR-0174/0175) in every scope, so a typed read unboxes the slot from
+the flow `ty` the checker publishes (I4) instead of refusing with `E4001`. The defensive
+mark only escalates on copy/assignment and never clears (a lexical clear would be unsound,
+#412); `T?`/`Any` slots without initializer still read `nil` dynamically. No type rule,
+THIR v2, ABI or syntax changed. `local_any_slot_assigned_typed_use.lx` and
+`definite_assignment_block_interface.lx` leave `DECLARED_REFUSALS` and enter the manifest
+with new digests; `local_definite_assignment` and `local_var_uninitialized_int` keep
+their three-channel output but change emitted C because the typed read now unboxes. The
+single bootstrap pass re-verified **475 cases = 326 emitted + 144 front-end + 5 refused**
+(331 payloads, 340 with the 9 lowerable front-end cases), **652 binaries** against the
+tree (I1), **10 protocol payloads**, 31/31 constructs, 0 divergences: payload
+`324c859f…` (3,896 declarations, 518 statements, 33 files), C0/C1/stage1/stage2 emission
+`ac3890e3…` (6,130,745 bytes), equivalence digest `31d89d4d…`,
+`corpus_hash=6e68b298…`. `make c-harness` (gcc and clang), `make c-bootstrap` and
+`make c-check` are green; the local clang 23 run used the same compatibility wrapper
+(`-Wno-error=unused-but-set-global`) documented for S8a, while CI runs the clang 14
+matrix. The ledger/manifest entry above is the current evidence.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

@@ -1116,6 +1116,26 @@ exatamente o que esta decisão preserva.
   [#338](https://github.com/loxia-lang/loxia/issues/338) aberta até o G5. Não há mudança
   observável de linguagem: `docs/spec/` fica **no-change**.
 
+- **2026-12-18 — S9-634: slot `Any` com atribuição definitiva no emissor C (#634).** O
+  emissor C alinha-se ao lowering de referência depois de #512: `var x: T` sem
+  inicializador continua um slot `Any` (o zero é `nil`), mas não nasce mais com a marca
+  `uninitializedAny`; o checker prova a atribuição definitiva (`E3029`,
+  ADR-0174/ADR-0175) em todos os escopos, então a leitura tipada desembala o slot pelo
+  `ty` de fluxo publicado pelo checker (I4) sem `E4001`. A marca defensiva só escala em
+  cópia/atribuição de um valor que já a carregue e nunca limpa (um clear léxico seria
+  unsound, #412); `T?`/`Any` sem inicializador continuam lendo `nil` dinamicamente. Sem
+  THIR v2, ABI, sintaxe ou regra de tipo nova no backend.
+  `local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx`
+  saem de `DECLARED_REFUSALS` e emitem idênticos ao tree nos três canais (C do
+  stage1/stage2, `-O0`/`-O2`/UBSan); as recusas declaradas caem de 7 para 5. Medição
+  única: **470/475 idênticos = 326 emitidos + 144 de front-end, 5 recusas, 31/31, 0
+  divergências** (`corpus_hash=6e68b298…`); o manifesto ganha os dois digests novos e
+  muda os dois casos emitidos cuja leitura tipada passou a desembalar
+  (`local_definite_assignment`, `local_var_uninitialized_int`). O bootstrap reproduz
+  payload `324c859f…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2
+  `ac3890e3…` (6.130.745 bytes), 475 casos = 326 emitidos + 144 front-end + 5 recusas,
+  652 binários, 10 payloads de protocolo, digest de equivalência `31d89d4d…`.
+
 ## Referências
 
 - [#338](https://github.com/loxia-lang/loxia/issues/338) — F4 e as fatias S1–S9.

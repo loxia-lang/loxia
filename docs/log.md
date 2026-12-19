@@ -3958,3 +3958,38 @@ assume os portões finais e a #338 fecha só no G5.
   marcador `c_bootstrap`; o servidor/protocolo MCP não mudou.
 
 <!-- triaged: 572e6926 -->
+
+## 2026-12-18 — F4 S9-634: slot `Any` com atribuição definitiva no emissor C (#634)
+
+Intervalo: `552defe8..` + este PR. O emissor C alinha-se ao lowering de referência depois
+de #512: `var x: T` sem inicializador continua um slot `Any` (zero `nil`), mas não nasce
+mais marcado com `uninitializedAny`; o checker prova a atribuição definitiva (`E3029`) em
+todos os escopos e a leitura tipada desembala pelo `ty` de fluxo (I4) sem `E4001`. A marca
+defensiva só escala em cópia/atribuição e nunca limpa (#412); `T?`/`Any` seguem dinâmicos.
+`local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx` saem de
+`DECLARED_REFUSALS`. Medição única: **470/475 idênticos = 326 emitidos + 144 front-end, 5
+recusas, 31/31, 0 divergências** (`corpus_hash=6e68b298…`); bootstrap com payload
+`324c859f…`, C0/C1/stage1/stage2 `ac3890e3…` (6.130.745 bytes), 475 casos = 326 emitidos +
+144 front-end + 5 recusas, 652 binários, 10 payloads de protocolo e digest de equivalência
+`31d89d4d…`.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S9-634, tabela de bloqueados (5
+  recusas), subset declarado, medição e evidência do bootstrap.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S9-634 (slot `Any` com atribuição
+  definitiva, sem THIR v2/ABI/sintaxe/regra de tipo nova).
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md`, `CHANGELOG.md`,
+  `loxia_core/AGENTS.md` — **updated**: resumo da S9-634, contagens/digests, status da S9
+  e da triagem #413.
+- `tests/test_c_bootstrap.py`, `tests/test_c_backend_harness.py`, `tools/c_bootstrap.py`,
+  `tools/c_measure.py`, `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` —
+  **updated**: `DECLARED_REFUSALS`, contagens/digests fixados, último slice do ledger e
+  manifesto de digest (dois casos novos e dois digests alterados pela leitura tipada que
+  passou a desembalar).
+- `docs/tech/mcp.md` — **no-change**: stale por `pyproject.toml` do S8c (descrição do
+  marcador `c_bootstrap`); o servidor/protocolo MCP não mudou na S9-634.
+- `docs/spec/*`, `docs/tech/thir.md`, `docs/stdlib/*` — **no-change**: nenhum
+  comportamento observável da linguagem, THIR v2, corpus, diagnósticos ou stdlib mudou;
+  a S9-634 é do emissor C e do bootstrap.
+- `docs/tech/python-coverage.md` — **no-change**: nenhum alvo de cobertura mudou.
+
+<!-- triaged: 552defe8 -->
