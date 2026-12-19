@@ -138,6 +138,21 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
 
 
 @pytest.mark.c_harness
+def test_global_any_slot_atribuido_desembala(tmp_path: Path, toolchain: Toolchain) -> None:
+    """#634: leitura tipada de um global `Any` com atribuição definitiva desembala."""
+    case = tmp_path / "global_any_slot.lx"
+    case.write_text(
+        "fn take(x: Int) -> Int { return x }\nvar g: Int\ng = 5\nprint(take(g))\n",
+        encoding="utf-8",
+    )
+    built = emit(case)
+    assert built.returncode == 0, built.stderr
+    binary = toolchain.build(built.stdout, "-O2")
+    result = toolchain.run(binary)
+    assert (result.stdout, result.stderr, result.returncode) == ("5\n", "", 0)
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 
@@ -806,11 +821,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S7"
+    assert latest["slice"] == "S9-634"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S7" in latest["notes"]
+    assert "S9-634" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

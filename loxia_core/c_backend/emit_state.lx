@@ -16,9 +16,10 @@ class CValue {
   # permite completar defaults numa chamada indireta (mesmo `FunctionInfo` do phi do
   # backend Python).
   val function: Any
-  # `var x: Int` sem inicializador mora num slot `Any` e começa `nil`; a flag viaja
-  # com a leitura até `coerce`, que recusa uma posição tipada (a mesma lacuna
-  # declarada de `uninitialized_any` no lowering Python, #388/#403).
+  # Marca defensiva de um valor possivelmente não inicializado (cópia/tainted); o
+  # checker prova a atribuição definitiva (#512) e um `var x: T` sem inicializador
+  # não nasce mais marcado. Se a marca escapar, viaja com a leitura até `coerce`, que
+  # recusa uma posição tipada, como o `uninitialized_any` do lowering de referência.
   val uninitializedAny: Bool
 
   fn init(
@@ -45,11 +46,11 @@ class Slot {
   val cell: Bool
   # `name` é um lvalue C (local/global/parâmetro); uma captura é a expressão do `env`.
   val direct: Bool
-  # Slot anotado que começou `nil` (`var x: Int`): a representação é `Any` e toda
-  # leitura é dinâmica; a flag impede que uma posição tipada desembale um `nil` que
-  # o tree deixa fluir (`uninitialized_any` no lowering Python, #388/#403). Mutável:
-  # `var b = a` copia a flag depois de avaliar o inicializador (o slot já existe para
-  # uma lambda recursiva se capturar).
+  # Marca defensiva de um valor possivelmente não inicializado. O slot anotado sem
+  # inicializador (`var x: Int`) é `Any` e começa `nil`, mas não nasce marcado: o
+  # checker prova a atribuição definitiva (#512), e a leitura tipada desembala. A
+  # marca só escala por cópia/atribuição, nunca limpa (#412). Mutável porque o
+  # inicializador é avaliado depois de declarar o slot (lambda recursiva).
   var uninitializedAny: Bool
 
   fn init(

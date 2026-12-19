@@ -96,6 +96,16 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **Slots locais `Any` com atribuição definitiva no emissor C** ([#634](https://github.com/loxia-lang/loxia/issues/634)):
+  o emissor C alinha-se ao lowering de referência após a atribuição definitiva (#512):
+  `var x: T` sem inicializador continua um slot `Any` (zero `nil`), mas a leitura tipada
+  desembala sem `E4001` quando o checker prova a atribuição (`E3029`), e a marca
+  defensiva só escala em cópia/atribuição, nunca limpa (#412). `T?`/`Any` seguem
+  dinâmicos. `local_any_slot_assigned_typed_use.lx` e
+  `definite_assignment_block_interface.lx` saem de `DECLARED_REFUSALS`; medição única
+  **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas, 31/31, 0 divergências**;
+  bootstrap com 652 binários e 0 divergências. Sem THIR v2, ABI, sintaxe ou regra de
+  tipo nova.
 - **Cast para parâmetro de tipo sem witness é recusado** ([#615](https://github.com/loxia-lang/loxia/issues/615)):
   `Any as T`, união/opcional → `T` e concreto → `T` com `T` parâmetro de tipo passam a ser
   `E3013` no checker (o tree-walk tratava como identidade e o backend checava o tipo

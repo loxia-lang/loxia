@@ -175,6 +175,15 @@ heap). O **G3** continua aberto (`run`/`build` ainda no backend Python) e a **S9
 no G3, o ledger/status final, os docs de freeze e a remoção do G5; a
 [#338](https://github.com/loxia-lang/loxia/issues/338) fecha só na S9/G5.
 
+A primeira fatia da S9, a **S9-634** ([#634](https://github.com/loxia-lang/loxia/issues/634)),
+alinhou o emissor C ao lowering de referência no slot `Any` com atribuição definitiva:
+**470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas declaradas, 31/31, 0
+divergências**; os dois casos `LEVELS` saíram de `DECLARED_REFUSALS` e o bootstrap reproduz
+payload `bab9a4b3…`, C0 `ed755255…` (6.130.623 bytes), 652 binários e digest de equivalência
+`5cddcf13…`. O `for-in` de iterável de usuário (#462) segue como bloqueio pré-G3; as demais
+recusas são `Never` (#635), classe genérica local (#636) e captura de função genérica local
+(#637).
+
 ### Triagem de issues vs freeze (2026-12-02)
 
 O [ADR-0167](adr/0167-congelamento-do-interpretador-e-cobertura-1-4.md) congela a superfície
@@ -188,12 +197,14 @@ registrada aqui para a fila não prometer o que a fase não entrega:
 | [#353](https://github.com/loxia-lang/loxia/issues/353) | import do módulo raiz | B (docs/scaffold) agora; A/C no loader | pós-F5 |
 | [#378](https://github.com/loxia-lang/loxia/issues/378) | `loxia test` no THIR | espera a exceção declarada do ADR-0168 §4 | F5 |
 | [#386](https://github.com/loxia-lang/loxia/issues/386) | cast `Any` → container parametrizado confia no tipo estático (I1/I3) | adiada; witness de elementos nos três motores ([ADR-0170](adr/0170-witness-de-containers-adiado.md)) | pós-F5/F6 |
-| [#413](https://github.com/loxia-lang/loxia/issues/413) | atribuição definitiva para devolver os casos seguros do slot `Any` local | recusa conservadora da #403 mantida; análise nova pós-freeze | pós-freeze |
+| [#413](https://github.com/loxia-lang/loxia/issues/413) | atribuição definitiva para devolver os casos seguros do slot `Any` local | entregue (#512 no checker, #634 no emissor C); leitura tipada desembala depois do `E3029` | 1.4/F4 |
 
 A 1.4 também pagou uma exceção de soundness que **não** é adiamento: a #403 (nomes de módulo
 nativo no escopo global e slot `Any` local em posição tipada) foi corrigida antes do F4, com a
 reserva no checker ([ADR-0172](adr/0172-nomes-de-modulo-nativo-reservados.md), `E3014` nos três
-motores) e a recusa conservadora do slot local (`E4001`, caso `PENDING`). A #390 (ABI) também
+motores); a recusa conservadora do slot local (`E4001`) foi removida para o slot com
+atribuição definitiva na S9-634 (#634), restando o `E3029` do checker e `T?` explícito.
+A #390 (ABI) também
 saiu da fila de dívida: o header é a fonte única e o gate é `tests/test_abi.py` (§2 do
 [ADR-0171](adr/0171-f4-emite-c.md)).
 

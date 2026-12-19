@@ -67,9 +67,7 @@ BOOTSTRAP_STAGE2_NAME = "stage2"
 CACHE_VERSION = 3
 EQUIVALENCE_TIMEOUT_SECONDS = 180
 DECLARED_REFUSALS: tuple[str, ...] = (
-    "tests/cases/definite_assignment_block_interface.lx",
     "tests/cases/generic_local_function_capture_outer.lx",
-    "tests/cases/local_any_slot_assigned_typed_use.lx",
     "tests/cases/local_generic_class.lx",
     "tests/cases/never_raise.lx",
     "tests/cases/std_iter.lx",

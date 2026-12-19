@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -480,14 +481,51 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
     return Outcome(name, "identical", emitted=True)
 
 
+_WORKER_TOOLCHAIN: Toolchain | None = None
+
+
+def _worker_init(cc: str, base: str) -> None:
+    global _WORKER_TOOLCHAIN
+    _WORKER_TOOLCHAIN = Toolchain(Path(base) / f"w{os.getpid()}", cc=cc)
+
+
+def _worker_classify(case_text: str) -> tuple[Outcome, str | None]:
+    toolchain = _WORKER_TOOLCHAIN
+    if toolchain is None:
+        raise RuntimeError("worker toolchain was not initialized")
+    local: dict[str, str] = {}
+    outcome = classify(Path(case_text), toolchain, digests=local)
+    return outcome, next(iter(local.values()), None)
+
+
 def measure(
-    toolchain: Toolchain | None = None, *, digests: dict[str, str] | None = None
+    toolchain: Toolchain | None = None,
+    *,
+    digests: dict[str, str] | None = None,
+    workers: int = 1,
 ) -> Measurement:
     """Classifica o corpus inteiro e conta; divergência nunca é mascarada."""
     with tempfile.TemporaryDirectory(prefix="lox-c-harness-") as directory:
-        engine = toolchain or Toolchain(Path(directory))
-        outcomes = [classify(case, engine, digests) for case in CASES]
-        fixture = classify(CONSTRUCT_FIXTURE, engine)
+        if toolchain is not None or workers <= 1:
+            engine = toolchain or Toolchain(Path(directory))
+            outcomes = [classify(case, engine, digests) for case in CASES]
+            fixture = classify(CONSTRUCT_FIXTURE, engine)
+        else:
+            cc = compiler_binary()
+            if cc is None:
+                raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
+            with ProcessPoolExecutor(
+                max_workers=workers,
+                initializer=_worker_init,
+                initargs=(cc, str(Path(directory) / "workers")),
+            ) as pool:
+                results = list(pool.map(_worker_classify, (str(case) for case in CASES)))
+            outcomes = []
+            for case, (outcome, digest) in zip(CASES, results, strict=True):
+                outcomes.append(outcome)
+                if digests is not None and digest is not None:
+                    digests[case.relative_to(ROOT).as_posix()] = digest
+            fixture = classify(CONSTRUCT_FIXTURE, Toolchain(Path(directory) / "fixture", cc=cc))
     identical = sum(1 for item in outcomes if item.status == "identical")
     front_end = sum(1 for item in outcomes if item.status == "front_end")
     emitted = sum(1 for item in outcomes if item.emitted)
