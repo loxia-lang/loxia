@@ -1953,12 +1953,15 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   # `var x: Int` começa `nil` no tree; um `int64_t` não representa isso. O slot vira
-  # `Any` (a referência congelada usa o mesmo `uninitialized_any`), `print`/`==`/
-  # truthiness/`match` continuam dinâmicos e a leitura tipada é `E4001` declarado.
-  # `fn` tem a sentinela do runtime. `var b = a` copia a flag do slot de `a`.
+  # `Any`, `print`/`==`/truthiness/`match` continuam dinâmicos e a leitura tipada
+  # desembala depois que o checker prova a atribuição definitiva (#512/ADR-0174/0175,
+  # `E3029`), como no lowering de referência. `fn` tem a sentinela do runtime.
+  # `var b = a` copia a flag defensiva do slot de `a`, se ela existir: a marca só
+  # escala, nunca limpa (um clear léxico seria unsound, #412).
   val target = varTarget(state, decl, initializer) as CType
   val uninitializedAny = target.isAny and
-    (initializer == nil or copiesUninitialized(state, decl, initializer))
+    initializer != nil and
+    copiesUninitialized(state, decl, initializer)
   val predeclared = state.pendingGlobals.has(id)
   if predeclared {
     state.pendingGlobals.remove(id)
@@ -2659,6 +2662,11 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
     return CValue(slot.ty, slotValue(slot), false)
   }
   val value = coerce(emitExpr(field(node, "value"), state), slot.ty, node, state)
+  if value.uninitializedAny {
+    # A marca defensiva de uma cópia/valor tainted só escala, nunca limpa (#412):
+    # `_coerce` do lowering de referência faz o mesmo no `TAssign`.
+    slot.uninitializedAny = true
+  }
   emitLine(state, slotStore(slot, value.text))
   setSlotFunction(state, id, value.function)
   return CValue(slot.ty, slotValue(slot), false, value.function)

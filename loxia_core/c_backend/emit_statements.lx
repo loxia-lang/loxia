@@ -198,9 +198,10 @@ fn emitVar(node: Any, state: EmitState) -> CValue {
   state.touchedSlots[id] = true
   markUsed(state, slot)
   if slot.uninitializedAny {
-    # `var x: Int` começou `nil`: toda leitura é dinâmica (`Any`), como o
-    # `uninitialized_any` do lowering Python. Estreitar aqui desembalaria o nil para o
-    # zero do tipo e `print`/truthiness/`match` divergiriam do tree.
+    # Rede de segurança para uma marca defensiva que ainda exista (cópia/tainted):
+    # toda leitura é dinâmica (`Any`), como o `uninitialized_any` do lowering de
+    # referência. Um slot `var x: T` sem inicializador já não nasce marcado: o checker
+    # prova a atribuição definitiva (#512/ADR-0174/0175).
     val name = newTemp(state, anyType())
     emitLine(state, "${name} = ${slotValue(slot)};")
     return CValue(anyType(), name, false, slotFunction(state, id), true)

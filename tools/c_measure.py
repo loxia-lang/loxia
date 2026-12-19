@@ -37,6 +37,25 @@ def git_commit() -> str:
 
 
 def notes(measurement: Measurement, slice_name: str) -> str:
+    if slice_name == "S9-634":
+        return (
+            "S9-634 medido: slots locais `Any` com atribuição definitiva (#634). O emissor "
+            "C deixa de marcar `uninitializedAny` no `var x: T` sem inicializador, como o "
+            "lowering de referência depois de #512: o checker prova a atribuição "
+            "definitiva (`E3029`) em todos os escopos e a leitura tipada desembala o slot "
+            "`Any` sem `E4001`. A marca defensiva só escala em cópia/atribuição de um "
+            "valor que já a carregue, nunca limpa (um clear léxico seria unsound, #412), e "
+            "`T?`/`Any` sem inicializador continuam lendo `nil` dinamicamente. "
+            "`local_any_slot_assigned_typed_use.lx` e "
+            "`definite_assignment_block_interface.lx` saem de `DECLARED_REFUSALS` e emitem "
+            "idênticos ao tree nos três canais (C do stage1/stage2, `-O0`/`-O2`/UBSan). "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, 0 divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador. "
+            "Sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend."
+        )
     if slice_name == "FIX597":
         return (
             "FIX597 medido: converge do #597. O caso novo "

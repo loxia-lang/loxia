@@ -302,9 +302,10 @@ fn coerce(
   variance: Bool = true,
 ) -> CValue {
   if value.uninitializedAny and not target.isAny and not target.optional {
-    # O tree deixa o `nil` de `var g: Int` fluir para argumento/retorno tipado; o
-    # binário não tem representação para isso (a posição é tipada). Recusa declarada,
-    # a mesma de `uninitialized_any` no lowering Python (#403/#413, #388).
+    # Rede de segurança para um valor ainda marcado (cópia/tainted): o checker já
+    # prova a atribuição definitiva (#512/ADR-0174/0175) e a marca só escala, nunca
+    # limpa (#412). Se ela escapar, o binário não representa o `nil` numa posição
+    # tipada; recusa declarada, como o `uninitialized_any` do lowering de referência.
     refuse(state.diagnostics, node)
     return value
   }
@@ -468,10 +469,10 @@ fn opColumn(node: Any) -> Int {
 }
 
 # Tipo de armazenamento de um `TVarStmt` global. A anotação vence; sem ela, o
-# `storage_ty` do inicializador. `var x: T` sem inicializador vira `Any` com a flag
-# (#388), e `var b = a` copia a flag do slot de `a` (o `TVar` publicado não a carrega).
-# `var b = a` sem anotação copia o slot `Any` que pode estar nil: o `storage_ty` do
-# `TVar` publicado pelo checker é o tipo estático (`Int`), que não carrega a flag.
+# `storage_ty` do inicializador. `var x: T` sem inicializador vira `Any` sem a flag
+# (o checker prova a atribuição definitiva, #512), e `var b = a` copia a flag
+# defensiva do slot de `a`, se existir (o `TVar` publicado não a carrega): o
+# `storage_ty` do `TVar` é o tipo estático (`Int`), então o alvo vira `Any`.
 fn copiesUninitialized(state: EmitState, decl: Any, initializer: Any) -> Bool {
   if initializer == nil or field(decl, "ty") != nil or kindOf(initializer) != "TVar" {
     return false
