@@ -379,8 +379,9 @@ PENDING: dict[str, str] = {
     "tests/cases/global_redeclare_retype.lx": "l2",
     "tests/cases/global_redeclare_any.lx": "l2",
     "tests/cases/native_module_value.lx": "l6",
-    # A anotação `-> Never` é raise-only (#513): o check aceita, mas o backend Python
-    # congelado ainda recusa o tipo com `E4001`; a promoção espera o G3.
+    # A anotação `-> Never` é raise-only (#513/#635): o compilador C emite desde a S9-635
+    # (o harness o conta como emitido e idêntico), mas `run` ainda usa o backend Python
+    # congelado, que recusa o tipo com `E4001`; a promoção para LEVELS espera o G3.
     "tests/cases/never_raise.lx": "l2",
 }
 

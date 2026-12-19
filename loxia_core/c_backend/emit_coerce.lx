@@ -309,6 +309,12 @@ fn coerce(
     refuse(state.diagnostics, node)
     return value
   }
+  if value.ty.kind == "never" {
+    # `-> Never` diverge: não há valor para coagir — a chamada só termina em `raise`
+    # (#513/#635). O bloco já está terminado pelo call site, então qualquer posição
+    # tipada é inalcançável; a coerção é um no-op defensivo.
+    return value
+  }
   if variance and
     value.ty.kind == "fn" and
     target.kind == "fn" and

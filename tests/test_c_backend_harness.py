@@ -176,6 +176,27 @@ def test_for_in_de_usuario_site_de_erro_no_next_bate_com_o_tree(toolchain: Toolc
 
 
 @pytest.mark.c_harness
+def test_never_raise_only_e_identico(toolchain: Toolchain) -> None:
+    """#635: `-> Never` é raise-only — a chamada divergente termina o bloco, o slot fica
+    declarado sem escrita e o programa bate com o tree (R1010 no sítio do `raise`).
+
+    Regressão: antes, `cTypeOf` devolvia `nil` para `Never` e o emissor recusava com
+    `E4001` num programa check-limpo (I4); `never_raise.lx` estava em DECLARED_REFUSALS.
+    """
+    case = ROOT / "tests" / "cases" / "never_raise.lx"
+    outcome = classify(case, toolchain)
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+    # O caminho local (chamada `-> Never` dentro de função, slot sem escrita) também
+    # emite e diverge igual ao tree.
+    fixture = ROOT / "tests" / "c_backend" / "never_nested_call.lx"
+    fixture_outcome = classify(fixture, toolchain)
+    assert fixture_outcome.status == "identical", fixture_outcome.detail
+    assert fixture_outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 

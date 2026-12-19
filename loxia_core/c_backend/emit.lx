@@ -9,11 +9,11 @@
 # operand order cannot leak.
 
 from c_model import CDecl, CFunction, CGlobal, terminate
-from c_type import CType, anyType, boolType, bytesType, cellType, classObjectType, enumType, floatType, fnType, instanceType, interfaceType, intType, listType, mapType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
+from c_type import CType, anyType, boolType, bytesType, cellType, classObjectType, enumType, floatType, fnType, instanceType, interfaceType, intType, listType, mapType, neverType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
 from c_writer import cLiteral
 from payload import Site, boolField, bracketSite, field, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
 from emit_state import CallPlan, ClassInfo, CValue, EmitState, EnumInfo, EnumVariantInfo, FieldInfo, FnInfo, GenericCase, InterfaceInfo, LoopLabels, MethodInfo, Slot
-from emit_support import copyIntMap, copySlotMap, copyStringBoolMap, declOf, emitLine, internal, lineDirective, mergeFunction, newBlock, newLabel, newTemp, refuse, refuseWith, setSlotFunction, slotOf, slotStore, slotValue
+from emit_support import copyIntMap, copySlotMap, copyStringBoolMap, declOf, emitLine, internal, lineDirective, markUsed, mergeFunction, newBlock, newLabel, newTemp, refuse, refuseWith, setSlotFunction, slotOf, slotStore, slotValue
 from emit_types import aliasEnumType, ensureGenericClassKey, fnVariadicElement, hasTypeVar, isGenericCallable, isGenericLambda, mapCType, mapCTypeName, mapCTypeText, nextClassId, nominalTextMap, requireType, resolveType
 from emit_coerce import boxToTemp, coerce, conditionExpression, conditionText, copiesUninitialized, functionMissingText, hasSlot, isNumeric, isPointerKind, opColumn, opLine, optionalMissing, panicText, poisonAt, someText, toFloat, unboxValue, unwrapValue, varTarget
 from emit_ops import alwaysTruthy, anyPayloadText, canStr, comparison, emitConst, equality, intBinary, isNilFlow, literalCondition, optionalPlainValue, operandMessage, presentPayloadText, requireRepresentation, stringConstant, toStr
@@ -1343,6 +1343,13 @@ fn emitClosureCall(node: Any, calleeNode: Any, callee: CValue, state: EmitState)
   val argumentsText = callArgumentsText(plan.values)
   if ret.isVoid {
     emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    if ret.kind == "never" {
+      # `-> Never`: a chamada só termina em `raise`; não há valor de retorno nem fluxo
+      # posterior (contrato raise-only, #513/#635). Terminar o bloco evita emitir
+      # código inalcançável e impede que o call site invente um valor.
+      terminate(state.current, "/* never returns */")
+      return CValue(neverType(), "0", false)
+    }
     return CValue(nilType(), "0", false)
   }
   val result = newTemp(state, ret)
@@ -2067,6 +2074,15 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   val value = emitExpr(initializer, state)
+  if value.ty.kind == "never" {
+    # `-> Never` diverte: a chamada só termina em `raise`, então a escrita no slot nunca
+    # executa e o bloco já está terminado (#513/#635). O slot fica declarado (com o zero
+    # do tipo); uma referência `(void)` o marca como usado para -Wunused — o `uses` do
+    # corpo cobre só locais e um global sem leitura cairia em `-Werror=unused-variable`.
+    markUsed(state, slot)
+    emitLine(state, "(void)${slot.name};")
+    return
+  }
   if target.isAny and value.uninitializedAny {
     # `var b = a` copia o `nil` possível de um slot `Any`: uma leitura tipada de `b`
     # também é a lacuna declarada, como no `uninitialized_any` Python.
