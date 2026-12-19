@@ -4015,8 +4015,8 @@ referência ganhou a pilha de laço que faltava em `_for_instance` (correção d
 lacuna canônica dos testes de recusa passa a ser `local_generic_class.lx` (#636). Medição
 única: **472/475 idênticos = 328 emitidos + 144 front-end, 3 recusas, 31/31, 0
 divergências** (`corpus_hash=2bde6100…`), regravação do manifesto de digest com os dois
-casos novos; bootstrap com payload `67b1d334…` (3.913 decls, 519 statements, 33 arquivos),
-C0/C1/stage1/stage2 `9da3ba93…` (6.168.382 bytes), 475 casos = 328 emitidos + 144 front-end
+casos novos; bootstrap com payload `8c614125…` (3.913 decls, 519 statements, 33 arquivos),
+C0/C1/stage1/stage2 `14f9d132…` (6.168.385 bytes), 475 casos = 328 emitidos + 144 front-end
 + 3 recusas, 656 binários, 10 payloads de protocolo e digest de equivalência `223b7fe1…`.
 Sem THIR v2, ABI, sintaxe ou regra de tipo nova; `docs/spec/` sem mudança observável.
 

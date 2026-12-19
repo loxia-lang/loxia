@@ -927,8 +927,8 @@ nested loops and per-iteration capture, and the canonical refusal fixture moves 
 local generic class (`local_generic_class.lx`/#636). The single bootstrap pass re-verified
 **475 cases = 328 emitted + 144 front-end + 3 refused** (331 payloads, 340 with the 9
 lowerable front-end cases), **656 binaries** against the tree (I1), **10 protocol
-payloads**, 31/31 constructs, 0 divergences: payload `67b1d334…` (3,913 declarations,
-519 statements, 33 files), C0/C1/stage1/stage2 emission `9da3ba93…` (6,168,382 bytes),
+payloads**, 31/31 constructs, 0 divergences: payload `8c614125…` (3,913 declarations,
+519 statements, 33 files), C0/C1/stage1/stage2 emission `14f9d132…` (6,168,385 bytes),
 equivalence digest `223b7fe1…`, `corpus_hash=2bde6100…`. `make c-harness` (gcc and
 clang), `make c-bootstrap` and `make c-check` are green; the local clang 23 run used the
 same compatibility wrapper (`-Wno-error=unused-but-set-global`) documented for S8a, while

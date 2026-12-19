@@ -105,7 +105,7 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
   `_for_instance` (correção de regressão para `break`/`continue`). `user_iterator.lx` e
   `std_iter.lx` saem de `DECLARED_REFUSALS`; medição única **472/475 idênticos = 328
   emitidos + 144 front-end, 3 recusas, 31/31, 0 divergências**; bootstrap com payload
-  `67b1d334…`, C0 `9da3ba93…` (6.168.382 bytes), 656 binários e digest de equivalência
+  `8c614125…`, C0 `14f9d132…` (6.168.385 bytes), 656 binários e digest de equivalência
   `223b7fe1…`. Sem THIR v2, ABI, sintaxe ou regra de tipo nova.
 - **Slots locais `Any` com atribuição definitiva no emissor C** ([#634](https://github.com/loxia-lang/loxia/issues/634)):
   o emissor C alinha-se ao lowering de referência após a atribuição definitiva (#512):

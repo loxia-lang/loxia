@@ -1156,8 +1156,8 @@ exatamente o que esta decisão preserva.
   genérica local (`local_generic_class.lx`, #636). As recusas declaradas caem de 5 para 3.
   Medição única: **472/475 idênticos = 328 emitidos + 144 de front-end, 3 recusas, 31/31,
   0 divergências** (`corpus_hash=2bde6100…`); o manifesto ganha os digests novos de
-  `std_iter.lx`/`user_iterator.lx`. O bootstrap reproduz payload `67b1d334…` (3.913 decls,
-  519 statements, 33 arquivos), C0/C1/stage1/stage2 `9da3ba93…` (6.168.382 bytes), 475
+  `std_iter.lx`/`user_iterator.lx`. O bootstrap reproduz payload `8c614125…` (3.913 decls,
+  519 statements, 33 arquivos), C0/C1/stage1/stage2 `14f9d132…` (6.168.385 bytes), 475
   casos = 328 emitidos + 144 front-end + 3 recusas, 656 binários, 10 payloads de protocolo,
   digest de equivalência `223b7fe1…`.
 

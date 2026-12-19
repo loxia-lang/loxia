@@ -2366,14 +2366,7 @@ fn emitForInstance(
   if nextValue.ty.optional {
     element = optionalPlainValue(nextValue)
   }
-  val slot = declareSlot(
-    state,
-    element.ty,
-    declId,
-    false,
-    false,
-    boolField(field(decl, "cell")),
-  )
+  val slot = declareSlot(state, element.ty, declId, false, false, boolField(field(decl, "cell")))
   beginIteration(state, slot)
   emitLine(state, slotStore(slot, element.text))
   state.loops.push(LoopLabels(conditionLabel, endLabel, len(state.cleanups)))
