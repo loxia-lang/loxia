@@ -222,8 +222,9 @@ the 7 refusals are the declared table with owners: `std_iter`/`user_iterator` (#
 `local_any_slot_assigned_typed_use`/`definite_assignment_block_interface` (#388/#403/#413),
 `local_generic_class`, `generic_local_function_capture_outer`, and `never_raise` (#513/G3).
 The later S9-634 slice moved `local_any_slot_assigned_typed_use`/
-`definite_assignment_block_interface` to emitted; the five current refusals are in the
-blocked table above (`#462`, `#635`, `#636`, `#637`).
+`definite_assignment_block_interface` to emitted, and S9-462 closed the user-iterable
+`for-in` (`std_iter`/`user_iterator`); the three current refusals are in the blocked
+table above (`#635`, `#636`, `#637`).
 The heap/RSS measurement is recorded above; the product default remains 512 MiB, the
 bootstrap cap stays 1 GiB only for stage0/stage1/stage2, and
 [#488](https://github.com/loxia-lang/loxia/issues/488) owns profiles/`off`/`--max-heap`
@@ -688,14 +689,14 @@ returning `Ok` after the top-level statements.
 ## Cases blocked by later slices
 
 S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case, S7a–S7d
-closed host/std, native module values/method values, callable fields and regex, and S9-634
-closed the definitely-assigned `Any` slot reads. The **five** refusals left on the C path
-after S9-634 stay `E4001` with the node site and are
-declared blocked with an owner, never accidental refusals:
+closed host/std, native module values/method values, callable fields and regex, S9-634
+closed the definitely-assigned `Any` slot reads, and S9-462 closed the user-iterable
+`for-in` (`std_iter`/`user_iterator`). The **three** refusals left on the C path after
+S9-462 stay `E4001` with the node site and are declared blocked with an owner, never
+accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
-| `user_iterator.lx`, `std_iter.lx` | `for-in` over a user iterable (`iter()`/`next()`; `user_iterator.lx` refuses at 34:1); the generic classes `BoxIter[T]`/`Box[T]` emit, but the first refusal is the `for-in` ([#462](https://github.com/loxia-lang/loxia/issues/462)) |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too; no slice assigned) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; no slice assigned) |
 | `never_raise.lx` | `Never` return annotation: the checker requires raise-only bodies (#513), but the native C emitter still does not represent the type (the frozen Python lowering refuses it too; promotion waits the G3/backend) |
@@ -708,8 +709,8 @@ A top-level function that reads a **global variable declared later** is `E4001` 
 the checker types that read as `<error>` (the tree only fails if the read executes before
 the declaration); the Python lowering refuses it too, so it stays a declared gap.
 
-The canonical refusal fixture in the tests is now the `for-in` over a user iterable
-(`user_iterator.lx`/#462), not the native-module member-as-value; `val f = Bytes.fromText`
+The canonical refusal fixture in the tests is now the local generic class
+(`local_generic_class.lx`/#636), not the user-iterable `for-in`; `val f = Bytes.fromText`
 remains a declared `E4001` gap, but it is no longer the canonical fixture. S7b closed
 `kernel_io.lx`, `native_edges.lx`, `std_hash*`, `std_framing.lx`, `digest_local_shadow.lx`,
 `property_failure_trace.lx`, `std_test*`, the `std_property`/`std_contracts*` wrappers and
@@ -900,10 +901,38 @@ tree (I1), **10 protocol payloads**, 31/31 constructs, 0 divergences: payload
 `corpus_hash=2bde6100…`. `make c-harness` (gcc and clang), `make c-bootstrap` and
 `make c-check` are green; the local clang 23 run used the same compatibility wrapper
 (`-Wno-error=unused-but-set-global`) documented for S8a, while CI runs the clang 14
-matrix. The ledger/manifest entry above is the current evidence.
+matrix. The ledger/manifest entry added by S9-634 is kept in history; S9-462 below is the
+current evidence.
 The same-series measurement tooling (`tools/c_measure.py --jobs`, default `min(8, CPUs)`)
 classifies the corpus in parallel processes with one `Toolchain` per worker and merges
 results/digests in deterministic corpus order.
+
+### S9-462 — `for-in` over a user iterable (#462)
+
+Measured with `make c-measure SLICE=S9-462` on 2026-12-19 at the code commit:
+**472/475 identical** = **328 emitted** + **144 front-end**, **3 refusals**, **31/31
+constructs**, **0 divergences** (`corpus_hash=2bde6100…`). `emitForInstance` resolves the
+`iter()` call from the published static type (class, interface, default or already
+monomorphized generic instance), calls `next() -> T?` in the loop condition, ends on
+`nil` without a panic and unwraps the optional payload with `optionalPlainValue`
+(keeping the present type); the binding gets a fresh slot/cell per iteration,
+`break`/`continue` use the loop labels with the same cleanup depth as the other
+`for-in`s, and the call site of `iter()`/`next()` is the binding token (as the tree).
+No type rule in the backend, THIR v2, ABI or syntax changes. The frozen Python reference
+lowering also received the missing loop context in `_for_instance` (regression fix:
+`break`/`continue` over a user iterator did not lower before). `user_iterator.lx` and
+`std_iter.lx` leave `DECLARED_REFUSALS` and enter the manifest with new digests; the
+focused C harness case `tests/c_backend/user_iterable_control.lx` pins `break`/`continue`,
+nested loops and per-iteration capture, and the canonical refusal fixture moves to the
+local generic class (`local_generic_class.lx`/#636). The single bootstrap pass re-verified
+**475 cases = 328 emitted + 144 front-end + 3 refused** (331 payloads, 340 with the 9
+lowerable front-end cases), **656 binaries** against the tree (I1), **10 protocol
+payloads**, 31/31 constructs, 0 divergences: payload `67b1d334…` (3,913 declarations,
+519 statements, 33 files), C0/C1/stage1/stage2 emission `9da3ba93…` (6,168,382 bytes),
+equivalence digest `223b7fe1…`, `corpus_hash=2bde6100…`. `make c-harness` (gcc and
+clang), `make c-bootstrap` and `make c-check` are green; the local clang 23 run used the
+same compatibility wrapper (`-Wno-error=unused-but-set-global`) documented for S8a, while
+CI runs the clang 14 matrix. The ledger/manifest entry above is the current evidence.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

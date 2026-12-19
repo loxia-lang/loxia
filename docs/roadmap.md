@@ -143,15 +143,18 @@ issue.
    Python; o compilador Loxia está em `build --emit=c`/bootstrap), e a **S9**
    ([#632](https://github.com/loxia-lang/loxia/issues/632)) assume G1–G4/G5, a troca de
    default no G3, o ledger/status final, os docs de freeze e o G5; a #338 segue aberta até
-   lá. A primeira fatia da S9, a **S9-634** ([#634](https://github.com/loxia-lang/loxia/issues/634)),
-   alinhou o emissor C ao lowering de referência no slot `Any` com atribuição definitiva:
-   medição única **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas, 31/31, 0
-   divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `bab9a4b3…`, C0
-   `ed755255…` (6.130.623 bytes), 652 binários e digest de equivalência `5cddcf13…`; as
-   recusas restantes são `user_iterator`/`std_iter` (#462, `LEVELS`),
-   `never_raise` (#635), `local_generic_class` (#636) e
-   `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no G3
-   ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
+   lá. A **S9-634** ([#634](https://github.com/loxia-lang/loxia/issues/634)) alinhou o
+   emissor C ao lowering de referência no slot `Any` com atribuição definitiva; a
+   **S9-462** ([#462](https://github.com/loxia-lang/loxia/issues/462)) fechou o `for-in`
+   de iterável de usuário no emissor C (`iter()`/`next()` pelo tipo estático, payload
+   opcional desembalado sem panic, slot/célula por iteração e `break`/`continue`; o
+   lowering Python de referência recebeu a pilha de laço que faltava em `_for_instance`).
+   Medição única vigente **472/475 idênticos = 328 emitidos + 144 front-end, 3 recusas,
+   31/31, 0 divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `67b1d334…`,
+   C0 `9da3ba93…` (6.168.382 bytes), 656 binários e digest de equivalência `223b7fe1…`;
+   as recusas restantes são `never_raise` (#635), `local_generic_class` (#636) e
+   `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no
+   G3 ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):
    `run prog.lx` compila e executa o binário, `--interpret` mantém o tree-walk, o REPL segue

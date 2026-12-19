@@ -180,9 +180,15 @@ alinhou o emissor C ao lowering de referência no slot `Any` com atribuição de
 **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas declaradas, 31/31, 0
 divergências**; os dois casos `LEVELS` saíram de `DECLARED_REFUSALS` e o bootstrap reproduz
 payload `bab9a4b3…`, C0 `ed755255…` (6.130.623 bytes), 652 binários e digest de equivalência
-`5cddcf13…`. O `for-in` de iterável de usuário (#462) segue como bloqueio pré-G3; as demais
-recusas são `Never` (#635), classe genérica local (#636) e captura de função genérica local
-(#637).
+`5cddcf13…`. Em seguida, a **S9-462** ([#462](https://github.com/loxia-lang/loxia/issues/462))
+fechou o `for-in` de iterável de usuário no emissor C (`iter()`/`next()` pelo tipo estático,
+payload opcional desembalado sem panic, slot/célula por iteração e `break`/`continue` com
+os labels do laço; o lowering Python de referência ganhou a pilha de laço ausente em
+`_for_instance`), com medição única **472/475 idênticos = 328 emitidos + 144 front-end, 3
+recusas, 31/31, 0 divergências** e bootstrap reproduzindo payload `67b1d334…`, C0
+`9da3ba93…` (6.168.382 bytes), 656 binários e digest de equivalência `223b7fe1…`. As três
+recusas restantes são `Never` (#635), classe genérica local (#636) e captura de função
+genérica local (#637).
 
 ### Triagem de issues vs freeze (2026-12-02)
 

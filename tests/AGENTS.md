@@ -224,8 +224,9 @@ rooting edge where live objects/closures survive `io.readUtf8(0)`/`time.sleep(0)
 pressure (the conservative Boehm scan suffices; no `lox_keep` was added), and the
 C-path determinism tests in `tests/test_determinism.py` (C emission across
 `PYTHONHASHSEED`, cwd independence, fixed `<native module NAME>`/`<native fn>` displays
-without addresses). The canonical refusal fixture is the user-iterable `for-in`
-(`user_iterator.lx`/#462), not a native-module member as a value.
+without addresses). The canonical refusal fixture is the local generic class
+(`local_generic_class.lx`/#636), not a native-module member as a value; the user-iterable
+`for-in` emits since #462.
 
 **Local F4 loop (do not duplicate the corpus pass):** run `make c-check` (ledger schema +
 monotonicity + manifest, ~1 s, no compiler) on every PR, and `make c-harness` (gcc and

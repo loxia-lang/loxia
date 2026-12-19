@@ -96,6 +96,17 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`for-in` sobre iterável de usuário no emissor C** ([#462](https://github.com/loxia-lang/loxia/issues/462)):
+  o emissor C passa a emitir `iter()`/`next() -> T?` pelo tipo estático publicado
+  (classe, interface, default ou instância genérica), encerrando no `nil` sem panic e
+  desembalando o payload opcional; o binding ganha slot ou célula nova por iteração e
+  `break`/`continue` usam os labels do laço com o mesmo cleanup dos outros `for-in`.
+  O lowering Python de referência recebeu a pilha de laço que faltava em
+  `_for_instance` (correção de regressão para `break`/`continue`). `user_iterator.lx` e
+  `std_iter.lx` saem de `DECLARED_REFUSALS`; medição única **472/475 idênticos = 328
+  emitidos + 144 front-end, 3 recusas, 31/31, 0 divergências**; bootstrap com payload
+  `67b1d334…`, C0 `9da3ba93…` (6.168.382 bytes), 656 binários e digest de equivalência
+  `223b7fe1…`. Sem THIR v2, ABI, sintaxe ou regra de tipo nova.
 - **Slots locais `Any` com atribuição definitiva no emissor C** ([#634](https://github.com/loxia-lang/loxia/issues/634)):
   o emissor C alinha-se ao lowering de referência após a atribuição definitiva (#512):
   `var x: T` sem inicializador continua um slot `Any` (zero `nil`), mas a leitura tipada
