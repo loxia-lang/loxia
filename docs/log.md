@@ -3992,6 +3992,9 @@ recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…`); bootstrap com pay
   manifesto de digest (dois casos novos e quatro digests alterados pela leitura tipada que
   passou a desembalar), regressão do global no harness e classificação paralela do
   `c-measure`.
+- `tests/oracle/frontend.json`, `tests/thir/manifest.json` — **updated** (`make
+  oracle-update`, `make thir-snapshot`): snapshots do comentário corrigido em
+  `local_any_slot_assigned_typed_use.lx`.
 - `docs/tech/mcp.md` — **no-change**: stale por `pyproject.toml` do S8c (descrição do
   marcador `c_bootstrap`); o servidor/protocolo MCP não mudou na S9-634.
 - `docs/spec/*`, `docs/tech/thir.md`, `docs/stdlib/*` — **no-change**: nenhum

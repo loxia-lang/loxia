@@ -158,7 +158,7 @@
     "tests/cases/list_stringify.lx": "b4063c8617d97a7efa4f9c3fd996e0366c6ca941d24eba577a260da3d1e97e6d",
     "tests/cases/list_typed_storage.lx": "6c86670a0a3292b11f002b11f809da705d79bbaedd7fc6884553181711b4cd44",
     "tests/cases/literals.lx": "89322df05c0f93055eae0fcc3dcb313cda81e90b3bb7c57af7d07d1bffb5e340",
-    "tests/cases/local_any_slot_assigned_typed_use.lx": "989fd679d11a07567562cef919d5007db4bae3b71e7f5201483f8c0504a596b3",
+    "tests/cases/local_any_slot_assigned_typed_use.lx": "1f25f00653323e43861ebc281941a74ab45ef01449beb2ca9d40cc48120b49cd",
     "tests/cases/local_class_capture.lx": "625f606ee7ba6893f55be65ec915272f2e7dcf801cd5f2d7a202fe356710051a",
     "tests/cases/local_class_capture_init.lx": "b4b1315187a872fe5c3eb8b15a6564646b39ac851e8f45c121da4317a876db2d",
     "tests/cases/local_class_captured.lx": "b391c6c2a84cb22ebe7c6c2473c82f59efee0a33e6f3c96c156bd126995cc873",
