@@ -395,6 +395,63 @@ def test_cache_do_compilador_e_por_closure(
     assert len(binaries) == 1, binaries
 
 
+def test_closure_memo_reusa_ensure_e_invalida_quando_fonte_muda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O memo pula o parse do compilador; editar fonte do compilador ou da std invalida."""
+    from loxia import native_cache
+
+    monkeypatch.setenv("LOX_BUILD_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(native_cache, "toolchain_stamp", lambda: "stamp")
+    root = tmp_path / "compiler"
+    (root / "std").mkdir(parents=True)
+    entry = root / "main.lx"
+    entry.write_text("print(1)\n", encoding="utf-8")
+    helper = root / "std" / "helper.lx"
+    helper.write_text("fn h() {}\n", encoding="utf-8")
+
+    monkeypatch.setattr(c_backend, "entry", lambda: entry)
+    monkeypatch.setattr(c_backend, "bundle_dir", lambda name: root / name)
+    prepares = 0
+
+    def fake_prepare(self: c_backend.Compiler) -> tuple[list[Any], dict[str, str]]:
+        nonlocal prepares
+        prepares += 1
+        return [], {
+            "main.lx": entry.read_text(encoding="utf-8"),
+            "helper.lx": helper.read_text(encoding="utf-8"),
+        }
+
+    def fake_build(self: c_backend.Compiler, statements: list[Any], target: Path) -> str | None:
+        target.write_text("fake-binary\n", encoding="utf-8")
+        return None
+
+    monkeypatch.setattr(c_backend.Compiler, "_prepare", fake_prepare)
+    monkeypatch.setattr(c_backend.Compiler, "_build", fake_build)
+
+    first = c_backend.Compiler().ensure()
+    second = c_backend.Compiler().ensure()
+
+    assert first is not None
+    assert second == first
+    assert prepares == 1
+    assert (tmp_path / "cache" / c_backend.CLOSURE_MEMO_NAME).is_file()
+
+    helper.write_text("fn h() { 2 }\n", encoding="utf-8")
+    third = c_backend.Compiler().ensure()
+
+    assert third is not None
+    assert third != first
+    assert prepares == 2
+
+    entry.write_text("print(2)\n", encoding="utf-8")
+    fourth = c_backend.Compiler().ensure()
+
+    assert fourth is not None
+    assert fourth != third
+    assert prepares == 3
+
+
 def _exit_helper(tmp_path: Path, code: int) -> Path:
     """Executável POSIX mínimo: o contrato do driver é o exit code do compilador."""
     path = tmp_path / f"exit-{code}.sh"

@@ -82,6 +82,14 @@ emitted; a refusal leaves no file. The CLI:
   arithmetic is UB-clean wrap in C (`(int64_t)((uint64_t)a + (uint64_t)b)`);
 - `-o`/`--debug` are no longer refused (the S1 refusal was a declared gap).
 
+The cached compiler binary is located without re-parsing its closure when nothing
+changed: a content-addressed memo under the build cache (`c-backend-closure.json`, keyed
+by the digest of `loxia_core/c_backend/**/*.lx` plus `std/`/`bundled/`) records the
+closure texts for the next `build --emit=c`. It stores only the texts, so the binary
+cache key stays the same `native_cache` closure key; editing the compiler or a std
+module invalidates the memo and falls back to the full loader. On a warm cache this
+measured ~1.2 s -> ~0.1 s per `Compiler.ensure()` invocation.
+
 ## Refusal and payload contract
 
 - `E4001` — a node the emitter does not represent yet, with `file:line:column` of the node.
