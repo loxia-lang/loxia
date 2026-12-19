@@ -165,7 +165,11 @@ in `tests/test_thir_eval_payload.py`.
 `tests/c_backend_harness.py` is the canonical harness of the Loxia compiler (ADR-0171 §8):
 it classifies the whole corpus (identical / refusal / front-end), compiles every emitted
 `.c` with the strict flags, UBSan and `-O0`/`-O2`, and compares the three channels with the
-tree-walk. `cases_identical` counts emitted + front-end; `cases_emitted` is the emitter
+tree-walk. `classify()` carries the strict warning flags on the `-O0` compile (no separate
+`-fsyntax-only` pass; gcc's codegen-only `-Wclobbered` is disabled to match that gate) and
+`Toolchain` shares its runtime objects in a content-addressed
+cache across workers/runs under the `LOX_BUILD_CACHE` base; `Toolchain.strict()` still
+uses `-fsyntax-only` for C0/bootstrap. `cases_identical` counts emitted + front-end; `cases_emitted` is the emitter
 coverage, and the digest manifest covers every emitted case (including accepted `PENDING`).
 Front-end cases (`COMPILE_ERRORS`/`NEGATIVE`) are decided by the strict check, not by the
 tree exit: `build` is gradual (ADR-0031), so a lowerable `<error>` node can reach the

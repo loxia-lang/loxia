@@ -1985,6 +1985,135 @@ def test_emit_c_regex_deteccao_do_harness_nao_casa_nome_de_arquivo() -> None:
 
 
 @pytest.mark.backend
+def test_toolchain_compartilha_runtime_entre_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, toolchain: None
+) -> None:
+    """O cache do runtime atravessa workers/execuções; `LOX_BUILD_CACHE` isola."""
+    from tests.c_backend_harness import Toolchain
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("LOX_BUILD_CACHE", str(cache))
+    first = Toolchain(tmp_path / "worker-a").runtime_objects("-O0", False)
+    second = Toolchain(tmp_path / "worker-b").runtime_objects("-O0", False)
+
+    assert first == second
+    assert first
+    assert all(path.is_file() and path.stat().st_size > 0 for path in first)
+    assert all(path.parent.is_relative_to(cache) for path in first)
+
+
+def test_runtime_cache_key_separa_compilador_flags_e_capacidades() -> None:
+    from loxia_core.backend import driver
+    from tests.c_backend_harness import _runtime_cache_key
+
+    flags = driver.runtime_flags()
+    sources = driver.runtime_sources(regex=False)
+    base = _runtime_cache_key("cc", "cc 1", "-O0", False, False, 1024, flags, sources)
+    variants = [
+        _runtime_cache_key("clang", "cc 1", "-O0", False, False, 1024, flags, sources),
+        _runtime_cache_key("cc", "cc 2", "-O0", False, False, 1024, flags, sources),
+        _runtime_cache_key("cc", "cc 1", "-O2", False, False, 1024, flags, sources),
+        _runtime_cache_key("cc", "cc 1", "-O0", True, False, 1024, flags, sources),
+        _runtime_cache_key("cc", "cc 1", "-O0", False, True, 1024, flags, sources),
+        _runtime_cache_key("cc", "cc 1", "-O0", False, False, 2048, flags, sources),
+        _runtime_cache_key("cc", "cc 1", "-O0", False, False, 1024, (*flags, "-DFOO"), sources),
+    ]
+
+    assert base not in variants
+    assert len(set(variants)) == len(variants)
+
+
+def test_toolchain_build_strict_anexa_warning_flags_sem_fsyntax_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.c_backend_harness import STRICT_GCC_FLAGS, WARNING_FLAGS, Toolchain
+
+    toolchain = Toolchain(tmp_path, cc="cc")
+    monkeypatch.setattr(toolchain, "_cc_version", "cc (GCC) 11.4.0")
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(toolchain, "_run", fake_run)
+    monkeypatch.setattr(toolchain, "runtime_objects", lambda *args, **kwargs: ())
+    toolchain.build("int main(void) { return 0; }\n", "-O0", strict=True)
+
+    compile_command = commands[0]
+    assert "-fsyntax-only" not in compile_command
+    assert all(flag in compile_command for flag in WARNING_FLAGS)
+    assert all(flag in compile_command for flag in STRICT_GCC_FLAGS)
+    assert "-O0" in compile_command
+
+    clang = Toolchain(tmp_path / "clang", cc="clang")
+    monkeypatch.setattr(clang, "_cc_version", "Ubuntu clang version 14.0.0")
+    clang_commands: list[list[str]] = []
+
+    def fake_clang_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        clang_commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(clang, "_run", fake_clang_run)
+    monkeypatch.setattr(clang, "runtime_objects", lambda *args, **kwargs: ())
+    clang.build("int main(void) { return 0; }\n", "-O0", strict=True)
+    assert "-Wno-clobbered" not in clang_commands[0]
+
+    def failing_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 1, "", "warning: unused\n")
+
+    monkeypatch.setattr(toolchain, "_run", failing_run)
+    with pytest.raises(RuntimeError, match="strict flags failed"):
+        toolchain.build("int main(void) { return 0; }\n", "-O0", strict=True)
+
+
+def test_classify_funde_strict_no_build_o0(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """O strict vai junto com o primeiro build (`-O0`), não numa invocação à parte."""
+    from tests import c_backend_harness
+    from tests.inprocess import Result
+
+    case = tmp_path / "prog.lx"
+    case.write_text("print(3)\n", encoding="utf-8")
+    monkeypatch.setattr(c_backend_harness, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        c_backend_harness,
+        "emit",
+        lambda path: Result(0, "int main(void) { return 0; }\n", ""),
+    )
+    monkeypatch.setattr(c_backend_harness, "oracle", lambda path: Result(0, "3\n", ""))
+    monkeypatch.setattr(c_backend_harness, "case_uses_regex", lambda path, text: False)
+    builds: list[tuple[str, bool, bool]] = []
+
+    class FakeToolchain:
+        def build(
+            self,
+            text: str,
+            optimize: str,
+            *,
+            sanitize: bool = False,
+            regex: bool | None = None,
+            heap_bytes: int = 0,
+            output: Path | None = None,
+            strict: bool = False,
+        ) -> Path:
+            builds.append((optimize, sanitize, strict))
+            return tmp_path / f"{optimize}-{sanitize}"
+
+        def run(self, binary: Path) -> Result:
+            return Result(0, "3\n", "")
+
+    toolchain: Any = FakeToolchain()
+    outcome = c_backend_harness.classify(case, toolchain)
+
+    assert outcome.status == "identical"
+    assert builds == [
+        ("-O0", False, True),
+        ("-O2", False, False),
+        ("-O2", True, False),
+    ]
+
+
+@pytest.mark.backend
 def test_emit_c_regex_so_entra_no_build_quando_usado(tmp_path: Path, toolchain: None) -> None:
     """S7d: a unidade `regex.c` e o archive Rust só entram quando o C emitido usa regex.
 

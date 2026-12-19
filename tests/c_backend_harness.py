@@ -19,8 +19,9 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -78,15 +79,17 @@ CONSTRUCT_FIXTURE = ROOT / "tests" / "c_backend" / "constructs.lx"
 MANIFEST = ROOT / "tests" / "c_backend" / "manifest.json"
 
 RUNTIME_DIR = ROOT / "runtime"
+WARNING_FLAGS = ("-Wall", "-Wextra", "-Wconversion", "-Werror")
+# O compile `-O0` faz codegen e emite avisos que `-fsyntax-only` não via; `-Wclobbered`
+# (gcc) acusaria C válido do emissor num gate que nunca o checou. Clang não tem o aviso
+# nem aceita a opção, então ela só entra quando o `cc` não é clang.
+STRICT_GCC_FLAGS = ("-Wno-clobbered",)
 STRICT_FLAGS = (
     "-std=c11",
     "-I",
     str(RUNTIME_DIR),
     "-fsyntax-only",
-    "-Wall",
-    "-Wextra",
-    "-Wconversion",
-    "-Werror",
+    *WARNING_FLAGS,
 )
 BASE_FLAGS = ("-std=c11", "-I", str(RUNTIME_DIR))
 SANITIZE = ("-fsanitize=undefined", "-fno-sanitize-recover=undefined")
@@ -234,6 +237,104 @@ def emit(case: Path) -> Result:
     return Result(completed.returncode, completed.stdout, completed.stderr)
 
 
+def _compiler_version(compiler: str) -> str:
+    try:
+        completed = subprocess.run(
+            [compiler, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return completed.stdout.splitlines()[0] if completed.stdout else ""
+
+
+def _runtime_cache_dir() -> Path | None:
+    """Base do cache por usuário; `LOX_BUILD_CACHE` isola (testes e CI)."""
+    configured = os.environ.get("LOX_BUILD_CACHE")
+    if configured:
+        base = Path(configured)
+    else:
+        user = str(os.getuid()) if hasattr(os, "getuid") else "user"
+        base = Path(tempfile.gettempdir()) / f"loxia-build-{user}"
+    try:
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if hasattr(os, "getuid") and base.stat().st_uid != os.getuid():
+            return None
+    except OSError:
+        return None
+    return base
+
+
+@contextmanager
+def _cache_lock(directory: Path) -> Iterator[None]:
+    """Serializa o primeiro build de uma variante do runtime entre processos."""
+    try:
+        handle = os.open(directory / ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        yield
+        return
+    try:
+        try:
+            import fcntl
+        except ImportError:
+            yield
+            return
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        os.close(handle)
+
+
+def _runtime_cache_key(
+    cc: str,
+    cc_version: str,
+    optimize: str,
+    sanitize: bool,
+    regex: bool,
+    heap_bytes: int,
+    flags: Sequence[str],
+    sources: Sequence[Path],
+) -> str:
+    """Chave content-addressed da variante do runtime compilada pelo harness.
+
+    O driver de produção tem o cache dele, mas só compila o runtime nas flags padrão.
+    Aqui entram optimize/sanitize/regex/heap e a identidade do `cc`; sem isso um objeto de
+    `-O0` poderia ser linkado num build UBSan ou por outro compilador.
+    """
+    from loxia_core.backend import driver
+
+    digest = hashlib.sha256()
+    digest.update(b"c-harness-runtime-v1\0")
+    for part in (
+        cc,
+        cc_version,
+        optimize,
+        "ubsan" if sanitize else "plain",
+        "regex" if regex else "noregex",
+        str(heap_bytes),
+        " ".join(flags),
+        os.environ.get("CPATH", ""),
+    ):
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\0")
+    for path in (*sources, *driver.RUNTIME_HEADERS):
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+    if regex:
+        for path in (driver.REGEX_ABI_HEADER, driver.REGEX_CRATE_LOCK):
+            digest.update(path.name.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:32]
+
+
 class Toolchain:
     """Compila o C gerado com o runtime real; unidades do runtime cacheadas por flags."""
 
@@ -243,6 +344,7 @@ class Toolchain:
         if cc is None:
             raise RuntimeError("no C compiler found (tried cc, clang and gcc)")
         self.cc: str = cc
+        self._cc_version: str = _compiler_version(cc)
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
         self._runtime: dict[tuple[str, bool, bool, int], tuple[Path, ...]] = {}
@@ -257,6 +359,65 @@ class Toolchain:
             check=False,
         )
 
+    def _compile_runtime_unit(
+        self,
+        source: Path,
+        object_: Path,
+        flags: Sequence[str],
+        optimize: str,
+        sanitize: bool,
+    ) -> None:
+        command = [self.cc, *flags, optimize]
+        if sanitize:
+            command.extend(SANITIZE)
+        command.extend(("-c", str(source), "-o", str(object_)))
+        result = self._run(command)
+        if result.returncode != 0:
+            raise RuntimeError(f"runtime unit failed: {source.name}\n{result.stderr}")
+
+    def _shared_runtime_objects(
+        self,
+        flags: Sequence[str],
+        sources: Sequence[Path],
+        optimize: str,
+        sanitize: bool,
+        regex: bool,
+        heap_bytes: int,
+    ) -> tuple[Path, ...] | None:
+        cache = _runtime_cache_dir()
+        if cache is None:
+            return None
+        try:
+            key = _runtime_cache_key(
+                self.cc,
+                self._cc_version,
+                optimize,
+                sanitize,
+                regex,
+                heap_bytes,
+                flags,
+                sources,
+            )
+            directory = cache / f"c-harness-runtime-{key}"
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with _cache_lock(directory):
+                for source in sources:
+                    object_ = directory / f"{source.stem}.o"
+                    if object_.is_file() and object_.stat().st_size > 0:
+                        continue
+                    temporary = directory / f"{source.stem}.{os.getpid()}.tmp.o"
+                    try:
+                        self._compile_runtime_unit(source, temporary, flags, optimize, sanitize)
+                        os.replace(temporary, object_)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            objects = tuple(directory / f"{source.stem}.o" for source in sources)
+            if all(object_.is_file() and object_.stat().st_size > 0 for object_ in objects):
+                return objects
+        except (OSError, RuntimeError):
+            pass
+        return None
+
     def runtime_objects(
         self,
         optimize: str,
@@ -265,10 +426,11 @@ class Toolchain:
         regex: bool = False,
         heap_bytes: int = DEFAULT_HEAP_BYTES,
     ) -> tuple[Path, ...]:
-        """Unidades base e, só com `regex`, `regex.c`; a chave e o diretório separam os builds.
+        """Unidades base e, só com `regex`, `regex.c`.
 
-        `regex` entra na chave e no nome do diretório: um build com o motor nunca reusa os
-        objetos (nem o diretório) de um build sem ele, então os dois caminhos não colidem.
+        A chave content-addressed separa compilador, flags, optimize, sanitize, regex e
+        heap. O cache é compartilhado entre workers e execuções; se ele não estiver
+        disponível, o build cai nas unidades privadas do diretório do `Toolchain`.
         """
         from loxia_core.backend import driver
 
@@ -276,6 +438,12 @@ class Toolchain:
         cached = self._runtime.get(key)
         if cached is not None:
             return cached
+        flags = driver.runtime_flags(heap_bytes=heap_bytes)
+        sources = driver.runtime_sources(regex=regex)
+        shared = self._shared_runtime_objects(flags, sources, optimize, sanitize, regex, heap_bytes)
+        if shared is not None:
+            self._runtime[key] = shared
+            return shared
         suffix = "-ubsan" if sanitize else ""
         if regex:
             suffix = suffix + "-regex"
@@ -283,18 +451,11 @@ class Toolchain:
             suffix = suffix + f"-heap{heap_bytes}"
         target = self.directory / f"runtime-{optimize}{suffix}"
         target.mkdir(parents=True, exist_ok=True)
-        flags = driver.runtime_flags(heap_bytes=heap_bytes)
         objects: list[Path] = []
-        for source in driver.runtime_sources(regex=regex):
+        for source in sources:
             object_ = target / f"{source.stem}.o"
             if not object_.exists():
-                command = [self.cc, *flags, optimize]
-                if sanitize:
-                    command.extend(SANITIZE)
-                command.extend(("-c", str(source), "-o", str(object_)))
-                result = self._run(command)
-                if result.returncode != 0:
-                    raise RuntimeError(f"runtime unit failed: {source.name}\n{result.stderr}")
+                self._compile_runtime_unit(source, object_, flags, optimize, sanitize)
             objects.append(object_)
         self._runtime[key] = tuple(objects)
         return self._runtime[key]
@@ -315,12 +476,14 @@ class Toolchain:
         regex: bool | None = None,
         heap_bytes: int = DEFAULT_HEAP_BYTES,
         output: Path | None = None,
+        strict: bool = False,
     ) -> Path:
         """Compila e linka o `.c`; `regex=None` decide pela chamada emitida.
 
         `classify()` passa a decisão do THIR (`case_uses_regex`); chamadas avulsas usam o
         scan de chamadas reais do `.c` (não o nome do arquivo). Sem uso, a unidade e o
-        archive do motor não entram no build.
+        archive do motor não entram no build. Com `strict`, o mesmo compile do build
+        aplica os flags de warning do gate (`WARNING_FLAGS`) e devolve a falha como strict.
         """
         if regex is None:
             regex = emitted_uses_regex(text)
@@ -330,11 +493,17 @@ class Toolchain:
         binary.parent.mkdir(parents=True, exist_ok=True)
         source.write_text(text, encoding="utf-8")
         command = [self.cc, *BASE_FLAGS, optimize]
+        if strict:
+            command.extend(WARNING_FLAGS)
+            if "clang" not in self._cc_version.lower():
+                command.extend(STRICT_GCC_FLAGS)
         if sanitize:
             command.extend(SANITIZE)
         command.extend(("-c", str(source), "-o", str(object_)))
         result = self._run(command)
         if result.returncode != 0:
+            if strict:
+                raise RuntimeError(f"strict flags failed:\n{result.stderr}")
             raise RuntimeError(f"generated C failed to compile:\n{result.stderr}")
         link = [
             self.cc,
@@ -454,16 +623,15 @@ def classify(case: Path, toolchain: Toolchain, digests: dict[str, str] | None = 
             "divergence",
             detail="the C path accepted a program the front end rejects",
         )
-    strict = toolchain.strict(built.stdout)
-    if strict.returncode != 0:
-        return Outcome(
-            name,
-            "divergence",
-            detail=f"strict flags failed:\n{strict.stderr[:800]}",
-        )
     for optimize, sanitize in (("-O0", False), ("-O2", False), ("-O2", True)):
         try:
-            binary = toolchain.build(built.stdout, optimize, sanitize=sanitize, regex=uses_regex)
+            binary = toolchain.build(
+                built.stdout,
+                optimize,
+                sanitize=sanitize,
+                regex=uses_regex,
+                strict=optimize == "-O0" and not sanitize,
+            )
             result = toolchain.run(binary)
         except RuntimeError as error:
             return Outcome(name, "divergence", detail=str(error)[:800])
