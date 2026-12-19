@@ -3816,7 +3816,7 @@ gcc 11/clang 14.
   de heap/GC/pilha/rooting no C, emissão/display/determinismo C, fixture canônica de
   recusa (#462) e nota da fatia S7.
 - `tests/c_backend/coverage.json` — **updated**: entrada única `S7` (commit `1a6ac413`,
-  `corpus_hash` `6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa`).
+  `corpus_hash` `2bde6100097843e1d2a46b1bdae8bffad522f943862790702ea8876fd9f3df06`).
   `tests/c_backend/manifest.json` — **no-change**: 0 digests alterados.
 - `docs/tech/f4-emissor.md` — **updated**: estado S7, tabela de representação de
   módulo/method value e harness, tabela de bloqueados com os 7 donos (#462,
@@ -3894,7 +3894,7 @@ os 9 de front-end), mais 10 payloads do bloco de protocolo `E4001`/`E4002` (as v
 `--diagnostics short` passam a flag ao compilador) e 648 binários (stage1 e stage2 por
 emitido) contra o tree nos três canais (I1). O resumo do gate é determinístico (contagens/digests);
 RSS/tempo só em `--measure`. Medição local: 475 casos, 324 emitidos, 144 front-end, 7
-recusas, 10 payloads, 648 binários, 0 divergências, 31/31, `corpus_hash=6e68b298…`,
+recusas, 10 payloads, 648 binários, 0 divergências, 31/31, `corpus_hash=2bde6100…`,
 digest de equivalência `08ca5737…`; stage2 ~2,63 s (`peak_rss_kb=535512`), equivalência
 ~125,8 s (`peak_rss_kb=115016`) e `make c-bootstrap` ~3:49 local (18 testes). Emissor, runtime, THIR,
 ABI e backend Python não mudaram; o ledger/manifesto da S7 continuam vigentes e não há
@@ -3929,7 +3929,7 @@ tip da branch da S8b): `uv run python tools/c_bootstrap.py --measure` reproduziu
 (6.130.202 bytes), `stage1 stage1-repeat stage2 stage2-repeat O0 ubsan` e a suíte de
 equivalência classificando **475 casos = 324 emitidos + 144 front-end + 7 recusas
 declaradas** (estágios comparados nos 331 emitidos/recusa, 340 payloads, e em 10 payloads
-de protocolo), 648 binários, 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`, digest
+de protocolo), 648 binários, 31/31 construtos, 0 divergências (`corpus_hash=2bde6100…`, digest
 `08ca5737…`); medição volátil: stage0 ~10,19 s/`peak_rss_kb=710828`, stage2 ~2,77 s/`534400`,
 equivalência ~129,49 s/`peak_rss_kb=115092`; `make c-bootstrap` passou 18 testes em
 236,38 s locais. O default de 512 MiB fica intacto (teto de 1 GiB só do bootstrap; a #488
@@ -3967,24 +3967,31 @@ mais marcado com `uninitializedAny`; o checker prova a atribuição definitiva (
 todos os escopos e a leitura tipada desembala pelo `ty` de fluxo (I4) sem `E4001`. A marca
 defensiva só escala em cópia/atribuição e nunca limpa (#412); `T?`/`Any` seguem dinâmicos.
 `local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx` saem de
-`DECLARED_REFUSALS`. Medição única: **470/475 idênticos = 326 emitidos + 144 front-end, 5
-recusas, 31/31, 0 divergências** (`corpus_hash=6e68b298…`); bootstrap com payload
-`324c859f…`, C0/C1/stage1/stage2 `ac3890e3…` (6.130.745 bytes), 475 casos = 326 emitidos +
+`DECLARED_REFUSALS`; o converge estendeu o alinhamento a globais de topo (`var g: Int;
+g = 5; take(g)`) e à redeclaração global, com regressão no C harness e emenda no
+ADR-0174, e paralelizou a classificação do `c-measure` (`--jobs`, default min(8, CPUs)).
+Medição única: **470/475 idênticos = 326 emitidos + 144 front-end, 5
+recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…`); bootstrap com payload
+`bab9a4b3…`, C0/C1/stage1/stage2 `ed755255…` (6.130.623 bytes), 475 casos = 326 emitidos +
 144 front-end + 5 recusas, 652 binários, 10 payloads de protocolo e digest de equivalência
-`31d89d4d…`.
+`5cddcf13…`.
 
 - `docs/tech/f4-emissor.md` — **updated**: estado S9-634, tabela de bloqueados (5
   recusas), subset declarado, medição e evidência do bootstrap.
 - `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S9-634 (slot `Any` com atribuição
   definitiva, sem THIR v2/ABI/sintaxe/regra de tipo nova).
+- `docs/adr/0174-atribuicao-definitiva-de-locais.md` — **updated**: emenda #634 (o
+  lowering C desembala a leitura tipada também em globais; `E4001` deixa de ser destino de
+  slot com atribuição provada).
 - `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md`, `CHANGELOG.md`,
   `loxia_core/AGENTS.md` — **updated**: resumo da S9-634, contagens/digests, status da S9
   e da triagem #413.
 - `tests/test_c_bootstrap.py`, `tests/test_c_backend_harness.py`, `tools/c_bootstrap.py`,
   `tools/c_measure.py`, `tests/c_backend/coverage.json`, `tests/c_backend/manifest.json` —
   **updated**: `DECLARED_REFUSALS`, contagens/digests fixados, último slice do ledger e
-  manifesto de digest (dois casos novos e dois digests alterados pela leitura tipada que
-  passou a desembalar).
+  manifesto de digest (dois casos novos e quatro digests alterados pela leitura tipada que
+  passou a desembalar), regressão do global no harness e classificação paralela do
+  `c-measure`.
 - `docs/tech/mcp.md` — **no-change**: stale por `pyproject.toml` do S8c (descrição do
   marcador `c_bootstrap`); o servidor/protocolo MCP não mudou na S9-634.
 - `docs/spec/*`, `docs/tech/thir.md`, `docs/stdlib/*` — **no-change**: nenhum

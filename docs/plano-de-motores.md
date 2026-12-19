@@ -179,8 +179,8 @@ A primeira fatia da S9, a **S9-634** ([#634](https://github.com/loxia-lang/loxia
 alinhou o emissor C ao lowering de referência no slot `Any` com atribuição definitiva:
 **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas declaradas, 31/31, 0
 divergências**; os dois casos `LEVELS` saíram de `DECLARED_REFUSALS` e o bootstrap reproduz
-payload `324c859f…`, C0 `ac3890e3…` (6.130.745 bytes), 652 binários e digest de equivalência
-`31d89d4d…`. O `for-in` de iterável de usuário (#462) segue como bloqueio pré-G3; as demais
+payload `bab9a4b3…`, C0 `ed755255…` (6.130.623 bytes), 652 binários e digest de equivalência
+`5cddcf13…`. O `for-in` de iterável de usuário (#462) segue como bloqueio pré-G3; as demais
 recusas são `Never` (#635), classe genérica local (#636) e captura de função genérica local
 (#637).
 

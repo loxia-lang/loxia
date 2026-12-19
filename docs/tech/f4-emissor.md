@@ -174,7 +174,7 @@ compiler invocations. The `make c-bootstrap` pytest gate (bootstrap + equivalenc
 18 tests, including the cross-cwd/payload determinism check) took ~3:49 locally. The
 deterministic equivalence digest is
 `08ca5737e1694f7726a72b22a44e7620b0c79bd02213c5826b6f31f20bbbf826` and the corpus hash is
-`6e68b298c69ac7c7d76cff7869c36b054964203a517cef20d017846f418c92aa`. RSS/time are
+`2bde6100097843e1d2a46b1bdae8bffad522f943862790702ea8876fd9f3df06`. RSS/time are
 evidence only (Boehm OOM points and wall clock are not deterministic); the gate reads
 only counts, digests, the manifest and the declared refusal set. No emitter, runtime,
 THIR, ABI or Python-backend file changed, so the S7 ledger and digest manifest remain
@@ -188,7 +188,7 @@ files), stage0 heap `1073741824` with product default `536870912`, C0
 `sha256=36eec694…` (6,130,202 bytes), strict `gcc clang`, stage1/stage2/C1 emission
 `sha256=36eec694…` after the `stage1 stage1-repeat stage2 stage2-repeat O0 ubsan` checks,
 and equivalence `cases=475 payloads=331 front_end=144 emitted=324 refusals=7 binaries=648
-error_block=10 divergences=0 corpus_hash=6e68b298… digest=08ca5737…`. Volatile evidence
+error_block=10 divergences=0 corpus_hash=2bde6100… digest=08ca5737…`. Volatile evidence
 (`--measure`, not a gate): stage0 ~10.19 s / `peak_rss_kb=710828`; stage1 ~2.90 s /
 `542648`, repeat ~2.77 s / `542844`; stage2 ~2.77 s / `534400`, repeat ~2.87 s / `531780`;
 `-O0` ~4.70 s / `624252`; UBSan ~3.40 s / `528848`; equivalence ~129.49 s with
@@ -843,7 +843,7 @@ equivalence pass covers the frozen corpus and the refusal/error block on the thr
 channels and checks the stage1/stage2 binaries against the tree-walk on the three channels
 (I1). Measurement: **475 cases = 324 emitted + 144 front-end + 7 declared refusals**,
 **648 binaries** checked, **10 protocol payloads**, 0 divergences, 31/31 constructs,
-equivalence digest `08ca5737…`, corpus hash `6e68b298…`; wall clock ~125.8 s for the
+equivalence digest `08ca5737…`, corpus hash `2bde6100…`; wall clock ~125.8 s for the
 equivalence pass, stage2 ~2.63 s / `peak_rss_kb=535512`. No emitter, runtime, THIR, ABI or Python
 backend changed; the S7 ledger/manifest remain current and no `c-measure` entry is needed.
 The closing docs/evidence and final status stay in S8c.
@@ -856,7 +856,7 @@ commands, deterministic counts/digests and volatile RSS/time in the Bootstrap se
 The S8 evidence stays green: payload `2f484ba0…` (3,896 declarations, 518 statements, 33
 files), C0/C1/stage1/stage2 emission `36eec694…` (6,130,202 bytes), **475 cases = 324
 emitted + 144 front-end + 7 declared refusals**, 648 binaries against the tree (I1), 10
-protocol payloads, 31/31 constructs, 0 divergences, `corpus_hash=6e68b298…` and equivalence
+protocol payloads, 31/31 constructs, 0 divergences, `corpus_hash=2bde6100…` and equivalence
 digest `08ca5737…`; stage0 ~10.19 s / `peak_rss_kb=710828`, stage2 ~2.77 s / `534400`,
 equivalence ~129.49 s / `peak_rss_kb=115092`. No emitter, runtime, THIR, ABI, Python backend
 or bootstrap-tool file changed in S8c; the S7 ledger/manifest remain the latest measured
@@ -870,7 +870,7 @@ above; #626 closes and #338 remains open.
 
 Measured with `make c-measure SLICE=S9-634` on 2026-12-18 at the code commit:
 **470/475 identical** = **326 emitted** + **144 front-end**, **5 refusals**, **31/31
-constructs**, **0 divergences** (`corpus_hash=6e68b298…`). The emitter follows the
+constructs**, **0 divergences** (`corpus_hash=2bde6100…`). The emitter follows the
 reference lowering after #512: `var x: T` without initializer remains an `Any` slot whose
 zero is `nil`, but no longer starts with `uninitializedAny`; the checker proves definite
 assignment (`E3029`, ADR-0174/0175) in every scope, so a typed read unboxes the slot from
@@ -879,17 +879,23 @@ mark only escalates on copy/assignment and never clears (a lexical clear would b
 #412); `T?`/`Any` slots without initializer still read `nil` dynamically. No type rule,
 THIR v2, ABI or syntax changed. `local_any_slot_assigned_typed_use.lx` and
 `definite_assignment_block_interface.lx` leave `DECLARED_REFUSALS` and enter the manifest
-with new digests; `local_definite_assignment` and `local_var_uninitialized_int` keep
-their three-channel output but change emitted C because the typed read now unboxes. The
+with new digests; the same alignment covers top-level globals (`var g: Int; g = 5;
+take(g)`) and global redeclarations, pinned by a focused C harness test. Four existing
+emitted cases keep their three-channel output but change emitted C because the typed read
+now unboxes (`local_definite_assignment`, `local_var_uninitialized_int`,
+`global_redeclare_annotation`, `global_redeclare_no_init`). The
 single bootstrap pass re-verified **475 cases = 326 emitted + 144 front-end + 5 refused**
 (331 payloads, 340 with the 9 lowerable front-end cases), **652 binaries** against the
 tree (I1), **10 protocol payloads**, 31/31 constructs, 0 divergences: payload
-`324c859f…` (3,896 declarations, 518 statements, 33 files), C0/C1/stage1/stage2 emission
-`ac3890e3…` (6,130,745 bytes), equivalence digest `31d89d4d…`,
-`corpus_hash=6e68b298…`. `make c-harness` (gcc and clang), `make c-bootstrap` and
+`bab9a4b3…` (3,896 declarations, 518 statements, 33 files), C0/C1/stage1/stage2 emission
+`ed755255…` (6,130,623 bytes), equivalence digest `5cddcf13…`,
+`corpus_hash=2bde6100…`. `make c-harness` (gcc and clang), `make c-bootstrap` and
 `make c-check` are green; the local clang 23 run used the same compatibility wrapper
 (`-Wno-error=unused-but-set-global`) documented for S8a, while CI runs the clang 14
 matrix. The ledger/manifest entry above is the current evidence.
+The same-series measurement tooling (`tools/c_measure.py --jobs`, default `min(8, CPUs)`)
+classifies the corpus in parallel processes with one `Toolchain` per worker and merges
+results/digests in deterministic corpus order.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

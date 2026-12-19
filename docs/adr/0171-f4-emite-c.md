@@ -1083,7 +1083,7 @@ exatamente o que esta decisão preserva.
      tree-walk nos três canais (I1).
   3. **Evidência.** A medição local de 2026-12-18: 475 casos = 324 emitidos + 144 de
      front-end + 7 recusas declaradas, 10 payloads de protocolo, 648 binários, 0
-     divergências, 31/31 construtos; `corpus_hash=6e68b298…`, digest de equivalência
+     divergências, 31/31 construtos; `corpus_hash=2bde6100…`, digest de equivalência
      `08ca5737…`; stage2 ~2,63 s / `peak_rss_kb=535512`, passada de equivalência ~125,8 s
      e `peak_rss_kb=115016` nas invocações por caso. O resumo do gate imprime só contagens/digests;
    RSS/tempo ficam em `--measure`. Nenhum arquivo de emissor, runtime, THIR, ABI ou
@@ -1098,7 +1098,7 @@ exatamente o que esta decisão preserva.
   stage2-repeat O0 ubsan` emitindo o mesmo C, e a suíte de equivalência classificando **475
   casos = 324 emitidos + 144 front-end + 7 recusas declaradas** (os estágios são comparados
   nos 331 emitidos/recusa, 340 payloads, e nos 10 payloads de protocolo `E4001`/`E4002`),
-  648 binários contra o tree (I1), 31/31 construtos, 0 divergências (`corpus_hash=6e68b298…`,
+  648 binários contra o tree (I1), 31/31 construtos, 0 divergências (`corpus_hash=2bde6100…`,
   digest `08ca5737…`). A medição volátil local ficou em stage0 ~10,19 s /
   `peak_rss_kb=710828`, stage1 ~2,90 s / `542648`, stage2 ~2,77 s / `534400`, `-O0` ~4,70 s
   / `624252`, UBSan ~3,40 s / `528848` e equivalência ~129,49 s /
@@ -1127,14 +1127,17 @@ exatamente o que esta decisão preserva.
   THIR v2, ABI, sintaxe ou regra de tipo nova no backend.
   `local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx`
   saem de `DECLARED_REFUSALS` e emitem idênticos ao tree nos três canais (C do
-  stage1/stage2, `-O0`/`-O2`/UBSan); as recusas declaradas caem de 7 para 5. Medição
+  stage1/stage2, `-O0`/`-O2`/UBSan); o mesmo vale para globais de topo atribuídos
+  (`var g: Int; g = 5; take(g)`) e para a redeclaração global, com regressão no C
+  harness; as recusas declaradas caem de 7 para 5. Medição
   única: **470/475 idênticos = 326 emitidos + 144 de front-end, 5 recusas, 31/31, 0
-  divergências** (`corpus_hash=6e68b298…`); o manifesto ganha os dois digests novos e
-  muda os dois casos emitidos cuja leitura tipada passou a desembalar
-  (`local_definite_assignment`, `local_var_uninitialized_int`). O bootstrap reproduz
-  payload `324c859f…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2
-  `ac3890e3…` (6.130.745 bytes), 475 casos = 326 emitidos + 144 front-end + 5 recusas,
-  652 binários, 10 payloads de protocolo, digest de equivalência `31d89d4d…`.
+  divergências** (`corpus_hash=2bde6100…`); o manifesto ganha os dois digests novos e
+  muda quatro casos emitidos cuja leitura tipada passou a desembalar
+  (`local_definite_assignment`, `local_var_uninitialized_int`,
+  `global_redeclare_annotation`, `global_redeclare_no_init`). O bootstrap reproduz
+  payload `bab9a4b3…` (3.896 decls, 518 statements, 33 arquivos), C0/C1/stage1/stage2
+  `ed755255…` (6.130.623 bytes), 475 casos = 326 emitidos + 144 front-end + 5 recusas,
+  652 binários, 10 payloads de protocolo, digest de equivalência `5cddcf13…`.
 
 ## Referências
 

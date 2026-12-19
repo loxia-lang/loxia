@@ -146,8 +146,8 @@ issue.
    lá. A primeira fatia da S9, a **S9-634** ([#634](https://github.com/loxia-lang/loxia/issues/634)),
    alinhou o emissor C ao lowering de referência no slot `Any` com atribuição definitiva:
    medição única **470/475 idênticos = 326 emitidos + 144 front-end, 5 recusas, 31/31, 0
-   divergências** (`corpus_hash=6e68b298…`), bootstrap com payload `324c859f…`, C0
-   `ac3890e3…` (6.130.745 bytes), 652 binários e digest de equivalência `31d89d4d…`; as
+   divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `bab9a4b3…`, C0
+   `ed755255…` (6.130.623 bytes), 652 binários e digest de equivalência `5cddcf13…`; as
    recusas restantes são `user_iterator`/`std_iter` (#462, `LEVELS`),
    `never_raise` (#635), `local_generic_class` (#636) e
    `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no G3
