@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -536,6 +537,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true", help="mede e anexa ao ledger")
     parser.add_argument("--slice", default="", help="nome da fatia (obrigatório)")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+        help="processos de classificação em paralelo (default: min(8, CPUs))",
+    )
     args = parser.parse_args(argv)
     if not args.measure:
         parser.error("--measure is required (this tool never regenerates the ledger)")
@@ -543,7 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--slice is required (e.g. --slice S5d)")
 
     digests: dict[str, str] = {}
-    measurement = measure(digests=digests)
+    measurement = measure(digests=digests, workers=max(1, args.jobs))
     if measurement.divergences:
         print(
             f"error: {measurement.divergences} divergence(s); ledger not written", file=sys.stderr
