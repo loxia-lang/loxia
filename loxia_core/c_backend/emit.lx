@@ -2358,8 +2358,15 @@ fn emitForInstance(
       state.current,
       "if (${optionalMissing(nextValue)}) goto ${endLabel}; goto ${bodyLabel};",
     )
+  } elif nextValue.ty.isAny {
+    # União escalar nilável (`Int | String | Nil`) colapsa para a caixa `LoxValue`;
+    # o `nil` é a tag, não `optional`, e o payload continua na caixa para o binding.
+    terminate(
+      state.current,
+      "if ((${nextValue.text}).tag == LOX_TAG_NIL) goto ${endLabel}; goto ${bodyLabel};",
+    )
   } else {
-    terminate(state.current, "goto ${bodyLabel}; goto ${endLabel};")
+    terminate(state.current, "if (0) goto ${endLabel}; goto ${bodyLabel};")
   }
   newBlock(state, bodyLabel)
   var element = nextValue

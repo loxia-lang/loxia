@@ -150,8 +150,8 @@ issue.
    opcional desembalado sem panic, slot/célula por iteração e `break`/`continue`; o
    lowering Python de referência recebeu a pilha de laço que faltava em `_for_instance`).
    Medição única vigente **472/475 idênticos = 328 emitidos + 144 front-end, 3 recusas,
-   31/31, 0 divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `8c614125…`,
-   C0 `14f9d132…` (6.168.385 bytes), 656 binários e digest de equivalência `223b7fe1…`;
+   31/31, 0 divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `7a000f39…`,
+   C0 `98583304…` (6.171.609 bytes), 656 binários e digest de equivalência `223b7fe1…`;
    as recusas restantes são `never_raise` (#635), `local_generic_class` (#636) e
    `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no
    G3 ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).

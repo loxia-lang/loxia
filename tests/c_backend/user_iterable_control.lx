@@ -55,3 +55,61 @@ for x in Contador(3) {
 for f in fns {
   print(f())
 }
+
+for x in Contador(4) {
+  try {
+    if x == 1 {
+      break
+    }
+    if x == 3 {
+      continue
+    }
+    print("t${x}")
+  } finally {
+    print("f${x}")
+  }
+}
+
+fn early() -> Nil {
+  for x in Contador(4) {
+    try {
+      if x == 1 {
+        return
+      }
+      print("r${x}")
+    } finally {
+      print("rf${x}")
+    }
+  }
+}
+
+early()
+
+# União escalar nilável colapsa para `Any`; o `nil` é a tag da caixa.
+class Misto {
+  var n: Int
+
+  fn init(n: Int) {
+    this.n = n
+  }
+
+  fn iter() -> Misto {
+    return this
+  }
+
+  fn next() -> Int | String | Nil {
+    if this.n <= 0 {
+      return nil
+    }
+    val i = this.n
+    this.n = this.n - 1
+    if i % 2 == 0 {
+      return i
+    }
+    return "s${i}"
+  }
+}
+
+for x in Misto(4) {
+  print(x)
+}

@@ -915,7 +915,8 @@ constructs**, **0 divergences** (`corpus_hash=2bde6100…`). `emitForInstance` r
 `iter()` call from the published static type (class, interface, default or already
 monomorphized generic instance), calls `next() -> T?` in the loop condition, ends on
 `nil` without a panic and unwraps the optional payload with `optionalPlainValue`
-(keeping the present type); the binding gets a fresh slot/cell per iteration,
+(keeping the present type); a nilable scalar union that collapses to the `Any` box
+checks `LOX_TAG_NIL` and keeps the box as the binding. The binding gets a fresh slot/cell per iteration,
 `break`/`continue` use the loop labels with the same cleanup depth as the other
 `for-in`s, and the call site of `iter()`/`next()` is the binding token (as the tree).
 No type rule in the backend, THIR v2, ABI or syntax changes. The frozen Python reference
@@ -923,12 +924,14 @@ lowering also received the missing loop context in `_for_instance` (regression f
 `break`/`continue` over a user iterator did not lower before). `user_iterator.lx` and
 `std_iter.lx` leave `DECLARED_REFUSALS` and enter the manifest with new digests; the
 focused C harness case `tests/c_backend/user_iterable_control.lx` pins `break`/`continue`,
-nested loops and per-iteration capture, and the canonical refusal fixture moves to the
+nested loops, per-iteration capture and `try`/`finally` cleanup, while
+`tests/c_backend/user_iterable_error.lx` pins the binding-token error site inside
+`next()`. The canonical refusal fixture moves to the
 local generic class (`local_generic_class.lx`/#636). The single bootstrap pass re-verified
 **475 cases = 328 emitted + 144 front-end + 3 refused** (331 payloads, 340 with the 9
 lowerable front-end cases), **656 binaries** against the tree (I1), **10 protocol
-payloads**, 31/31 constructs, 0 divergences: payload `8c614125…` (3,913 declarations,
-519 statements, 33 files), C0/C1/stage1/stage2 emission `14f9d132…` (6,168,385 bytes),
+payloads**, 31/31 constructs, 0 divergences: payload `7a000f39…` (3,913 declarations,
+519 statements, 33 files), C0/C1/stage1/stage2 emission `98583304…` (6,171,609 bytes),
 equivalence digest `223b7fe1…`, `corpus_hash=2bde6100…`. `make c-harness` (gcc and
 clang), `make c-bootstrap` and `make c-check` are green; the local clang 23 run used the
 same compatibility wrapper (`-Wno-error=unused-but-set-global`) documented for S8a, while

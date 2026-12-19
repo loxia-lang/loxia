@@ -167,6 +167,15 @@ def test_for_in_de_iteravel_de_usuario_bate_com_o_tree(toolchain: Toolchain) -> 
 
 
 @pytest.mark.c_harness
+def test_for_in_de_usuario_site_de_erro_no_next_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """#462: erro dentro de `next()` aponta o token do binding, como no tree."""
+    case = ROOT / "tests" / "c_backend" / "user_iterable_error.lx"
+    outcome = classify(case, toolchain)
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 

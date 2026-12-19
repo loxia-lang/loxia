@@ -185,8 +185,8 @@ fechou o `for-in` de iterável de usuário no emissor C (`iter()`/`next()` pelo 
 payload opcional desembalado sem panic, slot/célula por iteração e `break`/`continue` com
 os labels do laço; o lowering Python de referência ganhou a pilha de laço ausente em
 `_for_instance`), com medição única **472/475 idênticos = 328 emitidos + 144 front-end, 3
-recusas, 31/31, 0 divergências** e bootstrap reproduzindo payload `8c614125…`, C0
-`14f9d132…` (6.168.385 bytes), 656 binários e digest de equivalência `223b7fe1…`. As três
+recusas, 31/31, 0 divergências** e bootstrap reproduzindo payload `7a000f39…`, C0
+`98583304…` (6.171.609 bytes), 656 binários e digest de equivalência `223b7fe1…`. As três
 recusas restantes são `Never` (#635), classe genérica local (#636) e captura de função
 genérica local (#637).
 

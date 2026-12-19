@@ -1149,15 +1149,17 @@ exatamente o que esta decisão preserva.
   cleanup dos outros `for-in`, e o call site de `iter()`/`next()` é o token do binding,
   como no tree. O lowering Python de referência recebeu a pilha de laço que faltava em
   `_for_instance` (correção de regressão: `break`/`continue` em iterador de usuário não
-  rebaixavam). `user_iterator.lx` e `std_iter.lx` saem de `DECLARED_REFUSALS` e emitem
+  rebaixavam). Uma união escalar nilável em `next()` (`Int | String | Nil`) colapsa para a
+  caixa `Any`: o `nil` é checado pela tag `LOX_TAG_NIL` e o payload segue na caixa, sem
+  `E4002` (achado do converge). `user_iterator.lx` e `std_iter.lx` saem de `DECLARED_REFUSALS` e emitem
   idênticos ao tree nos três canais (C do stage1/stage2, `-O0`/`-O2`/UBSan); o caso focado
   `tests/c_backend/user_iterable_control.lx` pina `break`/`continue`, laços aninhados e
   captura por iteração; a lacuna canônica dos testes de recusa passa a ser a classe
   genérica local (`local_generic_class.lx`, #636). As recusas declaradas caem de 5 para 3.
   Medição única: **472/475 idênticos = 328 emitidos + 144 de front-end, 3 recusas, 31/31,
   0 divergências** (`corpus_hash=2bde6100…`); o manifesto ganha os digests novos de
-  `std_iter.lx`/`user_iterator.lx`. O bootstrap reproduz payload `8c614125…` (3.913 decls,
-  519 statements, 33 arquivos), C0/C1/stage1/stage2 `14f9d132…` (6.168.385 bytes), 475
+  `std_iter.lx`/`user_iterator.lx`. O bootstrap reproduz payload `7a000f39…` (3.913 decls,
+  519 statements, 33 arquivos), C0/C1/stage1/stage2 `98583304…` (6.171.609 bytes), 475
   casos = 328 emitidos + 144 front-end + 3 recusas, 656 binários, 10 payloads de protocolo,
   digest de equivalência `223b7fe1…`.
 
