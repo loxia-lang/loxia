@@ -4003,3 +4003,47 @@ recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…`); bootstrap com pay
 - `docs/tech/python-coverage.md` — **no-change**: nenhum alvo de cobertura mudou.
 
 <!-- triaged: 552defe8 -->
+
+## 2026-12-19 — F4 S9-462: `for-in` de iterável de usuário no emissor C (#462)
+
+Intervalo: `698211dc..` + este PR. O emissor C implementa `for-in` sobre iterável de
+usuário (`iter()`/`next() -> T?`) pelo tipo estático publicado no THIR: payload opcional
+desembalado por `optionalPlainValue` sem panic, slot/célula por iteração, `break`/`continue`
+com os labels do laço e call site no token do binding (igual ao tree). O lowering Python de
+referência ganhou a pilha de laço que faltava em `_for_instance` (correção de regressão para
+`break`/`continue`). `user_iterator.lx` e `std_iter.lx` saem de `DECLARED_REFUSALS`; a
+lacuna canônica dos testes de recusa passa a ser `local_generic_class.lx` (#636). Medição
+única: **472/475 idênticos = 328 emitidos + 144 front-end, 3 recusas, 31/31, 0
+divergências** (`corpus_hash=2bde6100…`), regravação do manifesto de digest com os dois
+casos novos; bootstrap com payload `7a000f39…` (3.913 decls, 519 statements, 33 arquivos),
+C0/C1/stage1/stage2 `98583304…` (6.171.609 bytes), 475 casos = 328 emitidos + 144 front-end
++ 3 recusas, 656 binários, 10 payloads de protocolo e digest de equivalência `223b7fe1…`.
+Sem THIR v2, ABI, sintaxe ou regra de tipo nova; `docs/spec/` sem mudança observável.
+O converge achou que `next() -> Int | String | Nil` (união escalar nilável colapsada na
+caixa `Any`) emitia dois `goto` num terminador (`E4002` interno) e não encerrava no `nil`;
+o emissor passou a checar `LOX_TAG_NIL` e manter a caixa, com regressão no fixture focado
+(que também ganhou `try`/`finally` e o caso de erro dentro de `next()`, pinando o call site
+no token do binding).
+
+- `docs/tech/f4-emissor.md` — **updated**: seção S9-462, tabela de bloqueados (3
+  recusas), lacuna canônica e evidência de bootstrap.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S9-462 (`for-in` de iterável de
+  usuário no emissor C e correção de regressão do lowering Python).
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md`, `CHANGELOG.md`,
+  `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: resumo da S9-462,
+  contagens/digests, bloqueados restantes e lacuna canônica.
+- `tests/test_c_bootstrap.py`, `tests/c_backend/coverage.json`,
+  `tests/c_backend/manifest.json` — **updated**: contagens/digests do bootstrap, entrada
+  S9-462 do ledger e os dois digests novos do manifesto.
+- `tests/test_c_backend_harness.py`, `tests/test_c_backend.py`, `tests/test_backend.py`,
+  `tests/c_backend/user_iterable_control.lx`, `tools/c_bootstrap.py`,
+  `tools/c_measure.py` — **updated**: cobertura do iterável de usuário, regressão de
+  `break`/`continue` no backend Python, recusa canônica local e notas da fatia.
+- `docs/spec/garantias.md` — **no-change**: nenhum contrato I1–I4, corpus ou
+  comportamento observável da linguagem mudou; a fatia é do emissor C, do teste e da
+  correção de regressão do lowering congelado.
+- `docs/tech/control-ir.md`, `docs/tech/thir.md` — **no-change**: o fix de
+  `_for_instance` usa o IR de controle existente e não altera o schema nem o contrato do
+  THIR.
+
+<!-- triaged: 698211dc -->

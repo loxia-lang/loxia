@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Erro dentro de next() em for-in de usuário: o call site é o token do binding.
+class It {
+  fn iter() -> It {
+    return this
+  }
+
+  fn next() -> Int? {
+    raise Exception("boom")
+  }
+}
+
+for x in It() {
+  print(x)
+}

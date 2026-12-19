@@ -153,6 +153,29 @@ def test_global_any_slot_atribuido_desembala(tmp_path: Path, toolchain: Toolchai
 
 
 @pytest.mark.c_harness
+def test_for_in_de_iteravel_de_usuario_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """#462: `iter()`/`next()` de usuário com opcionais, labels e célula por iteração."""
+    for name in ("tests/cases/user_iterator.lx", "tests/cases/std_iter.lx"):
+        case = ROOT / name
+        outcome = classify(case, toolchain)
+        assert outcome.status == "identical", f"{name}: {outcome.detail}"
+        assert outcome.emitted
+    case = ROOT / "tests" / "c_backend" / "user_iterable_control.lx"
+    outcome = classify(case, toolchain)
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_for_in_de_usuario_site_de_erro_no_next_bate_com_o_tree(toolchain: Toolchain) -> None:
+    """#462: erro dentro de `next()` aponta o token do binding, como no tree."""
+    case = ROOT / "tests" / "c_backend" / "user_iterable_error.lx"
+    outcome = classify(case, toolchain)
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 
@@ -271,12 +294,11 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
     built = emit(case)
     assert built.returncode == 0, built.stderr
 
-    # `user_iterator.lx` para no `for-in` sobre iterável de usuário;
-    # `local_generic_class.lx` na classe genérica local (a referência também recusa).
+    # `local_generic_class.lx` para na classe genérica local (a referência também recusa).
+    # O `for-in` de iterável de usuário saiu da lista na #462.
     # S6c desbloqueou `try`/`raise`/`finally`: `entry_main_try`, `super_exception_init`
     # e `exception_string/site` passam a emitir, então não entram mais no mapa.
     expected = {
-        "user_iterator.lx": ":34:1: error[E4001]",
         "local_generic_class.lx": ":4:3: error[E4001]",
     }
     for name, site in expected.items():
@@ -296,21 +318,6 @@ def test_recusas_declaradas_de_interface_continuam_e4001(tmp_path: Path) -> None
         encoding="utf-8",
     )
     assert emit(union).returncode == 0
-
-    # Lacuna declarada, com site: `for-in` sobre iterável de usuário.
-    gaps = {
-        "user_iterable_for": (
-            "class It { fn iter() -> It { return this } fn next() -> Int? { return nil } }\n"
-            "for x in It() { print(x) }\n",
-            ":2:1: error[E4001]",
-        ),
-    }
-    for name, (source, site) in gaps.items():
-        gap = tmp_path / f"{name}.lx"
-        gap.write_text(source, encoding="utf-8")
-        built = emit(gap)
-        assert built.returncode == 65, (name, built.stderr)
-        assert site in built.stderr, (name, built.stderr)
 
 
 @pytest.mark.c_harness
@@ -821,11 +828,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S9-634"
+    assert latest["slice"] == "S9-462"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S9-634" in latest["notes"]
+    assert "S9-462" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 
@@ -846,22 +853,26 @@ def test_emissao_e_deterministica_e_nao_vaza_caminho() -> None:
 
 @pytest.mark.c_harness
 def test_recusa_nao_escreve_c(tmp_path: Path) -> None:
-    # Lacuna estável fora do subset: `for-in` de iterável de usuário (#462). Uma
-    # recusa não escreve C nem cai em herança/local de classe (S5b).
+    # Lacuna estável fora do subset: classe genérica local (#636). Uma recusa não
+    # escreve C nem cai em herança/local de classe (S5b).
     program = tmp_path / "prog.lx"
     program.write_text(
-        "class It {\n"
-        "  fn iter() -> It { return this }\n"
-        "  fn next() -> Int? { return nil }\n"
+        "fn make() -> Int {\n"
+        "  class Box[T] {\n"
+        "    var value: T\n"
+        "    fn init(value: T) { this.value = value }\n"
+        "    fn get() -> T { return this.value }\n"
+        "  }\n"
+        "  return Box(7).get()\n"
         "}\n"
-        "for x in It() { print(x) }\n",
+        "print(make())\n",
         encoding="utf-8",
     )
     result = emit(program)
 
     assert result.returncode == 65
     assert result.stdout == ""
-    assert "prog.lx:5:1: error[E4001]" in result.stderr
+    assert "prog.lx:2:3: error[E4001]" in result.stderr
 
 
 @pytest.mark.c_harness

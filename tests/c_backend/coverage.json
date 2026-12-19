@@ -814,6 +814,22 @@
       "constructs_total": 31,
       "corpus_hash": "2bde6100097843e1d2a46b1bdae8bffad522f943862790702ea8876fd9f3df06",
       "notes": "S9-634 medido: slots locais `Any` com atribuição definitiva (#634). O emissor C deixa de marcar `uninitializedAny` no `var x: T` sem inicializador, como o lowering de referência depois de #512: o checker prova a atribuição definitiva (`E3029`) em todos os escopos e a leitura tipada desembala o slot `Any` sem `E4001`. A marca defensiva só escala em cópia/atribuição de um valor que já a carregue, nunca limpa (um clear léxico seria unsound, #412), e `T?`/`Any` sem inicializador continuam lendo `nil` dinamicamente. `local_any_slot_assigned_typed_use.lx` e `definite_assignment_block_interface.lx` saem de `DECLARED_REFUSALS` e emitem idênticos ao tree nos três canais (C do stage1/stage2, `-O0`/`-O2`/UBSan). Medição: 470/475 idênticos = 326 emitidos + 144 de front-end, 5 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 144 casos de front-end que falham antes do compilador. Sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend."
+    },
+    {
+      "date": "2026-12-19",
+      "slice": "S9-462",
+      "measured": true,
+      "commit": "ec1a3e13",
+      "cases_total": 475,
+      "cases_identical": 472,
+      "cases_emitted": 328,
+      "front_end": 144,
+      "refusals": 3,
+      "divergences": 0,
+      "constructs": 31,
+      "constructs_total": 31,
+      "corpus_hash": "2bde6100097843e1d2a46b1bdae8bffad522f943862790702ea8876fd9f3df06",
+      "notes": "S9-462 medido: `for-in` de iterável de usuário no emissor C (#462). `emitForInstance` chama `iter()` pelo tipo estático (classe, interface, default ou instância genérica já resolvida), repete `next() -> T?` na condição, encerra no `nil` sem panic e desembala o payload opcional preservando o tipo presente (`optionalPlainValue`); o binding ganha slot ou célula nova por iteração, `break`/`continue` usam os labels do laço com a mesma profundidade de cleanup dos outros `for-in`, e o call site de `iter()`/`next()` é o token do binding, como o tree. O lowering Python de referência recebeu a pilha de laço que faltava em `_for_instance` (correção de regressão: `break`/`continue` em iterador de usuário não rebaixavam). `user_iterator.lx` e `std_iter.lx` saem de `DECLARED_REFUSALS` e emitem idênticos ao tree nos três canais (C do stage1/stage2, `-O0`/`-O2`/UBSan). Medição: 472/475 idênticos = 328 emitidos + 144 de front-end, 3 recusas, 31/31, 0 divergências. O manifesto de digest cobre todos os emitidos e cases_identical inclui os 144 casos de front-end que falham antes do compilador. Sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend."
     }
   ]
 }
