@@ -1011,8 +1011,17 @@ The verification harness is a deliverable, not a good intention:
   label ([`c_model.lx`](../../loxia_core/c_backend/c_model.lx)); `--selftest` (internal)
   proves the verifier rejects an unterminated block. Operand types and declared slots are
   checked at emission; a violation is `E4002`, never C "almost right".
-- **strict flags:** `-std=c11 -fsyntax-only -Wall -Wextra -Wconversion -Werror` on every
-  emitted `.c` (gcc and clang in the `c-surface` matrix).
+- **strict flags:** `-Wall -Wextra -Wconversion -Werror` on every emitted `.c` (gcc and
+  clang in the `c-surface` matrix). `classify()` applies them to the `-O0` compile itself,
+  saving a `cc` invocation per case, with `-Wno-clobbered` (gcc's codegen-only warning,
+  which `-fsyntax-only` never emitted; clang does not accept the option and does not
+  need it); `Toolchain.strict()` and the bootstrap keep
+  `-std=c11 -fsyntax-only -Wall -Wextra -Wconversion -Werror` for C0.
+- **runtime cache:** `Toolchain` compiles the runtime units into a content-addressed
+  per-user cache shared across workers and runs (`LOX_BUILD_CACHE` base; key includes
+  `cc` + version, optimize/sanitize, regex, heap, flags, `CPATH` and the source/header
+  digests), with a process lock and atomic replace, falling back to the private directory.
+  Per-case C compilation remains the dominant cost of the harness.
 - **UBSan:** the generated C is compiled with `-fsanitize=undefined
   -fno-sanitize-recover=undefined` and must not report `runtime error:`.
 - **`-O0` vs `-O2`:** both binaries must match the tree-walk on the three channels.
