@@ -138,6 +138,24 @@ def test_recusas_declaradas_de_enum_continuam_e4001(tmp_path: Path) -> None:
 
 
 @pytest.mark.c_harness
+def test_global_any_slot_atribuido_desembala(tmp_path: Path, toolchain: Toolchain) -> None:
+    """#634: leitura tipada de um global `Any` com atribuição definitiva desembala."""
+    case = tmp_path / "global_any_slot.lx"
+    case.write_text(
+        "fn take(x: Int) -> Int { return x }\n"
+        "var g: Int\n"
+        "g = 5\n"
+        "print(take(g))\n",
+        encoding="utf-8",
+    )
+    built = emit(case)
+    assert built.returncode == 0, built.stderr
+    binary = toolchain.build(built.stdout, "-O2")
+    result = toolchain.run(binary)
+    assert (result.stdout, result.stderr, result.returncode) == ("5\n", "", 0)
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 

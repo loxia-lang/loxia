@@ -2008,7 +2008,7 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
           refuse(state.diagnostics, stmt)
           return
         }
-        declareSlot(state, anyType(), id, bindingMutable, true, false, true)
+        declareSlot(state, anyType(), id, bindingMutable, true, false, false)
         setSlotFunction(state, id, nil)
         return
       }

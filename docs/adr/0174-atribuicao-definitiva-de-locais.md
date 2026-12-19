@@ -112,3 +112,10 @@ tipada do slot só cai na fatia #411, quando o lowering passar a confiar na aná
 > a isenção `T?`/`Any`; o lowering passou a confiar na leitura tipada nesses escopos
 > (a recusa `E4001` de #411 fica como defesa, não como destino de um slot com
 > atribuição provada).
+
+> **Emenda (#634, 2026-12-18):** o emissor C alinhou-se ao lowering de referência no
+> slot `Any` com atribuição definitiva ([ADR-0171](0171-f4-emite-c.md)): o
+> `local_any_slot_assigned_typed_use` saiu de `DECLARED_REFUSALS` e a leitura tipada
+> desembala em locais, blocos de topo, defaults de interface, capturas e globais. O
+> `E4001` deixa de ser o destino de um slot com atribuição provada; restam o `E3029` do
+> checker e a defesa para um valor marcado/tainted.

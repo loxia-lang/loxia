@@ -41,8 +41,12 @@ fn predeclareGlobals(state: EmitState, root: Map[String, Any]) -> Nil {
       # O caminho normal recusa no inicializador/anotação, com o site mais útil.
       continue
     }
+    # Como no `emitVarStmt`: o checker prova a atribuição definitiva em todos os
+    # escopos (#512/ADR-0174/0175), então um `var g: T` sem inicializador não nasce
+    # marcado. A marca defensiva só escala em cópia de um slot que já a carregue.
     val uninitialized = (target as CType).isAny and
-      (initializer == nil or copiesUninitialized(state, decl, initializer))
+      initializer != nil and
+      copiesUninitialized(state, decl, initializer)
     declareSlot(
       state,
       target as CType,

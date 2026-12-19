@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# #411/#512: o checker prova a atribuição definitiva do local `g` antes da leitura
-# tipada (ADR-0174), então o backend desembala o slot `Any` normalmente. A recusa
-# conservadora (`E4001`) continua só para globais/topo, fora do passe (#512b).
+# #411/#512: o checker prova a atribuição definitiva em todos os escopos, então o
+# backend desembala o slot `Any` normalmente. O `E3029` continua recusando a leitura
+# antes da atribuição (local_any_slot_typed_use).
 fn take(x: Int) -> Int {
   return x
 }
