@@ -148,7 +148,11 @@ class RangeLowering(LoweringBase):
 
         self.builder = llvm_ir.builder(body)
         value = self._optional_payload(next_value) if next_value.optional else next_value
-        self._for_bind(stmt, element, lambda: value.llvm)
+        self._loop_stack.append(LoopContext(end, header, len(self._cleanup_stack)))
+        try:
+            self._for_bind(stmt, element, lambda: value.llvm)
+        finally:
+            self._loop_stack.pop()
         if not self.builder.block.is_terminated:
             self.builder.branch(header)
 

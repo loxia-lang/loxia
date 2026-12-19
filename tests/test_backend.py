@@ -430,6 +430,21 @@ b"""));''',
     ("val x = 1; val x = 2; print(x);", "val global: redeclaração é R1009"),
     ("val xs = [1, 2, 3]; for x in xs { xs.push(x) }", "lista mutada durante for-in"),
     ("val m = {1: 2}; for k in m { m[3] = 4 }", "mapa mutado durante for-in"),
+    (
+        "class It {\n"
+        "  var n: Int\n"
+        "  fn init(n: Int) { this.n = n }\n"
+        "  fn iter() -> It { return this }\n"
+        "  fn next() -> Int? {\n"
+        "    if this.n <= 0 { return nil }\n"
+        "    this.n = this.n - 1\n"
+        "    return this.n\n"
+        "  }\n"
+        "}\n"
+        "for x in It(4) { if x == 1 { break } print(x) }\n"
+        "for x in It(4) { if x % 2 == 0 { continue } print(x) }\n",
+        "iterador de usuário: break/continue no for-in",
+    ),
     ("val xs = [1]; print(xs[2]);", "índice de lista: mensagem detalhada"),
     (
         "try { val xs = [1, 2]; print(xs[5]) } except RuntimeError as e { print(e.message) }",

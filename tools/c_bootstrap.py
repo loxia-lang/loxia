@@ -70,8 +70,6 @@ DECLARED_REFUSALS: tuple[str, ...] = (
     "tests/cases/generic_local_function_capture_outer.lx",
     "tests/cases/local_generic_class.lx",
     "tests/cases/never_raise.lx",
-    "tests/cases/std_iter.lx",
-    "tests/cases/user_iterator.lx",
 )
 BOOTSTRAP_STAGE0_FLAGS = (
     "stage=stage0",

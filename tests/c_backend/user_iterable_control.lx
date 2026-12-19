@@ -1,0 +1,56 @@
+# for-in sobre iterável de usuário: next() opcional, break/continue, laços
+# aninhados e célula nova por iteração (a closure guarda o valor daquela volta).
+class Contador {
+  var n: Int
+
+  fn init(n: Int) {
+    this.n = n
+  }
+
+  fn iter() -> Contador {
+    return this
+  }
+
+  fn next() -> Int? {
+    if this.n <= 0 {
+      return nil
+    }
+    this.n = this.n - 1
+    return this.n
+  }
+}
+
+for x in Contador(5) {
+  if x == 2 {
+    break
+  }
+  print(x)
+}
+
+for x in Contador(5) {
+  if x % 2 == 0 {
+    continue
+  }
+  print("c${x}")
+}
+
+for a in Contador(2) {
+  for b in Contador(2) {
+    if b == 0 {
+      continue
+    }
+    print("${a}-${b}")
+  }
+}
+
+val fns: List[fn() -> Int] = []
+for x in Contador(3) {
+  fns.push(
+    fn() -> Int {
+      return x
+    },
+  )
+}
+for f in fns {
+  print(f())
+}

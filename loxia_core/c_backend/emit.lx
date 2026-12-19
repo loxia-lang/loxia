@@ -16,7 +16,7 @@ from emit_state import CallPlan, ClassInfo, CValue, EmitState, EnumInfo, EnumVar
 from emit_support import copyIntMap, copySlotMap, copyStringBoolMap, declOf, emitLine, internal, lineDirective, mergeFunction, newBlock, newLabel, newTemp, refuse, refuseWith, setSlotFunction, slotOf, slotStore, slotValue
 from emit_types import aliasEnumType, ensureGenericClassKey, fnVariadicElement, hasTypeVar, isGenericCallable, isGenericLambda, mapCType, mapCTypeName, mapCTypeText, nextClassId, nominalTextMap, requireType, resolveType
 from emit_coerce import boxToTemp, coerce, conditionExpression, conditionText, copiesUninitialized, functionMissingText, hasSlot, isNumeric, isPointerKind, opColumn, opLine, optionalMissing, panicText, poisonAt, someText, toFloat, unboxValue, unwrapValue, varTarget
-from emit_ops import alwaysTruthy, anyPayloadText, canStr, comparison, emitConst, equality, intBinary, isNilFlow, literalCondition, operandMessage, presentPayloadText, requireRepresentation, stringConstant, toStr
+from emit_ops import alwaysTruthy, anyPayloadText, canStr, comparison, emitConst, equality, intBinary, isNilFlow, literalCondition, optionalPlainValue, operandMessage, presentPayloadText, requireRepresentation, stringConstant, toStr
 from emit_builtins import arityPanic, emitPrintValue, mathValue
 from emit_classes import buildClassLayout, buildGenericClassLayout, classField, classFieldText, classInit, classLayout, classMethod, classShadowRefused, emitClassDescriptor, emitGenericClassDescriptor, emitGenericClassValue, emitInstanceGet, emitInstanceGetPlain, emitInstanceSet, emitSuper, emitThis, fieldBitSet, localClassMatchText, localClassMatchType, localClassTarget, methodCallTypeText, setFieldBit, typeHasLocalClass, valueLayout, visibleClassLayout
 from emit_containers import beginIteration, forElementType, isBytesNamespace, iterationGuard, unwrapIfOptional
@@ -2322,6 +2322,69 @@ fn emitForBytes(stmt: Any, slot: Slot, pointer: String, site: Site, state: EmitS
   newBlock(state, endLabel)
 }
 
+# `for x in usuario`: `iter()` devolve o iterador e cada volta da condição chama
+# `next() -> T?`; `nil` encerra, o payload é desembalado sem panic e o binding é
+# refeito por iteração (célula nova se capturado). O site das chamadas é o token do
+# binding, como o `_call_zero_method` do tree; `break`/`continue` usam os labels do
+# laço e desenrolam só os `finally` abertos dentro dele. Sem nó `TCall` no THIR,
+# a chamada é despachada pelo tipo estático de `iter`/`next` (classes, interfaces,
+# defaults e instâncias genéricas já resolvidas), nunca por re-inferência (I4).
+fn emitForInstance(
+  stmt: Any,
+  decl: Any,
+  declId: Int,
+  iterable: CValue,
+  site: Site,
+  state: EmitState,
+) -> Nil {
+  val callNode: Map[String, Any] = {
+    "span": field(decl, "span"),
+    "paren_span": field(decl, "span"),
+    "arguments": [],
+  }
+  val iterator = emitMethodDispatch(callNode, iterable, "iter", [], site, state)
+  if iterator.ty.kind != "instance" and iterator.ty.kind != "interface" {
+    poisonAt(state, site, "R1012", "iter() must return an instance with next() -> T?.")
+    return
+  }
+  val conditionLabel = newLabel(state)
+  val bodyLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(state.current, "goto ${conditionLabel};")
+  newBlock(state, conditionLabel)
+  val nextValue = emitMethodDispatch(callNode, iterator, "next", [], site, state)
+  if nextValue.ty.optional {
+    terminate(
+      state.current,
+      "if (${optionalMissing(nextValue)}) goto ${endLabel}; goto ${bodyLabel};",
+    )
+  } else {
+    terminate(state.current, "goto ${bodyLabel}; goto ${endLabel};")
+  }
+  newBlock(state, bodyLabel)
+  var element = nextValue
+  if nextValue.ty.optional {
+    element = optionalPlainValue(nextValue)
+  }
+  val slot = declareSlot(
+    state,
+    element.ty,
+    declId,
+    false,
+    false,
+    boolField(field(decl, "cell")),
+  )
+  beginIteration(state, slot)
+  emitLine(state, slotStore(slot, element.text))
+  state.loops.push(LoopLabels(conditionLabel, endLabel, len(state.cleanups)))
+  emitStmt(field(stmt, "body"), state, false)
+  state.loops.pop()
+  if not state.current.terminated {
+    terminate(state.current, "goto ${conditionLabel};")
+  }
+  newBlock(state, endLabel)
+}
+
 # `for x in ...`: o `Decl` do laço traz o tipo do elemento; cada iteração reusa o
 # slot C (sem closures em S4a). `break`/`continue` vão para os labels do laço.
 fn emitForIn(stmt: Any, state: EmitState) -> Nil {
@@ -2333,6 +2396,18 @@ fn emitForIn(stmt: Any, state: EmitState) -> Nil {
     declared = mapCType(state, field(decl, "ty"))
   }
   if declared == nil {
+    # O elemento de iterável de usuário vem de `next() -> T?`, não do nó: só depois
+    # de avaliar `iterable` e chamar `iter()` o tipo presente é conhecido.
+    val iterable = emitExpr(iterableNode, state)
+    if iterable.ty.optional {
+      refuse(state.diagnostics, stmt)
+      return
+    }
+    val site = siteOfSpan(field(decl, "span"))
+    if iterable.ty.kind == "instance" or iterable.ty.kind == "interface" {
+      emitForInstance(stmt, decl, declId, iterable, site, state)
+      return
+    }
     refuse(state.diagnostics, stmt)
     return
   }
