@@ -1162,6 +1162,29 @@ exatamente o que esta decisão preserva.
   519 statements, 33 arquivos), C0/C1/stage1/stage2 `98583304…` (6.171.609 bytes), 475
   casos = 328 emitidos + 144 front-end + 3 recusas, 656 binários, 10 payloads de protocolo,
   digest de equivalência `223b7fe1…`.
+- **2026-12-19 — S9-635: `Never` representado no emissor C (#635).** Fecha a última recusa
+  de tipo sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend: o tipo bottom
+  `Never` (contrato raise-only, #513) ganha `neverType()` em `c_type.lx` — `void` com kind
+  distinto `never` — mapeado por `cTypeOf`; `emitClosureCall` termina o bloco com
+  `/* never returns */` depois de uma chamada `-> Never` (sem valor de retorno nem fluxo
+  posterior, impedindo código inalcançável e valor inventado no call site), `emitVarStmt`
+  pula a escrita do slot quando o inicializador é `Never` e emite uma referência `(void)` ao
+  slot (o `uses` do corpo cobre só locais; um global sem leitura cairia em
+  `-Werror=unused-variable`) e `coerce` é um no-op defensivo para `Never`. O call site do
+  `raise` é preservado (R1010 no sítio do `raise`, trace `at boom`). `never_raise.lx` sai de
+  `DECLARED_REFUSALS` e emite idêntico ao tree nos três canais (C do stage1/stage2,
+  `-O0`/`-O2`/UBSan); o fixture focado `tests/c_backend/never_nested_call.lx` pina a
+  divergência aninhada (`boom` chamada de `useIt`). A aresta `Never?` (chamada de callee
+  opcional) foi verificada fora do corpus e emite idêntica, sem fixture nova. As recusas
+  declaradas caem de 3 para 2 (classe genérica local #636 e captura de função genérica
+  local #637). Medição única: **473/475 idênticos = 329 emitidos + 144 de front-end, 2
+  recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…` — o fixture fica em
+  `tests/c_backend/`, fora do hash do corpus). O bootstrap reproduz payload `8744f301…`
+  (3.914 decls, 520 statements, 33 arquivos), C0/C1/stage1/stage2 `d0d20e20…` (6.181.105
+  bytes), 475 casos = 329 emitidos + 144 front-end + 2 recusas, 658 binários, 10 payloads de
+  protocolo, digest de equivalência `5a62e7fa…`. O backend Python congelado de `run`
+  continua recusando o tipo com `E4001` até o G3 (ADR-0173); `never_raise.lx` segue
+  `PENDING`.
 
 ## Referências
 

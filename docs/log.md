@@ -4047,3 +4047,51 @@ no token do binding).
   THIR.
 
 <!-- triaged: 698211dc -->
+
+## 2026-12-19 — F4 S9-635: `Never` representado no emissor C (#635)
+
+Intervalo: `f8747d53..` + este PR. O emissor C representa o tipo bottom `-> Never`
+(contrato raise-only, #513) sem THIR v2, ABI, sintaxe ou regra de tipo nova: `cTypeOf`
+mapeia `Never` para `neverType()` (`void` com kind distinto `never`), a chamada a uma
+função `-> Never` termina o bloco com `/* never returns */` (sem valor de retorno nem
+fluxo posterior, com o call site do `raise` preservado — R1010 no sítio do `raise`,
+trace `at boom`), `emitVarStmt` emite uma referência `(void)` ao slot em vez da escrita
+quando o inicializador é `Never` (o `uses` do corpo cobre só locais; um global sem
+leitura cairia em `-Werror=unused-variable`) e `coerce` é um no-op defensivo.
+`never_raise.lx` sai de `DECLARED_REFUSALS` e emite idêntico ao tree nos três canais
+(C do stage1/stage2, `-O0`/`-O2`/UBSan); o fixture focado `never_nested_call.lx` pina a
+divergência aninhada. A aresta `Never?` (callee opcional) foi verificada fora do corpus
+e emite idêntica, sem fixture nova. Medição única: **473/475 idênticos = 329 emitidos +
+144 front-end, 2 recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…` — o fixture
+fica em `tests/c_backend/`, fora do hash do corpus); bootstrap com payload `8744f301…`
+(3.914 decls, 520 statements, 33 arquivos), C0/C1/stage1/stage2 `d0d20e20…`
+(6.181.105 bytes), 475 casos = 329 emitidos + 144 front-end + 2 recusas, 658 binários,
+10 payloads de protocolo e digest de equivalência `5a62e7fa…`. As recusas declaradas
+caem de 3 para 2 (classe genérica local #636 e captura de função genérica local #637).
+O backend Python congelado de `run` continua recusando o tipo com `E4001` até o G3
+(ADR-0173); `never_raise.lx` segue `PENDING`.
+
+- `docs/tech/f4-emissor.md` — **updated**: estado S9-635, tabela de bloqueados (2
+  recusas), seção de medição e evidência do bootstrap.
+- `docs/adr/0171-f4-emite-c.md` — **updated**: emenda S9-635 (`Never` representado no
+  emissor C, sem THIR v2/ABI/sintaxe/regra de tipo nova).
+- `docs/decisoes.md`, `docs/roadmap.md`, `docs/plano-de-motores.md`, `CHANGELOG.md`,
+  `loxia_core/AGENTS.md`, `tests/AGENTS.md` — **updated**: resumo da S9-635,
+  contagens/digests e recusas restantes.
+- `tests/test_c_bootstrap.py`, `tools/c_bootstrap.py`, `tools/c_measure.py`,
+  `tests/corpus_manifest.py`, `tests/test_c_backend_harness.py`,
+  `tests/c_backend/never_nested_call.lx`, `tests/c_backend/coverage.json`,
+  `tests/c_backend/manifest.json` — **updated**: `DECLARED_REFUSALS` (2), contagens e
+  digests fixados do bootstrap, entrada S9-635 do ledger, manifesto de digest,
+  regressão do harness (`never_raise` + fixture aninhado) e nota da fatia.
+- `docs/spec/garantias.md` — **no-change**: `never_raise` segue `PENDING` (o backend
+  Python congelado de `run` ainda recusa `-> Never` com `E4001`); a filiação de
+  `LEVELS`/`PENDING`/`NEGATIVE` não mudou e `make levels` reproduz a página.
+- `docs/tech/control-ir.md` — **no-change**: a fatia usa a API de blocos/terminadores
+  existente (`terminate`), sem construto novo de IR; o commit sinalizado é o fix
+  `_for_instance` da S9-462, já triado como no-change.
+- `docs/tech/test-coverage.md` — **no-change**: a única mudança nas fontes é o
+  comentário em `tests/corpus_manifest.py`; a cobertura de features não mudou
+  (`never_raise` continua `PENDING`).
+
+<!-- triaged: f8747d53 -->

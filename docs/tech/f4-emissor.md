@@ -222,9 +222,10 @@ the 7 refusals are the declared table with owners: `std_iter`/`user_iterator` (#
 `local_any_slot_assigned_typed_use`/`definite_assignment_block_interface` (#388/#403/#413),
 `local_generic_class`, `generic_local_function_capture_outer`, and `never_raise` (#513/G3).
 The later S9-634 slice moved `local_any_slot_assigned_typed_use`/
-`definite_assignment_block_interface` to emitted, and S9-462 closed the user-iterable
-`for-in` (`std_iter`/`user_iterator`); the three current refusals are in the blocked
-table above (`#635`, `#636`, `#637`).
+`definite_assignment_block_interface` to emitted, S9-462 closed the user-iterable
+`for-in` (`std_iter`/`user_iterator`), and S9-635 represents `-> Never` as a raise-only
+bottom type, emitting `never_raise` (#635); the two current refusals are in the blocked
+table above (`#636`, `#637`).
 The heap/RSS measurement is recorded above; the product default remains 512 MiB, the
 bootstrap cap stays 1 GiB only for stage0/stage1/stage2, and
 [#488](https://github.com/loxia-lang/loxia/issues/488) owns profiles/`off`/`--max-heap`
@@ -690,20 +691,21 @@ returning `Ok` after the top-level statements.
 
 S6c unblocked every `exception_*`/`try_*`/`stack_*`/`entry_main_try` case, S7a–S7d
 closed host/std, native module values/method values, callable fields and regex, S9-634
-closed the definitely-assigned `Any` slot reads, and S9-462 closed the user-iterable
-`for-in` (`std_iter`/`user_iterator`). The **three** refusals left on the C path after
-S9-462 stay `E4001` with the node site and are declared blocked with an owner, never
+closed the definitely-assigned `Any` slot reads, S9-462 closed the user-iterable
+`for-in` (`std_iter`/`user_iterator`) and S9-635 represents `-> Never` as a raise-only
+bottom type. The **two** refusals left on the C path after
+S9-635 stay `E4001` with the node site and are declared blocked with an owner, never
 accidental refusals:
 
 | Case | Blocked by |
 | --- | --- |
 | `local_generic_class.lx` | a local generic class (declared `E4001`; the Python lowering refuses it too; no slice assigned) |
 | `generic_local_function_capture_outer.lx` | a named generic function that captures an outer variable (declared `E4001`, same as the Python lowering; no slice assigned) |
-| `never_raise.lx` | `Never` return annotation: the checker requires raise-only bodies (#513), but the native C emitter still does not represent the type (the frozen Python lowering refuses it too; promotion waits the G3/backend) |
 
 The other `Any`-slot cases moved to the strict check (`COMPILE_ERRORS`, `E3029`), and
 `local_any_slot_assigned_typed_use.lx`/`definite_assignment_block_interface.lx` emit
-after #634.
+after #634; `never_raise.lx` emits after #635 (the `-> Never` raise-only bottom type,
+with the call site of the `raise` preserved).
 
 A top-level function that reads a **global variable declared later** is `E4001` as well:
 the checker types that read as `<error>` (the tree only fails if the read executes before
@@ -936,6 +938,36 @@ equivalence digest `223b7fe1…`, `corpus_hash=2bde6100…`. `make c-harness` (g
 clang), `make c-bootstrap` and `make c-check` are green; the local clang 23 run used the
 same compatibility wrapper (`-Wno-error=unused-but-set-global`) documented for S8a, while
 CI runs the clang 14 matrix. The ledger/manifest entry above is the current evidence.
+
+### S9-635 — `Never` as raise-only bottom (#635)
+
+Measured with `make c-measure SLICE=S9-635` on 2026-12-19 at the code commit:
+**473/475 identical** = **329 emitted** + **144 front-end**, **2 refusals**, **31/31
+constructs**, **0 divergences** (`corpus_hash=2bde6100…` — the focused fixture lives under
+`tests/c_backend/`, outside the corpus hash). `cTypeOf` maps `Never` to `neverType()`
+(`void` with the distinct kind `never`); `emitClosureCall` terminates the block with
+`/* never returns */` after a call to a `-> Never` function — no return value, no
+following flow, and the `raise` call site is preserved (R1010 at the `raise` call paren,
+trace `at boom`); `emitVarStmt` skips the slot write when the initializer is a `Never`
+call and emits a `(void)` reference to the slot instead (the body `uses` covers only
+locals; an unread global would fall into `-Werror=unused-variable`); `coerce` is a
+defensive no-op for `Never`. No type rule in the backend, THIR v2, ABI or syntax
+changes. `never_raise.lx` leaves `DECLARED_REFUSALS` and emits identical to the tree on
+the three channels (stage1/stage2 C, `-O0`/`-O2`/UBSan); the focused C harness case
+`tests/c_backend/never_nested_call.lx` pins the nested divergence (`boom` called from
+`useIt`); the `Never?` edge (optional callee) was verified outside the corpus and emits
+identically, without a new fixture. The declared refusals drop from 3 to 2 (local
+generic class #636 and local generic function capture #637). The single bootstrap pass
+re-verified **475 cases = 329 emitted + 144 front-end + 2 refused** (331 payloads, 340
+with the 9 lowerable front-end cases), **658 binaries** against the tree (I1), **10
+protocol payloads**, 31/31 constructs, 0 divergences: payload `8744f301…` (3,914
+declarations, 520 statements, 33 files), C0/C1/stage1/stage2 emission `d0d20e20…`
+(6,181,105 bytes), equivalence digest `5a62e7fa…`, `corpus_hash=2bde6100…`. The frozen
+Python `run` backend keeps refusing the type with `E4001` until G3 (ADR-0173);
+`never_raise.lx` stays `PENDING`. `make c-harness` (gcc and clang), `make c-bootstrap`
+and `make c-check` are green; the local clang 23 run used the same compatibility wrapper
+(`-Wno-error=unused-but-set-global`) documented for S8a, while CI runs the clang 14
+matrix. The ledger/manifest entry above is the current evidence.
 
 Proveniência: o campo `commit` de cada entrada é o commit de código em que a medição rodou
 (pré-squash do PR); o `corpus_hash` e os digests do manifesto são a prova do corpus no HEAD

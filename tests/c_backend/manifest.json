@@ -200,6 +200,7 @@
     "tests/cases/native_edges.lx": "1ca3b6c5b6fee35643ea91665f0c6231f65d5e50e027cbce9651c177f75857b3",
     "tests/cases/native_module_value.lx": "eaf84f14b02cfce74e44bb6e81c417171a126dc8cd55c4694ebe16eea017e7f3",
     "tests/cases/nested_destructure.lx": "b65e0c8382e86e35ba2c819bfbf9626d3fea804c810050f9b296c90cded050dd",
+    "tests/cases/never_raise.lx": "76e937bbfbeb773c85288e58643f139a70b96df17bf425134f0da68fc55e648c",
     "tests/cases/nil_aware.lx": "0db88208239af15ba629587aa9664525f38e367396d0700ce257791a24861178",
     "tests/cases/nil_value.lx": "3d467ff2bc8c96e93edf1ef9004da0596206da4e8eb0e130c32d4d63e71d5e98",
     "tests/cases/number_edges.lx": "a0950977bd6c0c800a1940e871a864caeb629df0049f8af873178abf7720d84e",

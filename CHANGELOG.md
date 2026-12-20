@@ -96,6 +96,20 @@ Todas as mudanças relevantes da linguagem/interpretador. Decisões fechadas em
 
 ### Corrigido
 
+- **`-> Never` representado no emissor C** ([#635](https://github.com/loxia-lang/loxia/issues/635)):
+  o emissor C passa a representar o tipo bottom `Never` (contrato raise-only, #513) sem
+  THIR v2, ABI, sintaxe ou regra de tipo nova: `cTypeOf` o mapeia para `neverType()`
+  (`void` com kind distinto `never`), a chamada a uma função `-> Never` termina o bloco
+  (sem valor de retorno nem fluxo posterior, com o call site do `raise` preservado), a
+  declaração com inicializador `Never` emite uma referência `(void)` ao slot em vez da
+  escrita (a referência silencia `-Wunused-variable` no binding morto) e a coerção de
+  `Never` é um no-op defensivo. `never_raise.lx` sai de `DECLARED_REFUSALS` e emite
+  idêntico ao tree nos três canais (exit 70, `R1010` no sítio do `raise`); o fixture
+  focado `tests/c_backend/never_nested_call.lx` pina a divergência aninhada. Medição
+  única **473/475 idênticos = 329 emitidos + 144 front-end, 2 recusas, 31/31, 0
+  divergências**; bootstrap com 658 binários e 0 divergências. O backend Python
+  congelado de `run` continua recusando o tipo com `E4001` até o G3 (ADR-0173); o caso
+  segue `PENDING`.
 - **`for-in` sobre iterável de usuário no emissor C** ([#462](https://github.com/loxia-lang/loxia/issues/462)):
   o emissor C passa a emitir `iter()`/`next() -> T?` pelo tipo estático publicado
   (classe, interface, default ou instância genérica), encerrando no `nil` sem panic e
