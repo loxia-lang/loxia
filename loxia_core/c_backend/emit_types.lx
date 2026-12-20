@@ -7,8 +7,8 @@
 import std.utf8 as utf8
 
 from c_model import CGlobal
-from c_type import CType, cTypeOf, classObjectType, listType, nilType, typeName, typeTextIds
-from emit_state import ClassInfo, EmitState, GenericClassInfo
+from c_type import CType, anyType, cTypeOf, classObjectType, listType, nilType, typeName, typeTextIds
+from emit_state import ClassInfo, CValue, EmitState, GenericClassInfo, zeroCValue
 from emit_support import copyAnyMap, isTypeKind, maxGenericTypeDepth, maxGenericInstances, maxMangledBytes, refuse, refuseWith
 from payload import boolField, field, kindOf, nodeList, textField
 
@@ -539,6 +539,39 @@ fn mapCType(state: EmitState, ty: Any) -> CType? {
   )
 }
 
+# Tipo representável em posição de armazenamento/sinatura: `Never` é bottom sem valor
+# de runtime; a caixa dinâmica é o placeholder inerte para slot/parâmetro/campo (o
+# fluxo divergente é cortado no call site e `coerce` devolve o zero do alvo).
+fn valueCType(state: EmitState, ty: Any) -> CType? {
+  val mapped = mapCType(state, ty)
+  if mapped == nil {
+    return nil
+  }
+  val c = mapped as CType
+  if c.kind == "never" {
+    return anyType()
+  }
+  return c
+}
+
+# Valor inerte de um nó cujo resultado não será alcançado (a expressão já divergiu):
+# zero da representação publicada, sem emitir código.
+fn placeholderValue(state: EmitState, node: Any) -> CValue {
+  val stored = mapCType(state, field(node, "storage_ty"))
+  if stored != nil {
+    return zeroCValue(stored as CType)
+  }
+  val mapped = mapCType(state, field(node, "ty"))
+  if mapped != nil {
+    return zeroCValue(mapped as CType)
+  }
+  return CValue(nilType(), "0", false)
+}
+
+fn stopped(state: EmitState, value: CValue) -> Bool {
+  return state.current.terminated or value.ty.kind == "never"
+}
+
 fn mapCTypeText(state: EmitState, ty: Any) -> String? {
   return typeTextIds(
     aliasGenericClassType(state, aliasEnumType(state, resolveType(ty, state.typeSubst))),
@@ -571,7 +604,7 @@ fn fnParamCTypes(state: EmitState, tyNode: Any, node: Any) -> List[CType] {
     if variadic and index == len(params) - 1 {
       result.push(listType())
     } else {
-      val mapped = mapCType(state, paramTy)
+      val mapped = valueCType(state, paramTy)
       if mapped == nil {
         refuse(state.diagnostics, node)
       }
@@ -591,7 +624,7 @@ fn fnVariadicElement(state: EmitState, tyNode: Any, node: Any) -> CType? {
   if len(params) == 0 {
     return nil
   }
-  val mapped = mapCType(state, params[len(params) - 1])
+  val mapped = valueCType(state, params[len(params) - 1])
   if mapped == nil {
     refuse(state.diagnostics, node)
     return nil

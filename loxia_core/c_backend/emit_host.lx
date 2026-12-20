@@ -16,7 +16,7 @@ from c_type import nilType
 from payload import nodeList, parenSite
 from emit_state import CValue, EmitState
 from emit_support import emitLine, newTemp, refuse
-from emit_types import requireType
+from emit_types import placeholderValue, requireType
 from emit_coerce import poisonAt
 from emit import builtinArguments, builtinSignature
 
@@ -234,6 +234,9 @@ fn emitHostCall(name: String, node: Any, state: EmitState) -> CValue {
   }
   val params = builtinSignature(state, node)
   val values = builtinArguments(state, node, nodeList(node, "arguments"), params)
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
   if len(values) != len(params) {
     return CValue(resultType, resultType.zero, false)
   }

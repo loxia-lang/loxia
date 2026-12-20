@@ -4057,15 +4057,14 @@ função `-> Never` termina o bloco com `/* never returns */` (sem valor de reto
 fluxo posterior, com o call site do `raise` preservado — R1010 no sítio do `raise`,
 trace `at boom`), `emitVarStmt` emite uma referência `(void)` ao slot em vez da escrita
 quando o inicializador é `Never` (o `uses` do corpo cobre só locais; um global sem
-leitura cairia em `-Werror=unused-variable`) e `coerce` é um no-op defensivo.
+leitura cairia em `-Werror=unused-variable`) e `coerce` devolve o zero da representação alvo. O tipo `Never` usa a caixa dinâmica como placeholder inerte de armazenamento em slots/parâmetros/campos genéricos; todos os emissores de chamada (closure, método, interface, genérico e opcional) terminam o bloco e devolvem `never`, `coerce` devolve o zero da representação alvo e os consumidores (atribuição/retorno/argumento/campo, builtins, controle, match e indexação) propagam a divergência sem inventar valor nem emitir C inválido. Os caminhos ficam pinados por `never_edges.lx` (45 cenários capturados, incluindo método/interface/genérico/lambda, parâmetros/campos `Never`, `Box[Never]`, builtins e controle), `never_global_inferred.lx` e `never_global_annotated.lx`; `never_nested_call.lx` pina a divergência aninhada.
 `never_raise.lx` sai de `DECLARED_REFUSALS` e emite idêntico ao tree nos três canais
 (C do stage1/stage2, `-O0`/`-O2`/UBSan); o fixture focado `never_nested_call.lx` pina a
-divergência aninhada. A aresta `Never?` (callee opcional) foi verificada fora do corpus
-e emite idêntica, sem fixture nova. Medição única: **473/475 idênticos = 329 emitidos +
+divergência aninhada. A aresta `Never?`/callee opcional é coberta por `never_edges.lx`. Medição única: **473/475 idênticos = 329 emitidos +
 144 front-end, 2 recusas, 31/31, 0 divergências** (`corpus_hash=2bde6100…` — o fixture
-fica em `tests/c_backend/`, fora do hash do corpus); bootstrap com payload `8744f301…`
-(3.914 decls, 520 statements, 33 arquivos), C0/C1/stage1/stage2 `d0d20e20…`
-(6.181.105 bytes), 475 casos = 329 emitidos + 144 front-end + 2 recusas, 658 binários,
+fica em `tests/c_backend/`, fora do hash do corpus); bootstrap com payload `adfcd056…`
+(3.955 decls, 527 statements, 33 arquivos), C0/C1/stage1/stage2 `6e989f4d…`
+(6.386.927 bytes), 475 casos = 329 emitidos + 144 front-end + 2 recusas, 658 binários,
 10 payloads de protocolo e digest de equivalência `5a62e7fa…`. As recusas declaradas
 caem de 3 para 2 (classe genérica local #636 e captura de função genérica local #637).
 O backend Python congelado de `run` continua recusando o tipo com `E4001` até o G3

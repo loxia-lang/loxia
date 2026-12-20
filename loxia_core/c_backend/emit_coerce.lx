@@ -5,12 +5,12 @@
 import std.strings as strings
 
 from c_model import terminate
-from c_type import CType, anyType, instanceType, intType, nilType
+from c_type import CType, anyType, intType, neverType, nilType
 from c_writer import cLiteral
 from payload import Site, field, intField, kindOf, opSite, siteOf
-from emit_state import CValue, EmitState
+from emit_state import CValue, EmitState, zeroCValue
 from emit_support import emitLine, newBlock, newLabel, newTemp, refuse, slotOf
-from emit_types import mapCType
+from emit_types import valueCType
 
 fn hasSlot(state: EmitState, id: Int) -> Bool {
   return state.slots.has(id) or state.globals.has(id)
@@ -204,6 +204,12 @@ fn unboxValue(boxed: CValue, target: CType, node: Any, state: EmitState) -> CVal
   if target.isAny {
     return CValue(target, boxed.text, false)
   }
+  if target.kind == "never" {
+    # Um valor de tipo bottom não existe em runtime; o box continua usado para as
+    # flags estritas e o call site já cortou o fluxo.
+    emitLine(state, "(void)(${boxed.text});")
+    return zeroCValue(neverType())
+  }
   if target.isNil {
     # `nil` não tem representação: o box ainda precisa ser "usado" para as flags
     # estritas não acusarem `set but not used` no temporário.
@@ -301,18 +307,17 @@ fn coerce(
   state: EmitState,
   variance: Bool = true,
 ) -> CValue {
+  if state.current.terminated or value.ty.kind == "never" {
+    # `Never` diverge: não há valor para coagir; qualquer posição tipada é inalcançável.
+    # Devolver o zero da representação alvo mantém o C válido sem inventar fluxo.
+    return zeroCValue(target)
+  }
   if value.uninitializedAny and not target.isAny and not target.optional {
     # Rede de segurança para um valor ainda marcado (cópia/tainted): o checker já
     # prova a atribuição definitiva (#512/ADR-0174/0175) e a marca só escala, nunca
     # limpa (#412). Se ela escapar, o binário não representa o `nil` numa posição
     # tipada; recusa declarada, como o `uninitialized_any` do lowering de referência.
     refuse(state.diagnostics, node)
-    return value
-  }
-  if value.ty.kind == "never" {
-    # `-> Never` diverge: não há valor para coagir — a chamada só termina em `raise`
-    # (#513/#635). O bloco já está terminado pelo call site, então qualquer posição
-    # tipada é inalcançável; a coerção é um no-op defensivo.
     return value
   }
   if variance and
@@ -491,9 +496,9 @@ fn copiesUninitialized(state: EmitState, decl: Any, initializer: Any) -> Bool {
 }
 
 fn varTarget(state: EmitState, decl: Any, initializer: Any) -> CType? {
-  var declared = mapCType(state, field(decl, "ty"))
+  var declared = valueCType(state, field(decl, "ty"))
   if declared == nil and initializer != nil {
-    declared = mapCType(state, field(initializer, "storage_ty"))
+    declared = valueCType(state, field(initializer, "storage_ty"))
   }
   if declared == nil {
     return nil

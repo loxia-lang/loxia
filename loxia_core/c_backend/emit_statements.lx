@@ -8,7 +8,7 @@ from c_writer import cLiteral
 from payload import boolField, field, intField, kindOf, nodeList, siteOf, textField
 from emit_state import ClassInfo, CValue, EmitState, Slot
 from emit_support import declOf, emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotFunction, slotOf, slotStore, slotValue
-from emit_types import isGenericCallable, mapCType
+from emit_types import isGenericCallable, mapCType, valueCType
 from emit_coerce import hasSlot, panicText, poisonAt, unboxText, unboxValue, unwrapValue
 from emit_classes import classLayout
 
@@ -77,7 +77,7 @@ fn emitDestructurePattern(pattern: Any, value: CValue, isGlobal: Bool, state: Em
   if kind == "TNamePattern" {
     val id = intField(field(pattern, "decl"))
     val decl = declOf(state, id)
-    var declared = mapCType(state, field(decl, "ty"))
+    var declared = valueCType(state, field(decl, "ty"))
     if declared == nil {
       if value.ty.isAny {
         declared = anyType()

@@ -24,6 +24,9 @@ fn arityPanic(state: EmitState, node: Any, expected: Int, got: Int) -> Nil {
 }
 
 fn emitPrintValue(value: CValue, node: Any, state: EmitState) -> Nil {
+  if state.current.terminated or value.ty.kind == "never" {
+    return
+  }
   if value.isVoid or value.ty.isNil {
     emitLine(state, "lox_print_nil();")
     return

@@ -3,15 +3,18 @@
 #
 # Extraído de emit.lx (ADR-0171); o corpo das funções é idêntico ao original.
 from c_model import CFunction, terminate
-from c_type import CType, anyType, cellType, fnType, fnTypeOf, intType, listType, voidType
+from c_type import CType, anyType, cellType, fnType, fnTypeOf, intType, listType, neverType, nilType, typeTextIds, voidType
 from c_writer import cLiteral
-from payload import boolField, field, intField, kindOf, nodeList, parenSite, textField
-from emit_state import CValue, EmitState, FnInfo, Slot
-from emit_support import emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotOf
-from emit_types import fnParamCTypes, mapCType, mapCTypeText
-from emit_coerce import boxToTemp, coerce, hasSlot
+from payload import Site, boolField, field, intField, kindOf, nodeList, parenSite, textField
+from emit_state import ClassInfo, CValue, EmitState, FnInfo, GenericCase, InterfaceInfo, MethodInfo, Slot, zeroCValue
+from emit_support import emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, refuseWith, slotOf, useValues
+from emit_types import fnParamCTypes, fnVariadicElement, hasTypeVar, mapCType, mapCTypeText, nominalTextMap, placeholderValue, requireType, resolveType, stopped, valueCType
+from emit_coerce import boxToTemp, coerce, functionMissingText, hasSlot, panicText, poisonAt
 from emit_ops import int64MaxValue
 from emit_statements import declareSlot
+from emit_classes import methodCallTypeText
+from emit_generics import genericKey, genericSubst, typeParamNames
+from emit import emitExpr, emitGenericCase, prepareCallArguments
 
 # --- funções, closures e células (S4b) ---------------------------------------
 
@@ -67,7 +70,7 @@ fn hasVariadicParam(fnNode: Any) -> Bool {
 fn declVariadicElement(state: EmitState, fnNode: Any, node: Any) -> CType? {
   for param in nodeList(fnNode, "params") {
     if boolField(field(param, "variadic")) {
-      val mapped = mapCType(state, field(param, "ty"))
+      val mapped = valueCType(state, field(param, "ty"))
       if mapped == nil {
         refuse(state.diagnostics, node)
         return nil
@@ -189,7 +192,7 @@ fn createFunction(
   for param in nodeList(fnNode, "params") {
     var paramType = listType()
     if not boolField(field(param, "variadic")) {
-      val mapped = mapCType(state, field(param, "ty"))
+      val mapped = valueCType(state, field(param, "ty"))
       if mapped == nil {
         refuse(state.diagnostics, param)
       }
@@ -311,7 +314,7 @@ fn functionDeclParamTypes(state: EmitState, fnNode: Any, node: Any) -> List[CTyp
     if boolField(field(param, "variadic")) {
       result.push(listType())
     } else {
-      val mapped = mapCType(state, field(param, "ty"))
+      val mapped = valueCType(state, field(param, "ty"))
       if mapped == nil {
         refuse(state.diagnostics, node)
       }
@@ -408,4 +411,478 @@ fn copySpreadList(state: EmitState, rest: CValue, node: Any) -> CValue {
   terminate(state.current, "goto ${loop};")
   newBlock(state, done)
   return CValue(listType(), target, false)
+}
+
+# --- emissão de chamadas (movida de emit.lx pelo orçamento de linhas) ---
+
+# Chamada de método: receiver já avaliado; a vtable vem do descritor da instância.
+fn emitMethodCall(
+  node: Any,
+  receiver: CValue,
+  layout: ClassInfo,
+  method: MethodInfo,
+  arguments: List[Any],
+  site: Site,
+  state: EmitState,
+) -> CValue {
+  emitLine(state, "(void)(${receiver.text});")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    return placeholderValue(state, node)
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    method.params,
+    method.minimum,
+    method.variadic,
+    method.element,
+    method.node,
+  )
+  if not plan.ok {
+    if method.ret.kind == "never" {
+      return zeroCValue(neverType())
+    }
+    if method.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(method.ret, method.ret.zero, false)
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = ((LoxClosure **)((LoxClassDescRuntime *)(((${layout.structName} *)(${receiver.text}))->klass))->vtable)[${method.index}];",
+  )
+  setCallSite(state, node)
+  val target = methodCallTypeText(method.ret, method.params)
+  var args = ""
+  var index = 0
+  for value in plan.values {
+    args = args + ", ${value.text}"
+    index = index + 1
+  }
+  if method.ret.isVoid {
+    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
+    if method.ret.kind == "never" {
+      terminate(state.current, "/* never returns */")
+      return zeroCValue(neverType())
+    }
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, method.ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
+  )
+  return CValue(method.ret, result, false)
+}
+
+# Chamada `obj.m(args)` com tipo estático de interface: a closure vem do itab da
+# instância (`lox_interface_method`: implementação da classe ou default da interface) e
+# é chamada com o `this` da instância. Argumentos/aridade seguem o dispatch de classe.
+fn emitInterfaceMethodCall(
+  node: Any,
+  receiver: CValue,
+  info: InterfaceInfo,
+  method: MethodInfo,
+  arguments: List[Any],
+  state: EmitState,
+) -> CValue {
+  emitLine(state, "(void)(${receiver.text});")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    method.params,
+    method.minimum,
+    method.variadic,
+    method.element,
+    method.node,
+  )
+  if not plan.ok {
+    if method.ret.kind == "never" {
+      return zeroCValue(neverType())
+    }
+    if method.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(method.ret, method.ret.zero, false)
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(
+    state,
+    "${closure} = (LoxClosure *)lox_interface_method((void *)(${receiver.text}), INT64_C(${info.id}), INT64_C(${method.index}));",
+  )
+  setCallSite(state, node)
+  val target = methodCallTypeText(method.ret, method.params)
+  var args = ""
+  for value in plan.values {
+    args = args + ", ${value.text}"
+  }
+  if method.ret.isVoid {
+    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
+    if method.ret.kind == "never" {
+      terminate(state.current, "/* never returns */")
+      return zeroCValue(neverType())
+    }
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, method.ret)
+  emitLine(
+    state,
+    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
+  )
+  return CValue(method.ret, result, false)
+}
+
+# Chamada a uma função/lambda genérica: não há valor em runtime; a instanciação vem do
+# checker (`TCall.instance`) e o corpo é emitido uma vez por combinação de tipos.
+fn emitGenericCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
+  val instance = field(node, "instance")
+  val typeArgs: List[Any] = []
+  for arg in nodeList(instance, "type_args") {
+    val resolved = resolveType(arg, state.typeSubst)
+    if hasTypeVar(resolved) {
+      refuseWith(
+        state,
+        node,
+        "A generic call inside another generic body is not supported by the backend yet.",
+      )
+      return CValue(nilType(), "0", false)
+    }
+    typeArgs.push(resolved)
+  }
+  var target: Any = nil
+  if kindOf(calleeNode) == "TVar" {
+    val id = intField(field(field(calleeNode, "ref"), "decl"))
+    if state.topGenerics.has(id) {
+      target = state.topGenerics[id]
+    } elif state.nestedCallables.has(id) {
+      target = state.nestedCallables[id]
+    }
+  } elif kindOf(calleeNode) == "TLambda" {
+    target = calleeNode
+  }
+  if target == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  var fnNode = target
+  var templateTy: Any = nil
+  if kindOf(target) == "TLambda" {
+    fnNode = field(target, "fn")
+    templateTy = field(target, "storage_ty")
+  }
+  val names = typeParamNames(fnNode, templateTy)
+  if len(names) != len(typeArgs) {
+    refuseWith(state, node, "Generic call has the wrong number of type arguments.")
+    return CValue(nilType(), "0", false)
+  }
+  val subst = genericSubst(names, typeArgs)
+  val typeTexts: List[String] = []
+  var textsOk = true
+  for arg in typeArgs {
+    val text = typeTextIds(arg, nominalTextMap(state))
+    if text == nil {
+      textsOk = false
+    } else {
+      typeTexts.push(text ?? "")
+    }
+  }
+  if not textsOk {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val key = genericKey(fnNode, typeTexts)
+  var emitted: GenericCase? = nil
+  if state.genericCases.has(key) {
+    emitted = state.genericCases[key] as GenericCase
+  } else {
+    emitted = emitGenericCase(node, fnNode, templateTy, subst, key, typeTexts, typeArgs, state)
+  }
+  if emitted == nil {
+    return CValue(nilType(), "0", false)
+  }
+  val case = emitted as GenericCase
+  return emitGenericInvocation(node, case, state)
+}
+
+fn emitGenericInvocation(node: Any, case: GenericCase, state: EmitState) -> CValue {
+  val arguments = nodeList(node, "arguments")
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    return placeholderValue(state, node)
+  }
+  val plan = prepareCallArguments(
+    state,
+    node,
+    values,
+    case.params,
+    case.minimum,
+    case.variadic,
+    case.element,
+    case.fnNode,
+  )
+  if not plan.ok {
+    if case.ret.kind == "never" {
+      return zeroCValue(neverType())
+    }
+    if case.ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(case.ret, case.ret.zero, false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(case.ret, case.params)
+  val argumentsText = callArgumentsText(plan.values)
+  var env = "NULL"
+  var fnText = "(&${case.info.cf.name})"
+  if case.closure {
+    val closure = emitClosure(state, case.fnNode, case.info)
+    env = "${closure.text}->env"
+    fnText = "${closure.text}->fn"
+  }
+  if case.ret.isVoid {
+    emitLine(state, "((${target})${fnText})(${env}${argumentsText});")
+    if case.ret.kind == "never" {
+      terminate(state.current, "/* never returns */")
+      return zeroCValue(neverType())
+    }
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, case.ret)
+  emitLine(state, "${result} = ((${target})${fnText})(${env}${argumentsText});")
+  return CValue(case.ret, result, false)
+}
+
+# Chamada por closure: guarda a sentinela, completa defaults no call site (só quando o
+# callee é uma `fn` declarada conhecida) e chama com a assinatura estática.
+fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
+  if field(node, "class_instance") != nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if field(node, "instance") != nil {
+    return emitGenericCall(node, calleeNode, state)
+  }
+  val callee = emitExpr(calleeNode, state)
+  if stopped(state, callee) {
+    return placeholderValue(state, node)
+  }
+  return emitClosureCall(node, calleeNode, callee, state)
+}
+
+# Chamada indireta de uma closure já avaliada. `calleeNode` só publica a assinatura
+# estática (`ty`); a chamada de campo (`this.f(x)`, S7c) reusa este caminho com o
+# valor do campo já lido.
+fn emitClosureCall(node: Any, calleeNode: Any, callee: CValue, state: EmitState) -> CValue {
+  val tyNode = field(calleeNode, "ty")
+  val calleeType = mapCType(state, tyNode)
+  if calleeType == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  val calleeRepr = calleeType as CType
+  if calleeRepr.kind != "fn" {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  var direct: Any = callee.function
+  if direct == nil and kindOf(calleeNode) == "TVar" {
+    val id = intField(field(field(calleeNode, "ref"), "decl"))
+    if state.functions.has(id) {
+      direct = state.functions[id]
+    }
+  }
+  # Com os metadados da função declarada a assinatura real vence o `FnTy` estático (que
+  # pode ter apagado defaults, ex.: `val f: fn(Int) -> Int = soma`).
+  var params: List[CType] = []
+  var retNode = field(tyNode, "ret")
+  var variadic = boolField(field(tyNode, "variadic"))
+  var element = fnVariadicElement(state, tyNode, node)
+  if direct != nil {
+    params = functionDeclParamTypes(state, direct, node)
+    retNode = field(direct, "ret_ty")
+    if retNode == nil {
+      # `init` tem `ret_ty` nulo; o retorno publicado está no `fn_ty` (`super.init`
+      # chamado como bound method direto).
+      retNode = field(field(direct, "fn_ty"), "ret")
+    }
+    variadic = hasVariadicParam(direct)
+    element = declVariadicElement(state, direct, node)
+  } else {
+    params = functionParamTypes(state, tyNode, node)
+  }
+  val retMapped = mapCType(state, retNode)
+  if retMapped == nil {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  var ret = retMapped as CType
+  if ret.isNil {
+    ret = voidType()
+  }
+  if direct != nil and boolField(field(direct, "is_init")) {
+    # `init` é chamado como `super.init(...)`: o thunk/classe devolve `void`, mas o
+    # `fn_ty` do checker carrega o tipo da classe no retorno. A chamada é void, como o
+    # tree; manter o retorno da classe chamaria um thunk `void` por ponteiro errado.
+    ret = voidType()
+  }
+  val closure = newTemp(state, fnType())
+  emitLine(state, "${closure} = ${callee.text};")
+  val arguments = nodeList(node, "arguments")
+  var minimum = intField(field(tyNode, "min_params"))
+  if direct != nil {
+    minimum = minArity(direct)
+  }
+  if calleeRepr.optional {
+    return emitOptionalCall(node, closure, params, ret, minimum, variadic, element, direct, state)
+  }
+  # O tree avalia os argumentos antes de checar se o callee é chamável; a ordem dos
+  # efeitos é parte de I1.
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    emitLine(state, "(void)(${closure});")
+    return placeholderValue(state, node)
+  }
+  # A sentinela não é chamável: R1001 no parêntese da chamada (o tree falha ali).
+  val bad = newLabel(state)
+  val ok = newLabel(state)
+  terminate(state.current, "if (${functionMissingText(closure)}) goto ${bad}; goto ${ok};")
+  newBlock(state, bad)
+  emitLine(state, panicText(parenSite(node), "R1001", "Can only call functions and classes."))
+  terminate(state.current, "goto ${ok};")
+  newBlock(state, ok)
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
+    if ret.kind == "never" {
+      return zeroCValue(neverType())
+    }
+    if ret.isVoid {
+      return CValue(nilType(), "0", false)
+    }
+    return CValue(ret, ret.zero, false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(ret, params)
+  val argumentsText = callArgumentsText(plan.values)
+  if ret.isVoid {
+    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    if ret.kind == "never" {
+      # `-> Never`: a chamada só termina em `raise`; não há valor de retorno nem fluxo
+      # posterior (contrato raise-only, #513/#635). Terminar o bloco evita emitir
+      # código inalcançável e impede que o call site invente um valor.
+      terminate(state.current, "/* never returns */")
+      return zeroCValue(neverType())
+    }
+    return CValue(nilType(), "0", false)
+  }
+  val result = newTemp(state, ret)
+  emitLine(state, "${result} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+  return CValue(ret, result, false)
+}
+
+# `f?()`: nil não avalia os argumentos e devolve nil; a aridade é a estática (sem
+# defaults, como no backend Python, salvo os metadados de uma função conhecida).
+fn emitOptionalCall(
+  node: Any,
+  closure: String,
+  params: List[CType],
+  ret: CType,
+  minimum: Int,
+  variadic: Bool,
+  element: CType?,
+  direct: Any,
+  state: EmitState,
+) -> CValue {
+  val arguments = nodeList(node, "arguments")
+  if not variadic and minimum != len(params) {
+    refuse(state.diagnostics, node)
+    return CValue(nilType(), "0", false)
+  }
+  if not variadic and len(arguments) != len(params) {
+    poisonAt(
+      state,
+      parenSite(node),
+      "R1005",
+      arityMessage(len(params), len(params), len(arguments)),
+    )
+    return CValue(nilType(), "0", false)
+  }
+  val resultType = requireType(state, node)
+  val result = newTemp(state, resultType)
+  val nilLabel = newLabel(state)
+  val someLabel = newLabel(state)
+  val endLabel = newLabel(state)
+  terminate(
+    state.current,
+    "if (${functionMissingText(closure)}) goto ${nilLabel}; goto ${someLabel};",
+  )
+  newBlock(state, someLabel)
+  val values: List[CValue] = []
+  for argument in arguments {
+    values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    newBlock(state, nilLabel)
+    emitLine(state, "${result} = ${resultType.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    emitLine(state, "(void)(${result});")
+    return CValue(resultType, result, false)
+  }
+  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
+  if not plan.ok {
+    emitLine(state, "${result} = ${resultType.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, nilLabel)
+    emitLine(state, "${result} = ${resultType.zero};")
+    terminate(state.current, "goto ${endLabel};")
+    newBlock(state, endLabel)
+    return CValue(resultType, result, false)
+  }
+  setCallSite(state, node)
+  val target = callTypeText(ret, params)
+  val argumentsText = callArgumentsText(plan.values)
+  if ret.isVoid {
+    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    if ret.kind == "never" {
+      terminate(state.current, "/* never returns */")
+    } else {
+      emitLine(state, "${result} = ${resultType.zero};")
+      terminate(state.current, "goto ${endLabel};")
+    }
+  } else {
+    val call = newTemp(state, ret)
+    emitLine(state, "${call} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
+    val value = coerce(CValue(ret, call, false), resultType, node, state)
+    emitLine(state, "${result} = ${value.text};")
+    terminate(state.current, "goto ${endLabel};")
+  }
+  newBlock(state, nilLabel)
+  emitLine(state, "${result} = ${resultType.zero};")
+  terminate(state.current, "goto ${endLabel};")
+  newBlock(state, endLabel)
+  return CValue(resultType, result, false)
 }

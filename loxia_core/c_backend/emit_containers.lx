@@ -7,7 +7,7 @@ from c_type import CType, anyType, intType, plainType, stringType
 from payload import Site, field, kindOf, nodeList, opSite, textField
 from emit_state import CValue, EmitState, Slot
 from emit_support import emitLine, newBlock, newLabel, refuse
-from emit_types import mapCType
+from emit_types import valueCType
 from emit_coerce import panicText, unwrapValue
 
 # `for-in` com variável capturada: cada iteração precisa de uma célula nova, senão
@@ -46,10 +46,10 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
   if ty != nil {
     val kind = kindOf(ty)
     if kind == "list" {
-      return mapCType(state, field(ty, "element"))
+      return valueCType(state, field(ty, "element"))
     }
     if kind == "map" {
-      return mapCType(state, field(ty, "key"))
+      return valueCType(state, field(ty, "key"))
     }
     if kind == "tuple" {
       return anyType()
@@ -78,7 +78,7 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
     for item in nodeList(node, "items") {
       val itemTy = field(item, "ty")
       if itemTy != nil {
-        val mapped = mapCType(state, itemTy)
+        val mapped = valueCType(state, itemTy)
         if mapped != nil {
           return mapped as CType
         }
@@ -92,7 +92,7 @@ fn forElementType(node: Any, state: EmitState) -> CType? {
       if len(pair) == 2 {
         val keyTy = field(pair[0], "ty")
         if keyTy != nil {
-          return mapCType(state, keyTy)
+          return valueCType(state, keyTy)
         }
       }
     }

@@ -197,6 +197,36 @@ def test_never_raise_only_e_identico(toolchain: Toolchain) -> None:
 
 
 @pytest.mark.c_harness
+def test_never_cobre_inducao_atribuicao_retorno_argumentos_e_emissores(
+    toolchain: Toolchain,
+) -> None:
+    """#635: o tipo bottom `Never` vale em todo call site/coerção, não só no slot `Int`.
+
+    Regressões: binding inferido/anotado virava slot `void`; atribuição/retorno/argumento
+    para `Int?`/`Any` emitia `0`; método/interface/genérico devolviam `nilType` (E4001 ou
+    fluxo não terminado); builtins/controle e parâmetros/campos/generics de `Never`
+    tinham o mesmo buraco. Cada caso check-limpo precisa emitir C estrito e bater com o
+    tree nos três canais.
+    """
+    fixtures = (
+        "never_edges.lx",
+        "never_global_inferred.lx",
+        "never_global_annotated.lx",
+    )
+    for name in fixtures:
+        case = ROOT / "tests" / "c_backend" / name
+        outcome = classify(case, toolchain)
+        assert outcome.status == "identical", f"{name}: {outcome.detail}"
+        assert outcome.emitted
+
+    tree = run_cli("--engine=tree", str(ROOT / "tests" / "c_backend" / "never_edges.lx"), cwd=ROOT)
+    lines = tree.stdout.splitlines()
+    assert lines[-1] == "done"
+    assert lines.count("1") == 3
+    assert sum(line.startswith("caught:") for line in lines) == 45
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 

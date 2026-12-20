@@ -190,7 +190,8 @@ recusas, 31/31, 0 divergências** e bootstrap reproduzindo payload `7a000f39…`
 a **S9-635** ([#635](https://github.com/loxia-lang/loxia/issues/635)) representa o tipo
 bottom `-> Never` (raise-only, #513) no emissor C — `neverType()` com kind `never`, bloco
 terminado na chamada divergente, referência `(void)` no slot de inicializador `Never` e
-coerção no-op —, com `never_raise.lx` fora de `DECLARED_REFUSALS` e medição única
+coerção devolve o zero da representação alvo; método/interface/genérico/parâmetro/campo/builtins/controle
+pinados pelos fixtures `never_edges.lx` e `never_global_*.lx` —, com `never_raise.lx` fora de `DECLARED_REFUSALS` e medição única
 **473/475 idênticos = 329 emitidos + 144 front-end, 2 recusas, 31/31, 0 divergências**. As
 duas recusas restantes são classe genérica local (#636) e captura de função genérica local
 (#637); o `Never` (#635) segue `PENDING` até o G3, porque o backend Python congelado de

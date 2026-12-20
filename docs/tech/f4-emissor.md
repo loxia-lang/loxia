@@ -950,19 +950,18 @@ constructs**, **0 divergences** (`corpus_hash=2bde6100…` — the focused fixtu
 following flow, and the `raise` call site is preserved (R1010 at the `raise` call paren,
 trace `at boom`); `emitVarStmt` skips the slot write when the initializer is a `Never`
 call and emits a `(void)` reference to the slot instead (the body `uses` covers only
-locals; an unread global would fall into `-Werror=unused-variable`); `coerce` is a
-defensive no-op for `Never`. No type rule in the backend, THIR v2, ABI or syntax
+locals; an unread global would fall into `-Werror=unused-variable`); `coerce` returns the
+zero of the target representation for `Never`. `Never` uses the dynamic box as an inert storage placeholder in slots, parameters and generic fields; every call emitter (closure, method, interface, generic and optional) terminates the block and returns `never`; `coerce` returns the zero of the target representation; consumers (assignment/return/argument/field, builtins, control, match and indexing) propagate the divergence without inventing a value or emitting invalid C. Focused fixtures `never_edges.lx` (45 caught scenarios covering method/interface/generic/lambda calls, `Never` parameters and fields, `Box[Never]`, builtins and control), `never_global_inferred.lx` and `never_global_annotated.lx` pin these paths; `never_nested_call.lx` pins the nested divergence. No type rule in the backend, THIR v2, ABI or syntax
 changes. `never_raise.lx` leaves `DECLARED_REFUSALS` and emits identical to the tree on
 the three channels (stage1/stage2 C, `-O0`/`-O2`/UBSan); the focused C harness case
 `tests/c_backend/never_nested_call.lx` pins the nested divergence (`boom` called from
-`useIt`); the `Never?` edge (optional callee) was verified outside the corpus and emits
-identically, without a new fixture. The declared refusals drop from 3 to 2 (local
+`useIt`); the `Never?`/optional-callee edge is covered by `never_edges.lx`. The declared refusals drop from 3 to 2 (local
 generic class #636 and local generic function capture #637). The single bootstrap pass
 re-verified **475 cases = 329 emitted + 144 front-end + 2 refused** (331 payloads, 340
 with the 9 lowerable front-end cases), **658 binaries** against the tree (I1), **10
-protocol payloads**, 31/31 constructs, 0 divergences: payload `8744f301…` (3,914
-declarations, 520 statements, 33 files), C0/C1/stage1/stage2 emission `d0d20e20…`
-(6,181,105 bytes), equivalence digest `5a62e7fa…`, `corpus_hash=2bde6100…`. The frozen
+protocol payloads**, 31/31 constructs, 0 divergences: payload `adfcd056…` (3,955
+declarations, 527 statements, 33 files), C0/C1/stage1/stage2 emission `6e989f4d…`
+(6,386,927 bytes), equivalence digest `5a62e7fa…`, `corpus_hash=2bde6100…`. The frozen
 Python `run` backend keeps refusing the type with `E4001` until G3 (ADR-0173);
 `never_raise.lx` stays `PENDING`. `make c-harness` (gcc and clang), `make c-bootstrap`
 and `make c-check` are green; the local clang 23 run used the same compatibility wrapper

@@ -37,6 +37,18 @@ class CValue {
   }
 }
 
+# Zero da representação para um resultado que não produz valor em runtime: `never`
+# (bottom) e `void` marcam `isVoid` para os consumidores pularem qualquer uso.
+fn zeroCValue(ty: CType) -> CValue {
+  if ty.kind == "never" {
+    return CValue(ty, "0", true)
+  }
+  if ty.isVoid {
+    return CValue(ty, "", true)
+  }
+  return CValue(ty, ty.zero, false)
+}
+
 class Slot {
   val name: String
   val ty: CType

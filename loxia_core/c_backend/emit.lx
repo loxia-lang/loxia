@@ -8,22 +8,22 @@
 # non-literal value gets a temporary assigned in the current block, so C's unspecified
 # operand order cannot leak.
 
-from c_model import CDecl, CFunction, CGlobal, terminate
-from c_type import CType, anyType, boolType, bytesType, cellType, classObjectType, enumType, floatType, fnType, instanceType, interfaceType, intType, listType, mapType, neverType, nilType, plainType, rangeType, stringType, tupleType, typeName, typeTextIds, voidType
+from c_model import CDecl, CGlobal, terminate
+from c_type import CType, anyType, boolType, bytesType, cellType, classObjectType, enumType, floatType, fnType, instanceType, interfaceType, intType, listType, mapType, neverType, nilType, plainType, rangeType, stringType, tupleType, typeName, voidType
 from c_writer import cLiteral
 from payload import Site, boolField, bracketSite, field, intField, kindOf, nameSite, nodeList, opSite, parenSite, siteOf, siteOfSpan, textField
-from emit_state import CallPlan, ClassInfo, CValue, EmitState, EnumInfo, EnumVariantInfo, FieldInfo, FnInfo, GenericCase, InterfaceInfo, LoopLabels, MethodInfo, Slot
-from emit_support import copyIntMap, copySlotMap, copyStringBoolMap, declOf, emitLine, internal, lineDirective, markUsed, mergeFunction, newBlock, newLabel, newTemp, refuse, refuseWith, setSlotFunction, slotOf, slotStore, slotValue
-from emit_types import aliasEnumType, ensureGenericClassKey, fnVariadicElement, hasTypeVar, isGenericCallable, isGenericLambda, mapCType, mapCTypeName, mapCTypeText, nextClassId, nominalTextMap, requireType, resolveType
-from emit_coerce import boxToTemp, coerce, conditionExpression, conditionText, copiesUninitialized, functionMissingText, hasSlot, isNumeric, isPointerKind, opColumn, opLine, optionalMissing, panicText, poisonAt, someText, toFloat, unboxValue, unwrapValue, varTarget
+from emit_state import CallPlan, ClassInfo, CValue, EmitState, EnumInfo, EnumVariantInfo, FieldInfo, FnInfo, GenericCase, InterfaceInfo, LoopLabels, MethodInfo, Slot, zeroCValue
+from emit_support import copyIntMap, copySlotMap, copyStringBoolMap, declOf, emitLine, internal, lineDirective, markUsed, mergeFunction, newBlock, newLabel, newTemp, refuse, refuseWith, setSlotFunction, slotOf, slotStore, slotValue, useValue, useValues
+from emit_types import aliasEnumType, ensureGenericClassKey, isGenericCallable, isGenericLambda, mapCType, mapCTypeName, mapCTypeText, nextClassId, placeholderValue, requireType, resolveType, stopped, valueCType
+from emit_coerce import boxToTemp, coerce, conditionExpression, conditionText, copiesUninitialized, hasSlot, isNumeric, isPointerKind, opColumn, opLine, optionalMissing, panicText, poisonAt, someText, toFloat, unboxValue, unwrapValue, varTarget
 from emit_ops import alwaysTruthy, anyPayloadText, canStr, comparison, emitConst, equality, intBinary, isNilFlow, literalCondition, optionalPlainValue, operandMessage, presentPayloadText, requireRepresentation, stringConstant, toStr
 from emit_builtins import arityPanic, emitPrintValue, mathValue
 from emit_classes import buildClassLayout, buildGenericClassLayout, classField, classFieldText, classInit, classLayout, classMethod, classShadowRefused, emitClassDescriptor, emitGenericClassDescriptor, emitGenericClassValue, emitInstanceGet, emitInstanceGetPlain, emitInstanceSet, emitSuper, emitThis, fieldBitSet, localClassMatchText, localClassMatchType, localClassTarget, methodCallTypeText, setFieldBit, typeHasLocalClass, valueLayout, visibleClassLayout
 from emit_containers import beginIteration, forElementType, isBytesNamespace, iterationGuard, unwrapIfOptional
 from emit_enums import emitEnumDecl, emitEnumNew, emitEnumVariantGet, emitVariantBindings, enumLayout, enumVariant, enumVariantPayload, variantCondition
 from emit_exceptions import bindHandlerException, classScopesUpto, handlerLayout, isSyntheticException, popCleanup, pushCleanup
-from emit_functions import arityMessage, buildRestList, callArgumentsText, callTypeText, captureTypes, copySpreadList, createFunction, declMutable, declVariadicElement, emitClosure, functionDeclParamTypes, functionParamTypes, functionSlot, hasVariadicParam, minArity, setCallSite
-from emit_generics import checkGenericBudget, genericClassSubst, genericKey, genericSubst, instantiateMetadata, mangleInstance, mergeTypeSubst, typeParamNames
+from emit_functions import arityMessage, buildRestList, callTypeText, captureTypes, copySpreadList, createFunction, declMutable, declVariadicElement, emitClosure, emitClosureCall, emitFunctionCall, emitInterfaceMethodCall, emitMethodCall, functionDeclParamTypes, functionSlot, hasVariadicParam, minArity, setCallSite
+from emit_generics import checkGenericBudget, genericClassSubst, instantiateMetadata, mangleInstance, mergeTypeSubst
 from emit_host import emitHostCall
 from emit_interfaces import effectiveInterfaces, emitInterfaceDecl, interfaceLayout, interfaceMethod
 from emit_statements import declareSlot, emitDestructurePattern, emitVar, reuseSlot, varSlot
@@ -51,6 +51,10 @@ fn emitEnumConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
   val rawValues: List[CValue] = []
   for argument in arguments {
     rawValues.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, rawValues)
+    return placeholderValue(state, node)
   }
   if len(arguments) != len(variant.payload) {
     for value in rawValues {
@@ -111,6 +115,11 @@ fn emitSyntheticExceptionConstruction(
   val values: List[CValue] = []
   for argument in nodeList(node, "arguments") {
     values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    emitLine(state, "(void)(${classValue.text});")
+    return placeholderValue(state, node)
   }
   if len(values) != 1 {
     poisonAt(state, parenSite(node), "R1005", arityMessage(1, 1, len(values)))
@@ -387,117 +396,6 @@ fn emitCtorBody(state: EmitState, layout: ClassInfo) -> Nil {
   state.volatileLocals = savedVolatile
 }
 
-# Chamada de método: receiver já avaliado; a vtable vem do descritor da instância.
-fn emitMethodCall(
-  node: Any,
-  receiver: CValue,
-  layout: ClassInfo,
-  method: MethodInfo,
-  arguments: List[Any],
-  site: Site,
-  state: EmitState,
-) -> CValue {
-  emitLine(state, "(void)(${receiver.text});")
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  val plan = prepareCallArguments(
-    state,
-    node,
-    values,
-    method.params,
-    method.minimum,
-    method.variadic,
-    method.element,
-    method.node,
-  )
-  if not plan.ok {
-    if method.ret.isVoid {
-      return CValue(nilType(), "0", false)
-    }
-    return CValue(method.ret, method.ret.zero, false)
-  }
-  val closure = newTemp(state, fnType())
-  emitLine(
-    state,
-    "${closure} = ((LoxClosure **)((LoxClassDescRuntime *)(((${layout.structName} *)(${receiver.text}))->klass))->vtable)[${method.index}];",
-  )
-  setCallSite(state, node)
-  val target = methodCallTypeText(method.ret, method.params)
-  var args = ""
-  var index = 0
-  for value in plan.values {
-    args = args + ", ${value.text}"
-    index = index + 1
-  }
-  if method.ret.isVoid {
-    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
-    return CValue(nilType(), "0", false)
-  }
-  val result = newTemp(state, method.ret)
-  emitLine(
-    state,
-    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
-  )
-  return CValue(method.ret, result, false)
-}
-
-# Chamada `obj.m(args)` com tipo estático de interface: a closure vem do itab da
-# instância (`lox_interface_method`: implementação da classe ou default da interface) e
-# é chamada com o `this` da instância. Argumentos/aridade seguem o dispatch de classe.
-fn emitInterfaceMethodCall(
-  node: Any,
-  receiver: CValue,
-  info: InterfaceInfo,
-  method: MethodInfo,
-  arguments: List[Any],
-  state: EmitState,
-) -> CValue {
-  emitLine(state, "(void)(${receiver.text});")
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  val plan = prepareCallArguments(
-    state,
-    node,
-    values,
-    method.params,
-    method.minimum,
-    method.variadic,
-    method.element,
-    method.node,
-  )
-  if not plan.ok {
-    if method.ret.isVoid {
-      return CValue(nilType(), "0", false)
-    }
-    return CValue(method.ret, method.ret.zero, false)
-  }
-  val closure = newTemp(state, fnType())
-  emitLine(
-    state,
-    "${closure} = (LoxClosure *)lox_interface_method((void *)(${receiver.text}), INT64_C(${info.id}), INT64_C(${method.index}));",
-  )
-  setCallSite(state, node)
-  val target = methodCallTypeText(method.ret, method.params)
-  var args = ""
-  for value in plan.values {
-    args = args + ", ${value.text}"
-  }
-  if method.ret.isVoid {
-    emitLine(state, "((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});")
-    return CValue(nilType(), "0", false)
-  }
-  val result = newTemp(state, method.ret)
-  emitLine(
-    state,
-    "${result} = ((${target})((${closure})->fn))((${closure})->env, ${receiver.text}${args});",
-  )
-  return CValue(method.ret, result, false)
-}
-
 # Construção de uma instância genérica: a instanciação concreta vem do
 # `TCall.class_instance` com a substituição corrente já aplicada (dentro de
 # `make[T]`/`Pair.swap` o argumento chega como tipo do template e é resolvido aqui —
@@ -531,6 +429,11 @@ fn emitGenericClassConstruction(node: Any, instanceNode: Any, state: EmitState) 
   val values: List[CValue] = []
   for argument in nodeList(node, "arguments") {
     values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    emitLine(state, "(void)(${classValue});")
+    return placeholderValue(state, node)
   }
   if init == nil and len(values) != 0 {
     # Sem `init` a aridade é 0; o tree avalia os argumentos e dá R1005 no parêntese.
@@ -600,6 +503,11 @@ fn emitClassConstruction(node: Any, callee: Any, state: EmitState) -> CValue {
   val values: List[CValue] = []
   for argument in nodeList(node, "arguments") {
     values.push(emitExpr(argument, state))
+  }
+  if state.current.terminated {
+    useValues(state, values)
+    emitLine(state, "(void)(${classValue.text});")
+    return placeholderValue(state, node)
   }
   if init == nil and len(values) != 0 {
     # Sem `init` a aridade é 0; o tree avalia os argumentos e dá R1005 no parêntese.
@@ -730,7 +638,7 @@ fn emitFunctionBody(
     val paramDecl = declOf(state, id)
     var paramType = listType()
     if not boolField(field(param, "variadic")) {
-      paramType = mapCType(state, field(param, "ty")) as CType
+      paramType = valueCType(state, field(param, "ty")) as CType
     }
     if boolField(field(paramDecl, "cell")) {
       # Parâmetro capturado vive em célula: o valor chega no argumento e é copiado.
@@ -1124,314 +1032,21 @@ fn emitGenericCase(
   return case
 }
 
-# Chamada a uma função/lambda genérica: não há valor em runtime; a instanciação vem do
-# checker (`TCall.instance`) e o corpo é emitido uma vez por combinação de tipos.
-fn emitGenericCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
-  val instance = field(node, "instance")
-  val typeArgs: List[Any] = []
-  for arg in nodeList(instance, "type_args") {
-    val resolved = resolveType(arg, state.typeSubst)
-    if hasTypeVar(resolved) {
-      refuseWith(
-        state,
-        node,
-        "A generic call inside another generic body is not supported by the backend yet.",
-      )
-      return CValue(nilType(), "0", false)
-    }
-    typeArgs.push(resolved)
-  }
-  var target: Any = nil
-  if kindOf(calleeNode) == "TVar" {
-    val id = intField(field(field(calleeNode, "ref"), "decl"))
-    if state.topGenerics.has(id) {
-      target = state.topGenerics[id]
-    } elif state.nestedCallables.has(id) {
-      target = state.nestedCallables[id]
-    }
-  } elif kindOf(calleeNode) == "TLambda" {
-    target = calleeNode
-  }
-  if target == nil {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  var fnNode = target
-  var templateTy: Any = nil
-  if kindOf(target) == "TLambda" {
-    fnNode = field(target, "fn")
-    templateTy = field(target, "storage_ty")
-  }
-  val names = typeParamNames(fnNode, templateTy)
-  if len(names) != len(typeArgs) {
-    refuseWith(state, node, "Generic call has the wrong number of type arguments.")
-    return CValue(nilType(), "0", false)
-  }
-  val subst = genericSubst(names, typeArgs)
-  val typeTexts: List[String] = []
-  var textsOk = true
-  for arg in typeArgs {
-    val text = typeTextIds(arg, nominalTextMap(state))
-    if text == nil {
-      textsOk = false
-    } else {
-      typeTexts.push(text ?? "")
-    }
-  }
-  if not textsOk {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  val key = genericKey(fnNode, typeTexts)
-  var emitted: GenericCase? = nil
-  if state.genericCases.has(key) {
-    emitted = state.genericCases[key] as GenericCase
-  } else {
-    emitted = emitGenericCase(node, fnNode, templateTy, subst, key, typeTexts, typeArgs, state)
-  }
-  if emitted == nil {
-    return CValue(nilType(), "0", false)
-  }
-  val case = emitted as GenericCase
-  return emitGenericInvocation(node, case, state)
-}
-
-fn emitGenericInvocation(node: Any, case: GenericCase, state: EmitState) -> CValue {
-  val arguments = nodeList(node, "arguments")
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  val plan = prepareCallArguments(
-    state,
-    node,
-    values,
-    case.params,
-    case.minimum,
-    case.variadic,
-    case.element,
-    case.fnNode,
-  )
-  if not plan.ok {
-    if case.ret.isVoid {
-      return CValue(nilType(), "0", false)
-    }
-    return CValue(case.ret, case.ret.zero, false)
-  }
-  setCallSite(state, node)
-  val target = callTypeText(case.ret, case.params)
-  val argumentsText = callArgumentsText(plan.values)
-  var env = "NULL"
-  var fnText = "(&${case.info.cf.name})"
-  if case.closure {
-    val closure = emitClosure(state, case.fnNode, case.info)
-    env = "${closure.text}->env"
-    fnText = "${closure.text}->fn"
-  }
-  if case.ret.isVoid {
-    emitLine(state, "((${target})${fnText})(${env}${argumentsText});")
-    return CValue(nilType(), "0", false)
-  }
-  val result = newTemp(state, case.ret)
-  emitLine(state, "${result} = ((${target})${fnText})(${env}${argumentsText});")
-  return CValue(case.ret, result, false)
-}
-
-# Chamada por closure: guarda a sentinela, completa defaults no call site (só quando o
-# callee é uma `fn` declarada conhecida) e chama com a assinatura estática.
-fn emitFunctionCall(node: Any, calleeNode: Any, state: EmitState) -> CValue {
-  if field(node, "class_instance") != nil {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  if field(node, "instance") != nil {
-    return emitGenericCall(node, calleeNode, state)
-  }
-  val callee = emitExpr(calleeNode, state)
-  return emitClosureCall(node, calleeNode, callee, state)
-}
-
-# Chamada indireta de uma closure já avaliada. `calleeNode` só publica a assinatura
-# estática (`ty`); a chamada de campo (`this.f(x)`, S7c) reusa este caminho com o
-# valor do campo já lido.
-fn emitClosureCall(node: Any, calleeNode: Any, callee: CValue, state: EmitState) -> CValue {
-  val tyNode = field(calleeNode, "ty")
-  val calleeType = mapCType(state, tyNode)
-  if calleeType == nil {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  val calleeRepr = calleeType as CType
-  if calleeRepr.kind != "fn" {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  var direct: Any = callee.function
-  if direct == nil and kindOf(calleeNode) == "TVar" {
-    val id = intField(field(field(calleeNode, "ref"), "decl"))
-    if state.functions.has(id) {
-      direct = state.functions[id]
-    }
-  }
-  # Com os metadados da função declarada a assinatura real vence o `FnTy` estático (que
-  # pode ter apagado defaults, ex.: `val f: fn(Int) -> Int = soma`).
-  var params: List[CType] = []
-  var retNode = field(tyNode, "ret")
-  var variadic = boolField(field(tyNode, "variadic"))
-  var element = fnVariadicElement(state, tyNode, node)
-  if direct != nil {
-    params = functionDeclParamTypes(state, direct, node)
-    retNode = field(direct, "ret_ty")
-    if retNode == nil {
-      # `init` tem `ret_ty` nulo; o retorno publicado está no `fn_ty` (`super.init`
-      # chamado como bound method direto).
-      retNode = field(field(direct, "fn_ty"), "ret")
-    }
-    variadic = hasVariadicParam(direct)
-    element = declVariadicElement(state, direct, node)
-  } else {
-    params = functionParamTypes(state, tyNode, node)
-  }
-  val retMapped = mapCType(state, retNode)
-  if retMapped == nil {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  var ret = retMapped as CType
-  if ret.isNil {
-    ret = voidType()
-  }
-  if direct != nil and boolField(field(direct, "is_init")) {
-    # `init` é chamado como `super.init(...)`: o thunk/classe devolve `void`, mas o
-    # `fn_ty` do checker carrega o tipo da classe no retorno. A chamada é void, como o
-    # tree; manter o retorno da classe chamaria um thunk `void` por ponteiro errado.
-    ret = voidType()
-  }
-  val closure = newTemp(state, fnType())
-  emitLine(state, "${closure} = ${callee.text};")
-  val arguments = nodeList(node, "arguments")
-  var minimum = intField(field(tyNode, "min_params"))
-  if direct != nil {
-    minimum = minArity(direct)
-  }
-  if calleeRepr.optional {
-    return emitOptionalCall(node, closure, params, ret, minimum, variadic, element, direct, state)
-  }
-  # O tree avalia os argumentos antes de checar se o callee é chamável; a ordem dos
-  # efeitos é parte de I1.
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  # A sentinela não é chamável: R1001 no parêntese da chamada (o tree falha ali).
-  val bad = newLabel(state)
-  val ok = newLabel(state)
-  terminate(state.current, "if (${functionMissingText(closure)}) goto ${bad}; goto ${ok};")
-  newBlock(state, bad)
-  emitLine(state, panicText(parenSite(node), "R1001", "Can only call functions and classes."))
-  terminate(state.current, "goto ${ok};")
-  newBlock(state, ok)
-  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
-  if not plan.ok {
-    if ret.isVoid {
-      return CValue(nilType(), "0", false)
-    }
-    return CValue(ret, ret.zero, false)
-  }
-  setCallSite(state, node)
-  val target = callTypeText(ret, params)
-  val argumentsText = callArgumentsText(plan.values)
-  if ret.isVoid {
-    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
-    if ret.kind == "never" {
-      # `-> Never`: a chamada só termina em `raise`; não há valor de retorno nem fluxo
-      # posterior (contrato raise-only, #513/#635). Terminar o bloco evita emitir
-      # código inalcançável e impede que o call site invente um valor.
-      terminate(state.current, "/* never returns */")
-      return CValue(neverType(), "0", false)
-    }
-    return CValue(nilType(), "0", false)
-  }
-  val result = newTemp(state, ret)
-  emitLine(state, "${result} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
-  return CValue(ret, result, false)
-}
-
-# `f?()`: nil não avalia os argumentos e devolve nil; a aridade é a estática (sem
-# defaults, como no backend Python, salvo os metadados de uma função conhecida).
-fn emitOptionalCall(
-  node: Any,
-  closure: String,
-  params: List[CType],
-  ret: CType,
-  minimum: Int,
-  variadic: Bool,
-  element: CType?,
-  direct: Any,
-  state: EmitState,
-) -> CValue {
-  val arguments = nodeList(node, "arguments")
-  if not variadic and minimum != len(params) {
-    refuse(state.diagnostics, node)
-    return CValue(nilType(), "0", false)
-  }
-  if not variadic and len(arguments) != len(params) {
-    poisonAt(
-      state,
-      parenSite(node),
-      "R1005",
-      arityMessage(len(params), len(params), len(arguments)),
-    )
-    return CValue(nilType(), "0", false)
-  }
-  val resultType = requireType(state, node)
-  val result = newTemp(state, resultType)
-  val nilLabel = newLabel(state)
-  val someLabel = newLabel(state)
-  val endLabel = newLabel(state)
-  terminate(
-    state.current,
-    "if (${functionMissingText(closure)}) goto ${nilLabel}; goto ${someLabel};",
-  )
-  newBlock(state, someLabel)
-  val values: List[CValue] = []
-  for argument in arguments {
-    values.push(emitExpr(argument, state))
-  }
-  val plan = prepareCallArguments(state, node, values, params, minimum, variadic, element, direct)
-  if not plan.ok {
-    emitLine(state, "${result} = ${resultType.zero};")
-    terminate(state.current, "goto ${endLabel};")
-    newBlock(state, nilLabel)
-    emitLine(state, "${result} = ${resultType.zero};")
-    terminate(state.current, "goto ${endLabel};")
-    newBlock(state, endLabel)
-    return CValue(resultType, result, false)
-  }
-  setCallSite(state, node)
-  val target = callTypeText(ret, params)
-  val argumentsText = callArgumentsText(plan.values)
-  if ret.isVoid {
-    emitLine(state, "((${target})(${closure}->fn))(${closure}->env${argumentsText});")
-    emitLine(state, "${result} = ${resultType.zero};")
-  } else {
-    val call = newTemp(state, ret)
-    emitLine(state, "${call} = ((${target})(${closure}->fn))(${closure}->env${argumentsText});")
-    val value = coerce(CValue(ret, call, false), resultType, node, state)
-    emitLine(state, "${result} = ${value.text};")
-  }
-  terminate(state.current, "goto ${endLabel};")
-  newBlock(state, nilLabel)
-  emitLine(state, "${result} = ${resultType.zero};")
-  terminate(state.current, "goto ${endLabel};")
-  newBlock(state, endLabel)
-  return CValue(resultType, result, false)
-}
-
 fn emitMatch(node: Any, state: EmitState) -> CValue {
-  val repr = requireRepresentation(state, node)
+  var repr = requireRepresentation(state, node)
+  val published = mapCType(state, field(node, "ty"))
+  var resultNever = repr.kind == "never"
+  if published != nil and (published as CType).kind == "never" {
+    resultNever = true
+  }
+  if resultNever {
+    repr = anyType()
+  }
   val scrutineeNode = field(node, "scrutinee")
   val scrutinee = emitExpr(scrutineeNode, state)
+  if stopped(state, scrutinee) {
+    return placeholderValue(state, node)
+  }
   if scrutinee.ty.kind == "float" or scrutinee.ty.kind == "fn" {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -1527,6 +1142,10 @@ fn emitMatch(node: Any, state: EmitState) -> CValue {
   emitLine(state, panicText(siteOf(node), "R1014", "No match arm matched."))
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
+  if resultNever {
+    emitLine(state, "(void)(${result});")
+    return zeroCValue(neverType())
+  }
   return CValue(repr, result, false)
 }
 
@@ -1747,6 +1366,9 @@ fn emitRaise(stmt: Any, state: EmitState) -> Nil {
     return
   }
   val value = emitExpr(valueNode, state)
+  if state.current.terminated {
+    return
+  }
   if value.ty.kind != "instance" {
     poisonAt(state, site, "R1004", "Can only raise exceptions.")
     return
@@ -1837,6 +1459,9 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   lineDirective(state, stmt)
   if kind == "TExprStmt" {
     val value = emitExpr(field(stmt, "expression"), state)
+    if state.current.terminated {
+      return
+    }
     if not value.isVoid {
       emitLine(state, "(void)(${value.text});")
     }
@@ -1927,6 +1552,9 @@ fn emitStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
 
 fn emitDestructure(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
   val value = emitExpr(field(stmt, "initializer"), state)
+  if state.current.terminated {
+    return
+  }
   emitDestructurePattern(field(stmt, "pattern"), value, isGlobal, state)
 }
 
@@ -2003,6 +1631,10 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
         # Slot dinâmico (nome anotado sem inicializador ou `Any` explícito): qualquer
         # valor cabe boxeado, e as leituras já emitidas continuam dinâmicas.
         val value = emitExpr(initializer, state)
+        if state.current.terminated {
+          emitLine(state, "(void)${reused.name};")
+          return
+        }
         val boxed = coerce(value, reused.ty, stmt, state, false)
         emitLine(state, slotStore(reused, boxed.text))
         setSlotFunction(state, id, boxed.function)
@@ -2020,6 +1652,10 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
         return
       }
       val value = emitExpr(initializer, state)
+      if state.current.terminated {
+        emitLine(state, "(void)${existing.name};")
+        return
+      }
       if existing.ty.sameAs(target) {
         val reused = reuseSlot(existing, bindingMutable)
         state.globals[id] = reused
@@ -2074,7 +1710,7 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
     return
   }
   val value = emitExpr(initializer, state)
-  if value.ty.kind == "never" {
+  if value.ty.kind == "never" or state.current.terminated {
     # `-> Never` diverte: a chamada só termina em `raise`, então a escrita no slot nunca
     # executa e o bloco já está terminado (#513/#635). O slot fica declarado (com o zero
     # do tipo); uma referência `(void)` o marca como usado para -Wunused — o `uses` do
@@ -2097,6 +1733,9 @@ fn emitVarStmt(stmt: Any, state: EmitState, isGlobal: Bool) -> Nil {
 
 fn emitIf(stmt: Any, state: EmitState) -> Nil {
   val test = emitExpr(field(stmt, "condition"), state)
+  if stopped(state, test) {
+    return
+  }
   val thenLabel = newLabel(state)
   val elseLabel = newLabel(state)
   val endLabel = newLabel(state)
@@ -2124,6 +1763,9 @@ fn emitWhile(stmt: Any, state: EmitState) -> Nil {
   terminate(state.current, "goto ${conditionLabel};")
   newBlock(state, conditionLabel)
   val test = emitExpr(field(stmt, "condition"), state)
+  if stopped(state, test) {
+    return
+  }
   terminate(state.current, "if (${conditionText(test)}) goto ${bodyLabel}; goto ${endLabel};")
   newBlock(state, bodyLabel)
   state.loops.push(LoopLabels(conditionLabel, endLabel, len(state.cleanups)))
@@ -2415,6 +2057,9 @@ fn emitForIn(stmt: Any, state: EmitState) -> Nil {
     # O elemento de iterável de usuário vem de `next() -> T?`, não do nó: só depois
     # de avaliar `iterable` e chamar `iter()` o tipo presente é conhecido.
     val iterable = emitExpr(iterableNode, state)
+    if stopped(state, iterable) {
+      return
+    }
     if iterable.ty.optional {
       refuse(state.diagnostics, stmt)
       return
@@ -2430,6 +2075,9 @@ fn emitForIn(stmt: Any, state: EmitState) -> Nil {
   val target = declared as CType
   val slot = declareSlot(state, target, declId, false, false, boolField(field(decl, "cell")))
   val iterable = emitExpr(iterableNode, state)
+  if stopped(state, iterable) {
+    return
+  }
   if iterable.ty.optional {
     refuse(state.diagnostics, stmt)
     return
@@ -2468,7 +2116,12 @@ fn emitList(node: Any, state: EmitState) -> CValue {
   val pointer = newTemp(state, listType())
   emitLine(state, "${pointer} = (LoxList *)lox_list_new();")
   for item in nodeList(node, "items") {
-    val boxed = boxToTemp(emitExpr(item, state), state)
+    val itemValue = emitExpr(item, state)
+    if stopped(state, itemValue) {
+      emitLine(state, "(void)(${pointer});")
+      return placeholderValue(state, node)
+    }
+    val boxed = boxToTemp(itemValue, state)
     emitLine(state, "lox_list_push(${pointer}, ${boxed}.tag, ${boxed}.payload);")
   }
   return CValue(listType(), pointer, false)
@@ -2483,8 +2136,19 @@ fn emitMap(node: Any, state: EmitState) -> CValue {
       internal(state.diagnostics, "map entry without key/value")
       return CValue(nilType(), "0", false)
     }
-    val key = boxToTemp(emitExpr(pair[0], state), state)
-    val value = boxToTemp(emitExpr(pair[1], state), state)
+    val keyValue = emitExpr(pair[0], state)
+    if stopped(state, keyValue) {
+      emitLine(state, "(void)(${pointer});")
+      return placeholderValue(state, node)
+    }
+    val key = boxToTemp(keyValue, state)
+    val valueRaw = emitExpr(pair[1], state)
+    if stopped(state, valueRaw) {
+      emitLine(state, "(void)(${key});")
+      emitLine(state, "(void)(${pointer});")
+      return placeholderValue(state, node)
+    }
+    val value = boxToTemp(valueRaw, state)
     val site = siteOf(node)
     emitLine(
       state,
@@ -2500,7 +2164,12 @@ fn emitTuple(node: Any, state: EmitState) -> CValue {
   emitLine(state, "${pointer} = (LoxTuple *)lox_tuple_new(INT64_C(${len(items)}));")
   var index = 0
   while index < len(items) {
-    val boxed = boxToTemp(emitExpr(items[index], state), state)
+    val itemValue = emitExpr(items[index], state)
+    if stopped(state, itemValue) {
+      emitLine(state, "(void)(${pointer});")
+      return placeholderValue(state, node)
+    }
+    val boxed = boxToTemp(itemValue, state)
     emitLine(state, "lox_tuple_set(${pointer}, INT64_C(${index}), ${boxed}.tag, ${boxed}.payload);")
     index = index + 1
   }
@@ -2509,7 +2178,14 @@ fn emitTuple(node: Any, state: EmitState) -> CValue {
 
 fn emitRange(node: Any, state: EmitState) -> CValue {
   val start = coerce(emitExpr(field(node, "start"), state), intType(), node, state)
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
   val end = coerce(emitExpr(field(node, "end"), state), intType(), node, state)
+  if state.current.terminated {
+    useValue(state, start)
+    return placeholderValue(state, node)
+  }
   val site = opSite(node)
   var inclusive = "0"
   if boolField(field(node, "inclusive")) {
@@ -2525,12 +2201,19 @@ fn emitRange(node: Any, state: EmitState) -> CValue {
 
 fn emitIndex(node: Any, state: EmitState) -> CValue {
   val receiver = emitExpr(field(node, "receiver"), state)
+  if stopped(state, receiver) {
+    return placeholderValue(state, node)
+  }
   val target = requireType(state, node)
   if receiver.ty.optional {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
   val index = emitExpr(field(node, "index"), state)
+  if stopped(state, index) {
+    useValue(state, receiver)
+    return placeholderValue(state, node)
+  }
   val site = bracketSite(node)
   if receiver.ty.kind == "list" {
     if index.ty.cName != "int64_t" {
@@ -2583,12 +2266,24 @@ fn emitIndex(node: Any, state: EmitState) -> CValue {
 
 fn emitIndexSet(node: Any, state: EmitState) -> CValue {
   val receiver = emitExpr(field(node, "receiver"), state)
+  if stopped(state, receiver) {
+    return placeholderValue(state, node)
+  }
   if receiver.ty.optional {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
   }
   val index = emitExpr(field(node, "index"), state)
+  if stopped(state, index) {
+    useValue(state, receiver)
+    return placeholderValue(state, node)
+  }
   val value = emitExpr(field(node, "value"), state)
+  if stopped(state, value) {
+    useValue(state, receiver)
+    useValue(state, index)
+    return placeholderValue(state, node)
+  }
   val site = bracketSite(node)
   if receiver.ty.kind == "list" {
     if index.ty.cName != "int64_t" {
@@ -2616,6 +2311,17 @@ fn emitIndexSet(node: Any, state: EmitState) -> CValue {
 }
 
 fn emitExpr(node: Any, state: EmitState) -> CValue {
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
+  val value = emitExprNode(node, state)
+  if value.ty.kind == "never" and not state.current.terminated {
+    terminate(state.current, "/* never returns */")
+  }
+  return value
+}
+
+fn emitExprNode(node: Any, state: EmitState) -> CValue {
   val kind = kindOf(node)
   if kind == "TConst" {
     return emitConst(node, state)
@@ -2636,11 +2342,21 @@ fn emitExpr(node: Any, state: EmitState) -> CValue {
       return emitEnumVariantGet(node, state)
     }
     val receiver = emitExpr(field(node, "receiver"), state)
+    if stopped(state, receiver) {
+      return placeholderValue(state, node)
+    }
     return emitInstanceGet(node, receiver, state)
   }
   if kind == "TSet" {
     val receiver = emitExpr(field(node, "receiver"), state)
+    if stopped(state, receiver) {
+      return placeholderValue(state, node)
+    }
     val value = emitExpr(field(node, "value"), state)
+    if stopped(state, value) {
+      useValue(state, receiver)
+      return placeholderValue(state, node)
+    }
     return emitInstanceSet(node, receiver, value, state)
   }
   if kind == "TAssign" {
@@ -2752,7 +2468,11 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
     )
     return CValue(slot.ty, slotValue(slot), false)
   }
-  val value = coerce(emitExpr(field(node, "value"), state), slot.ty, node, state)
+  val rawValue = emitExpr(field(node, "value"), state)
+  if stopped(state, rawValue) {
+    return placeholderValue(state, node)
+  }
+  val value = coerce(rawValue, slot.ty, node, state)
   if value.uninitializedAny {
     # A marca defensiva de uma cópia/valor tainted só escala, nunca limpa (#412):
     # `_coerce` do lowering de referência faz o mesmo no `TAssign`.
@@ -2766,6 +2486,9 @@ fn emitAssign(node: Any, state: EmitState) -> CValue {
 fn emitUnary(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
   val raw = emitExpr(field(node, "operand"), state)
+  if stopped(state, raw) {
+    return placeholderValue(state, node)
+  }
   val line = opLine(node)
   val column = opColumn(node)
   if operator == "MINUS" {
@@ -2811,7 +2534,14 @@ fn emitUnary(node: Any, state: EmitState) -> CValue {
 fn emitBinary(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
   val leftRaw = emitExpr(field(node, "left"), state)
+  if stopped(state, leftRaw) {
+    return placeholderValue(state, node)
+  }
   val rightRaw = emitExpr(field(node, "right"), state)
+  if stopped(state, rightRaw) {
+    useValue(state, leftRaw)
+    return placeholderValue(state, node)
+  }
   val line = opLine(node)
   val column = opColumn(node)
   if operator == "EQUAL_EQUAL" or operator == "NOT_EQUAL" {
@@ -2901,6 +2631,9 @@ fn emitBinary(node: Any, state: EmitState) -> CValue {
 
 fn emitIs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
+  if stopped(state, operand) {
+    return placeholderValue(state, node)
+  }
   # `is` de uma classe local é identidade do descritor em escopo (o tree compara o
   # objeto de classe, não o nome/id de codegen); duas execuções do mesmo statement são
   # classes diferentes. Uniões/opcionais com classe local são decompostos membro a
@@ -2930,6 +2663,9 @@ fn emitIs(node: Any, state: EmitState) -> CValue {
 
 fn emitAs(node: Any, state: EmitState) -> CValue {
   val operand = emitExpr(field(node, "operand"), state)
+  if stopped(state, operand) {
+    return placeholderValue(state, node)
+  }
   val target = requireType(state, node)
   val text = mapCTypeText(state, field(node, "target_type"))
   if text == nil or target.isVoid {
@@ -3013,8 +2749,19 @@ fn emitAs(node: Any, state: EmitState) -> CValue {
 }
 
 fn emitConditional(node: Any, state: EmitState) -> CValue {
-  val repr = requireRepresentation(state, node)
+  var repr = requireRepresentation(state, node)
+  val published = mapCType(state, field(node, "ty"))
+  var resultNever = repr.kind == "never"
+  if published != nil and (published as CType).kind == "never" {
+    resultNever = true
+  }
+  if resultNever {
+    repr = anyType()
+  }
   val condition = emitExpr(field(node, "condition"), state)
+  if stopped(state, condition) {
+    return placeholderValue(state, node)
+  }
   val result = newTemp(state, repr)
   val thenLabel = newLabel(state)
   val elseLabel = newLabel(state)
@@ -3031,12 +2778,19 @@ fn emitConditional(node: Any, state: EmitState) -> CValue {
   emitLine(state, "${result} = ${elseValue.text};")
   terminate(state.current, "goto ${endLabel};")
   newBlock(state, endLabel)
+  if resultNever {
+    emitLine(state, "(void)(${result});")
+    return zeroCValue(neverType())
+  }
   return CValue(repr, result, false, mergeFunction(thenRaw, elseRaw))
 }
 
 fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
   val operator = textField(field(node, "op"))
   val left = emitExpr(field(node, "left"), state)
+  if stopped(state, left) {
+    return placeholderValue(state, node)
+  }
   var repr = requireRepresentation(state, node)
   if left.ty.isAny {
     repr = anyType()
@@ -3096,6 +2850,9 @@ fn emitShortCircuit(node: Any, state: EmitState) -> CValue {
 
 fn emitCoalesce(node: Any, state: EmitState) -> CValue {
   val left = emitExpr(field(node, "left"), state)
+  if stopped(state, left) {
+    return placeholderValue(state, node)
+  }
   val repr = requireRepresentation(state, node)
   if left.ty.isAny and repr.optional {
     refuse(state.diagnostics, node)
@@ -3167,6 +2924,9 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
       return CValue(bytesType(), "NULL", false)
     }
     val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if state.current.terminated {
+      return placeholderValue(state, node)
+    }
     if text.ty.cName != "LoxStr *" {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -3181,6 +2941,9 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if state.current.terminated {
+      return placeholderValue(state, node)
+    }
     if text.ty.cName != "LoxStr *" {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -3201,6 +2964,9 @@ fn emitBytesStatic(node: Any, callee: Any, state: EmitState) -> CValue {
       return CValue(bytesType(), "NULL", false)
     }
     val list = coerce(emitExpr(arguments[0], state), listType(), arguments[0], state)
+    if state.current.terminated {
+      return placeholderValue(state, node)
+    }
     val site = parenSite(node)
     val value = newTemp(state, bytesType())
     emitLine(
@@ -3220,6 +2986,9 @@ fn emitParse(function: String, node: Any, state: EmitState) -> CValue {
     return CValue(anyType(), "(LoxValue){0, 0}", false)
   }
   val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
   val boxed = newTemp(state, anyType())
   emitLine(state, "${boxed} = ${function}(${text.text});")
   return unboxValue(CValue(anyType(), boxed, false), requireType(state, node), node, state)
@@ -3235,6 +3004,9 @@ fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     val value = emitExpr(arguments[0], state)
+    if stopped(state, value) {
+      return placeholderValue(state, node)
+    }
     if not isNumeric(value.ty) {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -3253,6 +3025,9 @@ fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     val value = emitExpr(arguments[0], state)
+    if stopped(state, value) {
+      return placeholderValue(state, node)
+    }
     if not isNumeric(value.ty) {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -3267,6 +3042,9 @@ fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
       return CValue(nilType(), "0", false)
     }
     val value = emitExpr(arguments[0], state)
+    if stopped(state, value) {
+      return placeholderValue(state, node)
+    }
     if not isNumeric(value.ty) {
       refuse(state.diagnostics, node)
       return CValue(nilType(), "0", false)
@@ -3289,6 +3067,9 @@ fn emitMathCall(method: String, node: Any, state: EmitState) -> CValue {
     val values: List[CValue] = []
     for argument in arguments {
       val value = emitExpr(argument, state)
+      if stopped(state, value) {
+        return placeholderValue(state, node)
+      }
       if not isNumeric(value.ty) {
         refuse(state.diagnostics, node)
         return CValue(nilType(), "0", false)
@@ -3380,6 +3161,9 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
     }
   }
   val receiver = emitExpr(receiverNode, state)
+  if stopped(state, receiver) {
+    return placeholderValue(state, node)
+  }
   val name = textField(field(callee, "name"))
   val arguments = nodeList(node, "arguments")
   val site = nameSite(callee)
@@ -3428,6 +3212,11 @@ fn emitGetCall(node: Any, callee: Any, state: EmitState) -> CValue {
     site,
     state,
   )
+  if state.current.terminated {
+    newBlock(state, endLabel)
+    emitLine(state, "(void)(${result});")
+    return CValue(target, result, false)
+  }
   val coerced = coerce(value, target, node, state)
   emitLine(state, "${result} = ${coerced.text};")
   terminate(state.current, "goto ${endLabel};")
@@ -3514,7 +3303,11 @@ fn emitMethodDispatch(
         arityPanic(state, node, 1, len(arguments))
         return CValue(nilType(), "0", false)
       }
-      val boxed = boxToTemp(emitExpr(arguments[0], state), state)
+      val raw = emitExpr(arguments[0], state)
+      if stopped(state, raw) {
+        return placeholderValue(state, node)
+      }
+      val boxed = boxToTemp(raw, state)
       emitLine(state, "lox_list_push(${receiver.text}, ${boxed}.tag, ${boxed}.payload);")
       return CValue(nilType(), "0", false)
     }
@@ -3534,7 +3327,11 @@ fn emitMethodDispatch(
         arityPanic(state, node, 1, len(arguments))
         return CValue(nilType(), "0", false)
       }
-      val key = boxToTemp(emitExpr(arguments[0], state), state)
+      val rawKey = emitExpr(arguments[0], state)
+      if stopped(state, rawKey) {
+        return placeholderValue(state, node)
+      }
+      val key = boxToTemp(rawKey, state)
       if name == "has" {
         val value = newTemp(state, boolType())
         emitLine(
@@ -3574,7 +3371,11 @@ fn emitMethodDispatch(
         arityPanic(state, node, 1, len(arguments))
         return CValue(nilType(), "0", false)
       }
-      val other = coerce(emitExpr(arguments[0], state), bytesType(), arguments[0], state)
+      val raw = emitExpr(arguments[0], state)
+      if stopped(state, raw) {
+        return placeholderValue(state, node)
+      }
+      val other = coerce(raw, bytesType(), arguments[0], state)
       val value = newTemp(state, bytesType())
       emitLine(state, "${value} = (LoxBytes *)lox_bytes_concat(${receiver.text}, ${other.text});")
       return CValue(bytesType(), value, false)
@@ -3617,8 +3418,17 @@ fn emitMethodDispatch(
         arityPanic(state, node, 2, len(arguments))
         return CValue(nilType(), "0", false)
       }
-      val start = coerce(emitExpr(arguments[0], state), intType(), arguments[0], state)
-      val end = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+      val rawStart = emitExpr(arguments[0], state)
+      if stopped(state, rawStart) {
+        return placeholderValue(state, node)
+      }
+      val start = coerce(rawStart, intType(), arguments[0], state)
+      val rawEnd = emitExpr(arguments[1], state)
+      if stopped(state, rawEnd) {
+        useValue(state, start)
+        return placeholderValue(state, node)
+      }
+      val end = coerce(rawEnd, intType(), arguments[1], state)
       val value = newTemp(state, bytesType())
       emitLine(
         state,
@@ -3696,6 +3506,10 @@ fn builtinArguments(
   for argument in arguments {
     raw.push(emitExpr(argument, state))
   }
+  if state.current.terminated {
+    useValues(state, raw)
+    return values
+  }
   if len(arguments) != len(params) {
     for value in raw {
       if not value.isVoid {
@@ -3743,6 +3557,9 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
       return CValue(stringType(), "NULL", false)
     }
     val value = emitExpr(arguments[0], state)
+    if stopped(state, value) {
+      return placeholderValue(state, node)
+    }
     if value.ty.isAny {
       val name = newTemp(state, stringType())
       emitLine(
@@ -3783,6 +3600,9 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
       return CValue(listType(), "NULL", false)
     }
     val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if state.current.terminated {
+      return placeholderValue(state, node)
+    }
     val value = newTemp(state, listType())
     emitLine(state, "${value} = (LoxList *)lox_chars(${text.text});")
     return CValue(listType(), value, false)
@@ -3793,7 +3613,14 @@ fn emitBuiltinCall(node: Any, name: String, state: EmitState) -> CValue {
       return CValue(intType(), "0", false)
     }
     val text = coerce(emitExpr(arguments[0], state), stringType(), arguments[0], state)
+    if state.current.terminated {
+      return placeholderValue(state, node)
+    }
     val index = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+    if state.current.terminated {
+      useValue(state, text)
+      return placeholderValue(state, node)
+    }
     val site = parenSite(node)
     val value = newTemp(state, intType())
     emitLine(
@@ -3875,8 +3702,20 @@ fn emitRangeCall(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     return CValue(rangeType(), "NULL", false)
   }
   val start = coerce(emitExpr(arguments[0], state), intType(), arguments[0], state)
+  if state.current.terminated {
+    return placeholderValue(state, node)
+  }
   val end = coerce(emitExpr(arguments[1], state), intType(), arguments[1], state)
+  if state.current.terminated {
+    useValue(state, start)
+    return placeholderValue(state, node)
+  }
   val step = coerce(emitExpr(arguments[2], state), intType(), arguments[2], state)
+  if state.current.terminated {
+    useValue(state, start)
+    useValue(state, end)
+    return placeholderValue(state, node)
+  }
   val pointer = newTemp(state, rangeType())
   emitLine(
     state,
@@ -3889,7 +3728,11 @@ fn emitPrint(node: Any, arguments: List[Any], state: EmitState) -> CValue {
   if len(arguments) != 1 {
     internal(state.diagnostics, "print arity")
   }
-  emitPrintValue(emitExpr(arguments[0], state), node, state)
+  val value = emitExpr(arguments[0], state)
+  if stopped(state, value) {
+    return CValue(voidType(), "", true)
+  }
+  emitPrintValue(value, node, state)
   return CValue(voidType(), "", true)
 }
 
@@ -3898,6 +3741,9 @@ fn emitLen(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     internal(state.diagnostics, "len arity")
   }
   val value = emitExpr(arguments[0], state)
+  if stopped(state, value) {
+    return placeholderValue(state, node)
+  }
   if value.ty.isAny or value.ty.optional {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
@@ -3936,6 +3782,9 @@ fn emitStr(node: Any, arguments: List[Any], state: EmitState) -> CValue {
     internal(state.diagnostics, "str arity")
   }
   val value = emitExpr(arguments[0], state)
+  if stopped(state, value) {
+    return placeholderValue(state, node)
+  }
   if not canStr(value) {
     refuse(state.diagnostics, node)
     return CValue(nilType(), "0", false)
