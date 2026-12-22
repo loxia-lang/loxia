@@ -1277,7 +1277,7 @@ int main(void) {
     compiler = compiler_binary()
     assert compiler is not None
     # Import tardio: `llvmlite` é opcional e o módulo só é coletado com o extra.
-    from loxia_core.backend.driver import RUNTIME_SOURCES
+    from loxia_core.native_link import RUNTIME_SOURCES
 
     helper = tmp_path / "helper"
     compiled = subprocess.run(
@@ -1583,7 +1583,7 @@ def test_cache_do_runtime_objeto(tmp_path: Path) -> None:
         "dois.lx",
     )
 
-    from loxia_core.backend.driver import RUNTIME_SOURCES
+    from loxia_core.native_link import RUNTIME_SOURCES
 
     directories = list(cache.glob("runtime-*"))
     assert len(directories) == 1

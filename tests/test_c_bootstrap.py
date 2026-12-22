@@ -327,7 +327,7 @@ def test_chaves_de_stage1_e_stage2_sao_por_conteudo_e_isoladas(
     monkeypatch.setattr("tools.c_bootstrap.runtime_digest", lambda: "runtime-a")
     monkeypatch.setattr("loxia.native_cache.toolchain_stamp", lambda: "toolchain-a")
     monkeypatch.setattr("tools.c_bootstrap._harness_identity", lambda: {"source": "harness-a"})
-    monkeypatch.setattr("loxia_core.backend.driver.runtime_flags", lambda heap_bytes: ("flag-a",))
+    monkeypatch.setattr("loxia_core.native_link.runtime_flags", lambda heap_bytes: ("flag-a",))
     payload = _payload()
     source = "c" * 64
     stage1 = stage1_cache_key(
@@ -389,7 +389,7 @@ def test_chaves_de_stage1_e_stage2_sao_por_conteudo_e_isoladas(
     monkeypatch.setattr("tools.c_bootstrap._harness_identity", lambda: {"source": "harness-b"})
     harness_changed = stage2_with()
     assert harness_changed != toolchain_changed
-    monkeypatch.setattr("loxia_core.backend.driver.runtime_flags", lambda heap_bytes: ("flag-b",))
+    monkeypatch.setattr("loxia_core.native_link.runtime_flags", lambda heap_bytes: ("flag-b",))
     assert stage2_with() != harness_changed
     monkeypatch.setattr("tools.c_bootstrap.CACHE_VERSION", CACHE_VERSION + 1)
     assert stage2_with() != harness_changed

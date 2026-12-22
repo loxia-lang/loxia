@@ -78,6 +78,9 @@ Packages by phase (dependency only downward):
 | [`main.py`](../../main.py) | compatibility shim (`python main.py`) |
 | [`loxia_core/bundle.py`](../../loxia_core/bundle.py) | resources shipped with the package: resolves `std/`, `bundled/`, `runtime/` and `native/` in the clone and in the wheel (ADR-0088) |
 | [`loxia_core/native_build.py`](../../loxia_core/native_build.py) | builds the Rust regex crate on demand (ADR-0131): finds `cargo`, caches the `cdylib` under `$XDG_CACHE_HOME/loxia`, always `--locked --offline`; also owns `compiler_binary`, the single C compiler resolution (`$CC` then cc/clang/gcc) shared by driver, native cache, test runner and tests (#408) |
+| [`loxia_core/build_error.py`](../../loxia_core/build_error.py) | `BackendError` (`E4001`/`E4002`/`E4004`, exit 65) shared by the frozen Python lowering and the C product path |
+| [`loxia_core/native_link.py`](../../loxia_core/native_link.py) | runtime units/flags (heap, stack and host budgets), content-addressed runtime cache and compile/link with the system `cc`; shared by the reference Python driver and the C product path |
+| [`loxia_core/thir_uses.py`](../../loxia_core/thir_uses.py) | THIR-only capability scan (`uses_regex`) shared by the reference lowering and the C product path, outside the frozen backend |
 | [`loxia/cli.py`](../../loxia/cli.py) | CLI entry point: picks a subcommand or compatibility mode and dispatches to `HANDLERS` |
 | [`loxia/cli_args.py`](../../loxia/cli_args.py) | CLI surface: `COMMANDS`, `build_parser`/`_build_subcommand_parser`, option groups, per-command help and `_validate*` |
 | [`loxia/cli_commands.py`](../../loxia/cli_commands.py) | subcommand runners (`run`, `check`, `build`, `fmt`, `doc`, `lock`, `fetch`, `capabilities`, ...), timeout/watch and the `HANDLERS` table |
@@ -145,7 +148,7 @@ Packages by phase (dependency only downward):
 | [`loxia_core/backend/lower_math.py`](../../loxia_core/backend/lower_math.py) | `math.*`, `Int.parse` and `Float.parse` (L6) |
 | [`loxia_core/backend/lower_range.py`](../../loxia_core/backend/lower_range.py) | `Range` and `for-in` (L6): runtime pointer, direct iteration lowering |
 | [`loxia_core/backend/lower_tuples.py`](../../loxia_core/backend/lower_tuples.py) | tuples (L6): boxed runtime, index, equality, destructuring and `len` |
-| [`loxia_core/backend/driver.py`](../../loxia_core/backend/driver.py) | `--emit=ll|obj|exe` and linking with the system `cc` |
+| [`loxia_core/backend/driver.py`](../../loxia_core/backend/driver.py) | lowering Python de referência: `--emit=ll|obj|exe` e ligação via `native_link` |
 | [`runtime/lox_runtime.h`](../../runtime/lox_runtime.h) | types, limits and internal prototypes of the C runtime (one header common to the units) |
 | [`runtime/core.c`](../../runtime/core.c) | initialization, Boehm GC, stack, panic and exceptions |
 | [`runtime/objects.c`](../../runtime/objects.c) | class/type descriptors, interfaces and the `is`/`as` matcher |

@@ -1135,7 +1135,7 @@ uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 #      runtime/proc.c runtime/digest.c runtime/bytes.c [runtime/regex.c \
 #      <liblox_regex.a> <native libs>] -lgc -lm -o prog
 # loxia_core.native_build.static_library() is the single source for the archive path and
-# the native libs; driver.runtime_sources(regex) lists the exact units for each build.
+# the native libs; native_link.runtime_sources(regex) lists the exact units for each build.
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)

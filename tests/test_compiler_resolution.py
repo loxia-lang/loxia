@@ -78,7 +78,7 @@ def test_cache_and_runner_honor_cc(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 
 @needs_llvmlite
 def test_driver_honors_cc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from loxia_core.backend.driver import _compiler
+    from loxia_core.native_link import _compiler
 
     fake = _fake_compiler(tmp_path)
     monkeypatch.setenv("CC", str(fake))

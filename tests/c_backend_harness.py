@@ -105,7 +105,7 @@ def emitted_uses_regex(text: str) -> bool:
 
     O emissor só escreve esses símbolos no despacho nomeado do THIR; no harness esta é a
     decisão de link para o `.c` já emitido. `classify()` usa antes a regra do produto
-    (`driver._uses_regex` no THIR) e cai aqui só quando o caso não passa no check estrito.
+    (`thir_uses.uses_regex` no THIR) e cai aqui só quando o caso não passa no check estrito.
     """
     return REGEX_CALL.search(text) is not None
 
@@ -113,7 +113,7 @@ def emitted_uses_regex(text: str) -> bool:
 def case_uses_regex(case: Path, emitted: str) -> bool:
     """Uso nomeado de `regex_engine.*` no THIR do caso, a regra do produto.
 
-    O caso do corpus é classificado pelo `driver._uses_regex` (o mesmo de
+    O caso do corpus é classificado pelo `thir_uses.uses_regex` (o mesmo de
     `build --emit=exe`); os dois casos lowerable que o check estrito rejeita e o emissor
     aceita caem no scan de chamadas do `.c`, que não confunde o nome do arquivo.
     """
@@ -122,11 +122,11 @@ def case_uses_regex(case: Path, emitted: str) -> bool:
     # Só o programa que emitiu uma chamada paga a construção do THIR; o negativo é o
     # caminho comum (439 dos 442 casos) e não pode custar uma passada de loader/checker.
     try:
-        from loxia_core.backend.driver import _uses_regex
+        from loxia_core.thir_uses import uses_regex
         from tests.thir_support import module_for_case
 
         name = case.resolve().relative_to(ROOT).as_posix()
-        return _uses_regex(module_for_case(name))
+        return uses_regex(module_for_case(name))
     except AssertionError:
         # Caso lowerable que o check estrito rejeita: a chamada emitida é a evidência.
         return True
@@ -307,7 +307,7 @@ def _runtime_cache_key(
     Aqui entram optimize/sanitize/regex/heap e a identidade do `cc`; sem isso um objeto de
     `-O0` poderia ser linkado num build UBSan ou por outro compilador.
     """
-    from loxia_core.backend import driver
+    from loxia_core import native_link
 
     digest = hashlib.sha256()
     digest.update(b"c-harness-runtime-v1\0")
@@ -323,12 +323,12 @@ def _runtime_cache_key(
     ):
         digest.update(part.encode("utf-8"))
         digest.update(b"\0")
-    for path in (*sources, *driver.RUNTIME_HEADERS):
+    for path in (*sources, *native_link.RUNTIME_HEADERS):
         digest.update(path.name.encode("utf-8"))
         digest.update(b"\0")
         digest.update(path.read_bytes())
     if regex:
-        for path in (driver.REGEX_ABI_HEADER, driver.REGEX_CRATE_LOCK):
+        for path in (native_link.REGEX_ABI_HEADER, native_link.REGEX_CRATE_LOCK):
             digest.update(path.name.encode("utf-8"))
             digest.update(b"\0")
             digest.update(path.read_bytes())
@@ -432,14 +432,14 @@ class Toolchain:
         heap. O cache é compartilhado entre workers e execuções; se ele não estiver
         disponível, o build cai nas unidades privadas do diretório do `Toolchain`.
         """
-        from loxia_core.backend import driver
+        from loxia_core import native_link
 
         key = (optimize, sanitize, regex, heap_bytes)
         cached = self._runtime.get(key)
         if cached is not None:
             return cached
-        flags = driver.runtime_flags(heap_bytes=heap_bytes)
-        sources = driver.runtime_sources(regex=regex)
+        flags = native_link.runtime_flags(heap_bytes=heap_bytes)
+        sources = native_link.runtime_sources(regex=regex)
         shared = self._shared_runtime_objects(flags, sources, optimize, sanitize, regex, heap_bytes)
         if shared is not None:
             self._runtime[key] = shared
