@@ -170,9 +170,9 @@ def test_falha_do_stage0_mantem_o_canal_json(tmp_path: Path, toolchain: None) ->
 
 
 def test_runtime_flags_do_harness_sao_publicas() -> None:
-    from loxia_core.backend import driver
+    from loxia_core import native_link
 
-    flags = driver.runtime_flags()
+    flags = native_link.runtime_flags()
 
     assert "-O2" in flags
     assert "-std=c11" in flags
@@ -2064,11 +2064,11 @@ def test_toolchain_compartilha_runtime_entre_workers(
 
 
 def test_runtime_cache_key_separa_compilador_flags_e_capacidades() -> None:
-    from loxia_core.backend import driver
+    from loxia_core import native_link
     from tests.c_backend_harness import _runtime_cache_key
 
-    flags = driver.runtime_flags()
-    sources = driver.runtime_sources(regex=False)
+    flags = native_link.runtime_flags()
+    sources = native_link.runtime_sources(regex=False)
     base = _runtime_cache_key("cc", "cc 1", "-O0", False, False, 1024, flags, sources)
     variants = [
         _runtime_cache_key("clang", "cc 1", "-O0", False, False, 1024, flags, sources),

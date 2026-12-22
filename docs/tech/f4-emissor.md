@@ -560,8 +560,9 @@ to compile.
   directory `runtime-<opt>[-ubsan][-regex]`, so a build with the motor never reuses the
   objects (or the directory) of a build without it; when `regex` is on it passes
   `runtime_sources(regex=True)`, links the static archive plus the Rust native libs before
-  `-lgc -lm`, and `build` (`--emit=exe`, the frozen Python driver) does the same inside
-  `driver._link`. The cache key hashes every unit and header (and, with regex, the ABI
+  `-lgc -lm`, and both `build` paths (`--emit=exe` in the frozen Python reference and the
+  C product path) do the same inside `native_link._link_objects`. The cache key hashes
+  every unit and header (and, with regex, the ABI
   header and `Cargo.lock`), so this decision still needs no capacity→unit map
   (ADR-0171 amendments, S7b/S7d).
 - **`and`/`or` with a never-falsy left:** an `Int`/`Float`/`String`/`Bytes`/container
@@ -1135,7 +1136,7 @@ uv run main.py build --emit=c -o prog.c prog.lx   # arquivo
 #      runtime/proc.c runtime/digest.c runtime/bytes.c [runtime/regex.c \
 #      <liblox_regex.a> <native libs>] -lgc -lm -o prog
 # loxia_core.native_build.static_library() is the single source for the archive path and
-# the native libs; driver.runtime_sources(regex) lists the exact units for each build.
+# the native libs; native_link.runtime_sources(regex) lists the exact units for each build.
 make c-abi        # regrava abi_gen.lx (precisa de cc + libgc)
 make c-check      # ledger + manifesto, sem compilador (~1 s; todo PR)
 make c-harness    # corpus + flags estritas + UBSan + O0/O2 (por compilador)

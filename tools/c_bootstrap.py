@@ -34,7 +34,7 @@ from pathlib import Path
 
 from loxia import c_backend, native_cache
 from loxia.c_backend import _BuildSession
-from loxia_core.backend import driver
+from loxia_core import native_link
 from loxia_core.diagnostics.errors import NativeError
 from loxia_core.execution.limits import DEFAULT_HEAP_BYTES, MAX_HEAP_BYTES, MIN_HEAP_BYTES
 from loxia_core.semantics.check_mode import CheckMode
@@ -414,7 +414,7 @@ def stage_cache_key(
         "heap_bytes": heap_bytes,
         "optimize": "-O2",
         "regex": regex,
-        "flags": list(driver.runtime_flags(heap_bytes=heap_bytes)),
+        "flags": list(native_link.runtime_flags(heap_bytes=heap_bytes)),
         "toolchain": native_cache.toolchain_stamp(),
         "harness": _harness_identity(),
         "regex_digest": _regex_digest() if regex else None,

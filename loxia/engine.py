@@ -12,7 +12,7 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, TextIO, cast
+from typing import TYPE_CHECKING, Literal, TextIO, cast
 
 from loxia import __version__
 from loxia.check_report import check_policy, report_check_result
@@ -66,6 +66,10 @@ if TYPE_CHECKING:
 # Comandos de inspeção: o JSON vai para stdout (não há saída de programa). `build` e
 # `run` podem escrever IR/programa em stdout, então o JSON deles vai para stderr.
 JSON_ON_STDOUT = frozenset({"check"})
+
+Backend = Literal["reference", "product"]
+REFERENCE_BACKEND: Backend = "reference"
+PRODUCT_BACKEND: Backend = "product"
 
 
 def manifest_token(path: Path, line: int = 1, column: int = 1) -> Token:
@@ -746,6 +750,7 @@ class Loxia:
         warn_unused: bool = True,
         sandbox: bool = False,
         emit_success: bool = True,
+        backend: Backend = REFERENCE_BACKEND,
     ) -> bool:
         statements = self.prepare(source)
         if statements is None:
@@ -762,6 +767,7 @@ class Loxia:
             command=command,
             warn_unused=warn_unused,
             sandbox=sandbox,
+            backend=backend,
         )
 
     def prepare_thir(
@@ -838,6 +844,7 @@ class Loxia:
         warn_unused: bool = True,
         sandbox: bool = False,
         emit_success: bool = True,
+        backend: Backend = REFERENCE_BACKEND,
     ) -> bool:
         """Resolver + checker estrito + THIR + lowering; `statements` vem de `prepare`.
 
@@ -850,6 +857,15 @@ class Loxia:
             warn_unused=warn_unused,
         )
         if thir_module is None:
+            return False
+
+        if backend == PRODUCT_BACKEND and emit not in ("exe", "obj"):
+            self.reporter.backend_error(
+                None,
+                f"internal error: backend 'product' does not support --emit={emit}.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            self.flush(command, exit_code=65, always=True)
             return False
 
         # `--emit=thir` para no contrato tipado: não precisa de llvmlite nem de `cc`,
@@ -895,6 +911,26 @@ class Loxia:
             if regex_uses:
                 self.flush(command, exit_code=65, always=True)
                 return False
+
+        # G3a: o caminho C de produto existe, mas o default continua a referência Python.
+        # `--emit=ll` e `--emit=thir` não passam por aqui; `backend=product` só vale para
+        # `exe`/`obj`, sem fallback para o lowering congelado em caso de recusa.
+        if backend == PRODUCT_BACKEND:
+            from loxia import c_backend
+
+            return c_backend.build_product(
+                self,
+                thir_module,
+                emit=cast('Literal["exe", "obj"]', emit),
+                output=output,
+                stem=stem,
+                command=command,
+                max_heap=max_heap,
+                max_call_depth=max_call_depth,
+                debug=self.debug,
+                sandbox=sandbox,
+                emit_success=emit_success,
+            )
 
         # Import tardio: `llvmlite` só é exigido quando o backend é usado.
         try:

@@ -11,6 +11,7 @@ import pytest
 # O skip no import mantém `make check-fast`/`test-fast` verdes sem o backend instalado.
 pytest.importorskip("llvmlite")
 
+from loxia_core import native_link
 from loxia_core.backend import driver, llvm_ir
 from loxia_core.backend.lower import BackendError
 from loxia_core.backend.lower_model import _unsupported
@@ -62,7 +63,7 @@ def test_compiler_error_sanitiza_caminhos_temporarios(tmp_path: Path) -> None:
     build_dir.mkdir()
     error = BackendError(f"cc failed: {build_dir}/program.o: erro")
 
-    sanitized = driver._sanitize_compiler_error(error, build_dir)
+    sanitized = native_link._sanitize_compiler_error(error, build_dir)
 
     assert str(build_dir) not in sanitized.message
     assert "<build>" in sanitized.message
@@ -101,7 +102,7 @@ def test_link_sanitiza_erro_do_compilador(tmp_path: Path) -> None:
     build_dir.mkdir()
     error = BackendError(f"cc failed: {build_dir}/program.o: erro")
 
-    sanitized = driver._sanitize_compiler_error(error, build_dir)
+    sanitized = native_link._sanitize_compiler_error(error, build_dir)
 
     assert sanitized.code is Code.BACKEND_INTERNAL
     assert str(build_dir) not in sanitized.message

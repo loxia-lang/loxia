@@ -12,6 +12,7 @@ from enum import Enum, auto
 from typing import Any
 
 from loxia_core.backend import llvm_ir
+from loxia_core.build_error import BackendError as BackendError
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import Span
 from loxia_core.frontend.token_type import TokenType
@@ -241,26 +242,6 @@ _OPERAND_MESSAGES: dict[TokenType, str] = {
     TokenType.GREATER: "Operands must be numbers.",
     TokenType.GREATER_EQUAL: "Operands must be numbers.",
 }
-
-
-class BackendError(Exception):
-    """Erro de compilação do backend (exit 65). `line` é `None` quando o nó não tem."""
-
-    INTERNAL_PREFIX = "internal lowering error: "
-
-    def __init__(
-        self,
-        message: str,
-        line: int | None = None,
-        *,
-        code: Code = Code.BACKEND_INTERNAL,
-    ) -> None:
-        if code is Code.BACKEND_INTERNAL and not message.startswith("internal "):
-            message = f"{self.INTERNAL_PREFIX}{message}"
-        super().__init__(message)
-        self.message = message
-        self.line = line
-        self.code = code
 
 
 class ValueType(Enum):
