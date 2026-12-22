@@ -4094,3 +4094,31 @@ O backend Python congelado de `run` continua recusando o tipo com `E4001` até o
   (`never_raise` continua `PENDING`).
 
 <!-- triaged: f8747d53 -->
+
+## 2026-12-22 — F4 G3a: caminho C de produto em dark launch (#648)
+
+Intervalo: `4cb83676..db2024f4`. O G3a extrai o link de runtime, o `BackendError` e a
+detecção de regex do `loxia_core/backend/**` (que congela no G3b) para módulos fora do
+congelamento (`native_link`, `build_error`, `thir_uses`) e entrega o caminho C de produto
+`exe`/`obj` em dark launch (`backend="product"` no engine; o default segue `reference`).
+Nenhuma mudança observável de CLI, emissor C, runtime, THIR, ABI ou default de heap; o
+stage0 do compilador e o avaliador THIR ficam pinados explicitamente ao lowering Python
+de referência.
+
+- `docs/tech/arquitetura.md` — **updated**: mapa dos novos módulos e do `driver.py`
+  reduzido ao lowering Python de referência.
+- `docs/tech/f4-emissor.md` — **updated**: a lista de unidades do build passa a citar
+  `native_link.runtime_sources(regex)`.
+- `docs/spec/erros.md` — **no-change**: o catálogo e as mensagens de `E4001`/`E4002`/
+  `E4004` não mudaram; só a classe de erro foi extraída do backend congelável.
+- `docs/spec/garantias.md` — **no-change**: nenhum contrato de linguagem, corpus,
+  default ou orçamento mudou; o caminho C de produto é interno e ainda não é o default.
+- `docs/tech/mcp.md` — **no-change**: o transporte/envelope do MCP não depende da
+  extração de runtime; `cli_commands` só ganhou a identidade de backend nas flags de
+  cache do `run`.
+- `docs/tech/test-coverage.md` — **no-change**: os testes novos cobrem o caminho C de
+  produto em dark launch, sem nova feature/referência golden de linguagem.
+- `docs/tech/thir.md` — **no-change**: o schema/modelo do THIR não foi tocado; a decisão
+  de regex sobre o THIR só mudou de módulo.
+
+<!-- triaged: db2024f4 -->
