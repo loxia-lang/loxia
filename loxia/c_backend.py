@@ -29,7 +29,7 @@ from loxia.engine import Loxia
 from loxia_core.build_error import BackendError
 from loxia_core.bundle import bundle_dir, c_backend_dir
 from loxia_core.diagnostics.codes import Code
-from loxia_core.diagnostics.diagnostic import DiagnosticBatch
+from loxia_core.diagnostics.diagnostic import DiagnosticBatch, Severity
 from loxia_core.execution.limits import DEFAULT_HEAP_BYTES, MAX_CALL_DEPTH
 from loxia_core.frontend.stmt import Stmt
 from loxia_core.loader.manifest import discover_manifest
@@ -306,8 +306,13 @@ def _write_payload(text: str) -> Path:
     try:
         if hasattr(os, "fchmod"):
             os.fchmod(handle, 0o600)
-        os.write(handle, text.encode("utf-8"))
-    except OSError:
+        data = text.encode("utf-8")
+        while data:
+            written = os.write(handle, data)
+            if written <= 0:
+                raise OSError("short write")
+            data = data[written:]
+    except BaseException:
         path.unlink(missing_ok=True)
         raise
     finally:
@@ -392,7 +397,16 @@ def build_product(
             engine_args.append("--debug")
         if sandbox:
             engine_args.append("--sandbox")
-        handle, name = tempfile.mkstemp(prefix="lox-c-product-", suffix=".c")
+        try:
+            handle, name = tempfile.mkstemp(prefix="lox-c-product-", suffix=".c")
+        except OSError as error:
+            lox.reporter.backend_error(
+                None,
+                f"internal error: cannot create the C output ({_os_error(error)}).",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush(command, exit_code=65, always=True)
+            return False
         os.close(handle)
         c_path = Path(name)
         engine_args.extend(("--out", str(c_path)))
@@ -453,6 +467,14 @@ def build_product(
                 )
                 lox.flush(command, exit_code=65, always=True)
                 return False
+            except Exception as error:
+                lox.reporter.backend_error(
+                    None,
+                    f"internal error: native link failed: {type(error).__name__}: {error}",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+                return False
 
             if compiler_stderr and lox.error_format != "json":
                 sys.stderr.write(compiler_stderr)
@@ -470,16 +492,21 @@ def build_product(
                 extra = sink.diagnostics()
             except RecordError as error:
                 extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
-            if code == 65 and not extra and _empty_sink(sink.path):
+            if not extra:
                 # Sem registros nem mensagem do compilador, a falha é interna.
-                extra = [internal_diagnostic("the C compiler failed without a diagnostic record.")]
-        elif not compiler_stderr and not lox.reporter.batch().diagnostics:
+                message = "the C compiler failed without a diagnostic record."
+                if code != 65:
+                    message = f"the C compiler failed (exit {code}) without a diagnostic record."
+                extra = [internal_diagnostic(message)]
+        elif not compiler_stderr and not any(
+            item.severity is Severity.ERROR for item in lox.reporter.batch().diagnostics
+        ):
             lox.reporter.backend_error(
                 None,
                 "internal error: the C compiler failed without a diagnostic.",
                 code=Code.BACKEND_INTERNAL,
             )
-        lox.flush_batch(lox.reporter.batch(), command, exit_code=code, always=True, extra=extra)
+        lox.flush_batch(lox.reporter.batch(), command, exit_code=65, always=True, extra=extra)
         return False
     finally:
         if c_path is not None:
@@ -488,10 +515,3 @@ def build_product(
             sink.close()
         if payload is not None:
             payload.unlink(missing_ok=True)
-
-
-def _empty_sink(path: Path) -> bool:
-    try:
-        return path.stat().st_size == 0
-    except OSError:
-        return True

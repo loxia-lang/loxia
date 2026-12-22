@@ -891,6 +891,15 @@ class Loxia:
             self.flush(command, exit_code=0, always=True)
             return True
 
+        if backend == PRODUCT_BACKEND and emit not in ("exe", "obj"):
+            self.reporter.backend_error(
+                None,
+                f"internal error: backend 'product' does not support --emit={emit}.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            self.flush(command, exit_code=65, always=True)
+            return False
+
         # ADR-0131: sem cargo não há `staticlib` para linkar; falha antes do lowering.
         # A decisão olha só os usos de regex: `had_error` também fica verdadeiro para
         # o erro rebaixável que virou panic site (deferred), e isso não é falta de
@@ -906,7 +915,7 @@ class Loxia:
         # G3a: o caminho C de produto existe, mas o default continua a referência Python.
         # `--emit=ll` e `--emit=thir` não passam por aqui; `backend=product` só vale para
         # `exe`/`obj`, sem fallback para o lowering congelado em caso de recusa.
-        if backend == PRODUCT_BACKEND and emit in ("exe", "obj"):
+        if backend == PRODUCT_BACKEND:
             from loxia import c_backend
 
             return c_backend.build_product(

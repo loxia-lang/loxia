@@ -560,8 +560,9 @@ to compile.
   directory `runtime-<opt>[-ubsan][-regex]`, so a build with the motor never reuses the
   objects (or the directory) of a build without it; when `regex` is on it passes
   `runtime_sources(regex=True)`, links the static archive plus the Rust native libs before
-  `-lgc -lm`, and `build` (`--emit=exe`, the frozen Python driver) does the same inside
-  `driver._link`. The cache key hashes every unit and header (and, with regex, the ABI
+  `-lgc -lm`, and both `build` paths (`--emit=exe` in the frozen Python reference and the
+  C product path) do the same inside `native_link._link_objects`. The cache key hashes
+  every unit and header (and, with regex, the ABI
   header and `Cargo.lock`), so this decision still needs no capacity→unit map
   (ADR-0171 amendments, S7b/S7d).
 - **`and`/`or` with a never-falsy left:** an `Int`/`Float`/`String`/`Bytes`/container
