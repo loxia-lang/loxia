@@ -4125,13 +4125,14 @@ de referência.
 
 ## 2026-12-22 — F4 G3a converge: robustez do caminho C e testes (#648)
 
-Intervalo: `db2024f4..9034eed6`. O converge apontou falhas de borda no dark launch:
+Intervalo: `db2024f4..0293c7f2`. O converge apontou falhas de borda no dark launch:
 exceções de link (incluindo `NativeError` do regex) agora viram `E4002` pelo reporter;
 exit não-65 do compilador normaliza para exit 65 com diagnóstico interno; falha de
-`mkstemp`/escrita parcial do payload é tratada; `backend="product"` recusa `--emit`
-fora de `exe`/`obj`; os testes cobrem canais `short`/`json`/`json-lines`, falhas
-internas, determinismo e uma varredura `slow` dos casos `LEVELS` do corpus (318 casos
-sem `# requires: rust`) contra o tree nos três canais.
+`mkstemp` do `.c`/do sink JSON ou de escrita parcial do payload é tratada; fechar o fd
+do C também é guardado; `backend="product"` recusa `--emit` fora de `exe`/`obj` (inclusive
+`thir`); os testes cobrem canais `short`/`json`/`json-lines`, falhas internas,
+determinismo e uma varredura `slow` dos casos `LEVELS` do corpus (318 casos sem
+`# requires: rust`) contra o tree nos três canais.
 
 - `docs/tech/f4-emissor.md` — **updated**: a frase do link aponta
   `native_link._link_objects` (o símbolo `driver._link` foi extraído no G3a).
@@ -4141,4 +4142,4 @@ sem `# requires: rust`) contra o tree nos três canais.
 - `docs/tech/thir.md` — **no-change**: o schema/modelo do THIR não foi tocado; a
   varredura de corpus e os testes de produto não alteram o contrato tipado.
 
-<!-- triaged: 9034eed6 -->
+<!-- triaged: 0293c7f2 -->
