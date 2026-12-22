@@ -351,7 +351,16 @@ def build_product(
     c_path: Path | None = None
     try:
         if lox.error_format == "json":
-            sink = DiagnosticsSink()
+            try:
+                sink = DiagnosticsSink()
+            except OSError as error:
+                lox.reporter.backend_error(
+                    None,
+                    f"internal error: cannot create the diagnostics channel ({_os_error(error)}).",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+                return False
         try:
             payload_text = dump_payload(module)
         except ThirFormatError as error:
@@ -407,7 +416,17 @@ def build_product(
             )
             lox.flush(command, exit_code=65, always=True)
             return False
-        os.close(handle)
+        try:
+            os.close(handle)
+        except OSError as error:
+            Path(name).unlink(missing_ok=True)
+            lox.reporter.backend_error(
+                None,
+                f"internal error: cannot prepare the C output ({_os_error(error)}).",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush(command, exit_code=65, always=True)
+            return False
         c_path = Path(name)
         engine_args.extend(("--out", str(c_path)))
 

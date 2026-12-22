@@ -363,6 +363,8 @@ print(make())
     assert "E4001" in short.err
     assert "help:" not in short.err
     assert "lox-c-product-" not in short.err
+    assert "lox-diag-" not in short.err
+    assert str(tmp_path) not in short.err
 
     ok, _binary, _lox = _product_build(tmp_path, source, error_format="json", json_lines=True)
     lines = capsys.readouterr()
@@ -537,18 +539,19 @@ def test_write_payload_limpa_em_baseexception(
     assert not target.exists()
 
 
+@pytest.mark.parametrize("emit", ["ll", "thir"])
 def test_backend_product_recusa_emit_fora_de_exe_obj(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], emit: str
 ) -> None:
     source = "print(1 + 2)\n"
     script = _source(tmp_path, source)
     lox = Loxia()
     lox.use_file(script.name, module_root=tmp_path)
-    target = tmp_path / "prog.ll"
+    target = tmp_path / f"prog.{emit}"
 
     ok = lox.build(
         source,
-        emit="ll",
+        emit=emit,
         output=target,
         stem="prog",
         warn_unused=False,
@@ -559,7 +562,45 @@ def test_backend_product_recusa_emit_fora_de_exe_obj(
     assert not ok
     assert not target.exists()
     assert "E4002" in captured.err
-    assert "--emit=ll" in captured.err
+    assert f"--emit={emit}" in captured.err
+
+
+def test_produto_falha_ao_criar_canal_de_diagnostico_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _fake_compiler(monkeypatch)
+    real_mkstemp = tempfile.mkstemp
+
+    def _mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        if kwargs.get("suffix") == ".jsonl":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_mkstemp(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkstemp", _mkstemp)
+    source = "print(1 + 2)\n"
+    script = _source(tmp_path, source)
+    lox = Loxia(error_format="json")
+    lox.use_file(script.name, module_root=tmp_path)
+    target = tmp_path / "app"
+
+    ok = lox.build(
+        source,
+        emit="exe",
+        output=target,
+        stem="app",
+        warn_unused=False,
+        backend="product",
+    )
+
+    captured = capsys.readouterr()
+    assert not ok
+    assert not target.exists()
+    envelope = json.loads(captured.err)
+    assert envelope["exit_code"] == 65
+    assert envelope["diagnostics"][0]["code"] == "E4002"
+    assert "diagnostics channel" in envelope["diagnostics"][0]["message"]
 
 
 @pytest.mark.backend

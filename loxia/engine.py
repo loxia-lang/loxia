@@ -859,6 +859,15 @@ class Loxia:
         if thir_module is None:
             return False
 
+        if backend == PRODUCT_BACKEND and emit not in ("exe", "obj"):
+            self.reporter.backend_error(
+                None,
+                f"internal error: backend 'product' does not support --emit={emit}.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            self.flush(command, exit_code=65, always=True)
+            return False
+
         # `--emit=thir` para no contrato tipado: não precisa de llvmlite nem de `cc`,
         # e é o artefato que o snapshot revisa (F2).
         if emit == "thir":
@@ -890,15 +899,6 @@ class Loxia:
                 return False
             self.flush(command, exit_code=0, always=True)
             return True
-
-        if backend == PRODUCT_BACKEND and emit not in ("exe", "obj"):
-            self.reporter.backend_error(
-                None,
-                f"internal error: backend 'product' does not support --emit={emit}.",
-                code=Code.BACKEND_INTERNAL,
-            )
-            self.flush(command, exit_code=65, always=True)
-            return False
 
         # ADR-0131: sem cargo não há `staticlib` para linkar; falha antes do lowering.
         # A decisão olha só os usos de regex: `had_error` também fica verdadeiro para
