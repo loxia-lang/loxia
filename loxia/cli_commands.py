@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, NoReturn, TextIO, cast
 
 from loxia import __version__
 from loxia.cli_args import _validate
-from loxia.engine import Loxia, manifest_token
+from loxia.engine import REFERENCE_BACKEND, Loxia, manifest_token
 from loxia.manifest_edit import (
     DependencySpec,
     ManifestEditError,
@@ -375,6 +375,32 @@ def _execute_native(
     return code
 
 
+def _run_build_flags(
+    lox: Loxia,
+    args: argparse.Namespace,
+    *,
+    backend: str = REFERENCE_BACKEND,
+) -> tuple[str, ...]:
+    """Flags que compõem a chave do cache de `run` (inclui a identidade do backend)."""
+    flags = [
+        "emit=exe",
+        f"backend={backend}",
+        f"debug={int(lox.debug)}",
+        f"heap={getattr(args, 'max_heap', None) or 0}",
+        f"werror={int(getattr(args, 'werror', False))}",
+        f"sandbox={int(getattr(args, 'sandbox', False))}",
+    ]
+    for name in ("frozen", "offline"):
+        if getattr(args, name, False):
+            flags.append(name)
+    cache_dir_arg = getattr(args, "cache_dir", None)
+    if cache_dir_arg:
+        flags.append(f"cache-dir={cache_dir_arg}")
+    for path in getattr(args, "module_path", None) or ():
+        flags.append(f"module-path={path}")
+    return tuple(flags)
+
+
 def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoReturn:
     """Compila (ou reusa do cache) e executa o binário — o `run` padrão (ADR-0149).
 
@@ -407,21 +433,7 @@ def _run_native(lox: Loxia, args: argparse.Namespace, *, source: str) -> NoRetur
 
         max_heap = getattr(args, "max_heap", None)
         sandbox = bool(getattr(args, "sandbox", False))
-        flags = [
-            "emit=exe",
-            f"debug={int(lox.debug)}",
-            f"heap={max_heap or 0}",
-            f"werror={int(getattr(args, 'werror', False))}",
-            f"sandbox={int(sandbox)}",
-        ]
-        for name in ("frozen", "offline"):
-            if getattr(args, name, False):
-                flags.append(name)
-        cache_dir_arg = getattr(args, "cache_dir", None)
-        if cache_dir_arg:
-            flags.append(f"cache-dir={cache_dir_arg}")
-        for path in getattr(args, "module_path", None) or ():
-            flags.append(f"module-path={path}")
+        flags = list(_run_build_flags(lox, args, backend=REFERENCE_BACKEND))
         request = native_cache.BuildRequest(
             entry=entry,
             flags=tuple(flags),

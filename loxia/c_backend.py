@@ -18,17 +18,26 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Literal
 
 from loxia import native_cache
 from loxia.engine import Loxia
+from loxia_core.build_error import BackendError
 from loxia_core.bundle import bundle_dir, c_backend_dir
 from loxia_core.diagnostics.codes import Code
 from loxia_core.diagnostics.diagnostic import DiagnosticBatch
+from loxia_core.execution.limits import DEFAULT_HEAP_BYTES, MAX_CALL_DEPTH
 from loxia_core.frontend.stmt import Stmt
 from loxia_core.loader.manifest import discover_manifest
+from loxia_core.native_link import compile_generated_c, link_generated_c
+from loxia_core.thir import TModule
+from loxia_core.thir.serialize import ThirFormatError
+from loxia_core.thir.serialize import canonical as dump_payload
+from loxia_core.thir_uses import uses_regex
 
 ENTRY_NAME = "main.lx"
 CACHE_KIND = "c-backend"
@@ -246,6 +255,7 @@ class Compiler:
             command="build",
             warn_unused=False,
             max_heap=self._max_heap,
+            backend="reference",
         )
         return None if ok else "C compiler build failed"
 
@@ -261,3 +271,227 @@ def invoke(binary: Path, payload: Path, *, extra: Sequence[str] = ()) -> int | N
     except OSError:
         return None
     return process.wait()
+
+
+def invoke_capture(
+    binary: Path, payload: Path, *, extra: Sequence[str] = ()
+) -> tuple[int | None, str]:
+    """Como `invoke`, mas captura stdout/stderr para o chamador renderizar.
+
+    O caminho C de produto roda dentro da sessão Python; capturar o stderr permite que
+    o CLI in-process (testes e ferramentas) receba o diagnóstico pelo mesmo canal, sem
+    o compilador escrever direto no fd 2 do processo.
+    """
+    try:
+        completed = subprocess.run(
+            [str(binary), *extra, str(payload)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        return None, ""
+    return completed.returncode, completed.stderr
+
+
+def _os_error(error: OSError) -> str:
+    return error.strerror or "I/O error"
+
+
+def _write_payload(text: str) -> Path:
+    """Escreve o THIR canônico num `0600` temporário de vida curta."""
+    handle, name = tempfile.mkstemp(prefix="lox-c-product-", suffix=".json")
+    path = Path(name)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(handle, 0o600)
+        os.write(handle, text.encode("utf-8"))
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
+    finally:
+        os.close(handle)
+    return path
+
+
+def build_product(
+    lox: Loxia,
+    module: TModule,
+    *,
+    emit: Literal["exe", "obj"],
+    output: Path | None,
+    stem: str,
+    command: str = "build",
+    max_heap: int | None = None,
+    max_call_depth: int | None = None,
+    debug: bool = False,
+    sandbox: bool = False,
+    emit_success: bool = True,
+) -> bool:
+    """Compila THIR pelo compilador em Loxia e entrega `exe`/`obj` (G3a, dark launch).
+
+    O caminho de produto **não** chama o lowering Python. O stage0 do próprio compilador
+    continua sendo construído pela rota de referência (`Compiler._build`). A falha do
+    stage0, do compilador C, do `cc` ou do link entra no reporter/envelope do CLI; em
+    `--json` o compilador usa o canal privado `DiagnosticsSink` e o envelope é único.
+    """
+    from loxia.diagnostics_channel import DiagnosticsSink, RecordError, internal_diagnostic
+
+    if emit not in ("exe", "obj"):
+        raise ValueError(f"unsupported product emit: {emit}")
+
+    sink: DiagnosticsSink | None = None
+    payload: Path | None = None
+    c_path: Path | None = None
+    try:
+        if lox.error_format == "json":
+            sink = DiagnosticsSink()
+        try:
+            payload_text = dump_payload(module)
+        except ThirFormatError as error:
+            lox.reporter.backend_error(
+                None,
+                f"internal THIR serialization error: {error}",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush(command, exit_code=65, always=True)
+            return False
+        try:
+            payload = _write_payload(payload_text)
+        except OSError as error:
+            lox.reporter.backend_error(
+                None,
+                f"internal error: cannot write the THIR payload ({_os_error(error)}).",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush(command, exit_code=65, always=True)
+            return False
+
+        compiler = Compiler()
+        binary = compiler.ensure()
+        if binary is None:
+            batch = compiler.diagnostics()
+            if batch.diagnostics:
+                lox.flush_batch(batch, command, exit_code=65, always=True)
+            else:
+                lox.reporter.backend_error(
+                    None,
+                    "internal error: cannot build the C compiler.",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+            return False
+
+        engine_args: list[str] = []
+        if sink is not None:
+            engine_args.extend(sink.argv())
+        elif lox.error_format == "short":
+            engine_args.extend(("--diagnostics", "short"))
+        if debug:
+            engine_args.append("--debug")
+        if sandbox:
+            engine_args.append("--sandbox")
+        handle, name = tempfile.mkstemp(prefix="lox-c-product-", suffix=".c")
+        os.close(handle)
+        c_path = Path(name)
+        engine_args.extend(("--out", str(c_path)))
+
+        code, compiler_stderr = invoke_capture(binary, payload, extra=engine_args)
+        if code is None:
+            lox.reporter.backend_error(
+                None,
+                "internal error: cannot execute the C compiler.",
+                code=Code.BACKEND_INTERNAL,
+            )
+            lox.flush(command, exit_code=65, always=True)
+            return False
+
+        if code == 0:
+            try:
+                c_text = c_path.read_text(encoding="utf-8")
+            except OSError as error:
+                lox.reporter.backend_error(
+                    None,
+                    f"internal error: cannot read the C output ({_os_error(error)}).",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+                return False
+            if not c_text:
+                lox.reporter.backend_error(
+                    None,
+                    "internal error: the C compiler reported success without emitting C.",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+                return False
+
+            target = output or (Path(f"{stem}.o") if emit == "obj" else Path(stem))
+            heap_bytes = DEFAULT_HEAP_BYTES if max_heap is None else max_heap
+            depth = MAX_CALL_DEPTH if max_call_depth is None else max_call_depth
+            try:
+                if emit == "obj":
+                    compile_generated_c(c_text, target)
+                else:
+                    link_generated_c(
+                        c_text,
+                        target,
+                        heap_bytes,
+                        uses_regex(module),
+                        depth,
+                    )
+            except BackendError as error:
+                lox.reporter.backend_error(error.line, error.message, code=error.code)
+                lox.flush(command, exit_code=65, always=True)
+                return False
+            except OSError as error:
+                lox.reporter.backend_error(
+                    None,
+                    f"internal error: cannot write the build output ({_os_error(error)}).",
+                    code=Code.BACKEND_INTERNAL,
+                )
+                lox.flush(command, exit_code=65, always=True)
+                return False
+
+            if compiler_stderr and lox.error_format != "json":
+                sys.stderr.write(compiler_stderr)
+                sys.stderr.flush()
+            if emit_success:
+                lox.flush(command, exit_code=0, always=True)
+            return True
+
+        if compiler_stderr and lox.error_format != "json":
+            sys.stderr.write(compiler_stderr)
+            sys.stderr.flush()
+        extra: list[dict[str, object]] = []
+        if sink is not None:
+            try:
+                extra = sink.diagnostics()
+            except RecordError as error:
+                extra = [internal_diagnostic(f"invalid diagnostic record: {error}")]
+            if code == 65 and not extra and _empty_sink(sink.path):
+                # Sem registros nem mensagem do compilador, a falha é interna.
+                extra = [internal_diagnostic("the C compiler failed without a diagnostic record.")]
+        elif not compiler_stderr and not lox.reporter.batch().diagnostics:
+            lox.reporter.backend_error(
+                None,
+                "internal error: the C compiler failed without a diagnostic.",
+                code=Code.BACKEND_INTERNAL,
+            )
+        lox.flush_batch(lox.reporter.batch(), command, exit_code=code, always=True, extra=extra)
+        return False
+    finally:
+        if c_path is not None:
+            c_path.unlink(missing_ok=True)
+        if sink is not None:
+            sink.close()
+        if payload is not None:
+            payload.unlink(missing_ok=True)
+
+
+def _empty_sink(path: Path) -> bool:
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return True

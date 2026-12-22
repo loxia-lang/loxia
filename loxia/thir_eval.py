@@ -126,5 +126,6 @@ class Evaluator:
             max_call_depth=MAX_CALL_DEPTH,
             command="run",
             warn_unused=False,
+            backend="reference",
         )
         return None if ok else "THIR evaluator build failed"
