@@ -9,7 +9,7 @@ from errors import abortAt
 from payload import boolField, field, intField, kindOf, nameSite, nodeList, siteOf, siteOfSpan, textField
 from emit_state import ClassInfo, CValue, EmitState, FieldInfo, FnInfo, GenericClassInfo, InterfaceInfo, MethodInfo, Slot
 from emit_support import emitLine, internal, markUsed, newBlock, newLabel, newTemp, refuse, slotOf, slotValue
-from emit_types import mapCType, mapCTypeText
+from emit_types import mapCType, mapCTypeText, valueCType
 from emit_coerce import coerce, hasSlot, panicText, poisonAt, unboxValue, unwrapValue
 from emit_ops import stringConstant
 from emit_builtins import emitValueMethod
@@ -200,7 +200,7 @@ fn createMethodInfo(
     }
     var paramType = listType()
     if not boolField(field(param, "variadic")) {
-      val mapped = mapCType(state, field(param, "ty"))
+      val mapped = valueCType(state, field(param, "ty"))
       if mapped == nil {
         refuse(state.diagnostics, nodeSite)
       }
@@ -986,7 +986,7 @@ fn buildClassLayout(
     if tyNode == nil {
       tyNode = field(field(fieldNode, "initializer"), "ty")
     }
-    val mapped = mapCType(state, tyNode)
+    val mapped = valueCType(state, tyNode)
     if mapped == nil {
       refuse(state.diagnostics, fieldNode)
     }

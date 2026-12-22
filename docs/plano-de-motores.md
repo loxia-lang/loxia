@@ -186,9 +186,16 @@ payload opcional desembalado sem panic, slot/célula por iteração e `break`/`c
 os labels do laço; o lowering Python de referência ganhou a pilha de laço ausente em
 `_for_instance`), com medição única **472/475 idênticos = 328 emitidos + 144 front-end, 3
 recusas, 31/31, 0 divergências** e bootstrap reproduzindo payload `7a000f39…`, C0
-`98583304…` (6.171.609 bytes), 656 binários e digest de equivalência `223b7fe1…`. As três
-recusas restantes são `Never` (#635), classe genérica local (#636) e captura de função
-genérica local (#637).
+`98583304…` (6.171.609 bytes), 656 binários e digest de equivalência `223b7fe1…`. E depois,
+a **S9-635** ([#635](https://github.com/loxia-lang/loxia/issues/635)) representa o tipo
+bottom `-> Never` (raise-only, #513) no emissor C — `neverType()` com kind `never`, bloco
+terminado na chamada divergente, referência `(void)` no slot de inicializador `Never` e
+coerção devolve o zero da representação alvo; método/interface/genérico/parâmetro/campo/builtins/controle
+pinados pelos fixtures `never_edges.lx` e `never_global_*.lx` —, com `never_raise.lx` fora de `DECLARED_REFUSALS` e medição única
+**473/475 idênticos = 329 emitidos + 144 front-end, 2 recusas, 31/31, 0 divergências**. As
+duas recusas restantes são classe genérica local (#636) e captura de função genérica local
+(#637); o `Never` (#635) segue `PENDING` até o G3, porque o backend Python congelado de
+`run` ainda recusa o tipo (ADR-0173).
 
 ### Triagem de issues vs freeze (2026-12-02)
 

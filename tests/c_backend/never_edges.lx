@@ -1,0 +1,392 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Caminhos de coerção/consumo de `-> Never` (#635): declarações, retorno,
+# atribuição, argumentos, método/interface/genérico/lambda, builtins, controle e
+# campos. Cada divergência é capturada para exercitar todos os emissores.
+fn boom(msg: String) -> Never {
+  raise Exception(msg)
+}
+
+fn return_optional() -> Int? {
+  return boom("ret")
+}
+
+fn take_opt(x: Int?) -> Int {
+  return 1
+}
+
+fn take_any(x: Any) -> Int {
+  return 1
+}
+
+fn take_never(x: Never) -> Int {
+  return 1
+}
+
+fn read_never(x: Never) -> Int {
+  return x
+}
+
+fn tuple_use(t: (Int, Never)) -> Int {
+  val (a, _b) = t
+  return a
+}
+
+fn raise_boom() -> Nil {
+  raise boom("raise")
+}
+
+fn gboom[T](x: T) -> Never {
+  raise Exception("generic")
+}
+
+interface I {
+  fn mi() -> Never
+}
+
+class Impl implements I {
+  fn mi() -> Never {
+    raise Exception("iface")
+  }
+}
+
+class C {
+  var x: Int? = 1
+
+  fn m() -> Never {
+    raise Exception("method")
+  }
+
+  fn m_never_param(x: Never) -> Int {
+    return 1
+  }
+}
+
+class Box[T] {
+  val x: T
+
+  fn init(x: T) {
+    this.x = x
+  }
+}
+
+val lam_param: fn(Never) -> Int = fn(x: Never) -> Int {
+  return 1
+}
+
+val lam_never: fn() -> Never = fn() -> Never {
+  raise Exception("lambda")
+}
+
+try {
+  val n = boom("local-inferred")
+  print(n)
+} except Exception as _e {
+  print("caught:local-inferred")
+}
+
+try {
+  val n: Never = boom("local-annotated")
+  print(n)
+} except Exception as _e {
+  print("caught:local-annotated")
+}
+
+try {
+  var x: Int? = 1
+  x = boom("assign-optional")
+  print(x)
+} except Exception as _e {
+  print("caught:assign-optional")
+}
+
+try {
+  var a: Any = 1
+  a = boom("assign-any")
+  print(a)
+} except Exception as _e {
+  print("caught:assign-any")
+}
+
+try {
+  print(return_optional())
+} except Exception as _e {
+  print("caught:ret")
+}
+
+try {
+  print(take_opt(boom("arg-optional")))
+} except Exception as _e {
+  print("caught:arg-optional")
+}
+
+try {
+  print(take_any(boom("arg-any")))
+} except Exception as _e {
+  print("caught:arg-any")
+}
+
+try {
+  print(take_never(boom("arg-never")))
+} except Exception as _e {
+  print("caught:arg-never")
+}
+
+try {
+  print(read_never(boom("read-never")))
+} except Exception as _e {
+  print("caught:read-never")
+}
+
+try {
+  val c = C()
+  val x: Int = c.m()
+  print(x)
+} except Exception as _e {
+  print("caught:method")
+}
+
+try {
+  val c = C()
+  c.m()
+  print("after-method")
+} except Exception as _e {
+  print("caught:method-stmt")
+}
+
+try {
+  var oc: C? = C()
+  val z: Int? = oc?.m()
+  print(z)
+} except Exception as _e {
+  print("caught:method-opt")
+}
+
+try {
+  val itf: I = Impl()
+  val v: Int = itf.mi()
+  print(v)
+} except Exception as _e {
+  print("caught:iface")
+}
+
+try {
+  val w: Int = gboom(1)
+  print(w)
+} except Exception as _e {
+  print("caught:generic")
+}
+
+try {
+  val b: Box[Never] = Box(boom("box"))
+  print(b)
+} except Exception as _e {
+  print("caught:box")
+}
+
+try {
+  print(boom("print"))
+} except Exception as _e {
+  print("caught:print")
+}
+
+try {
+  print(str(boom("str")))
+} except Exception as _e {
+  print("caught:str")
+}
+
+try {
+  print(repr(boom("repr")))
+} except Exception as _e {
+  print("caught:repr")
+}
+
+try {
+  print(substr(boom("substr"), 0, 1))
+} except Exception as _e {
+  print("caught:substr")
+}
+
+try {
+  print(join(boom("join"), ","))
+} except Exception as _e {
+  print("caught:join")
+}
+
+try {
+  print(fromCodePoint(boom("fromcp")))
+} except Exception as _e {
+  print("caught:fromcp")
+}
+
+try {
+  print(charCodeAt(boom("charcode"), 0))
+} except Exception as _e {
+  print("caught:charcode")
+}
+
+try {
+  print(range(boom("range"), 1, 1))
+} except Exception as _e {
+  print("caught:range")
+}
+
+try {
+  print(not boom("not"))
+} except Exception as _e {
+  print("caught:not")
+}
+
+try {
+  print(boom("eq") == 1)
+} except Exception as _e {
+  print("caught:eq")
+}
+
+try {
+  print(boom("is") is Int)
+} except Exception as _e {
+  print("caught:is")
+}
+
+try {
+  if boom("if") {
+    print("if-then")
+  } else {
+    print("if-else")
+  }
+} except Exception as _e {
+  print("caught:if")
+}
+
+try {
+  while boom("while") {
+    print("while-body")
+  }
+} except Exception as _e {
+  print("caught:while")
+}
+
+try {
+  val t: Int = 1 if boom("ternary-cond") else 2
+  print(t)
+} except Exception as _e {
+  print("caught:ternary-cond")
+}
+
+try {
+  val t: Int = boom("ternary-a") if true else boom("ternary-b")
+  print(t)
+} except Exception as _e {
+  print("caught:ternary-branches")
+}
+
+try {
+  val m: Int = match 1 {
+    _ => boom("match")
+  }
+  print(m)
+} except Exception as _e {
+  print("caught:match")
+}
+
+try {
+  print(boom("and-left") and true)
+} except Exception as _e {
+  print("caught:and-left")
+}
+
+try {
+  print(true and boom("and-right"))
+} except Exception as _e {
+  print("caught:and-right")
+}
+
+try {
+  print(boom("or-left") or 1)
+} except Exception as _e {
+  print("caught:or-left")
+}
+
+print(1 or boom("or-right"))
+
+try {
+  val xs: List[Never] = []
+  print(xs[0])
+} except RuntimeError as _e {
+  print("caught:index-never")
+}
+
+try {
+  var xs: List[Int] = [1]
+  xs[0] = boom("index-set")
+} except Exception as _e {
+  print("caught:index-set")
+}
+
+try {
+  var c = C()
+  c.x = boom("field-set")
+} except Exception as _e {
+  print("caught:field-set")
+}
+
+try {
+  raise_boom()
+} except Exception as _e {
+  print("caught:raise")
+}
+
+try {
+  print(C().m_never_param(boom("method-param")))
+} except Exception as _e {
+  print("caught:method-param")
+}
+
+try {
+  print(lam_param(boom("lambda-param")))
+} except Exception as _e {
+  print("caught:lambda-param")
+}
+
+try {
+  print(lam_never())
+} except Exception as _e {
+  print("caught:lambda-never")
+}
+
+try {
+  var nf: (fn() -> Never)? = lam_never
+  if nf != nil {
+    print(nf())
+  }
+} except Exception as _e {
+  print("caught:optional-callee")
+}
+
+try {
+  val c = C()
+  val bm = c.m
+  val q: Int = bm()
+  print(q)
+} except Exception as _e {
+  print("caught:bound-method")
+}
+
+try {
+  print(tuple_use((1, boom("tuple"))))
+} except Exception as _e {
+  print("caught:tuple-use")
+}
+
+try {
+  val tt: (Int, Never) = (1, boom("tuple-lit"))
+  print(tt)
+} except Exception as _e {
+  print("caught:tuple-lit")
+}
+
+print(1 if true else boom("not-evaluated"))
+print(boom("not-evaluated") if false else 1)
+
+print("done")

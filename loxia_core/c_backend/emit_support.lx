@@ -129,6 +129,22 @@ fn slotStore(slot: Slot, text: String) -> String {
   return "${slotValue(slot)} = ${text};"
 }
 
+# Mantém vivos (como uso real no C) temporários de valores já avaliados quando uma
+# expressão posterior divergiu antes de consumi-los; a linha fica no bloco terminado,
+# inalcançável em runtime, e evita `-Wunused-but-set-variable`.
+fn useValue(state: EmitState, value: CValue) -> Nil {
+  if value.isVoid or len(value.text) == 0 {
+    return
+  }
+  emitLine(state, "(void)(${value.text});")
+}
+
+fn useValues(state: EmitState, values: List[CValue]) -> Nil {
+  for value in values {
+    useValue(state, value)
+  }
+}
+
 # O slot é lido (não só escrito): evita `-Wunused-but-set-variable` no slot C.
 fn markUsed(state: EmitState, slot: Slot) -> Nil {
   if slot.direct {

@@ -79,6 +79,27 @@ def notes(measurement: Measurement, slice_name: str) -> str:
             f"{measurement.front_end} casos de front-end que falham antes do compilador. "
             "Sem THIR v2, ABI, sintaxe ou regra de tipo nova no backend."
         )
+    if slice_name == "S9-635":
+        return (
+            "S9-635 medido: `-> Never` raise-only no emissor C (#635/#513). `cTypeOf` "
+            "mapeia `Never` para `neverType()` (tipo C `void`, kind `never`); "
+            "`emitClosureCall` termina o bloco num retorno `Never` — sem valor de retorno "
+            "nem fluxo posterior —, `emitVarStmt` pula a escrita do slot e emite uma "
+            "referência `(void)` para -Wunused (o `uses` do corpo cobre só locais; um "
+            "global sem leitura cairia em `-Werror=unused-variable`), e `coerce` é um "
+            "no-op defensivo para `Never`. O call site do `raise` é preservado (R1010 no "
+            "sítio do `raise`, trace `at boom`). `never_raise.lx` sai de "
+            "`DECLARED_REFUSALS` e emite idêntico ao tree nos três canais (C do "
+            "stage1/stage2, `-O0`/`-O2`/UBSan); segue `PENDING` porque o backend Python "
+            "congelado de `run` ainda recusa o tipo. Sem THIR v2, ABI, sintaxe ou regra "
+            "de tipo nova no backend. "
+            f"Medição: {measurement.identical}/{measurement.total} idênticos = "
+            f"{measurement.emitted} emitidos + {measurement.front_end} de front-end, "
+            f"{measurement.refusals} recusas, {measurement.constructs}/31, "
+            f"{measurement.divergences} divergências. "
+            "O manifesto de digest cobre todos os emitidos e cases_identical inclui os "
+            f"{measurement.front_end} casos de front-end que falham antes do compilador."
+        )
     if slice_name == "FIX597":
         return (
             "FIX597 medido: converge do #597. O caso novo "

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `-> Never` aninhado (#635): a chamada divergente dentro de uma função deixa o
+# slot local declarado sem escrita (o bloco termina em `raise`), e o programa
+# diverge igual ao tree — R1010 no sítio do `raise`, sem valor de retorno.
+fn boom(msg: String) -> Never {
+  raise Exception(msg)
+}
+
+fn useIt() -> Int {
+  val y: Int = boom("nested")
+  print(y)
+  return 0
+}
+
+useIt()

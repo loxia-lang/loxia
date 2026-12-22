@@ -181,6 +181,13 @@ fn voidType() -> CType {
   return CType("void", "", true, false, false, false, "void")
 }
 
+# `Never` é bottom/divergent: a função só termina em `raise`, então não há valor de
+# retorno nem armazenamento. Representa como `void` com kind distinto (`never`) para o
+# call site tratar a divergência sem inventar valor de runtime (#513/#635).
+fn neverType() -> CType {
+  return CType("void", "", true, false, false, false, "never")
+}
+
 fn anyType() -> CType {
   return CType("LoxValue", "(LoxValue){0, 0}", false, false, false, true, "any")
 }
@@ -368,6 +375,9 @@ fn cTypeOf(ty: Any) -> CType? {
     }
     if name == "Any" {
       return anyType()
+    }
+    if name == "Never" {
+      return neverType()
     }
     return nil
   }

@@ -148,12 +148,18 @@ issue.
    **S9-462** ([#462](https://github.com/loxia-lang/loxia/issues/462)) fechou o `for-in`
    de iterável de usuário no emissor C (`iter()`/`next()` pelo tipo estático, payload
    opcional desembalado sem panic, slot/célula por iteração e `break`/`continue`; o
-   lowering Python de referência recebeu a pilha de laço que faltava em `_for_instance`).
-   Medição única vigente **472/475 idênticos = 328 emitidos + 144 front-end, 3 recusas,
-   31/31, 0 divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `7a000f39…`,
-   C0 `98583304…` (6.171.609 bytes), 656 binários e digest de equivalência `223b7fe1…`;
-   as recusas restantes são `never_raise` (#635), `local_generic_class` (#636) e
-   `generic_local_function_capture_outer` (#637) (`PENDING`). O lowering Python congela no
+   lowering Python de referência recebeu a pilha de laço que faltava em `_for_instance`);
+   a **S9-635** ([#635](https://github.com/loxia-lang/loxia/issues/635)) representa o tipo
+   bottom `-> Never` (raise-only, #513) no emissor C (`neverType()` kind `never`, bloco
+   terminado na chamada divergente, referência `(void)` no slot de inicializador `Never` e
+   coerção devolve o zero da representação alvo; os caminhos de método/interface/genérico/parâmetro/campo/builtins/controle são pinados por `never_edges.lx`, `never_global_inferred.lx` e `never_global_annotated.lx`).
+   Medição única vigente **473/475 idênticos = 329 emitidos + 144 front-end, 2 recusas,
+   31/31, 0 divergências** (`corpus_hash=2bde6100…`), bootstrap com payload `adfcd056…`,
+   C0 `6e989f4d…` (6.386.927 bytes) e digest de equivalência `5a62e7fa…`;
+   as recusas restantes são `local_generic_class` (#636) e
+   `generic_local_function_capture_outer` (#637) (`PENDING`); `never_raise` (#635) emite
+   desde a S9-635 e segue `PENDING` até o G3 (o backend Python congelado de `run` ainda
+   recusa o tipo). O lowering Python congela no
    G3 ([ADR-0173](adr/0173-congelamento-do-backend-no-g3.md)).
 2. **F0 — `run` AOT com cache** ([#244](https://github.com/loxia-lang/loxia/issues/244)):
    **entregue em 2026-11-27** ([ADR-0152](adr/0152-run-aot-aceitacao-flags-e-cache.md)):

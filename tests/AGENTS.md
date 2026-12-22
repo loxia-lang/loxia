@@ -201,12 +201,12 @@ smallest successful cap). C0 strict validation requires both gcc and clang.
 `run_equivalence` checks the frozen corpus and the refusal/error block on the three
 compiler channels: 144 front-end cases are `front_end` (135 rejected by the strict front end
 with no payload; 9 lowerable `COMPILE_ERRORS` reach the emitter and refuse `E4001`, never
-counted as declared refusals), 331 emitted/refusal cases (340 payloads with those 9) = 324
-emitted C digests (equal to `tests/c_backend/manifest.json`) + the 7 declared refusals
+counted as declared refusals), 331 emitted/refusal cases (340 payloads with those 9) = 329
+emitted C digests (equal to `tests/c_backend/manifest.json`) + the 2 declared refusals
 (`DECLARED_REFUSALS`, with owners in the blocked table), and a fixed 10-case `E4001`/
 `E4002` protocol block (the `--diagnostics short` variants pass the flag to the compiler).
 For every emitted case it compiles and runs the stage1 and stage2 C binaries against the
-tree-walk on stdout/stderr/exit (648 binaries, I1). The deterministic summary has
+tree-walk on stdout/stderr/exit (658 binaries, I1). The deterministic summary has
 counts/digests only; `--measure` adds RSS/time as evidence.
 `tests/c_bootstrap_harness.py` holds the reusable result checks and
 `tests/test_c_bootstrap.py` is the pytest wrapper (marker `c_bootstrap`, **serial** because

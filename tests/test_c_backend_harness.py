@@ -176,6 +176,57 @@ def test_for_in_de_usuario_site_de_erro_no_next_bate_com_o_tree(toolchain: Toolc
 
 
 @pytest.mark.c_harness
+def test_never_raise_only_e_identico(toolchain: Toolchain) -> None:
+    """#635: `-> Never` é raise-only — a chamada divergente termina o bloco, o slot fica
+    declarado sem escrita e o programa bate com o tree (R1010 no sítio do `raise`).
+
+    Regressão: antes, `cTypeOf` devolvia `nil` para `Never` e o emissor recusava com
+    `E4001` num programa check-limpo (I4); `never_raise.lx` estava em DECLARED_REFUSALS.
+    """
+    case = ROOT / "tests" / "cases" / "never_raise.lx"
+    outcome = classify(case, toolchain)
+    assert outcome.status == "identical", outcome.detail
+    assert outcome.emitted
+
+    # O caminho local (chamada `-> Never` dentro de função, slot sem escrita) também
+    # emite e diverge igual ao tree.
+    fixture = ROOT / "tests" / "c_backend" / "never_nested_call.lx"
+    fixture_outcome = classify(fixture, toolchain)
+    assert fixture_outcome.status == "identical", fixture_outcome.detail
+    assert fixture_outcome.emitted
+
+
+@pytest.mark.c_harness
+def test_never_cobre_inducao_atribuicao_retorno_argumentos_e_emissores(
+    toolchain: Toolchain,
+) -> None:
+    """#635: o tipo bottom `Never` vale em todo call site/coerção, não só no slot `Int`.
+
+    Regressões: binding inferido/anotado virava slot `void`; atribuição/retorno/argumento
+    para `Int?`/`Any` emitia `0`; método/interface/genérico devolviam `nilType` (E4001 ou
+    fluxo não terminado); builtins/controle e parâmetros/campos/generics de `Never`
+    tinham o mesmo buraco. Cada caso check-limpo precisa emitir C estrito e bater com o
+    tree nos três canais.
+    """
+    fixtures = (
+        "never_edges.lx",
+        "never_global_inferred.lx",
+        "never_global_annotated.lx",
+    )
+    for name in fixtures:
+        case = ROOT / "tests" / "c_backend" / name
+        outcome = classify(case, toolchain)
+        assert outcome.status == "identical", f"{name}: {outcome.detail}"
+        assert outcome.emitted
+
+    tree = run_cli("--engine=tree", str(ROOT / "tests" / "c_backend" / "never_edges.lx"), cwd=ROOT)
+    lines = tree.stdout.splitlines()
+    assert lines[-1] == "done"
+    assert lines.count("1") == 3
+    assert sum(line.startswith("caught:") for line in lines) == 45
+
+
+@pytest.mark.c_harness
 def test_super_resolve_default_de_interface_da_base(toolchain: Toolchain) -> None:
     """`super.m()` acha o default da interface da base e o liga ao `this` derivado.
 
@@ -828,11 +879,11 @@ def test_ledger_tem_a_ultima_fatia_medida() -> None:
     entries = ledger["entries"]
     latest = entries[-1]
 
-    assert latest["slice"] == "S9-462"
+    assert latest["slice"] == "S9-635"
     assert latest["measured"] is True
     assert latest["divergences"] == 0
     assert latest["constructs"] == 31
-    assert "S9-462" in latest["notes"]
+    assert "S9-635" in latest["notes"]
     assert 0 < latest["cases_emitted"] <= latest["cases_identical"]
     assert latest["cases_identical"] + latest["refusals"] == latest["cases_total"]
 

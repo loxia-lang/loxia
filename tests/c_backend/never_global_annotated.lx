@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# `-> Never` anotado no binding global (#635): o slot não pode nascer `void` no C.
+fn boom(msg: String) -> Never {
+  raise Exception(msg)
+}
+
+val n: Never = boom("annotated")
+print(n)
