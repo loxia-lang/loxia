@@ -4122,3 +4122,23 @@ de referência.
   de regex sobre o THIR só mudou de módulo.
 
 <!-- triaged: db2024f4 -->
+
+## 2026-12-22 — F4 G3a converge: robustez do caminho C e testes (#648)
+
+Intervalo: `db2024f4..9034eed6`. O converge apontou falhas de borda no dark launch:
+exceções de link (incluindo `NativeError` do regex) agora viram `E4002` pelo reporter;
+exit não-65 do compilador normaliza para exit 65 com diagnóstico interno; falha de
+`mkstemp`/escrita parcial do payload é tratada; `backend="product"` recusa `--emit`
+fora de `exe`/`obj`; os testes cobrem canais `short`/`json`/`json-lines`, falhas
+internas, determinismo e uma varredura `slow` dos casos `LEVELS` do corpus (318 casos
+sem `# requires: rust`) contra o tree nos três canais.
+
+- `docs/tech/f4-emissor.md` — **updated**: a frase do link aponta
+  `native_link._link_objects` (o símbolo `driver._link` foi extraído no G3a).
+- `docs/spec/erros.md` — **no-change**: os códigos/mensagens (`E4001`/`E4002`/`E4004`)
+  não mudaram; o fix só garante que falha interna do caminho C produza `E4002` em vez
+  de traceback/envelope vazio.
+- `docs/tech/thir.md` — **no-change**: o schema/modelo do THIR não foi tocado; a
+  varredura de corpus e os testes de produto não alteram o contrato tipado.
+
+<!-- triaged: 9034eed6 -->
